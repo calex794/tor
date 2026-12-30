@@ -85,7 +85,10 @@ async fn author_index(
         HashSet::new()
     };
     if !layer_books::enabled() {
-        return private_response(author_pages::index(page, &covers, &csrf), &cookies);
+        return private_response(
+            author_pages::index(page, &covers, &csrf, state.cover_upload_enabled),
+            &cookies,
+        );
     }
     let Ok(actor) = PositiveId::new(actor) else {
         return deny(StatusCode::SERVICE_UNAVAILABLE);
@@ -93,11 +96,18 @@ async fn author_index(
     let service = LayerService::new(PgLayers::new(state.accounts.pool().clone()));
     let owned = service.owned_layers(actor, 100).await;
     match owned {
-        Ok(layers) if books.is_empty() && layers.is_empty() => {
-            private_response(author_pages::index(page, &covers, &csrf), &cookies)
-        }
+        Ok(layers) if books.is_empty() && layers.is_empty() => private_response(
+            author_pages::index(page, &covers, &csrf, state.cover_upload_enabled),
+            &cookies,
+        ),
         Ok(layers) => private_response(
-            author_pages::index_with_layers(page, &covers, &layers, &csrf),
+            author_pages::index_with_layers(
+                page,
+                &covers,
+                &layers,
+                &csrf,
+                state.cover_upload_enabled,
+            ),
             &cookies,
         ),
         Err(_) => deny(StatusCode::SERVICE_UNAVAILABLE),

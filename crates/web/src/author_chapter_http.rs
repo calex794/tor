@@ -17,6 +17,7 @@ use tor_books::{
     services::authoring::{save_chapter, AuthorError, ChapterAccess, SaveChapterRequest},
 };
 mod chapter_import;
+mod editor_navigation;
 mod free_editor;
 mod new_chapter_page;
 mod paid_editor;
@@ -24,6 +25,7 @@ mod publisher;
 pub(crate) mod reader_link;
 mod schedule;
 pub(crate) use publisher::{FreeChapterPublisher, FreeContent, PaidChapterPublisher};
+use schedule::ReleaseChapterForm;
 #[derive(Clone)]
 struct AuthorChapterState {
     accounts: PgAccounts,
@@ -42,6 +44,7 @@ struct ChapterForm {
     access: Option<String>,
     price_amount: Option<i64>,
     price_pc: Option<String>,
+    paid_price_pc: Option<String>,
     default_price_amount: Option<i64>,
     save_as_draft: Option<String>,
     is_delayed_publication: Option<String>,
@@ -54,12 +57,6 @@ struct EditChapterForm {
     body: String,
     expected_revision: i64,
     command_key: String,
-    csrf_token: Option<String>,
-}
-#[derive(Deserialize)]
-struct ReleaseChapterForm {
-    expected_revision: i64,
-    version_id: i64,
     csrf_token: Option<String>,
 }
 #[derive(Deserialize)]
@@ -197,15 +194,12 @@ async fn create_chapter(
         Some("1") => 0,
         _ => return deny(StatusCode::BAD_REQUEST),
     };
-    let Ok(custom_price) =
-        crate::pc_amount::explicit_chapter(form.price_amount, form.price_pc.as_deref())
-    else {
-        return deny(StatusCode::BAD_REQUEST);
-    };
-    let Ok((access, price_amount)) = tor_books::services::chapter_price_defaults::selected_price(
-        form.access.as_deref().unwrap_or("free"),
-        custom_price,
+    let Ok((access, price_amount)) = crate::pc_amount::chapter_selection(
+        form.access.as_deref(),
+        form.price_amount,
+        form.price_pc.as_deref(),
         form.default_price_amount,
+        form.paid_price_pc.as_deref(),
     ) else {
         return deny(StatusCode::BAD_REQUEST);
     };
@@ -410,6 +404,16 @@ async fn edit_chapter(
     } else {
         crate::author_chapter_pages::edit_chapter(id, chapter_id, &chapter, &csrf, &command_key)
     };
+    let page = editor_navigation::decorate(
+        &state,
+        actor,
+        id,
+        chapter_id,
+        &headers,
+        page,
+        (&csrf, chapter.revision),
+    )
+    .await;
     private_response(page, &cookies)
 }
 /// Two tabs can open the same revision, but only one may save it.
@@ -526,15 +530,20 @@ async fn publish_chapter(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
-    // B releases the exact verified working edition, including bodyless S3.
+    let Some(token) = state.cookies.session_token(&headers) else {
+        return deny(StatusCode::UNAUTHORIZED);
+    };
+    if form.return_to_delay.is_some() {
+        return schedule::redelay(&state, actor, id, chapter_id, &token, &form).await;
+    }
     match state
         .authoring
-        .release_pending_free_chapter(
+        .release_queue_head(
             actor,
+            &session_token_digest(&token),
             id,
-            chapter_id,
-            form.expected_revision,
-            form.version_id,
+            (chapter_id, form.expected_revision, form.version_id),
+            state.paid_author.is_some(),
         )
         .await
     {
@@ -543,7 +552,7 @@ async fn publish_chapter(
         Err(AuthorError::Conflict) => private_response(
             (
                 StatusCode::CONFLICT,
-                "Глава изменилась после открытия подтверждения. Перезагрузите страницу.",
+                "Проверьте очередь и редакцию. Выпустить можно только первую подготовленную главу в порядке оглавления.",
             ),
             &[],
         ),

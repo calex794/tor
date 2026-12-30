@@ -110,9 +110,11 @@
 /* Allow long chapter names to wrap, but leave room for ordinary words and periods. */
 .admin-table-scroll .admin-table--flow th[scope="row"] { min-width:11em; }
 .flow-reading-report { overflow-wrap:anywhere; }
+.flow-reading-report .admin-report-disclosure { margin-top:var(--tor-space-3); }
 .flow-reading-report nav { display:flex; flex-wrap:wrap; gap:var(--tor-space-2); }
-.admin-shell .admin-table--continuations { min-width:38rem; }
-.admin-shell .admin-table--continuations thead th { overflow-wrap:normal; }
+:is(.admin-shell,.flow-reading-report) .admin-table--continuations { min-width:38rem; }
+:is(.admin-shell,.flow-reading-report) .admin-table--continuations thead th { overflow-wrap:normal; }
+.flow-reading-report .admin-table--continuations tr > :nth-child(n+2) { text-align:end; }
 .admin-shell .admin-table--users { min-width:27rem; }
 .admin-shell .admin-table--continuations tr > :nth-child(n+3),
 .admin-shell .admin-table--users tr > :last-child { text-align:end; }
@@ -139,6 +141,11 @@
 
 /* Moderator workspace reuses report, record and form roles. No script or new ACL. */
 .moderation-workspace { min-width:0; }
+.moderation-workspace > .container > h1 {
+  margin:0 0 var(--tor-space-4);
+  font-size:var(--tor-type-page); line-height:var(--tor-type-heading-leading);
+  overflow-wrap:anywhere;
+}
 .moderation-queues {
   display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));
   gap:var(--tor-space-2); margin-block:var(--tor-space-3);
@@ -151,7 +158,7 @@
   font-size:var(--tor-type-label); font-weight:650; text-align:center;
   text-decoration:none; overflow-wrap:anywhere;
 }
-.moderation-queues a[aria-current="page"] {
+.moderation-queues a:is([aria-current="page"],[aria-current="location"]) {
   border-color:var(--primary-color); background:var(--bg-secondary);
   box-shadow:inset 0 -3px var(--primary-color);
 }
@@ -184,7 +191,10 @@
 }
 
 /* Read-only event history and author corrections use shared record roles. */
-.moderation-workspace .admin-record-list { list-style:none; padding:0; margin:0; }
+.moderation-workspace .admin-record-list {
+  list-style:none; padding:0; margin:0; display:grid; gap:var(--tor-space-3);
+}
+.moderation-workspace .admin-record-list > .admin-record { margin-block:0; }
 .moderation-workspace .admin-record-list > li { overflow-wrap:anywhere; }
 .moderation-workspace .admin-record-list .admin-record__meta { margin-block:var(--tor-space-2); }
 .moderation-workspace .admin-record-list .ui-button { max-width:100%; }
@@ -295,11 +305,14 @@
 .tor-finance .finance-operations :is(input,button,form) { min-width: 0; max-width: 100%; }
 .tor-finance .finance-operations button { white-space: normal; }
 .mod-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 0 18px; }
+.moderation-workspace .mod-tools a:focus-visible {
+  outline:3px solid var(--focus-ring-color); outline-offset:2px;
+}
 .moderation-workspace .mod-tools a:hover, .tor-finance .finance-related a:hover {
   border-color: var(--primary-color);
   text-decoration: underline;
 }
-.moderation-workspace .moderation-queues a[aria-current=page] {
+.moderation-workspace :is(.moderation-queues,.mod-tools) a[aria-current] {
   background: color-mix(in srgb,var(--primary-color) 9%,var(--bg-surface));
   color: var(--primary-color);
   box-shadow: none;
@@ -335,7 +348,11 @@
     align-items: start;
   }
   .moderation-workspace > .container:has(> .mod-tools) > * { grid-column: 2; min-width: 0; }
-  .moderation-workspace > .container:has(> .mod-tools) > h1 { grid-column: 1/-1; }
+  .moderation-workspace > .container:has(> .mod-tools) > h1 {
+    grid-column: 1/-1; grid-row: 1; margin:0;
+    font-size:var(--tor-type-page); line-height:var(--tor-type-heading-leading);
+    overflow-wrap:anywhere;
+  }
   .moderation-workspace > .container:has(> .mod-tools) > .moderation-queues {
     grid-column: 1;
     grid-row: 2/5;
@@ -376,3 +393,29 @@
 .admin-traffic__signals tr:last-child > * { border-bottom:0; }
 .admin-traffic__note { color:var(--text-muted); font-size:var(--tor-type-label); }
 .admin-traffic__note summary { cursor:pointer; padding-block:var(--tor-space-2); }
+
+/* ADMIN-V1: compact report/filter surfaces, without changing table semantics. */
+.admin-shell .ui-page-header { gap:var(--tor-space-3); }
+.admin-shell .ui-page-header__content { min-width: 0; overflow-wrap: anywhere; }
+.admin-shell .admin-report-filters { min-width:0; gap:var(--tor-space-2); padding:var(--tor-space-3); }
+.admin-shell .admin-report-field :is(.ui-input,.ui-select,.ui-textarea) { width:100%; min-width:0; max-width:100%; }
+.admin-shell .admin-report-filters > .ui-button { min-width:0; white-space:normal; overflow-wrap:anywhere; }
+.admin-shell .admin-report-metrics { gap: 8px; }
+.admin-shell .admin-report-metric { min-width: 0; padding: 12px; overflow-wrap: anywhere; }
+.admin-shell .admin-report-metric__value { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.admin-shell .admin-table-scroll { max-width: 100%; }
+@media (max-width: 400px) {
+  .admin-shell .admin-report-metrics { grid-template-columns: minmax(0,1fr); }
+  .admin-shell .admin-report-filters { padding: 8px; }
+}
+
+/* Author reports keep the existing metrics and locally scrolling tables. */
+.book-stats-page, .section:has(> .flow-reading-report) {
+  padding-block:var(--tor-workspace-top) var(--tor-workspace-bottom);
+}
+:is(.book-stats-page,.flow-reading-report) .ui-page-header { margin-bottom:var(--tor-space-4); }
+:is(.book-stats-page,.flow-reading-report) .ui-page-header__title { margin:0; }
+.book-stats-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap:var(--tor-space-3); }
+.book-stats-summary > p { min-width:0; margin:0; padding:var(--tor-panel-padding); border:1px solid var(--border-color); border-radius:var(--radius-md); background:var(--bg-surface); overflow-wrap:anywhere; line-height:1.55; }
+.book-stats-page .audience-hours-scroll { border:1px solid var(--border-color); border-radius:var(--radius-md); background:var(--bg-surface); }
+.flow-reading-report nav a[aria-current=page] { border-color:var(--primary-color); color:var(--primary-color); background:var(--bg-secondary); }

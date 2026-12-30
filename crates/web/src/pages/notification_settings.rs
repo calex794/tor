@@ -28,7 +28,7 @@ pub fn delivery_preferences_page(
             r#"<p class="auth-form__help">Адрес email подтверждён для уведомлений о главах. Отправка пока не подключена.</p>
 <form method="post" action="/me/notification-email/revoke" class="auth-form">
 <input type="hidden" name="csrf_token" value="{}">
-<button class="button" type="submit">Отозвать согласие на email</button>
+<button class="ui-button ui-button--ghost" type="submit">Отозвать согласие на email</button>
 </form>"#,
             escape_html(csrf)
         )
@@ -37,13 +37,13 @@ pub fn delivery_preferences_page(
             r#"<p class="auth-form__help">Для получения уведомлений отдельно подтвердите адрес email вашей учётной записи. Никакие уведомления о книгах до включения отправителя не посылаются.</p>
 <form method="post" action="/me/notification-email/request" class="auth-form">
 <input type="hidden" name="csrf_token" value="{0}">
-<button class="button" type="submit">Отправить код подтверждения email</button>
+<button class="ui-button ui-button--primary" type="submit">Отправить код подтверждения email</button>
 </form>
 <form method="post" action="/me/notification-email/confirm" class="auth-form">
 <input type="hidden" name="csrf_token" value="{0}">
-<label>Код из письма <input type="text" name="proof_code" minlength="43" maxlength="43" required autocomplete="off" spellcheck="false"></label>
+<label>Код из письма <input class="ui-input" type="text" name="proof_code" minlength="43" maxlength="43" required autocomplete="off" spellcheck="false"></label>
 <label class="notification-email-consent"><input type="checkbox" name="email_opt_in" value="on" required><span>Я согласен получать email-уведомления о новых главах.</span></label>
-<button class="button" type="submit">Подтвердить email и согласие</button>
+<button class="ui-button ui-button--primary" type="submit">Подтвердить email и согласие</button>
 </form>"#,
             escape_html(csrf)
         )
@@ -51,9 +51,8 @@ pub fn delivery_preferences_page(
         "<p class=\"auth-form__help\">Подтверждение email пока не подключено. Существующий адрес профиля не является согласием на рассылку.</p>".to_owned()
     };
     let content = format!(
-        r#"<div class="auth-card author-card notification-preferences-card">
-<p class="eyebrow">Личный кабинет</p>
-<h1>Уведомления о новых главах</h1>
+        r#"<header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Уведомления о новых главах</h1></div></header>
+<div class="book-section-card notification-preferences-card">
 <p>Ваша лента бесплатных и платных глав доступна в <a href="/me/library#new-chapters">библиотеке</a> независимо от этих настроек.</p>
 <form method="post" action="/me/notification-settings" class="auth-form">
 <input type="hidden" name="csrf_token" value="{csrf}">
@@ -66,7 +65,7 @@ pub fn delivery_preferences_page(
 </fieldset>
 {smart_estimate}
 <p class="auth-form__help">Внешняя рассылка пока не подключена: уведомления о книгах не отправляются. Выбор сохраняется для будущей доставки и не заменяет разрешение на конкретный канал.</p>
-<button class="button" type="submit">Сохранить настройки</button>
+<button class="ui-button ui-button--primary" type="submit">Сохранить настройки</button>
 </form>
 {email_controls}
 </div>"#,

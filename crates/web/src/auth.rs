@@ -1,12 +1,12 @@
 #![forbid(unsafe_code)]
 use crate::{
     auth_cookies::{deny, private_response, CookiePolicy},
-    author_chapter_http, author_chapter_pages, author_cover_http, author_pages, pages,
+    author_chapter_http, author_cover_http, author_pages, pages,
     password_jobs::PasswordJobs,
 };
 use axum::{
     extract::{DefaultBodyLimit, Form, Path, State},
-    http::{HeaderMap, HeaderValue, StatusCode},
+    http::{HeaderMap, StatusCode},
     response::{Redirect, Response},
     routing::{get, post},
     Router,
@@ -17,7 +17,6 @@ use tor_accounts::{
     repositories::PgAccounts,
     services::security::{generate_session_token, session_token_digest},
 };
-use tor_books::repositories::cover_slots::{PgCoverSlots, PublicCoverKind};
 use tor_books::{repositories::postgres::PgAuthoring, services::authoring::AuthorError};
 use tor_ingest::services::cover_jobs::CoverObjectStore;
 use tor_reading::domain::renderer::valid_reader_length;
@@ -29,6 +28,7 @@ use tor_reading::repositories::{
 use tor_reading::services::progress::{ProgressError, ReadingPlace};
 mod access_audit;
 mod account_form_http;
+pub(crate) use account_form_http::auth_return_target;
 mod account_home;
 mod admin_creator_payouts;
 mod admin_entry;
@@ -433,7 +433,10 @@ fn router_inner(
             "/me/books/{id}/settings/sources",
             get(book_sources::edit).post(book_sources::save),
         )
-        .route("/me/books/{id}/settings/covers", get(cover_settings))
+        .route(
+            "/me/books/{id}/settings/covers",
+            get(book_origin_metadata::index),
+        )
         .route("/read/{id}", get(private_reader::page))
         .route("/read/{id}/place", post(save_place))
         .route("/read/{id}/complete", post(complete_chapter::complete))
@@ -458,6 +461,7 @@ fn router_inner(
 async fn create_book(
     State(state): State<AuthState>,
     headers: HeaderMap,
+    guest: Option<axum::Extension<crate::guest_reading_pilot::GuestReadingPilot>>,
     Form(form): Form<NewBookForm>,
 ) -> Response {
     if !state.cookies.same_origin(&headers)
@@ -480,56 +484,13 @@ async fn create_book(
     let Ok(request) = book_registration_http::request(actor, &form) else {
         return deny(StatusCode::BAD_REQUEST);
     };
+    if request.creation_settings.guest_reading.mode() != "open"
+        && !(state.free_content.is_some() && guest.is_some_and(|scope| scope.0.allows_creation()))
+    {
+        return deny(StatusCode::FORBIDDEN);
+    }
     let created = book_registration_http::submit(&state, &headers, actor, &form, &request).await;
-    match created {
-        Ok(id) => private_response(Redirect::to(&format!("/me/books/{id}")), &[]),
-        Err(AuthorError::Invalid) => deny(StatusCode::BAD_REQUEST),
-        Err(AuthorError::Forbidden) => deny(StatusCode::FORBIDDEN),
-        Err(AuthorError::Missing) => deny(StatusCode::NOT_FOUND),
-        Err(AuthorError::Conflict) => {
-            private_response((StatusCode::CONFLICT, author_pages::create_conflict()), &[])
-        }
-        Err(AuthorError::Unavailable) => deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
-}
-async fn cover_settings(
-    State(state): State<AuthState>,
-    Path(id): Path<i64>,
-    headers: HeaderMap,
-) -> Response {
-    if !state.cover_upload_enabled {
-        return deny(StatusCode::NOT_FOUND);
-    }
-    let actor = match session_user(&state, &headers).await {
-        Ok(Some(actor)) => actor,
-        Ok(None) => return private_response(Redirect::to("/login"), &[]),
-        Err(status) => return deny(status),
-    };
-    let book = match state.authoring.owned_book(actor, id).await {
-        Ok(Some(book)) => book,
-        Ok(None) => return deny(StatusCode::NOT_FOUND),
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    };
-    let slots = PgCoverSlots::new(state.accounts.pool().clone());
-    let latest = match slots.owner_latest_status(id, actor).await {
-        Ok(latest) => latest,
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    };
-    let current = match slots.public_variant(id, PublicCoverKind::Main).await {
-        Ok(current) => current.is_some(),
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    };
-    let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    let page = author_chapter_pages::cover_settings(&book, &csrf, latest.as_deref(), current);
-    let page = book_metadata_import::cover::settings(page, &state, (actor, id), &csrf).await;
-    let mut response = private_response(page, &cookies);
-    response.headers_mut().insert(
-        "content-security-policy",
-        HeaderValue::from_static(
-            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-        ),
-    );
-    response
+    book_registration_http::creation_response(created)
 }
 async fn save_place(
     State(state): State<AuthState>,

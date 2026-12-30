@@ -93,7 +93,17 @@ pub fn layers_index_for_owner(
     layout("Мои пакеты", "Ваши книжные пакеты и их состав.", &content)
 }
 
+#[cfg(test)]
 pub fn new_book(csrf: &str, command_key: &str, teams: &[(i64, String)]) -> Html<String> {
+    new_book_with_guest_reading(csrf, command_key, teams, false)
+}
+
+pub(crate) fn new_book_with_guest_reading(
+    csrf: &str,
+    command_key: &str,
+    teams: &[(i64, String)],
+    guest_reading: bool,
+) -> Html<String> {
     let mut options = String::new();
     for (id, name) in teams {
         write!(
@@ -117,7 +127,7 @@ pub fn new_book(csrf: &str, command_key: &str, teams: &[(i64, String)]) -> Html<
         )
         .replace(
             "<!--GUEST_READING_FIELDS-->",
-            &guest_reading_fields(GuestReadingPolicy::default()),
+            &guest_fields(GuestReadingPolicy::default(), guest_reading, false, false),
         );
     layout("Создать книгу", "Новая книга в вашем кабинете.", &content)
 }
@@ -130,19 +140,20 @@ pub(crate) fn project_details_fields(details: &ProjectDetails) -> String {
         .replace("<!--PROJECT_COMMENT-->", &escape_html(comment))
 }
 
-/// New-book registration always remains in the open-only preparation mode.
-pub(crate) fn guest_reading_fields(policy: GuestReadingPolicy) -> String {
-    guest_fields(policy, false, false)
-}
-
 pub(crate) fn guest_reading_fields_for_policy(
     policy: GuestReadingPolicy,
     pilot_enabled: bool,
+    review: bool,
 ) -> String {
-    guest_fields(policy, pilot_enabled, true)
+    guest_fields(policy, pilot_enabled, true, review)
 }
 
-fn guest_fields(policy: GuestReadingPolicy, pilot_enabled: bool, editing: bool) -> String {
+fn guest_fields(
+    policy: GuestReadingPolicy,
+    pilot_enabled: bool,
+    editing: bool,
+    review: bool,
+) -> String {
     debug_assert!(pilot_enabled || policy.mode() == "open");
     let (open, restricted, label, hint) = if pilot_enabled {
         let restricted = policy.mode() == "login_preview";
@@ -157,7 +168,7 @@ fn guest_fields(policy: GuestReadingPolicy, pilot_enabled: bool, editing: bool) 
             " selected",
             " disabled",
             "Полный текст только зарегистрированным (пока недоступно)",
-            "Платность и возрастные ограничения глав остаются отдельными. Можно подготовить параметры предпросмотра, но до завершения системной приёмки доступен только открытый режим.",
+            "Ограничение гостевого чтения пока недоступно.",
         )
     };
     let mut options = String::new();
@@ -173,7 +184,34 @@ fn guest_fields(policy: GuestReadingPolicy, pilot_enabled: bool, editing: bool) 
         )
         .expect("String formatting");
     }
+    let (panel_start, panel_end, preview_start, preview_end, footer) = if editing {
+        let start = if review || policy.mode() == "login_preview" {
+            r#"<details class="guest-preview-details" data-guest-preview open><summary>Параметры предпросмотра</summary><div class="author-editor__fields">"#
+        } else {
+            r#"<details class="guest-preview-details" data-guest-preview><summary>Параметры предпросмотра</summary><div class="author-editor__fields">"#
+        };
+        (
+            r#"<div id="book-guest-reading-panel" class="bp-guest-fields">"#,
+            "</div>",
+            start,
+            "</div></details>",
+            "",
+        )
+    } else {
+        (
+            r#"<fieldset class="author-editor__panel" id="book-guest-reading-panel"><legend>Доступ к бесплатным главам</legend><p class="author-editor__hint"><!--GUEST_HINT--></p>"#,
+            "</fieldset>",
+            "",
+            "",
+            r#"<p class="author-editor__hint">Показ в поисковых системах регулирует администрация сайта. Ограничение для гостей не защищает текст от копирования.</p>"#,
+        )
+    };
     include_str!("../templates/author_guest_reading_fields.html")
+        .replace("<!--GUEST_PANEL_START-->", panel_start)
+        .replace("<!--GUEST_PANEL_END-->", panel_end)
+        .replace("<!--GUEST_PREVIEW_START-->", preview_start)
+        .replace("<!--GUEST_PREVIEW_END-->", preview_end)
+        .replace("<!--GUEST_FOOTER-->", footer)
         .replace("<!--GUEST_OPEN_ATTR-->", open)
         .replace("<!--GUEST_RESTRICTED_ATTR-->", restricted)
         .replace("<!--GUEST_RESTRICTED_LABEL-->", label)
@@ -229,6 +267,15 @@ mod tests {
         assert!(!html.contains("<!--ACCOUNT_NAVIGATION-->"));
         assert!(html.contains("<option value=\"7\">&lt;script&gt;</option>"));
         assert!(!html.contains("<!--TEAM_OPTIONS-->"));
+    }
+
+    #[test]
+    fn general_registration_enables_choice_but_defaults_to_open() {
+        let html = new_book_with_guest_reading("csrf", "command", &[], true).0;
+        assert!(html.contains("value=\"open\" selected"));
+        assert!(html.contains("value=\"login_preview\">"));
+        assert!(!html.contains("value=\"login_preview\" disabled"));
+        assert!(html.contains("value=\"20\" selected"));
     }
 
     #[test]
@@ -324,7 +371,7 @@ mod tests {
     #[test]
     fn author_index_preserves_hostile_titles_navigation_and_pagination() {
         let covers = HashSet::from([3_u64]);
-        let empty = index(&OwnedBooksPage::default(), &covers, "<csrf>").0;
+        let empty = index(&OwnedBooksPage::default(), &covers, "<csrf>", true).0;
         assert!(empty.contains("У вас пока нет книг"));
         assert!(empty.contains(r#"href="/me/books" aria-current="page""#));
         assert!(!empty.contains("action=\"/logout\""));
@@ -348,7 +395,7 @@ mod tests {
             before: Some(31),
             next: Some(1),
         };
-        let html = index(&page, &covers, "csrf").0;
+        let html = index(&page, &covers, "csrf", true).0;
         assert!(html.contains(r#"class="author-book-link" href="/books/1""#));
         assert!(html.contains(r#"class="author-book-link" href="/me/books/2""#));
         assert!(html.contains("/me/books/2/registration-status"));
@@ -359,6 +406,17 @@ mod tests {
         assert!(html.contains(r#"name="before" value="1""#));
         assert!(html.contains(r#"value="&lt;search&gt;""#));
         assert!(html.contains("/covers/3/card.webp"));
+        assert_eq!(html.matches("class=\"owner-cover-action\"").count(), 4);
+        for id in 1..=4 {
+            assert!(html.contains(&format!(
+                r#"class="owner-cover-action" href="/me/books/{id}/settings#bp-cover""#
+            )));
+        }
+        assert_eq!(html.matches("aria-label=\"Добавить обложку").count(), 3);
+        assert_eq!(html.matches("aria-label=\"Изменить обложку").count(), 1);
+        let disabled = index(&page, &HashSet::new(), "csrf", false).0;
+        assert!(!disabled.contains("owner-cover-action"));
+        assert!(!disabled.contains("/settings#bp-cover"));
         assert!(html.contains("/me/books/3/settings/delete"));
         assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
         assert!(!html.contains("<script>alert(1)</script>"));
@@ -374,15 +432,21 @@ mod tests {
             metadata_revision: 1,
             published_terms: None,
         }];
-        let visible =
-            index_with_layers(&OwnedBooksPage::default(), &HashSet::new(), &layers, "csrf").0;
+        let visible = index_with_layers(
+            &OwnedBooksPage::default(),
+            &HashSet::new(),
+            &layers,
+            "csrf",
+            false,
+        )
+        .0;
         assert!(visible.contains("/me/layers/91/books"));
         assert!(visible.contains("/me/layers/new"));
         assert!(visible.contains("href=\"/me/layers\""));
         assert!(visible.contains("Layer &lt;script&gt;alert(1)&lt;/script&gt;"));
         assert!(!visible.contains("<script>alert(1)</script>"));
         assert!(!visible.contains("user_id"));
-        let disabled = index(&OwnedBooksPage::default(), &HashSet::new(), "csrf").0;
+        let disabled = index(&OwnedBooksPage::default(), &HashSet::new(), "csrf", false).0;
         assert!(!disabled.contains("my-layers-heading"));
         assert!(!disabled.contains("/me/layers/91/books"));
     }

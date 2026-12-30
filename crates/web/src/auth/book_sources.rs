@@ -1,5 +1,5 @@
 //! S020: active Book member editor of original and optional source links.
-use super::{deny, session_user, AuthState};
+use super::{book_titles::settings_header, deny, session_user, AuthState};
 use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{Form, Path, State},
@@ -18,17 +18,11 @@ pub(super) struct EditSourcesForm {
     csrf_token: Option<String>,
 }
 
-fn render(book_id: i64, book: &ManagedBookSourceLinks, csrf: &str) -> Html<String> {
+pub(super) fn fields(book: &ManagedBookSourceLinks, revision_field: &str) -> String {
     let extra1 = book.extra.first().map_or("", String::as_str);
     let extra2 = book.extra.get(1).map_or("", String::as_str);
-    let content = format!(
-        r#"<div class="author-editor__panel">
-        <p class="eyebrow">Кабинет автора</p>
-        <h1>Ссылки на книгу «{}»</h1>
-        <p>Укажите первоисточник на языке автора и, при необходимости, ссылки на перевод или зеркало. Разрешены ссылки с разных сайтов.</p>
-        <form class="auth-form" method="post" action="/me/books/{book_id}/settings/sources">
-        <input type="hidden" name="csrf_token" value="{}">
-        <input type="hidden" name="expected_revision" value="{}">
+    format!(
+        r#"<input type="hidden" name="{revision_field}" value="{}">
         <label for="source-original">Ссылка на оригинал</label>
         <input id="source-original" name="source_url" type="url" maxlength="512" value="{}">
         <label for="source-extra-1">Дополнительная ссылка на произведение</label>
@@ -36,16 +30,32 @@ fn render(book_id: i64, book: &ManagedBookSourceLinks, csrf: &str) -> Html<Strin
         <label for="source-extra-2">Ещё одна ссылка</label>
         <input id="source-extra-2" name="extra_source_2" type="url" maxlength="512" value="{}">
         <p>Чтобы удалить дополнительную ссылку, очистите её поле. При конфликте с другой книгой изменения не сохраняются.</p>
-        <button class="button" type="submit">Сохранить ссылки</button>
-        </form>
-        <p><a href="/me/books/{book_id}/settings">Все настройки книги</a></p>
-        </div>"#,
-        pages::escape_html(&book.title),
-        pages::escape_html(csrf),
+        "#,
         book.revision,
         pages::escape_html(&book.primary),
         pages::escape_html(extra1),
         pages::escape_html(extra2),
+    )
+}
+
+fn form(book_id: i64, book: &ManagedBookSourceLinks, csrf: &str) -> String {
+    format!(
+        r#"<form class="auth-form" method="post" action="/me/books/{book_id}/settings/sources">
+        <input type="hidden" name="csrf_token" value="{}">{}
+        <div class="ui-form-actions"><button class="ui-button" type="submit">Сохранить ссылки</button>
+        <button type="reset" class="ui-button ui-button--ghost">Отменить изменения</button></div></form>"#,
+        pages::escape_html(csrf),
+        fields(book, "expected_revision"),
+    )
+}
+
+fn render(book_id: i64, book: &ManagedBookSourceLinks, csrf: &str) -> Html<String> {
+    let header = settings_header(book_id, "Ссылки на книгу", &book.title);
+    let fields = form(book_id, book, csrf);
+    let content = format!(
+        r#"{header}<div class="author-editor__panel">
+        <p>Укажите первоисточник на языке автора и, при необходимости, ссылки на перевод или зеркало. Разрешены ссылки с разных сайтов.</p>
+        {fields}</div>"#
     );
     pages::private_account_layout(
         "Ссылки книги",
@@ -53,7 +63,7 @@ fn render(book_id: i64, book: &ManagedBookSourceLinks, csrf: &str) -> Html<Strin
         &pages::account_workspace(
             &format!("/me/books/{book_id}/settings/sources"),
             csrf,
-            "author-workspace author-editor",
+            "author-workspace author-editor book-property-editor",
             &content,
         ),
     )
@@ -140,7 +150,10 @@ pub(super) async fn save(
         )
         .await
     {
-        Ok(_) => private_response(Redirect::to(&format!("/me/books/{book_id}/settings")), &[]),
+        Ok(_) => private_response(
+            Redirect::to(&format!("/me/books/{book_id}/settings#bp-origin")),
+            &[],
+        ),
         Err(AuthorError::Missing) => deny(StatusCode::NOT_FOUND),
         Err(AuthorError::Forbidden) => deny(StatusCode::FORBIDDEN),
         Err(AuthorError::Conflict) => problem(book_id, StatusCode::CONFLICT),

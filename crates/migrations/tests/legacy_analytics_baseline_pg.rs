@@ -1,6 +1,6 @@
 //! An explicit pre-retirement database for retained collector regressions.
 //! Current-schema business tests must never use this database. The historical
-//! browser/HTTP collector fixtures use an explicit additive reader/account compatibility overlay.
+//! browser/HTTP collector fixtures use an explicit additive reader/account/book compatibility overlay.
 use sqlx::{
     migrate::Migrator,
     postgres::{PgConnectOptions, PgPoolOptions},
@@ -11,13 +11,14 @@ use tor_migrations::repositories::MIGRATOR;
 // Includes the independent anonymous observation projection, not the barrier.
 const LEGACY_LAST_VERSION: i64 = 202611163827;
 const RETIREMENT_VERSION: i64 = 202611168903;
-const COMPATIBILITY_OVERLAY: [i64; 6] = [
+const COMPATIBILITY_OVERLAY: [i64; 7] = [
     202999100310,
     202999100311,
     202999100312,
     202999100314,
     202999100834,
     202999219564,
+    202999220207,
 ];
 
 #[tokio::test]
@@ -81,7 +82,7 @@ async fn prepare_explicit_legacy_analytics_baseline_with_sqlx_ledger() -> Result
     .await?;
 
     // SQLx rejects every unlisted migration. Keep the 192 historical checksums
-    // plus the explicit reader/account compatibility overlay; no ad hoc SQL or disabled fences.
+    // plus the explicit reader/account/book compatibility overlay; no ad hoc SQL or disabled fences.
     baseline.run(&pool).await?;
     baseline.run(&pool).await?;
     let installed: Vec<(i64, Vec<u8>, bool)> =
@@ -108,6 +109,7 @@ async fn prepare_explicit_legacy_analytics_baseline_with_sqlx_ledger() -> Result
     );
     let invalid_baseline: bool = sqlx::query_scalar(
         "SELECT to_regclass('public.rec_analytics_invalidations') IS NULL
+         OR to_regclass('public.book_related_directed_links') IS NULL
          OR to_regprocedure('public.rec_retire_analytics_batch(integer)') IS NOT NULL
          OR NOT EXISTS(SELECT 1 FROM pg_constraint
                        WHERE conname='books_guest_read_rollout_closed'
@@ -122,7 +124,7 @@ async fn prepare_explicit_legacy_analytics_baseline_with_sqlx_ledger() -> Result
         "legacy baseline requires the primitives and no installed barrier objects"
     );
     println!(
-        "TOR_LEGACY_ANALYTICS_SQLX_OK 192/192 compatibility_overlay=6/6 database=tor_ci_legacy_analytics barrier=absent"
+        "TOR_LEGACY_ANALYTICS_SQLX_OK 192/192 compatibility_overlay=7/7 database=tor_ci_legacy_analytics barrier=absent"
     );
     pool.close().await;
     Ok(())

@@ -36,13 +36,12 @@ pub(super) fn pilot_enabled(
     state.free_content.is_some() && pilot.is_some_and(|pilot| pilot.0.allows(book_id))
 }
 
-pub(super) fn render_form(
-    id: i64,
-    current: ManagedGuestReading,
-    csrf: &str,
-    pilot_enabled: bool,
-) -> String {
-    editor(id, current, csrf, pilot_enabled, false)
+pub(super) fn access_fields(current: ManagedGuestReading, pilot: bool) -> String {
+    let fields = author_pages::guest_reading_fields_for_policy(current.policy, pilot, false);
+    format!(
+        r#"<div class="bp-access-group">{fields}<input type="hidden" name="guest_revision" value="{}"></div>"#,
+        current.revision
+    )
 }
 
 fn editor(
@@ -52,7 +51,8 @@ fn editor(
     pilot_enabled: bool,
     review: bool,
 ) -> String {
-    let fields = author_pages::guest_reading_fields_for_policy(current.policy, pilot_enabled);
+    let fields =
+        author_pages::guest_reading_fields_for_policy(current.policy, pilot_enabled, review);
     let confirmation = if review {
         r#"<label class="author-editor__field is-wide author-editor__check">
 <input type="checkbox" required> Я сравнил настройки и хочу сохранить свой вариант</label>"#
@@ -60,12 +60,12 @@ fn editor(
         ""
     };
     format!(
-        r#"<form class="author-editor__form" method="post" action="/me/books/{id}/settings/guest-reading">
+        r#"<form class="author-editor__form bp-access-form" method="post" action="/me/books/{id}/settings/guest-reading">
 {fields}
 <input type="hidden" name="csrf_token" value="{}">
 <input type="hidden" name="expected_revision" value="{}">
 {confirmation}
-<div class="author-editor__actions"><button class="ui-button" type="submit">Сохранить параметры гостевого чтения</button></div>
+<div class="author-editor__actions"><button class="ui-button" type="submit" aria-label="Сохранить параметры гостевого чтения">Сохранить</button></div>
 </form>"#,
         pages::escape_html(csrf),
         current.revision
@@ -158,7 +158,10 @@ async fn save(
             .await
     };
     match result {
-        Ok(_) => private_response(Redirect::to(&format!("/me/books/{id}/settings")), &[]),
+        Ok(_) => private_response(
+            Redirect::to(&format!("/me/books/{id}/settings#bp-access")),
+            &[],
+        ),
         Err(AuthorError::Invalid) => deny(StatusCode::BAD_REQUEST),
         Err(AuthorError::Forbidden) => deny(StatusCode::FORBIDDEN),
         Err(AuthorError::Missing) => deny(StatusCode::NOT_FOUND),
@@ -194,6 +197,15 @@ async fn save(
 mod tests {
     use super::*;
 
+    fn render_form(
+        id: i64,
+        current: ManagedGuestReading,
+        csrf: &str,
+        pilot_enabled: bool,
+    ) -> String {
+        editor(id, current, csrf, pilot_enabled, false)
+    }
+
     #[test]
     fn editor_shares_fields_preserves_prepared_values_and_never_grants_indexing() {
         let current = ManagedGuestReading {
@@ -208,7 +220,9 @@ mod tests {
         assert!(html.contains("value=\"login_preview\" disabled"));
         assert!(!html.contains("seo_index_owner"));
         assert!(!html.contains("seo_enabled"));
-        assert!(!html.contains("<details"));
+        assert!(html.contains(r#"data-guest-preview><summary>Параметры предпросмотра"#));
+        assert!(!html.contains("системной приёмки"));
+        assert!(!html.contains("<legend>Доступ к бесплатным главам</legend>"));
     }
 
     #[test]
@@ -225,6 +239,7 @@ mod tests {
         assert!(html.contains(r#"value="50" selected"#));
         assert!(html.contains(r#"name="expected_revision" value="7""#));
         assert!(html.contains(r#"type="checkbox" required"#));
+        assert!(html.contains("data-guest-preview open"));
         assert!(!html.contains("<csrf>"));
     }
 

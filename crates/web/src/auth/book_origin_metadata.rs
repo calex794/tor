@@ -1,8 +1,8 @@
 //! S020: active Book member origin language, release year and catalog section.
-use super::{deny, session_user, AuthState};
+use super::{book_metadata_import::cover::ImportFeedback, deny, session_user, AuthState};
 use crate::{auth_cookies::private_response, guest_reading_pilot::GuestReadingPilot, pages};
 use axum::{
-    extract::{DefaultBodyLimit, Form, Path, State},
+    extract::{DefaultBodyLimit, Form, OriginalUri, Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{Html, Redirect, Response},
     routing::get,
@@ -33,6 +33,10 @@ pub(super) struct OriginForm {
     fandoms: Option<String>,
     expected_revision: i64,
     csrf_token: Option<String>,
+    source_revision: Option<i64>,
+    source_url: Option<String>,
+    extra_source_1: Option<String>,
+    extra_source_2: Option<String>,
 }
 
 pub(super) fn router() -> Router<AuthState> {
@@ -51,7 +55,7 @@ pub(super) fn router() -> Router<AuthState> {
         .merge(guest_reading::router())
 }
 
-pub(super) fn form(book_id: i64, book: &ManagedOriginMetadata, csrf: &str) -> String {
+fn fields(book: &ManagedOriginMetadata) -> String {
     let year = book
         .release_year
         .map(|value| value.to_string())
@@ -79,10 +83,7 @@ pub(super) fn form(book_id: i64, book: &ManagedOriginMetadata, csrf: &str) -> St
         .expect("String");
     }
     format!(
-        r#"<form class="auth-form" method="post"
-          action="/me/books/{book_id}/settings/origin">
-        <input type="hidden" name="csrf_token" value="{}">
-        <input type="hidden" name="expected_revision" value="{}">
+        r#"<input type="hidden" name="expected_revision" value="{}">
         <label for="s020-language">Язык оригинала (например, zh, en)</label>
         <input id="s020-language" name="original_language" maxlength="32"
           pattern="[A-Za-z-]*" value="{}">
@@ -102,9 +103,7 @@ pub(super) fn form(book_id: i64, book: &ManagedOriginMetadata, csrf: &str) -> St
         <input id="s020-tags" name="tags" maxlength="3232" value="{}">
         <label for="s020-fandoms">Фэндомы</label>
         <input id="s020-fandoms" name="fandoms" maxlength="3232" value="{}">
-        <button class="button" type="submit">Сохранить сведения</button>
-        <button type="reset" class="ui-button ui-button--ghost">Отменить изменения</button></form>"#,
-        pages::escape_html(csrf),
+        "#,
         book.revision,
         language,
         year,
@@ -112,6 +111,17 @@ pub(super) fn form(book_id: i64, book: &ManagedOriginMetadata, csrf: &str) -> St
         pages::escape_html(&book.genres.join(", ")),
         pages::escape_html(&book.tags.join(", ")),
         pages::escape_html(&book.fandoms.join(", ")),
+    )
+}
+
+fn form(book_id: i64, book: &ManagedOriginMetadata, csrf: &str) -> String {
+    format!(
+        r#"<form class="auth-form" method="post" action="/me/books/{book_id}/settings/origin">
+        <input type="hidden" name="csrf_token" value="{}">{}
+        <button class="button" type="submit">Сохранить сведения</button>
+        <button type="reset" class="ui-button ui-button--ghost">Отменить изменения</button></form>"#,
+        pages::escape_html(csrf),
+        fields(book),
     )
 }
 
@@ -194,7 +204,39 @@ pub(super) async fn save(
         }),
         _ => return deny(StatusCode::BAD_REQUEST),
     };
-    let result = if let Some(discovery) = discovery {
+    let links = match (
+        form.source_revision,
+        form.source_url.as_deref(),
+        form.extra_source_1.as_deref(),
+        form.extra_source_2.as_deref(),
+    ) {
+        (None, None, None, None) => None,
+        (Some(revision), Some(primary), Some(extra1), Some(extra2)) => {
+            Some((revision, [primary, extra1, extra2]))
+        }
+        _ => return deny(StatusCode::BAD_REQUEST),
+    };
+    let combined = links.is_some();
+    let result = if let Some((revision, links)) = links {
+        let Some(discovery) = discovery else {
+            return deny(StatusCode::BAD_REQUEST);
+        };
+        state
+            .authoring
+            .update_origin_and_sources(
+                actor,
+                book_id,
+                (form.expected_revision, revision),
+                OriginFields {
+                    language: &form.original_language,
+                    year: &form.release_year,
+                    section: &form.catalog_section,
+                },
+                discovery,
+                links,
+            )
+            .await
+    } else if let Some(discovery) = discovery {
         state
             .authoring
             .update_origin_and_discovery(
@@ -223,7 +265,14 @@ pub(super) async fn save(
             .await
     };
     match result {
-        Ok(_) => private_response(Redirect::to(&format!("/me/books/{book_id}/settings")), &[]),
+        Ok(_) => {
+            let destination = if combined {
+                format!("/me/books/{book_id}/settings?tab=origin")
+            } else {
+                format!("/me/books/{book_id}/settings#bp-origin")
+            };
+            private_response(Redirect::to(&destination), &[])
+        }
         Err(AuthorError::Conflict) => deny(StatusCode::CONFLICT),
         Err(AuthorError::Invalid) => deny(StatusCode::BAD_REQUEST),
         Err(AuthorError::Missing | AuthorError::Forbidden) => deny(StatusCode::NOT_FOUND),
@@ -236,12 +285,52 @@ struct Properties {
     titles: String,
     description: String,
     origin: String,
-    cover: bool,
+    sources: String,
+    cover: String,
     guest: String,
     price: String,
     opening: String,
+    queue: String,
     owner: bool,
-    age_editor: bool,
+    age: String,
+    cover_default: bool,
+    selected_tab: Option<&'static str>,
+}
+
+/// The same header is used on properties and Promo so the tabs never move.
+pub(super) fn properties_header(id: i64, title: &str) -> String {
+    format!(
+        r#"<header class="ui-page-header ui-page-header--stackable book-settings-header"><div class="ui-page-header__content">
+        <h1 class="ui-page-header__title"><a class="bp-book-title" href="/me/books/{id}">{}</a></h1>
+        </div></header>"#,
+        pages::escape_html(title)
+    )
+}
+
+/// Normal links select a server-rendered pane without a scrolling fragment.
+/// Local navigation can enhance these links without reloading unsaved forms.
+pub(super) fn properties_tabs(id: i64, promo: bool) -> String {
+    let mut tabs = String::from(r#"<nav class="bp-tabs" aria-label="Разделы свойств книги">"#);
+    for (pane, label) in [
+        ("main", "Основное"),
+        ("origin", "Источники"),
+        ("access", "Доступ и цены"),
+        ("release", "Публикация"),
+        ("team", "Команда"),
+    ] {
+        write!(
+            tabs,
+            r#"<a data-bp-tab="{pane}" href="/me/books/{id}/settings?tab={pane}">{label}</a>"#
+        )
+        .expect("String");
+    }
+    let current = if promo { r#" aria-current="page""# } else { "" };
+    write!(
+        tabs,
+        r#"<a data-bp-tab="promo" href="/me/books/{id}/settings/related"{current}>Промо</a></nav>"#
+    )
+    .expect("String");
+    tabs
 }
 
 fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<String> {
@@ -249,29 +338,21 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
         titles,
         description,
         origin,
+        sources,
         cover,
         guest,
         price,
         opening,
+        queue,
         owner,
-        age_editor,
+        age,
+        cover_default,
+        selected_tab,
     } = data;
-    let role = if owner {
-        "Владелец"
+    let cover = if owner && !cover.is_empty() {
+        cover
     } else {
-        "Участник команды · цены и гостевое чтение настраивает владелец"
-    };
-    let age = if age_editor {
-        format!(r#"<a href="/me/books/{id}/settings/access-level">Возрастной уровень книги</a>"#)
-    } else {
-        String::new()
-    };
-    let cover_link = if owner && cover {
-        format!(
-            r#"<a href="/me/books/{id}/settings/covers">Выбрать обложку и проверить статус модерации</a>"#
-        )
-    } else {
-        "Загрузка обложки недоступна".to_owned()
+        r#"<div class="book-section-card"><h2>Основная обложка</h2><p>Загрузка обложки недоступна.</p></div>"#.to_owned()
     };
     let (schedule, rights, deletion) = if owner {
         (
@@ -290,43 +371,59 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
     } else {
         (String::new(), String::new(), String::new())
     };
-    let restricted = if guest.is_empty() && price.is_empty() && age.is_empty() {
-        "<p>Настройки доступа и цены доступны владельцу.</p>"
-    } else {
+    let restricted = if owner {
         ""
+    } else {
+        "<p>Цены и гостевое чтение настраивает владелец.</p>"
+    };
+    let access = if owner && !price.is_empty() {
+        format!(
+            r#"<form class="auth-form bp-access-form" data-access-form method="post" action="/me/books/{id}/settings/chapter-price">
+<input type="hidden" name="csrf_token" value="{}">
+<input type="hidden" name="access_save" value="true">
+{age}{guest}{price}
+<div class="ui-form-actions"><button class="ui-button" type="submit" data-access-save>Сохранить</button><button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button></div></form>"#,
+            pages::escape_html(csrf)
+        )
+    } else {
+        format!("{age}{guest}")
     };
     let content = format!(
-        r##"<section class="me-page author-workspace author-editor bp"><div class="container account-layout">{navigation}
-        <div class="account-main"><header class="ui-page-header"><div class="ui-page-header__content">
-        <h1 class="ui-page-header__title">Свойства книги</h1>
-        <p class="ui-page-header__text">{title} · №{id}</p><small>{role}</small></div>
-        <a class="ui-button ui-button--ghost" href="/me/books/{id}">Вернуться к книге</a></header>
-        <nav class="bp-index" aria-label="Свойства книги">
-        <a href="#bp-main">Основное</a><a href="#bp-origin">Оригинал и связи</a>
-        <a href="#bp-cover">Обложка</a><a href="#bp-access">Доступ и цены</a>
-        <a href="#bp-release">Публикация</a><a href="#bp-team">Команда и права</a>
-        <a href="#bp-status">Статус и удаление</a></nav>
-        <div class="bp-sections">
-        <section id="bp-main" class="book-section-card"><h2>Названия и аннотация</h2>
-        <p>Сохраняйте каждую форму отдельно. После сохранения страница обновится.</p>
-        <a href="/me/books/{id}/settings/titles">Названия книги</a>{titles}
-        <a href="/me/books/{id}/description">Аннотация книги</a>{description}</section>
-        <section id="bp-origin" class="book-section-card"><h2>Оригинал и связи</h2>
-        <div class="bp-links"><a href="/me/books/{id}/settings/origin">Оригинал, автор, жанры, теги и фэндомы</a>
-        <a href="/me/books/{id}/settings/sources">Ссылки на источники</a>
-        <a href="/me/books/{id}/settings/related">Связанные книги</a></div>{origin}</section>
-        <section id="bp-cover" class="book-section-card"><h2>Основная обложка</h2>{cover_link}</section>
-        <section id="bp-access" class="book-section-card"><h2>Доступ и цены</h2>{restricted}{age}{guest}{price}</section>
+        r##"<section class="me-page author-workspace author-editor bp author-covers-page"><div class="container account-layout">{navigation}
+        <div class="account-main">{header}
+        <div class="bp-layout" data-bp-default="{default_pane}">{tabs}<div class="bp-sections">
+        <section id="bp-main" class="book-section-card" aria-label="Основное">
+        <form class="auth-form" data-property-save-form method="post" action="/me/books/{id}/settings/titles">
+        <input type="hidden" name="csrf_token" value="{csrf_value}">
+        {titles}{description}
+        <div class="ui-form-actions"><button class="ui-button" type="submit" data-property-save>Сохранить</button>
+        <button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button></div></form></section>
+        <section id="bp-cover">{cover}</section>
+        <section id="bp-origin" class="book-section-card" aria-label="Источники">
+        <form class="auth-form" data-property-save-form method="post" action="/me/books/{id}/settings/origin">
+        <input type="hidden" name="csrf_token" value="{csrf_value}">
+        {origin}<h3>Ссылки на источники</h3>{sources}
+        <div class="ui-form-actions"><button class="ui-button" type="submit" data-property-save>Сохранить</button>
+        <button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button></div></form></section>
+        <section id="bp-access" class="book-section-card" aria-label="Доступ и цены">{restricted}{access}</section>
         <section id="bp-release" class="book-section-card"><h2>Публикация</h2>
         <div class="bp-links"><a href="/me/books/{id}/settings/project-status">Состояние работы</a>
-        <a href="/me/books/{id}/settings/delayed-publication">Отложенная публикация</a>{schedule}</div>{opening}</section>
+        <a href="/me/books/{id}/settings/delayed-publication">Отложенная публикация</a>{schedule}</div>{queue}{opening}</section>
         <section id="bp-team" class="book-section-card"><h2>Команда и права</h2>
         <div class="bp-links"><a href="/me/teams">Мои команды</a>{rights}</div></section>
         <section id="bp-status" class="book-section-card"><h2>Статус и удаление</h2>
-        <div class="bp-links"><a href="/me/books/{id}/settings/lifecycle">Жизненный цикл</a>{deletion}</div></section>
-        </div></div></div></section>"##,
+        <div class="bp-links"><a href="/me/books/{id}/settings/lifecycle">Жизненный цикл</a>{registration}{deletion}</div></section>
+        </div></div></div></div></section>"##,
         navigation = pages::account_navigation(&format!("/me/books/{id}/settings"), csrf),
-        title = pages::escape_html(title)
+        tabs = properties_tabs(id, false),
+        csrf_value = pages::escape_html(csrf),
+        default_pane = selected_tab.unwrap_or(if cover_default { "cover" } else { "main" }),
+        header = properties_header(id, title),
+        registration = if owner {
+            format!(r#"<a href="/me/books/{id}/registration-status">Статус регистрации</a>"#)
+        } else {
+            String::new()
+        },
     );
     pages::private_account_layout("Свойства книги", "Настройки книги", &content)
 }
@@ -334,14 +431,32 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
 pub(super) async fn index(
     State(state): State<AuthState>,
     Path(id): Path<i64>,
+    OriginalUri(uri): OriginalUri,
+    Query(feedback): Query<ImportFeedback>,
     headers: HeaderMap,
     pilot: Option<axum::Extension<GuestReadingPilot>>,
 ) -> Response {
+    // The historical cover URL remains an owner-only alias of the same view.
+    let cover_alias = uri.path().ends_with("/settings/covers");
+    if cover_alias && !state.cover_upload_enabled {
+        return deny(StatusCode::NOT_FOUND);
+    }
     let actor = match session_user(&state, &headers).await {
         Ok(Some(actor)) => actor,
         Ok(None) => return private_response(Redirect::to("/login"), &[]),
         Err(status) => return deny(status),
     };
+    let cover_book = if state.cover_upload_enabled {
+        match state.authoring.owned_book(actor, id).await {
+            Ok(book) => book,
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        }
+    } else {
+        None
+    };
+    if cover_alias && cover_book.is_none() {
+        return deny(StatusCode::NOT_FOUND);
+    }
     let book = match state.authoring.manageable_origin_metadata(actor, id).await {
         Ok(Some(book)) => book,
         Ok(None) => return deny(StatusCode::NOT_FOUND),
@@ -379,7 +494,7 @@ pub(super) async fn index(
         None
     };
     let price_form = price.map_or_else(String::new, |value| {
-        super::author_price_defaults::book_form(id, value, volume, &csrf)
+        super::author_price_defaults::book_fields(value, volume)
     });
     let mut opening = String::new();
     if owner {
@@ -406,105 +521,76 @@ pub(super) async fn index(
         }
     }
     let guest_section = guest.map_or_else(String::new, |policy| {
-        guest_reading::render_form(id, policy, &csrf, pilot_enabled)
+        guest_reading::access_fields(policy, pilot_enabled)
     });
     let description = match state.authoring.manageable_book_description(actor, id).await {
-        Ok(Some(value)) => super::book_description::form(id, &value, &csrf),
+        Ok(Some(value)) => super::book_description::main_fields(&value),
         Ok(None) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     // The title repository authorizes active translators and moderators too.
     let titles = match state.authoring.owned_book_titles(actor, id).await {
-        Ok(Some(value)) => super::book_titles::form(id, &value, &csrf),
+        Ok(Some(value)) => super::book_titles::fields(&value),
         Ok(None) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    let links = match state
+        .authoring
+        .manageable_book_source_links(actor, id)
+        .await
+    {
+        Ok(Some(links)) => links,
+        Ok(None) => return deny(StatusCode::NOT_FOUND),
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    let cover = match cover_book {
+        Some(book) if owner => {
+            match super::book_metadata_import::cover::owner_panel(
+                &state, actor, &book, &links, &csrf, &feedback,
+            )
+            .await
+            {
+                Ok(panel) => panel,
+                Err(status) => return deny(status),
+            }
+        }
+        _ => String::new(),
+    };
+    let age = if state.age_editor_enabled {
+        match state.authoring.manageable_access_level(actor, id).await {
+            Ok(Some(level)) if owner => super::book_access_level::access_fields(&level),
+            Ok(Some(level)) => super::book_access_level::form(id, &level, &csrf, true),
+            Ok(None) => String::new(),
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        }
+    } else {
+        String::new()
+    };
+    let has_cover_editor = !cover.is_empty();
+    let queue = match delayed_publication::queue_form(&state, actor, id, &csrf, owner).await {
+        Ok(queue) => queue,
+        Err(status) => return deny(status),
     };
     let data = Properties {
         titles,
         description,
-        origin: form(id, &book, &csrf),
-        cover: state.cover_upload_enabled,
+        origin: fields(&book),
+        sources: super::book_sources::fields(&links, "source_revision"),
+        cover,
         guest: guest_section,
         price: price_form,
         opening,
+        queue,
         owner,
-        age_editor: state.age_editor_enabled,
+        age,
+        cover_default: cover_alias,
+        selected_tab: feedback.selected_tab(),
     };
-    private_response(render_index(id, &book.title, &csrf, data), &cookies)
+    super::book_description::with_description_counter(
+        private_response(render_index(id, &book.title, &csrf, data), &cookies),
+        has_cover_editor,
+    )
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn s020_origin_form_escapes_book_title_and_has_no_publication_switch() {
-        let book = ManagedOriginMetadata {
-            title: "<script>alert(1)</script>".into(),
-            original_language: "zh".into(),
-            release_year: Some(2024),
-            catalog_section: "novels/chinese".into(),
-            author_name: "Автор \"<Script>\"".into(),
-            genres: vec!["фэнтези".into(), "магия".into()],
-            tags: vec!["перевод".into()],
-            fandoms: vec!["наруто".into()],
-            revision: 3,
-        };
-        let page = render(42, &book, "csrf").0;
-        assert!(page.contains("&lt;script&gt;"));
-        assert!(!page.contains("<script>alert(1)</script>"));
-        assert!(page.contains("name=\"expected_revision\" value=\"3\""));
-        assert!(page.contains("value=\"novels/chinese\" selected"));
-        assert!(page.contains("name=\"author_name\""));
-        assert!(page.contains("name=\"genres\""));
-        assert!(page.contains("name=\"tags\""));
-        assert!(page.contains("name=\"fandoms\""));
-        assert!(page.contains("&quot;&lt;Script&gt;&quot;"));
-        assert!(!page.contains("\"<Script>\""));
-        assert!(!page.contains("name=\"visibility\""));
-        assert!(!page.contains("name=\"access_level\""));
-        assert!(!page.contains("name=\"target_language\""));
-    }
-
-    #[test]
-    fn s020_member_index_has_safe_links_and_escaped_title() {
-        let html = render_index(42, "<script>unsafe</script>", "csrf", Properties::default()).0;
-        assert!(html.contains("Свойства книги"));
-        assert!(!html.contains("/me/books/42/settings/ownership"));
-        assert!(!html.contains("/me/books/42/settings/delete"));
-        assert!(!html.contains("/me/books/42/settings/covers"));
-        assert!(html.contains("&lt;script&gt;"));
-        assert!(!html.contains("<script>"));
-        for path in [
-            "/me/books/42/settings/titles",
-            "/me/books/42/description",
-            "/me/books/42/settings/sources",
-            "/me/books/42/settings/origin",
-            "/me/books/42/settings/project-status",
-            "/me/books/42/settings/related",
-            "/me/books/42/settings/lifecycle",
-        ] {
-            assert!(html.contains(path));
-        }
-        assert!(!html.contains("name=\"guest_read_mode\""));
-        assert!(!html.contains("/me/books/42/publish"));
-        assert!(!html.contains("/me/books/42/chapters"));
-        assert!(!html.contains("/me/books/42/settings/access-level"));
-        let enabled = render_index(
-            42,
-            "Safe title",
-            "csrf",
-            Properties {
-                owner: true,
-                cover: true,
-                age_editor: true,
-                ..Properties::default()
-            },
-        )
-        .0;
-        assert!(enabled.contains("/me/books/42/settings/ownership"));
-        assert!(enabled.contains("/me/books/42/settings/covers"));
-        assert!(enabled.contains("/me/books/42/settings/delete"));
-        assert!(enabled.contains("/me/books/42/settings/access-level"));
-    }
-}
+mod tests;

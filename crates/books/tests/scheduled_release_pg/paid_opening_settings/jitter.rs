@@ -190,14 +190,22 @@ async fn jitter_s058_publication_keeps_nominal_order_and_next_cursor() {
             .unwrap();
         chapter_ids.push(saved.chapter_id);
     }
+    // Exercise two real, recently overdue Moscow slots. Historical dates
+    // are intentionally skipped by the missed-slot recovery policy.
+    let (target, first, second): (i64, String, String) = sqlx::query_as(
+        "WITH t AS (SELECT date_trunc('minute',clock_timestamp())-interval '10 minutes' AS ts),
+              nominal AS (SELECT CASE WHEN to_char(ts AT TIME ZONE 'Europe/Moscow','HH24:MI')='23:59'
+                                      THEN ts-interval '1 minute' ELSE ts END AS ts FROM t)
+         SELECT extract(epoch FROM ts)::bigint,
+                to_char(ts AT TIME ZONE 'Europe/Moscow','HH24:MI'),
+                to_char((ts+interval '1 minute') AT TIME ZONE 'Europe/Moscow','HH24:MI')
+         FROM nominal",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     service
-        .replace_book_delayed_schedule(
-            owner,
-            book,
-            true,
-            1,
-            &["12:00".to_owned(), "12:01".to_owned()],
-        )
+        .replace_book_delayed_schedule(owner, book, true, 1, &[first, second])
         .await
         .unwrap();
     // With at least 120 seconds of fixed offset, a nominal time in the
@@ -227,10 +235,10 @@ async fn jitter_s058_publication_keeps_nominal_order_and_next_cursor() {
     assert_eq!(before, 0);
     // Set a real nominal Moscow slot in the past, and publish both ordered
     // chapters. The next cursor is always the author's clock, not dispatch.
-    let target = epoch(&pool, "2020-01-01 09:00:00+00").await;
     sqlx::query(
         "UPDATE book_delayed_publication_settings
-         SET anchor_date='2020-01-01',next_slot_at=to_timestamp($2::bigint::double precision),
+         SET anchor_date=(to_timestamp($2::bigint::double precision) AT TIME ZONE 'Europe/Moscow')::date,
+             next_slot_at=to_timestamp($2::bigint::double precision),
              next_slot_index=0 WHERE book_id=$1",
     )
     .bind(book)

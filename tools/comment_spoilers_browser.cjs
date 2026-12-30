@@ -94,10 +94,17 @@ module.exports = async function checkSpoilers(browser, base, out) {
         assert.equal(await page.locator(`#comment-${replyId}`).count(), 1);
         // Complete the conversation through the private Inbox, using its real form.
         await page.goto(base + '/me/inbox?filter=unread');
+        const filters = page.locator('nav[aria-label="Фильтр ответов"]');
+        assert.equal(await filters.locator('a').count(), 3);
+        assert.equal(await filters.locator('a[aria-current="page"]').getAttribute('href'),
+          '/me/inbox?filter=unread', 'active Inbox filter must match the server query');
+        assert.equal(await page.locator('.inbox-page .ui-page-header__kicker').count(), 0);
         const received = page.locator('article.me-now-card').filter({
           has: page.locator(`a[href$="#comment-${replyId}"]`),
         });
         assert.equal(await received.count(), 1);
+        assert(await received.evaluate(node => node.classList.contains('is-unread')),
+          'unread reply has distinct styling');
         assert(!(await received.innerText()).includes('скрытый ответ'), 'Inbox contains no body copy');
         // S013: the JSON projection is also a delivery surface, not just the HTML Inbox.
         // Keep it a reference-only message; never serialize even masked comment bodies.
@@ -141,6 +148,10 @@ module.exports = async function checkSpoilers(browser, base, out) {
         });
         // An Inbox reply marks the received notification read automatically.
         await page.goto(base + '/me/inbox?filter=read');
+        assert.equal(await filters.locator('a[aria-current="page"]').getAttribute('href'),
+          '/me/inbox?filter=read');
+        assert(await entry.evaluate(node => node.classList.contains('is-read')),
+          'answered reply has read styling');
         assert.equal(await page.locator(`a[href$="#comment-${replyId}"]`).count(), 1,
           'answered item should already be read');
         await page.goto(base + '/me/inbox?filter=read');

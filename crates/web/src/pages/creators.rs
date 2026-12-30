@@ -55,7 +55,7 @@ pub fn creator_follows(
     }
     let content = format!(
         r#"<section class="me-page"><div class="container account-layout">{navigation}
-           <div class="account-main creator-follow-workspace"><header class="ui-page-header"><h1 class="ui-page-header__title">Подписки на авторов</h1></header>
+           <div class="account-main creator-follow-workspace" role="region" aria-label="Подписки на авторов">
            {cards}
            </div></div></section>"#,
         navigation = account_navigation("/me/creators", csrf),
@@ -76,6 +76,10 @@ mod tests {
         let page = creator_follows(&[], None, "csrf").0;
         assert!(page.contains(r#"href="/me/creators" aria-current="page""#));
         assert!(page.contains("creator-follow-empty"));
+        assert!(page.contains(r#"role="region" aria-label="Подписки на авторов""#));
+        assert!(!page.contains("creator-follow-workspace__heading"));
+        assert!(!page.contains(">Подписки на авторов</h1>"));
+        assert!(!page.contains(r#"class="ui-page-header__title">Подписки на авторов"#));
         assert!(page.contains(r#"href="/catalog">Перейти в каталог"#));
         assert!(!page.contains(r#"class="creator-follow-list""#));
     }

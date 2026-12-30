@@ -21,6 +21,9 @@ module.exports=async function teamInviteAudit(owner,recipient,base,out,teamPath,
     const receipt=await response;
     assert.equal(receipt.status(),200);
     await a.waitForURL(base+teamPath+'/invites');
+    assert.equal(await a.locator('.site-header a[href="/login"]').count(),0);
+    assert.equal(await a.locator('.site-header .site-account-menu__trigger').count(),1);
+    assert.equal(await a.locator('main .book-section-card #team-invite-title').count(),1);
     const link=a.getByRole('link',{name:'Ссылка приглашения',exact:true});
     const href=await link.getAttribute('href');
     assert.ok(/^\/me\/teams\/invites\/[A-Za-z0-9_-]{43}$/.test(href||''));

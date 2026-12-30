@@ -437,3 +437,170 @@
     });
   });
 })();
+
+// Only the existing owner edit form: warn before losing unsaved title or text.
+// Never store chapter contents, and never interfere with a valid form submit.
+document.addEventListener("DOMContentLoaded", function () {
+  const form = document.getElementById("author-edit-chapter-form");
+  if (!form) return;
+  const fields = [form.elements.namedItem("title"), form.elements.namedItem("body")];
+  if (fields.some(field => !field)) return;
+  const original = fields.map(field => field.value);
+  function warn(event) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+  function refresh() {
+    if (fields.some((field, index) => field.value !== original[index])) {
+      window.addEventListener("beforeunload", warn);
+    } else {
+      window.removeEventListener("beforeunload", warn);
+    }
+  }
+  form.addEventListener("input", refresh);
+  form.addEventListener("change", refresh);
+  form.addEventListener("submit", function () {
+    window.removeEventListener("beforeunload", warn);
+  });
+  window.addEventListener("pageshow", refresh);
+});
+
+// Book description UI: keep the native maxlength, count its UTF-16 units,
+// and size the textarea locally. No network, storage or new asset route.
+document.addEventListener("DOMContentLoaded", function () {
+  const field = document.getElementById("book-description");
+  const count = document.getElementById("book-description-count");
+  if (!field || !count || !field.form || field.maxLength !== 4000) return;
+  const format = value => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  function refresh() {
+    count.textContent = format(field.value.length) + " / " + format(field.maxLength);
+    count.dataset.atLimit = String(field.value.length >= field.maxLength);
+    if (!field.getClientRects().length) return;
+    const previousScroll = field.scrollTop;
+    field.style.height = "auto";
+    const borders = field.offsetHeight - field.clientHeight;
+    field.style.height = (field.scrollHeight + borders) + "px";
+    field.scrollTop = previousScroll;
+  }
+  field.addEventListener("input", refresh);
+  field.addEventListener("change", refresh);
+  field.form.addEventListener("reset", () => window.requestAnimationFrame(refresh));
+  window.addEventListener("pageshow", refresh);
+  window.addEventListener("resize", refresh);
+  window.addEventListener("hashchange", () => window.requestAnimationFrame(refresh));
+  document.addEventListener("bp:tabchange", refresh);
+  refresh();
+});
+
+// Properties tabs change the pane, not the document's scroll destination.
+// Native query links remain usable without JS, including on the separate Promo route.
+document.addEventListener("DOMContentLoaded", function () {
+  const layout = document.querySelector(".bp-layout[data-bp-default]");
+  if (!layout?.dataset?.bpDefault || layout.dataset.bpDefault === "promo") return;
+  const tabs = layout.querySelector(".bp-tabs");
+  if (!tabs) return;
+  const allowed = new Set(["main", "origin", "access", "release", "team"]);
+  function currentPane() {
+    // Older cover, status and form-return fragments remain supported.
+    let target;
+    try {
+      target = document.getElementById(decodeURIComponent(window.location.hash.slice(1)));
+    } catch (_) { /* malformed fragments fall back to the tab query */ }
+    const section = target?.closest(".bp-sections > section");
+    if (section && layout.contains(section)) {
+      const key = section.id.slice(3);
+      if (key === "cover") return "main";
+      if (key === "status") return "release";
+      if (allowed.has(key)) return key;
+    }
+    const query = new URLSearchParams(window.location.search).get("tab");
+    return allowed.has(query) ? query : "main";
+  }
+  function select(pane) {
+    layout.dataset.bpActive = pane;
+    for (const link of tabs.querySelectorAll("a[data-bp-tab]")) {
+      if (link.dataset.bpTab === pane) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
+    document.dispatchEvent(new Event("bp:tabchange"));
+  }
+  tabs.addEventListener("click", function (event) {
+    const link = event.target.closest("a[data-bp-tab]");
+    if (!link || !allowed.has(link.dataset.bpTab) || event.defaultPrevented ||
+        event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const url = new URL(link.href);
+    if (url.origin !== window.location.origin ||
+        (url.pathname !== window.location.pathname &&
+         url.pathname + "/covers" !== window.location.pathname)) return;
+    event.preventDefault();
+    const previousY = window.scrollY;
+    if (url.href !== window.location.href) window.history.pushState(null, "", url.href);
+    select(link.dataset.bpTab);
+    if (window.scrollY !== previousY) window.scrollTo({ top: previousY, behavior: "instant" });
+  });
+  const restore = () => select(currentPane());
+  window.addEventListener("popstate", restore);
+  window.addEventListener("hashchange", restore);
+  restore();
+});
+
+// Only the existing guest access form: open preview fields when they become
+// relevant. Native details remain available for preparing future settings.
+document.addEventListener("DOMContentLoaded", function () {
+  const mode = document.getElementById("book-guest-mode");
+  const preview = document.querySelector("[data-guest-preview]");
+  if (!mode || !preview || !mode.form || !mode.form.contains(preview)) return;
+  const sync = () => { preview.open = mode.value === "login_preview"; };
+  mode.addEventListener("change", sync);
+  mode.form.addEventListener("reset", () => window.requestAnimationFrame(sync));
+  if (mode.value === "login_preview") preview.open = true;
+});
+
+// One native submission; do not simulate transactions with sequential requests.
+document.addEventListener("DOMContentLoaded", function () {
+  const form = document.querySelector("[data-access-form]");
+  if (!form) return;
+  const save = form.querySelector("[data-access-save]");
+  if (!save) return;
+  const age = form.querySelector("#book-age-tier");
+  const expected = form.querySelector('[name="expected_level"]');
+  const confirm = form.querySelector('[name="age_confirm"]');
+  const confirmation = form.querySelector("[data-age-confirm]");
+  const snapshot = () => JSON.stringify([...new FormData(form)].filter(([name]) =>
+    name !== "age_confirm"));
+  const initial = snapshot();
+  const refresh = () => {
+    if (age && expected && confirm && confirmation) {
+      const changed = age.value !== expected.value;
+      confirmation.hidden = !changed;
+      confirm.required = changed;
+      if (!changed) confirm.checked = false;
+    }
+    save.disabled = snapshot() === initial;
+  };
+  form.addEventListener("input", refresh);
+  form.addEventListener("change", refresh);
+  form.addEventListener("reset", () => requestAnimationFrame(refresh));
+  form.addEventListener("invalid", event => {
+    const preview = event.target.closest("details");
+    if (preview) preview.open = true;
+  }, true);
+  window.addEventListener("pageshow", refresh);
+  refresh();
+});
+
+// Other ordinary property panes use the same native single-save behavior.
+document.addEventListener("DOMContentLoaded", function () {
+  for (const form of document.querySelectorAll("[data-property-save-form]")) {
+    const save = form.querySelector("[data-property-save]");
+    if (!save) continue;
+    const snapshot = () => JSON.stringify([...new FormData(form)]);
+    const initial = snapshot();
+    const refresh = () => { save.disabled = snapshot() === initial; };
+    form.addEventListener("input", refresh);
+    form.addEventListener("change", refresh);
+    form.addEventListener("reset", () => requestAnimationFrame(refresh));
+    window.addEventListener("pageshow", refresh);
+    refresh();
+  }
+});

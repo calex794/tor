@@ -37,10 +37,14 @@ revocation. No account or role is added for these checks.
 ## On-demand visual evidence
 
 The viewport capture registry records screenshots used for deliberate design review.
-Ordinary push/PR checks no longer produce these artifacts. For a fresh inventory,
-manually dispatch TOR integration CI with `visual_review=true`; alternatively
-run the appropriate dedicated manual visual suite. This is separate from release
-acceptance and does not deploy to the VPS. See [browser capture policy](../../infra/browser-capture-policy.md).
+Ordinary push/PR checks do not produce these artifacts. For a fresh inventory,
+manually dispatch TOR integration CI with `visual_review=true`, or apply the
+`visual-review` label to a same-repository PR before its next Integration CI
+run. The labeled run reuses the ordinary fixture journeys, not production
+accounts or data; forks are excluded. Remove the label after review.
+Alternatively run the appropriate dedicated manual visual suite. Capturing
+images does not establish visual acceptance and does not deploy to the VPS.
+See [browser capture policy](../../infra/browser-capture-policy.md).
 
 ### Shared-shell geometry audit
 
@@ -53,3 +57,16 @@ python3 tools/ui_shell_coverage.py path/to/browser-logs/*.log
 ```
 
 The report distinguishes passed, failed and missing screen/viewport pairs. A missing measurement is not a pass, and a successful CI job alone does not establish full inventory coverage. Inspect geometry failures before accepting the layout; intentional narrow inner forms and reader content are not required to fill the outer shell.
+
+
+### 29 DECEMBER — visual contract
+
+[UI-VISUAL-CONTRACT-01](ui-visual-contract-20261229.md) defines the common
+vertical anchor, heading/panel roles, responsive transitions and acceptance
+boundary. All account/library receipts now include vertical geometry, and
+all account/library desktop captures also measure seven additional widths
+in place. This includes the existing response to a form, without resubmission.
+The Python gate uses Node to replay the same rules against each recorded
+pass, including all seven samples. Earlier logs lack the required rectangles
+and cannot serve as new evidence. No screenshot is implied by a measurement.
+This is geometry evidence, not a substitute for current visual review.

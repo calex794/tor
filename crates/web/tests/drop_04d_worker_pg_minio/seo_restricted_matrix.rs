@@ -27,6 +27,15 @@ fn marker(number: usize) -> String {
     format!("FREE_TAIL_{number:04}_END")
 }
 
+fn access_form(html: &str) -> &str {
+    html.split_once("data-access-form")
+        .expect("owner properties must contain a combined access form")
+        .1
+        .split_once("</form>")
+        .expect("combined access form must be closed")
+        .0
+}
+
 async fn get(
     app: &Router,
     method: Method,
@@ -288,11 +297,11 @@ async fn auth_read_restricted_matrix() {
     let pilot = GuestReadingPilot::prepare(&f.catalog, f.book, true)
         .await
         .unwrap();
-    let app = base_app.layer(axum::Extension(pilot));
+    let app = base_app.clone().layer(axum::Extension(pilot));
     let (status, _, html) = get(&app, Method::GET, &settings, Some(&editor.cookie), false).await;
     assert_eq!(status, StatusCode::OK);
     assert!(html.contains("value=\"login_preview\">"));
-    assert!(html.contains("name=\"expected_revision\" value=\"1\""));
+    assert!(access_form(&html).contains("name=\"guest_revision\" value=\"1\""));
     assert!(html.contains(&format!("value=\"{}\"", editor.csrf)));
     let forged = format!(
         "title=AUTH-READ forged new restricted book&target_language=ru&command_key={}&guest_read_mode=login_preview&guest_open_through_chapter_no=0&guest_preview_percent=20&csrf_token={}",
@@ -400,10 +409,8 @@ async fn auth_read_restricted_matrix() {
         assert_eq!(status, StatusCode::OK);
         assert!(html.contains("value=\"login_preview\" selected"));
         assert!(html.contains(&format!("step=\"1\" value=\"{cutoff}\"")));
-        assert!(html.contains(&format!(
-            "name=\"expected_revision\" value=\"{}\"",
-            phase + 2
-        )));
+        assert!(access_form(&html)
+            .contains(&format!("name=\"guest_revision\" value=\"{}\"", phase + 2)));
         let expected: BTreeSet<_> = ids[..cutoff].iter().copied().collect();
         let candidates: BTreeSet<_> = search
             .seo_guest_full_chapter_candidates_in_bucket(0)
@@ -540,6 +547,91 @@ async fn auth_read_restricted_matrix() {
     );
     println!("AUTH_READ_OWNER_PILOT_PASS: owner CAS, scope, CSRF, audit, open restore");
     scope::restore(&f).await;
+
+    // General admission no longer needs a per-book ID. Keep default OPEN,
+    // permit explicit restricted creation, and permit editing both books.
+    let general = scope::install_general(&f).await;
+    let general_app = base_app.layer(axum::Extension(general));
+    pg(
+        &f.url,
+        &format!(
+            "UPDATE users SET can_create_books=TRUE WHERE id={}",
+            f.actor
+        ),
+    );
+    let (status, _, html) = get(
+        &general_app,
+        Method::GET,
+        "/me/books/new",
+        Some(&editor.cookie),
+        false,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("value=\"open\" selected"));
+    assert!(html.contains("value=\"login_preview\">"));
+    for (title, policy) in [
+        ("GeneralDefault", ""),
+        (
+            "GeneralRestricted",
+            "&guest_read_mode=login_preview&guest_open_through_chapter_no=0&guest_preview_percent=20",
+        ),
+    ] {
+        let form = format!(
+            "title={title}&target_language=ru&command_key={}&csrf_token={}{policy}",
+            generate_session_token(),
+            editor.csrf
+        );
+        assert_eq!(
+            post(&general_app, "/me/books", &editor.cookie, ORIGIN, &form).await,
+            StatusCode::SEE_OTHER
+        );
+    }
+    let rows = pg(
+        &f.url,
+        &format!(
+            "SELECT title||':'||guest_read_mode||':'||guest_policy_revision
+             FROM books WHERE owner_user_id={} AND title IN ('GeneralDefault','GeneralRestricted')
+             ORDER BY title",
+            f.actor
+        ),
+    );
+    assert_eq!(
+        rows,
+        "GeneralDefault:open:0\nGeneralRestricted:login_preview:1"
+    );
+    let new_id: i64 = pg(
+        &f.url,
+        &format!(
+            "SELECT id FROM books WHERE owner_user_id={} AND title='GeneralRestricted'",
+            f.actor
+        ),
+    )
+    .parse()
+    .unwrap();
+    scope::reject_early_general_close(&f);
+    let new_editor = OwnerEditor {
+        cookie: editor.cookie.clone(),
+        csrf: editor.csrf.clone(),
+        path: format!("/me/books/{new_id}/settings/guest-reading"),
+    };
+    assert_eq!(
+        new_editor.save(&general_app, "open", 0, 1).await,
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        editor.save(&general_app, "login_preview", 10, 6).await,
+        StatusCode::SEE_OTHER
+    );
+    let (status, _, html) = get(&general_app, Method::GET, &path, None, false).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!html.contains(&marker(11)));
+    assert_eq!(
+        editor.save(&general_app, "open", 10, 7).await,
+        StatusCode::SEE_OTHER
+    );
+    general_runtime::check(&f, &editor, ids[10], marker(11)).await;
+    scope::close_general(&f).await;
 }
 
 #[path = "seo_pilot_scope.rs"]
@@ -547,3 +639,6 @@ mod scope;
 
 #[path = "seo_restricted_browser.rs"]
 mod browser;
+
+#[path = "seo_general_runtime.rs"]
+mod general_runtime;

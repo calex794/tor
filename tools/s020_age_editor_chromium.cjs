@@ -49,13 +49,21 @@ async function assertCatalogVisibility(page, visible, description) {
   assert.equal((await page.locator(catalogLink).count()) > 0, visible,
     description + ': wrong Book visibility in authenticated catalogue');
 }
-async function submitTier(page, expected, next) {
-  await page.goto(base + settings);
+async function submitTier(page, expected, next, inline = false) {
+  const destination = inline ? settings.replace('/access-level', '?tab=access') : settings;
+  await page.goto(base + destination);
   assert.equal(await page.locator('input[name=expected_level]').inputValue(), expected);
   await page.locator('select[name=requested_level]').selectOption(next);
-  const response = page.waitForResponse(r=>r.url() === base + settings && r.request().method() === 'POST');
-  await page.getByRole('button',{name:'Повысить уровень'}).click();
+  const action = inline ? settings.replace('/access-level', '/chapter-price') : settings;
+  const response = page.waitForResponse(r=>r.url() === base + action && r.request().method() === 'POST');
+  if (inline) {
+    await page.locator('[name=age_confirm]').check();
+    await page.locator('#bp-access [data-access-save]').click();
+  } else {
+    await page.getByRole('button',{name:'Повысить уровень'}).click();
+  }
   assert.equal((await response).status(), 303);
+  await page.waitForURL(base + destination);
   await page.waitForLoadState('networkidle');
   assert.equal(await page.locator('input[name=expected_level]').inputValue(), next);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1), 'age form must fit viewport');
@@ -78,10 +86,10 @@ async function submitTier(page, expected, next) {
       && new URL(u).searchParams.get('q') === catalogQuery);
     assert.ok((await guestPage.locator(catalogLink).count()) > 0,
       'guest must discover the basic Book through the search UI');
-    await owner.page.goto(base + '/me/books/' + book + '/settings');
-    await owner.page.getByRole('link',{name:'Возрастной уровень книги'}).click();
-    assert.equal(new URL(owner.page.url()).pathname,settings);
-    await submitTier(owner.page,'basic','adult');
+    await owner.page.goto(base + '/me/books/' + book + '/settings?tab=access');
+    assert.ok(await owner.page.getByLabel('Возрастное ограничение',{exact:true}).isVisible());
+    assert.equal(await owner.page.getByRole('link',{name:'Возрастной уровень книги'}).count(),0);
+    await submitTier(owner.page,'basic','adult',true);
     await assertCatalogVisibility(guestPage,false,'guest after 18+ upgrade');
     await assertCatalogVisibility(reader.page,true,'18+ reader after upgrade');
     await status(guestPage,bookUrl,404);

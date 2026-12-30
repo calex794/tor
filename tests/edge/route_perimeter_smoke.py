@@ -91,13 +91,15 @@ def main():
                 )
             log = path / "edge.jsonl"
             security_log = path / "security.log"
+            wordpress_log = path / "wordpress.log"
             # Exercise the unchanged release config on a different local IP.
             shutil.copyfile(EDGE / "nginx-http.conf", path / "edge-http.conf")
             proxy = (EDGE / "nginx-proxy.conf").read_text(encoding="utf-8")
             assert proxy.count("/var/log/nginx/tor-edge.log") == 1
             (path / "proxy.conf").write_text(
                 proxy.replace("/var/log/nginx/tor-edge.log", str(log))
-                .replace("/var/log/nginx/tor-security.log", str(security_log)),
+                .replace("/var/log/nginx/tor-security.log", str(security_log))
+                .replace("/var/log/nginx/tor-wordpress-probe.log", str(wordpress_log)),
                 encoding="utf-8",
             )
             port = available_port()
@@ -255,6 +257,24 @@ http {{
             check("GET", "/catalog", True, {"User-Agent": "GPTBot/1.0"})
             check("GET", "/catalog", True, {"User-Agent": "Googlebot/2.1"})
 
+            # A WordPress string in a query or a longer unrelated path
+            # must not create a ban event. Test normalized, encoded paths.
+            check("GET", "/catalog?next=/wp-admin", True)
+            wordpress_denied = [
+                ("GET", "/WP-ADMIN"),
+                ("GET", "/wp-admin/"),
+                ("GET", "/wp-content/plugin"),
+                ("GET", "/wp-includes/a"),
+                ("GET", "/wp-login.php"),
+                ("GET", "/xmlrpc.php"),
+                ("GET", "/wp-json"),
+                ("POST", "/wp-json/fixture"),
+                ("GET", "/wordpress/wp-admin/"),
+                ("GET", "/%77p-admin"),
+                ("GET", "/wp-cron.php"),
+                ("GET", "/wp-config.php"),
+            ]
+
             # Keep scanner signatures, unknown paths and method mismatches
             # independent from generated positive samples.
             denied = [
@@ -267,12 +287,7 @@ http {{
                 ("GET", "/users/.htaccess"),
                 ("GET", "/users/.htpasswd"),
                 ("GET", "/users/shell.php"),
-                ("GET", "/WP-ADMIN"),
-                ("GET", "/wp-admin/"),
-                ("GET", "/wp-content/plugin"),
-                ("GET", "/wp-includes/a"),
-                ("GET", "/wp-login.php"),
-                ("GET", "/xmlrpc.php"),
+                ("GET", "/wp-jsonish"),
                 ("GET", "/phpmyadmin"),
                 ("GET", "/pma"),
                 ("GET", "/cgi-bin/a"),
@@ -304,13 +319,57 @@ http {{
             # the previous branded URLs must not reach the application.
             old_urls = json.loads((ROOT / "docs/contracts/public-asset-url-cutover.json")
                                   .read_text(encoding="utf-8"))
+            denied.extend(wordpress_denied)
             denied.extend(("GET", old) for old in old_urls)
             denied.append(("GET", "/_tor-fallback/game.js"))
             for method, uri in denied:
                 headers = MONITOR if (method, uri) in {("POST", "/catalog"), ("GET", "/.env")} else {
                     "User-Agent": "Googlebot " + SECRET,
                 }
+                if (method, uri) in wordpress_denied:
+                    headers["X-Forwarded-For"] = "203.0.113.99"
                 check(method, uri, False, headers)
+
+            # Browser 404 is static in the same location, so both edge logs
+            # retain the denial. Forged document headers cannot dress probes.
+            document = {"Accept": "text/html", "Sec-Fetch-Dest": "document"}
+            for uri, branded in (
+                ("/not-a-tor-route", True), ("/catalog/not-a-route", True),
+                ("/api/v1/no-such-resource", False), ("/assets/missing-fixture.js", False),
+                ("/wp-admin", False), ("/.env", False),
+            ):
+                before = len(upstream.calls)
+                status, headers, body = request(port, uri, headers=document)
+                logged += 1
+                denied.append(("GET", uri))
+                assert status == 404 and len(upstream.calls) == before
+                assert (b'class="panel edge-error-card"' in body) == branded
+                if branded:
+                    assert "text/html" in headers["content-type"]
+                    assert b"noindex,nofollow" in body
+            wordpress_denied.append(("GET", "/wp-admin"))
+            for extra, branded in (
+                ({"Accept": "application/json, text/html; q=0.8"}, True),
+                ({"Accept": "text/html;q=0, */*"}, False),
+                ({"Accept": "text/html-extra"}, False),
+                ({"Sec-Fetch-Mode": "cors"}, False),
+                ({"X-Requested-With": "XMLHttpRequest"}, False),
+                ({"Range": "bytes=0-5"}, False),
+            ):
+                before = len(upstream.calls)
+                uri = "/not-a-tor-route"
+                status, _, body = request(port, uri, headers={**document, **extra})
+                logged += 1
+                denied.append(("GET", uri))
+                assert status == 404 and len(upstream.calls) == before
+                assert (b'class="panel edge-error-card"' in body) == branded, extra
+
+            # The dedicated log is unbuffered and carries no request data.
+            wordpress_rows = wordpress_log.read_text(encoding="utf-8").splitlines()
+            assert len(wordpress_rows) == len(wordpress_denied), wordpress_rows
+            assert all(re.fullmatch(
+                r'127[.]0[.]0[.]1 - - \[[^]]+\] "TOR_WORDPRESS_PROBE" 404', row
+            ) for row in wordpress_rows)
 
             # Exact local fallback assets never require Rust. Internal fallback
             # documents and unmatched local paths remain inaccessible.

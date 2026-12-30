@@ -7,7 +7,7 @@ use crate::services::{
         ImportedChapter, MAX_IMPORT_CHAPTERS,
     },
 };
-use sqlx::{PgConnection, Row};
+use sqlx::{PgConnection, Postgres, Row, Transaction};
 
 pub struct VerifiedFreeImportEdition {
     pub chapter_id: i64,
@@ -125,6 +125,27 @@ impl PgFreeS3Publication {
         .await
     }
 
+    pub async fn finish_immediate_append(
+        &self,
+        actor: i64,
+        book: i64,
+        key: &str,
+        chapters: &[ImportedChapter],
+        bucket: &str,
+        editions: &[VerifiedFreeImportEdition],
+    ) -> Result<usize, AuthorError> {
+        self.finish_import_mode(ImportBatch {
+            actor,
+            book,
+            key,
+            chapters,
+            bucket,
+            editions,
+            mode: ChapterImportMode::ImmediateAppend,
+        })
+        .await
+    }
+
     async fn finish_import_mode(&self, batch: ImportBatch<'_>) -> Result<usize, AuthorError> {
         let mut tx = self.pool.begin().await.map_err(write_error)?;
         let saved = finish_transaction(&mut tx, batch).await?;
@@ -144,7 +165,7 @@ struct ImportBatch<'a> {
 }
 
 async fn finish_transaction(
-    connection: &mut PgConnection,
+    connection: &mut Transaction<'_, Postgres>,
     batch: ImportBatch<'_>,
 ) -> Result<usize, AuthorError> {
     let ImportBatch {
@@ -173,7 +194,7 @@ async fn finish_transaction(
     )
     .bind(book)
     .bind(actor)
-    .fetch_optional(&mut *connection)
+    .fetch_optional(&mut **connection)
     .await
     .map_err(write_error)?;
     let visibility = visibility.ok_or(AuthorError::Missing)?;
@@ -183,7 +204,7 @@ async fn finish_transaction(
     )
     .bind(actor)
     .bind(key)
-    .fetch_optional(&mut *connection)
+    .fetch_optional(&mut **connection)
     .await
     .map_err(write_error)?
     {
@@ -197,12 +218,14 @@ async fn finish_transaction(
     }
     match mode {
         ChapterImportMode::DraftBook if visibility == "draft" => (),
-        ChapterImportMode::PublishedAppend if visibility == "public" => {
+        ChapterImportMode::PublishedAppend | ChapterImportMode::ImmediateAppend
+            if visibility == "public" =>
+        {
             let last: i32 = sqlx::query_scalar(
                 "SELECT COALESCE(MAX(chapter_no),0) FROM chapters WHERE book_id=$1",
             )
             .bind(book)
-            .fetch_one(&mut *connection)
+            .fetch_one(&mut **connection)
             .await
             .map_err(write_error)?;
             if !is_append_after(last, chapters) {
@@ -217,7 +240,7 @@ async fn finish_transaction(
     )
     .bind(book)
     .bind(&numbers)
-    .fetch_one(&mut *connection)
+    .fetch_one(&mut **connection)
     .await
     .map_err(write_error)?;
     if used {
@@ -237,6 +260,14 @@ async fn finish_transaction(
         &digest,
     )
     .await?;
+    if mode == ChapterImportMode::ImmediateAppend {
+        let released: Vec<_> = editions.iter().map(|edition| edition.chapter_id).collect();
+        let versions: Vec<_> = editions.iter().map(|edition| edition.version_id).collect();
+        super::super::postgres::chapter_outbox::enqueue_import_first_releases(
+            connection, book, actor, &released, &versions,
+        )
+        .await?;
+    }
     sqlx::query(
         "INSERT INTO chapter_import_batches
             (user_id,command_key,book_id,content_sha256,chapter_count) VALUES($1,$2,$3,$4,$5)",
@@ -246,7 +277,7 @@ async fn finish_transaction(
     .bind(book)
     .bind(digest.as_slice())
     .bind(chapter_count)
-    .execute(&mut *connection)
+    .execute(&mut **connection)
     .await
     .map_err(write_error)?;
     Ok(chapters.len())
@@ -329,7 +360,7 @@ async fn verify_and_materialize(
     // storage authority, schema, body data, or cross-book lookup is added.
     let count = versions.len();
     let visibility = match mode {
-        ChapterImportMode::DraftBook => "public",
+        ChapterImportMode::DraftBook | ChapterImportMode::ImmediateAppend => "public",
         ChapterImportMode::PublishedAppend => "draft",
     };
     let inserted = sqlx::query(
@@ -388,7 +419,7 @@ async fn verify_and_materialize(
     require_batch_count(inserted, count)?;
 
     let pointer_sql = match mode {
-        ChapterImportMode::DraftBook => {
+        ChapterImportMode::DraftBook | ChapterImportMode::ImmediateAppend => {
             "INSERT INTO chapter_publications(chapter_id,version_id)
              SELECT chapter_id,version_id FROM free_chapter_import_reservations
              WHERE version_id=ANY($1::bigint[]) ORDER BY chapter_index"

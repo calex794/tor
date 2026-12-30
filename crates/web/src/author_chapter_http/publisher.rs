@@ -95,6 +95,17 @@ pub(crate) trait FreeChapterPublisher: Send + Sync {
         Err(AuthorError::Unavailable)
     }
 
+    /// Immediate publication must be separately authorized by preview.
+    async fn publish_imported_batch(
+        &self,
+        _actor: i64,
+        _book: i64,
+        _key: &str,
+        _chapters: &[tor_books::services::chapter_file_import::ImportedChapter],
+    ) -> Result<usize, AuthorError> {
+        Err(AuthorError::Unavailable)
+    }
+
     async fn source_for_session(
         &self,
         chapter: i64,

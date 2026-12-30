@@ -26,6 +26,8 @@ use tor_books::{
 };
 
 mod analytics;
+mod assignment;
+mod canonical;
 mod publication;
 mod views;
 
@@ -74,7 +76,9 @@ pub(super) fn router(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
         cookies,
     };
     Router::new()
+        .route("/teams/{slug}", get(canonical::show))
         .route("/me/teams", get(index).post(create))
+        .route("/me/books/{id}/settings/team", post(assignment::save))
         .route("/me/teams/{id}", get(detail))
         .route("/me/teams/{id}/analytics", get(analytics::page))
         .route("/me/teams/{id}/analytics.csv", get(analytics::export))
@@ -197,6 +201,13 @@ async fn detail(
         Ok(owner) => owner,
         Err(error) => return team_error(error),
     };
+    let slug = match PgTranslationTeams::new(s.accounts.pool().clone())
+        .current_slug(actor, team_id)
+        .await
+    {
+        Ok(slug) => slug,
+        Err(error) => return team_error(error),
+    };
     match owner.get(team_id).await {
         Ok(team) => {
             let members = match s.books.members(actor, team_id).await {
@@ -206,7 +217,7 @@ async fn detail(
             let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
             page(
                 "Команда",
-                &views::owner_detail(&team, &members, &csrf),
+                &views::owner_detail(&team, &members, &csrf, &slug),
                 &cookies,
             )
         }
@@ -215,7 +226,7 @@ async fn detail(
                 let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
                 page(
                     "Команда",
-                    &views::member_detail(&name, team_id, &csrf),
+                    &views::member_detail(&name, team_id, &csrf, &slug),
                     &cookies,
                 )
             }
@@ -252,23 +263,23 @@ async fn invite(
         return team_error(error);
     }
     let link = format!("/me/teams/invites/{token}");
-    page(
-        "Приглашение",
-        &crate::pages::account_workspace(
-            "/me/teams",
-            form.csrf_token.as_deref().unwrap_or(""),
-            "author-workspace team-workspace",
-            &format!(
-                "<h1>Приглашение создано</h1>\
-         <p>Передайте ссылку адресату. Она действует семь дней и не даёт прав на книги.</p>\
-         <p><a href=\"{}\">Ссылка приглашения</a></p>\
-         <p><a href=\"/me/teams/{}\">Вернуться к команде</a></p>",
-                escape_html(&link),
-                team_id
-            ),
-        ),
-        &[],
-    )
+    let content = format!(
+        r#"<section class="book-section-card" aria-labelledby="team-invite-title">
+        <h1 class="ui-page-header__title" id="team-invite-title">Приглашение создано</h1>
+        <p>Передайте ссылку адресату. Она действует семь дней и не даёт прав на книги.</p>
+        <div class="ui-form-actions">
+        <a class="ui-button ui-button--primary" rel="noreferrer" href="{}">Ссылка приглашения</a>
+        <a class="ui-button ui-button--ghost" href="/me/teams/{team_id}">Вернуться к команде</a>
+        </div></section>"#,
+        escape_html(&link),
+    );
+    let workspace = crate::pages::account_workspace(
+        "/me/teams",
+        form.csrf_token.as_deref().unwrap_or(""),
+        "author-workspace team-workspace",
+        &content,
+    );
+    crate::header_nav::with_verified_header(|| page("Приглашение", &workspace, &[]))
 }
 
 async fn invite_page(
@@ -308,7 +319,7 @@ async fn invite_page(
             &csrf,
             "author-workspace team-workspace",
             &format!(
-                "<h1>Приглашение в команду {}</h1>{}",
+                r#"<header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Приглашение в команду {}</h1></div></header><section class="book-section-card" aria-label="Приглашение">{}</section>"#,
                 escape_html(&invite.team_name),
                 content
             ),
@@ -386,7 +397,7 @@ async fn books_page(
          <section class="book-section-card"><h2>Проекты команды</h2>"#,
     );
     if view.linked.is_empty() {
-        html.push_str("<p>Книги пока не привязаны.</p>");
+        html.push_str(r#"<p class="ui-empty-state__text">Книги пока не привязаны.</p>"#);
     } else {
         html.push_str("<ul>");
     }

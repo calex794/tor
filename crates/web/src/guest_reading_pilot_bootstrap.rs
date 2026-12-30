@@ -1,4 +1,5 @@
-//! Compose verified guest-prefix and SEO preparation before enabling the owner editor.
+//! Compose verified reader and guest-prefix preparation before enabling the owner editor.
+//! SEO publication is independent of ordinary owner policy admission.
 use crate::{chapter_seo_bootstrap, guest_prefix_bootstrap};
 use std::{env, error::Error};
 use tor_books::repositories::PgCatalog;
@@ -33,17 +34,19 @@ pub async fn prepare(
         author,
     )
     .await?;
+    let ready = secure
+        && prefix.is_some()
+        && env::var("TOR_FREE_PACK_READER_ENABLED").as_deref() == Ok("1");
     let pilot = if let Some(book_id) = book_id {
-        let ready = secure
-            && prefix.is_some()
-            && env::var("TOR_GUEST_PREFIX_WORKER_ENABLED").as_deref() == Ok("1")
+        // The historic isolated pilot keeps its original stricter admission.
+        let ready = ready
             && seo.is_some()
             && tor_web::seo_http::runtime_policy::SeoRuntimePolicy::from_environment(false)
                 .is_ok_and(|policy| policy.chapters)
-            && env::var("TOR_FREE_PACK_READER_ENABLED").as_deref() == Ok("1");
+            && env::var("TOR_GUEST_PREFIX_WORKER_ENABLED").as_deref() == Ok("1");
         Some(GuestReadingPilot::prepare(catalog, book_id, ready).await?)
     } else {
-        None
+        GuestReadingPilot::prepare_general(catalog, ready).await?
     };
     Ok((seo, prefix, pilot))
 }

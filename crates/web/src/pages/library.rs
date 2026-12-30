@@ -168,11 +168,11 @@ fn purchase_only_book_cards(
         );
         let navigation = if paid_reader_available {
             format!(
-                "<p><a href=\"/me/library/{}/saved\">Купленные главы</a></p>",
+                "<p><a href=\"/me/library/{}/saved\">Доступные главы</a></p>",
                 book.book_id
             )
         } else {
-            "<p>Купленные главы — чтение временно недоступно</p>".to_owned()
+            "<p>Главы — чтение временно недоступно</p>".to_owned()
         };
         let art = book_art(
             book.book_id,
@@ -190,14 +190,14 @@ fn purchase_only_book_cards(
         .next_cursor
         .map(|id| {
             format!(
-                "<p><a href=\"/me/library?purchased_after={id}\">Другие книги с покупками</a></p>"
+                "<p><a href=\"/me/library?purchased_after={id}\">Другие доступные книги</a></p>"
             )
         })
         .unwrap_or_default();
     format!(
-        "<section class=\"section\" aria-label=\"Книги с покупками\">\
-         <h2>Книги с покупками</h2>\
-         <p>Ваши оплаченные главы остаются в библиотеке независимо от закладок.</p>\
+        "<section class=\"section\" aria-label=\"Доступные книги\">\
+         <h2>Доступные книги</h2>\
+         <p>Доступ к главам сохраняется независимо от закладок.</p>\
          <p class=\"library-v10__page-count\">Показано на странице: {count}</p>\
          <div class=\"library-books-grid\">{cards}</div>{next}</section>"
     )
@@ -240,7 +240,7 @@ fn my_library_inner(
             };
             let art = book_art(item.book_id, !item.archived_saved, confirmed_covers);
             let meta = card_metadata::marker(item.book_id, !item.archived_saved, false);
-            write!(cards, "<article class=\"library-reading-card\">{art}<div class=\"library-reading-card__copy\"><span class=\"library-status\">{mode}</span><h3>{book}</h3>{meta}<p>Глава {}. {chapter}</p><p class=\"library-card__place\">{hint}</p></div><a class=\"button\" href=\"{target}\">Продолжить</a></article>", item.chapter_no).expect("write HTML");
+            write!(cards, "<article class=\"library-reading-card\">{art}<div class=\"library-reading-card__copy\"><span class=\"library-status\">{mode}</span><h3>{book}</h3>{meta}<p>{chapter}</p><p class=\"library-card__place\">{hint}</p></div><a class=\"button\" href=\"{target}\">Продолжить</a></article>").expect("write HTML");
         }
     }
     let saved_html = shelf_ui::saved_cards(saved, shelf, csrf, confirmed_covers);
@@ -279,7 +279,7 @@ fn my_library_inner(
             "saved" => format!("<div class=\"library-pane\" id=\"saved-books\"><div class=\"library-pane-head\"><h2>Сохранённые книги</h2></div><div class=\"library-books-grid\">{saved_html}</div></div>"),
             "updates" => updates_html.to_owned(),
             "purchased" => if purchased_only_html.is_empty() {
-                "<div class=\"library-placeholder\"><h2>Книг с покупками пока нет</h2><p>Здесь появятся книги с доступными приобретёнными главами.</p></div>".to_owned()
+                "<div class=\"library-placeholder\"><h2>Здесь пока нет книг</h2><p>Здесь появятся книги с доступными вам главами.</p></div>".to_owned()
             } else {
                 purchased_only_html.to_owned()
             },
@@ -547,6 +547,8 @@ mod archived_continue_tests {
         )
         .0;
         assert!(current.contains("href=\"/read/71#p-3\""));
+        assert!(current.contains("<p>Сохранённая глава</p>"));
+        assert!(!current.contains("Глава 2. Сохранённая глава"));
         assert!(!current.contains("href=\"/me/library/saved/71"));
     }
 }

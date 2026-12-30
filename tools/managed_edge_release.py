@@ -217,8 +217,12 @@ class EdgeStore:
         if hsts is not None:
             if "strict-transport-security" in text.lower():
                 raise EdgeError("signed template has a conflicting HSTS policy")
-            for name in (*ASSETS, "config.json"):
-                location = f"location = {prefix}/{name} {{"
+            locations = [f"location = {prefix}/{name} {{" for name in (*ASSETS, "config.json")]
+            # Optional for older immutable releases; required once present.
+            named = "location @tor_fallback_document {"
+            if named in text:
+                locations.append(named)
+            for location in locations:
                 if text.count(location) != 1:
                     raise EdgeError("unsupported HSTS location template")
                 text = text.replace(location, location +

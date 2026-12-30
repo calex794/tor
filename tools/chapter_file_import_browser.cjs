@@ -406,6 +406,15 @@ function makeDocxXml(xml) {
         });
         await page.getByRole('button', { name: 'Проверить главы' }).click();
         const confirmAppend = page.getByRole('button', { name: 'Подтвердить и создать главы' });
+        const delayed = page.locator('#chapter-import-delayed');
+        assert(await delayed.isVisible() && !(await delayed.isChecked()),
+          name + ': immediate append must be the normal mode');
+        await page.getByText(/Найдено глав: 1/).waitFor();
+        await delayed.check();
+        assert(await confirmAppend.isDisabled(),
+          name + ': changing the publication mode did not invalidate the preview');
+        await page.getByRole('button', { name: 'Проверить главы' }).click();
+        await page.getByText(/Найдено глав: 1/).waitFor();
         // The real server commits before one response is deliberately lost.
         // Leave an unmounted optional queue's real 404 alone.
         const importPost = /\/chapters\/import-(queue|confirm)$/;
@@ -451,7 +460,19 @@ function makeDocxXml(xml) {
         assert(await pendingAppend.count() === 1,
           name + ': lost-response replay must not create another chapter');
         assert(await pendingAppend.getByText('Черновик (не виден читателям)', { exact: true }).isVisible(),
-          name + ': append must remain private');
+          name + ': delayed append must remain private');
+
+        await page.goto(base + '/me/books/' + id + '/chapters/import');
+        await page.locator('#chapter-import-file').setInputFiles({
+          name: 'immediate.txt', mimeType: 'text/plain',
+          buffer: Buffer.from('Глава 12: Сразу доступна\nОбычная новая глава', 'utf8'),
+        });
+        assert(!(await page.locator('#chapter-import-delayed').isChecked()),
+          name + ': normal append mode was not restored');
+        await page.getByRole('button', { name: 'Проверить главы' }).click();
+        await page.getByText(/Найдено глав: 1/).waitFor();
+        await page.getByRole('button', { name: 'Подтвердить и создать главы' }).click();
+        await page.waitForURL(base + '/me/books/' + id);
         const publicReader = await browser.newContext({ viewport: { width, height } });
         try {
           const publicPage = await publicReader.newPage();
@@ -464,7 +485,7 @@ function makeDocxXml(xml) {
           const chapterRow = number => publicPage.locator('#chapters .chapter-toc__item').filter({
             has: publicPage.locator('.book-detail-v14__number').getByText(String(number), { exact: true }),
           });
-          for (const number of [1, 2, 3, 4, 5, 10]) {
+          for (const number of [1, 2, 3, 4, 5, 10, 12]) {
             assert(await chapterRow(number).locator('a.book-detail-v14__read').isVisible(),
               name + ': imported chapter ' + number + ' missing in public TOC');
           }

@@ -109,16 +109,12 @@ fn render(
     read_state: &BookReadState,
 ) -> String {
     let mut out = format!(
-        "<div class=\"owner-toc-mode\"><strong>Управление главами</strong> <a href=\"/books/{book}?view=reader#chapters\">Вид читателя</a><p>Черновики и отложенные главы видны только владельцу.</p><p><a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book}/settings/chapter-order\">Действия с группой глав</a></p></div>"
+        "<form class=\"owner-toc-mode owner-toc-toolbar\" id=\"owner-toc-selection\" method=\"get\" action=\"/me/books/{book}/settings/chapter-order\"><button class=\"ui-button ui-button--ghost ui-button--small\" type=\"submit\">Групповые действия</button></form>"
     );
     if page.chapters.is_empty() {
         out.push_str("<p class=\"empty-state\">На этой странице нет глав.</p>");
     } else {
-        write!(
-            out,
-            "<form id=\"owner-toc-selection\" method=\"get\" action=\"/me/books/{book}/settings/chapter-order\"><p>Отметьте главы на этой странице, чтобы выбрать действие.</p><button class=\"ui-button ui-button--ghost ui-button--small\" type=\"submit\">К действиям с выбранными главами</button></form><ol class=\"chapter-toc__list owner-toc-list\">",
-        )
-        .expect("write String");
+        out.push_str("<ol class=\"chapter-toc__list owner-toc-list\">");
         for entry in &page.chapters {
             let chapter = &entry.chapter;
             let id = chapter.id;
@@ -129,15 +125,16 @@ fn render(
             } else {
                 "chapter-toc__item"
             };
-            let editable = !paid || (chapter.published && paid_editor);
-            let read_href = if !entry.reader_visible {
-                None
-            } else if paid {
+            let editable = !paid || ((chapter.published || entry.republishing) && paid_editor);
+            let read_href = if paid {
                 read_state
                     .purchase_id(id)
+                    .filter(|_| entry.reader_visible || entry.republishing)
                     .map(|purchase| format!("/read/paid/{id}?purchase_id={purchase}"))
-            } else {
+            } else if entry.reader_visible {
                 Some(format!("/reader/{id}"))
+            } else {
+                None
             };
             write!(out, r#"<li class="{row_class} owner-toc-row""#).expect("String");
             if entry.reader_visible {
@@ -168,7 +165,9 @@ fn render(
             }
             // Only draft, scheduling and visibility information is displayed.
             // No redundant free/paid badges, lock icon or implied entitlement.
-            if let Some(utc) = &entry.scheduled_utc {
+            if entry.republishing {
+                out.push_str(r#"<span class="owner-toc-status">В отложке</span>"#);
+            } else if let Some(utc) = &entry.scheduled_utc {
                 let status = if entry.schedule_claimed {
                     "Выпускается"
                 } else {
@@ -184,7 +183,7 @@ fn render(
                 let status = if chapter.published {
                     "Недоступна читателям"
                 } else {
-                    "Черновик (не виден читателям)"
+                    "Черновик"
                 };
                 write!(out, r#"<span class="owner-toc-status">{status}</span>"#).expect("String");
             }
@@ -208,7 +207,7 @@ fn render(
                 )
                 .expect("String");
             }
-            if !paid && !chapter.published {
+            if !paid && !chapter.published && !entry.republishing {
                 let label = if entry.scheduled_utc.is_some() {
                     "Управлять отложкой"
                 } else {
@@ -269,6 +268,7 @@ mod tests {
                 published,
             },
             reader_visible: published,
+            republishing: false,
             scheduled_utc: None,
             schedule_claimed: false,
         })
@@ -300,7 +300,20 @@ mod tests {
         assert!(!html.contains("href=\"/read/paid/13"));
         assert!(html.contains("href=\"/read/paid/14?purchase_id=41\""));
         assert_eq!(html.matches("book-detail-v14__read").count(), 2);
-        assert!(html.contains("Черновик (не виден читателям)"));
+        assert!(html.contains(">Черновик</span>"));
+        assert_eq!(html.matches("Групповые действия").count(), 1);
+        assert_eq!(html.matches("id=\"owner-toc-selection\"").count(), 1);
+        for obsolete in [
+            "Управление главами",
+            "Вид читателя",
+            "Черновики и отложенные главы",
+            "Отметьте главы",
+            "К действиям с выбранными главами",
+            "Действия с группой глав",
+            "Черновик (не виден читателям)",
+        ] {
+            assert!(!html.contains(obsolete), "{obsolete}");
+        }
         assert!(html.contains("&lt;текст&gt;"));
         assert!(!html.contains("<текст>"));
         assert_eq!(html.matches("data-book-detail-completed").count(), 1);

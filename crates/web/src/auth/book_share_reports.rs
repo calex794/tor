@@ -41,25 +41,24 @@ pub(super) async fn queue(State(s): State<ShareState>, headers: HeaderMap) -> Re
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
     let mut body = String::from(
-        r#"<h1>Жалобы на рекомендации книг</h1>
-        <p>Только администратор сайта. Решение по сообщению не блокирует книгу,
-        автора, покупку или приватные главы автоматически.</p>"#,
+        r#"<header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Жалобы на рекомендации книг</h1><p class="ui-page-header__text">Только администратор сайта. Решение по сообщению не блокирует книгу,
+        автора, покупку или приватные главы автоматически.</p></div></header>"#,
     );
     if reports.is_empty() {
-        body.push_str("<p>Ожидающих жалоб нет.</p>");
+        body.push_str("<p class=\"review-queue__empty\">Ожидающих жалоб нет.</p>");
     }
     for item in reports {
         write!(
             body,
-            r#"<article class="me-now-card">
+            r#"<article class="me-now-card review-queue__record">
             <h2>Жалоба #{}</h2><p>Книга #{} · отправитель #{} · получатель #{}</p>
             <p>Причина: {}</p><p>Сообщение: {}</p><p>Дополнение: {}</p>
-            <form method="post" action="/odmen/recommendation-reports/{}/decision">
+            <form class="review-queue__form" method="post" action="/odmen/recommendation-reports/{}/decision">
             <input type="hidden" name="csrf_token" value="{}">
-            <label>Комментарий решения<input name="note" maxlength="500" required></label>
-            <button type="submit" name="decision" value="reviewed">Признать обоснованной</button>
-            <button type="submit" name="decision" value="dismissed">Отклонить жалобу</button>
-            </form></article>"#,
+            <label>Комментарий решения<input class="ui-input" name="note" maxlength="500" required></label>
+            <div class="ui-form-actions"><button class="ui-button ui-button--primary" type="submit" name="decision" value="reviewed">Признать обоснованной</button>
+            <button class="ui-button ui-button--ghost" type="submit" name="decision" value="dismissed">Отклонить жалобу</button>
+            </div></form></article>"#,
             item.share_id,
             item.book_id,
             item.sender_id,

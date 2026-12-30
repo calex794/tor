@@ -246,7 +246,7 @@ impl PgAuthoring {
                 reason: "book_not_public",
             });
         }
-        let first = sqlx::query(
+        let first = sqlx::query(concat!(
             "SELECT c.id,c.visibility,c.access_level,c.price_amount,c.admin_hold,
                     (c.reader_released_at IS NULL
                      OR c.reader_released_at<=clock_timestamp()) AS time_allowed,
@@ -265,21 +265,19 @@ impl PgAuthoring {
                           AND o.verified_at IS NOT NULL
                     )) AS paid_ready,
                     (p.version_id IS NOT NULL) AS has_publication,
+                    c.author_republication_pending AS republishing,",
+            retained_ready!(),
+            " AS retained_ready,
                     (scheduled.chapter_id IS NOT NULL) AS manually_scheduled
              FROM chapters c
              LEFT JOIN chapter_publications p ON p.chapter_id=c.id
              LEFT JOIN chapter_working_drafts d ON d.chapter_id=c.id
              LEFT JOIN chapter_scheduled_releases scheduled
                  ON scheduled.chapter_id=c.id
-                AND scheduled.status IN ('pending','claimed')
-             WHERE c.book_id=$1 AND NOT c.is_deleted
-               AND c.author_draft_archived_at IS NULL
-               AND NOT (c.visibility='public' AND p.version_id IS NOT NULL
-                        AND NOT c.admin_hold
-                        AND (c.reader_released_at IS NULL
-                             OR c.reader_released_at<=clock_timestamp()))
-             ORDER BY c.chapter_no,c.id LIMIT 1 FOR UPDATE OF c",
-        )
+                AND scheduled.status IN ('pending','claimed')",
+            first_waiting!("$1"),
+            " FOR UPDATE OF c",
+        ))
         .bind(claim.book_id)
         .fetch_optional(&mut *tx)
         .await
@@ -322,6 +320,12 @@ impl PgAuthoring {
         let published: bool = row
             .try_get("has_publication")
             .map_err(|_| AuthorError::Unavailable)?;
+        let republishing: bool = row
+            .try_get("republishing")
+            .map_err(|_| AuthorError::Unavailable)?;
+        let retained: bool = row
+            .try_get("retained_ready")
+            .map_err(|_| AuthorError::Unavailable)?;
         let manual: bool = row
             .try_get("manually_scheduled")
             .map_err(|_| AuthorError::Unavailable)?;
@@ -329,10 +333,16 @@ impl PgAuthoring {
             Some("chapter_admin_hold")
         } else if !time_allowed {
             Some("future_reader_release")
-        } else if chapter_visibility != "draft" || published {
+        } else if chapter_visibility != "draft" || (published && !republishing) {
             Some("chapter_not_pending")
         } else if manual {
             Some("manual_schedule_active")
+        } else if republishing {
+            if retained {
+                None
+            } else {
+                Some("retained_version_not_prepared")
+            }
         } else if access == "paid" && price > 0 {
             if !paid_ready || paid_version.is_none() {
                 Some("paid_version_not_prepared")

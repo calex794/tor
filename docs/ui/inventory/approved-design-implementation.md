@@ -1,5 +1,15 @@
 # Approved TOR designs: implementation ledger
 
+## Current target and historical evidence
+
+Use `target_reference` for current implementation and `reference` for the
+historical comparison. Targets follow [HOME-V10](../../roadmap/home-v10-implementation.md),
+the consolidated references below, and [the shared contract](ui-visual-contract-20261229.md).
+AUTHOR-V5 applies to My Books. The owner uses BOOK-V14 for a published book.
+Keep the unpublished workspace and the separate chapter and team tools.
+A mail preview and a rating form are contextual tasks with their own return
+links, never owner workspaces. Changing a target grants no visual sign-off.
+
 ## D2 review on 22 December 2026
 
 The [implementation table](approved-design-implementation.tsv) records the first
@@ -58,3 +68,32 @@ Public team membership, collaborative project lists, package-native ratings/comm
 - Apply exact Rustfmt corrections from the first integrated preflight. Reuse the bounded public offer and basic-visible-book contract for a creator package shelf, honoring the existing layer page switch. No synthetic package rating, no exposure of paid text.
 - Private personal-book list, editor, chapter list and reader use the shared responsive panel and form components. Existing no-store/noindex, owner-only checks, routes and CSRF are unchanged. Existing PostgreSQL HTTP tests gain markup and privacy assertions.
 - Package ratings, team publication policy and full visual acceptance are still open. No new migration or main/VPS operation in this slice.
+
+## Consolidated remaining-design candidate
+
+Reference files: COLLECTIONS-V1, COLLECTION-V1, CABINET-V5/LIBRARY-V11,
+AUTHOR-V5, BOOK-PROPERTIES-V1, PACKAGE-V2 and ADMIN-V1. The existing
+166-screen inventory remains the acceptance checklist, not evidence that
+every route has passed this revision.
+
+- Collections: native server-side search, all/mine filtering, bounded
+  keyset pagination, actual viewer-visible counts, verified basic-cover
+  previews and compact creation. No client-side filtering of private data.
+- Library: distinguish normal/compact lists from cover cards, including
+  narrow screens and long titles.
+- Cabinet, author, communication, public profiles, personal books, package,
+  book properties and administration: shared component density, controls,
+  cover sizing and responsive layout. Keep live routes, forms, CSRF and
+  authorization intact.
+- Book V14 and reader TOC are included in this consolidated candidate.
+  The compact direct-purchase TOC must not alter Layer/archive layout.
+  Home/catalogue/search and other previously integrated surfaces still
+  require final viewport comparison.
+
+Acceptance requires the existing PostgreSQL/route checks and browser
+visual pass on the combined head; do not mark historical screenshots
+as acceptance of the new CSS. No production rollout is implied.
+
+## BOOK-PROPERTIES-V1 cover follow-up
+
+Source: approved 19 December `TOR_book_properties_v1.html`, `TOR_book_preview_v14.html`, and `TOR_author_v5.html`. Use the real property section navigation and the 2:3 preview alongside the native file chooser/status; retain existing multipart/CSRF, paste, Rulate import, processing, and moderation. Remove the separate lower cover-management card from the legacy draft workspace, retaining a link in its existing settings group. Use the existing public-cover slot projection instead of the latest job to render the approved cover in that workspace. The public owner book page retains the actual V14 TOC, properties, statistics, and text-issues links; draft/restricted book management and legacy route compatibility remain. No database or permission changes. Exact-head browser and integration acceptance required before deployment; this is not evidence of full pixel parity for all seven property sections.

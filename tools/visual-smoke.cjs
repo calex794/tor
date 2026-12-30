@@ -31,7 +31,10 @@ const { assertShellGeometry, assertStableVerticalScroll } = require('./shared_sh
         if (label === 'login' && name !== 'mobile') await assertStableVerticalScroll(page, name);
         await require('./ui_shell_audit.cjs').measureRegisteredScreen(page,
           label === 'book' ? 'GET /books/{id}' : 'GET ' + url);
-        if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(out, name + '-' + label + '.png'), fullPage: true });
+        // The demo /login is the disabled-accounts notice. Only the PG journey
+        // produces the active login page named in viewport-captures.tsv.
+        const captureLabel = label === 'login' ? 'login-inactive' : label;
+        if (manualVisualReviewEnabled()) await page.screenshot({ path: path.join(out, name + '-' + captureLabel + '.png'), fullPage: true });
       }
       if (name === 'mobile') {
         await page.goto('http://127.0.0.1:3099/catalog');
@@ -39,6 +42,31 @@ const { assertShellGeometry, assertStableVerticalScroll } = require('./shared_sh
         if (!(await page.locator('.site-mobile-menu__panel').getByRole('link', { name: 'Каталог', exact: true }).isVisible()))
           throw new Error('NEwBOO mobile navigation hidden');
         await page.locator('summary.site-mobile-menu__trigger').click();
+      }
+      // ERROR-QA: actual browser navigation through the normal HTTP boundary.
+      for (const theme of ['light', 'dark']) {
+        await page.context().addCookies([{
+          name: 'tor-ui-theme-v1', value: theme, url: 'http://127.0.0.1:3099'
+        }]);
+        for (const [label, url, code] of [
+          ['unknown', '/error-fixture-not-a-route', 404],
+          ['missing-book', '/books/0', 404],
+          ['book-404', '/books/3', 404],
+          ['chapter-404', '/reader/1', 404],
+          ['catalog-400', '/catalog?page=0', 400],
+        ]) {
+          const response = await page.goto('http://127.0.0.1:3099' + url);
+          const card = page.locator('.not-found-card');
+          if (response.status() !== code || !await card.isVisible() ||
+              (await card.locator('.not-found-card__code').textContent()).trim() !== String(code) ||
+              !await card.getByRole('link', {name:'Обратиться в поддержку'}).isVisible() ||
+              response.headers()['cache-control'] !== 'no-store') {
+            throw new Error('ERROR-QA ' + label + ' ' + name + ' ' + theme);
+          }
+          if (await page.evaluate(() => document.documentElement.scrollWidth >
+              document.documentElement.clientWidth + 1)) throw new Error('ERROR-QA overflow ' + label);
+          if (manualVisualReviewEnabled()) await page.screenshot({path:path.join(out, 'error-' + label + '-' + name + '-' + theme + '.png'),fullPage:true});
+        }
       }
       await page.close();
     }

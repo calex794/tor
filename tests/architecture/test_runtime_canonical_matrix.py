@@ -67,8 +67,11 @@ def signature(values):
                values.get(SEO[3], "1" if tariff else "0") == "1")
     mail = (on(MAIL[2]) if MAIL[0] not in values and MAIL[1] not in values
             else on(MAIL[0]) and on(MAIL[1]))
-    paid = (on(PAID[0]), values.get(PAID[1], values.get(PAID[2])) == "1",
-            on(PAID[2]))
+    grants = on(PAID[0])
+    modern = (on(PAID[2]) if PAID[2] in values
+              else grants and PAID[1] not in values)
+    writer = on(PAID[1]) if PAID[1] in values else modern
+    paid = (grants, writer, modern)
     pack = (values.get(PACK[0], "1" if on(PACK[1]) or on(PACK[2]) else "0") == "1",
             on(PACK[1]), on(PACK[2]), on(PACK[3]))
     # For omitted guest prefix, the existing automatic selection is on

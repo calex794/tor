@@ -68,9 +68,65 @@ pub(crate) fn explicit_chapter(
     }
 }
 
+/// The native checkbox form submits its price even when CSS hides it.
+/// An unchecked checkbox means free; a checked one requires an exact positive
+/// PC price. Legacy explicit/default-price requests retain their old contract.
+pub(crate) fn chapter_selection<'a>(
+    access: Option<&'a str>,
+    legacy: Option<i64>,
+    pc: Option<&str>,
+    displayed: Option<i64>,
+    checkbox_price: Option<&str>,
+) -> Result<(&'a str, i64), AuthorError> {
+    if let Some(price) = checkbox_price {
+        if legacy.is_some() || pc.is_some() || displayed.is_some() {
+            return Err(AuthorError::Invalid);
+        }
+        return match access {
+            None | Some("free") => Ok(("free", 0)),
+            Some("paid") => {
+                let amount = parse_pc(price)?;
+                if amount <= 0 {
+                    return Err(AuthorError::Invalid);
+                }
+                Ok(("paid", amount))
+            }
+            _ => Err(AuthorError::Invalid),
+        };
+    }
+    tor_books::services::chapter_price_defaults::selected_price(
+        access.unwrap_or("free"),
+        explicit_chapter(legacy, pc)?,
+        displayed,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_paid_checkbox_keeps_free_and_paid_explicit() {
+        assert_eq!(
+            chapter_selection(None, None, None, None, Some("1,25")),
+            Ok(("free", 0))
+        );
+        assert_eq!(
+            chapter_selection(Some("paid"), None, None, None, Some("1,25")),
+            Ok(("paid", 125))
+        );
+        for price in ["", "0", "-1", "1e2", "1,001"] {
+            assert!(chapter_selection(Some("paid"), None, None, None, Some(price)).is_err());
+        }
+        assert!(chapter_selection(Some("paid_default"), None, None, None, Some("1")).is_err());
+        assert!(chapter_selection(Some("paid"), Some(100), None, None, Some("1")).is_err());
+        assert!(chapter_selection(Some("paid"), None, Some("1"), None, Some("1")).is_err());
+        assert!(chapter_selection(Some("paid"), None, None, Some(100), Some("1")).is_err());
+        assert_eq!(
+            chapter_selection(Some("paid_default"), None, Some("0"), Some(125), None),
+            Ok(("paid", 125))
+        );
+    }
 
     #[test]
     fn exact_pc_round_trip_and_legacy_compatibility() {

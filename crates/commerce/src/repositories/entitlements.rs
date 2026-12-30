@@ -1,6 +1,7 @@
 //! D-03: PostgreSQL authority for a directly purchased, pinned chapter version.
 //! This implementation never reads progress, book visibility or a client version.
 mod toc_window;
+mod upgrades;
 use crate::services::entitlements::{decide_direct_purchase, DirectPurchaseRecord};
 use async_trait::async_trait;
 use sqlx::{PgPool, Row};
@@ -37,9 +38,9 @@ impl PgDirectEntitlements {
                     v.version_no, c.chapter_no,
                     b.title AS book_title, c.title AS chapter_title
              FROM library_purchased_chapters l
-             JOIN chapter_purchase_facts p
+             JOIN tor_reader_purchases p
                ON p.id=l.purchase_id AND p.user_id=l.user_id
-              AND p.chapter_id=l.chapter_id AND p.version_id=l.active_version_id
+              AND p.chapter_id=l.chapter_id AND p.original_version_id=l.active_version_id
              JOIN chapters c ON c.id=p.chapter_id
              JOIN books b ON b.id=c.book_id
              JOIN chapter_versions v ON v.chapter_id=p.chapter_id AND v.id=p.version_id
@@ -97,9 +98,9 @@ impl PgDirectEntitlements {
                 SELECT c.book_id,
                        COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296) AS display_key
                 FROM library_purchased_chapters l
-                JOIN chapter_purchase_facts p
+                JOIN tor_reader_purchases p
                   ON p.id=l.purchase_id AND p.user_id=l.user_id
-                 AND p.chapter_id=l.chapter_id AND p.version_id=l.active_version_id
+                 AND p.chapter_id=l.chapter_id AND p.original_version_id=l.active_version_id
                 JOIN chapters c ON c.id=p.chapter_id
                 WHERE l.user_id=$1 AND p.chapter_id=$2 AND p.id=$3
                   AND tor_purchase_version_readable($1,p.id,p.chapter_id,p.version_id)
@@ -111,10 +112,10 @@ impl PgDirectEntitlements {
             FROM anchor a
             JOIN chapters c ON c.book_id=a.book_id
             JOIN books b ON b.id=c.book_id
-            JOIN chapter_purchase_facts p ON p.chapter_id=c.id
+            JOIN tor_reader_purchases p ON p.chapter_id=c.id
             JOIN library_purchased_chapters l
               ON l.purchase_id=p.id AND l.user_id=p.user_id
-             AND l.chapter_id=p.chapter_id AND l.active_version_id=p.version_id
+             AND l.chapter_id=p.chapter_id AND l.active_version_id=p.original_version_id
             JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=p.chapter_id
             WHERE l.user_id=$1
               AND tor_purchase_version_readable($1,p.id,p.chapter_id,p.version_id)
@@ -194,9 +195,9 @@ impl PgDirectEntitlements {
                 SELECT c.book_id,
                        COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296) AS display_key
                 FROM library_purchased_chapters l
-                JOIN chapter_purchase_facts p
+                JOIN tor_reader_purchases p
                   ON p.id=l.purchase_id AND p.user_id=l.user_id
-                 AND p.chapter_id=l.chapter_id AND p.version_id=l.active_version_id
+                 AND p.chapter_id=l.chapter_id AND p.original_version_id=l.active_version_id
                 JOIN chapters c ON c.id=p.chapter_id
                 WHERE l.user_id=$1 AND p.chapter_id=$2 AND p.id=$3
                   AND tor_purchase_version_readable($1,p.id,p.chapter_id,p.version_id)
@@ -212,9 +213,9 @@ impl PgDirectEntitlements {
             LEFT JOIN LATERAL (
                 SELECT p.id AS purchase_id, p.version_id, v.version_no
                 FROM library_purchased_chapters l
-                JOIN chapter_purchase_facts p
+                JOIN tor_reader_purchases p
                   ON p.id=l.purchase_id AND p.user_id=l.user_id
-                 AND p.chapter_id=l.chapter_id AND p.version_id=l.active_version_id
+                 AND p.chapter_id=l.chapter_id AND p.original_version_id=l.active_version_id
                 JOIN chapter_versions v
                   ON v.chapter_id=p.chapter_id AND v.id=p.version_id
                 WHERE l.user_id=$1 AND l.chapter_id=c.id
@@ -336,9 +337,9 @@ impl PgDirectEntitlements {
         let rows = sqlx::query(
             "SELECT l.chapter_id, p.id AS purchase_id
              FROM library_purchased_chapters l
-             JOIN chapter_purchase_facts p
+             JOIN tor_reader_purchases p
                ON p.id=l.purchase_id AND p.user_id=l.user_id
-              AND p.chapter_id=l.chapter_id AND p.version_id=l.active_version_id
+              AND p.chapter_id=l.chapter_id AND p.original_version_id=l.active_version_id
              WHERE l.user_id=$1 AND l.chapter_id=ANY($2::bigint[])
                AND tor_purchase_version_readable($1,p.id,p.chapter_id,p.version_id)
              ORDER BY l.chapter_id",
@@ -375,9 +376,9 @@ impl PgDirectEntitlements {
                     v.version_no, c.chapter_no,
                     b.title AS book_title, c.title AS chapter_title
              FROM library_purchased_chapters l
-             JOIN chapter_purchase_facts p
+             JOIN tor_reader_purchases p
                ON p.id=l.purchase_id AND p.user_id=l.user_id
-              AND p.chapter_id=l.chapter_id AND p.version_id=l.active_version_id
+              AND p.chapter_id=l.chapter_id AND p.original_version_id=l.active_version_id
              JOIN chapters c ON c.id=p.chapter_id
              JOIN books b ON b.id=c.book_id
              JOIN chapter_versions v ON v.chapter_id=p.chapter_id AND v.id=p.version_id
@@ -443,7 +444,7 @@ impl EntitlementPort for PgDirectEntitlements {
         // Optional purchase identity is only a filter: it never substitutes
         // for matching authenticated actor + confirmed non-revoked purchase.
         let row = sqlx::query(
-            "SELECT l.active_version_id AS version_id,
+            "SELECT p.version_id AS version_id,
                     (r.purchase_id IS NOT NULL) AS revoked,
                     (b.admin_hold OR c.admin_hold) AS admin_hold,
                     (b.visibility_status='blocked') AS legal_blocked,
@@ -462,9 +463,9 @@ impl EntitlementPort for PgDirectEntitlements {
                       ELSE TRUE
                     END AS age_denied
              FROM library_purchased_chapters l
-             JOIN chapter_purchase_facts p
+             JOIN tor_reader_purchases p
                ON p.id=l.purchase_id AND p.user_id=l.user_id
-              AND p.chapter_id=l.chapter_id AND p.version_id=l.active_version_id
+              AND p.chapter_id=l.chapter_id AND p.original_version_id=l.active_version_id
              JOIN chapter_versions v
                ON v.id=p.version_id AND v.chapter_id=p.chapter_id
              JOIN chapters c ON c.id=p.chapter_id

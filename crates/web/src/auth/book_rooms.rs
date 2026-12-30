@@ -72,18 +72,18 @@ fn render(
     let title = escape_html(title);
     let csrf_token = escape_html(csrf_token);
     let mut body = format!(
-        r#"<section class="me-page mail-page"><div class="container"><nav class="breadcrumbs" aria-label="Навигация"><a href="/books/{book_id}">Книга</a> / <span>Чат</span></nav><h1>Книжный чат: {title}</h1>"#
+        r#"<section class="me-page mail-page book-room"><div class="container"><header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Книжный чат</h1><a class="book-room__book" href="/books/{book_id}">{title}</a></div></header>"#
     );
     if !joined {
         write!(
             body,
-            r#"<p>Чтобы читать сообщения и общаться с читателями, вступите в книжный чат.</p><form method="post" action="/books/{book_id}/room/join"><input type="hidden" name="csrf_token" value="{csrf_token}"><button class="ui-button ui-button--primary" type="submit">Вступить в чат</button></form>"#
+            r#"<section class="mail-thread book-room__join"><p>Чтобы читать сообщения и общаться с читателями, вступите в книжный чат.</p><form method="post" action="/books/{book_id}/room/join"><input type="hidden" name="csrf_token" value="{csrf_token}"><button class="ui-button ui-button--primary" type="submit">Вступить в чат</button></form></section>"#
         )
         .expect("join form");
     } else {
-        body.push_str(r#"<section class="me-section" aria-label="Сообщения книжного чата"><h2>Сообщения</h2>"#);
+        body.push_str(r#"<section class="mail-thread" aria-label="Сообщения книжного чата"><div class="mail-thread-messages">"#);
         if messages.is_empty() {
-            body.push_str("<p>Пока сообщений нет.</p>");
+            body.push_str("<p class=\"mail-thread-empty\">Пока сообщений нет.</p>");
         }
         for message in messages {
             let sender = if message.sender_id == actor {
@@ -91,28 +91,34 @@ fn render(
             } else {
                 &message.sender_name
             };
+            let direction = if message.sender_id == actor {
+                " mail-message--outgoing"
+            } else {
+                ""
+            };
             write!(
                 body,
-                r#"<article class="me-now-card" data-message-id="{}"><strong>{}</strong><p class="mail-message-body">{}</p></article>"#,
+                r#"<article class="mail-message{direction}" data-message-id="{}"><strong>{}</strong><p class="mail-message-body">{}</p></article>"#,
                 message.id,
                 escape_html(sender),
                 escape_html(&message.body)
             )
             .expect("render message");
         }
+        body.push_str("</div>");
         if messages.len() == 50
             && let Some(first) = messages.first()
         {
             write!(
                     body,
-                    r#"<nav aria-label="Страницы переписки"><a href="/books/{book_id}/room?before={}">Предыдущие сообщения</a></nav>"#,
+                    r#"<nav aria-label="Страницы переписки"><a class="ui-button ui-button--ghost" href="/books/{book_id}/room?before={}">Предыдущие сообщения</a></nav>"#,
                     first.id
                 )
                 .expect("page cursor");
         }
         write!(
             body,
-            r#"</section><section class="me-section"><h2>Написать сообщение</h2><form class="comments-form" method="post" action="/books/{book_id}/room/messages"><label for="room-body">Ваше сообщение</label><textarea id="room-body" name="body" class="ui-textarea" rows="3" maxlength="4000" required></textarea><input type="hidden" name="command_key" value="{}"><input type="hidden" name="csrf_token" value="{csrf_token}"><button class="ui-button ui-button--primary" type="submit">Отправить</button></form><form method="post" action="/books/{book_id}/room/leave"><input type="hidden" name="csrf_token" value="{csrf_token}"><button class="ui-button ui-button--ghost" type="submit">Выйти из чата</button></form></section>"#,
+            r#"<form class="comments-form mail-composer" method="post" action="/books/{book_id}/room/messages"><label for="room-body">Ваше сообщение</label><textarea id="room-body" name="body" class="ui-textarea" rows="3" maxlength="4000" required></textarea><input type="hidden" name="command_key" value="{}"><input type="hidden" name="csrf_token" value="{csrf_token}"><button class="ui-button ui-button--primary" type="submit">Отправить</button></form><div class="mail-thread-actions"><form method="post" action="/books/{book_id}/room/leave"><input type="hidden" name="csrf_token" value="{csrf_token}"><button class="ui-button ui-button--ghost" type="submit">Выйти из чата</button></form></div></section>"#,
             escape_html(command_key)
         )
         .expect("send and leave forms");
@@ -259,6 +265,9 @@ mod tests {
         // The global support widget has its own send button. A guest still
         // must not receive the book-room message form or its command key.
         assert!(html.contains("action=\"/books/3/room/messages\""));
+        assert!(html.contains("class=\"mail-thread-messages\""));
+        assert!(html.contains("class=\"comments-form mail-composer\""));
+        assert!(guest.contains("class=\"mail-thread book-room__join\""));
         assert!(!guest.contains("action=\"/books/3/room/messages\""));
         assert!(!guest.contains("name=\"command_key\""));
         assert!(!guest.contains("onerror=alert(2)"));

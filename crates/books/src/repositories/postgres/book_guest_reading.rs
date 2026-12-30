@@ -1,6 +1,6 @@
-//! AUTH-READ-01b: owner-scoped policy persistence, not reader authorization.
-//! The activation command stays unmounted; a separate open-only preparation
-//! command cannot switch the mode, even after the SQL rollout fence is lifted.
+//! AUTH-READ: audited owner-scoped policy persistence, not reader authorization.
+//! The open-only preparation command cannot activate restricted reading.
+//! General admission requires the exact operator-installed database scope.
 use super::PgAuthoring;
 use crate::services::authoring::AuthorError;
 use sqlx::{Postgres, Transaction};
@@ -57,14 +57,49 @@ pub(super) async fn lock_session(
     live.ok_or(AuthorError::Forbidden)
 }
 
+// The marker is a validated CHECK, not permission to run DDL from the app.
+// Absence is the normal closed/single-book state; an invalid marker must
+// never silently admit all books. The original domain constraint remains.
+const GENERAL_SCOPE_SQL: &str = "
+    SELECT c.contype='c' AND c.convalidated AND c.conenforced
+       AND NOT c.connoinherit
+       AND pg_catalog.pg_get_expr(c.conbin,c.conrelid) =
+           '((guest_read_mode = ''open''::text) OR (guest_read_mode = ''login_preview''::text))'
+       AND NOT EXISTS (
+           SELECT 1 FROM pg_catalog.pg_constraint other
+           WHERE other.conrelid=c.conrelid
+             AND other.conname IN ('books_guest_read_rollout_closed','books_guest_read_pilot_scope')
+       )
+    FROM pg_catalog.pg_constraint c
+    WHERE c.conrelid=pg_catalog.to_regclass('public.books')
+      AND c.conname='books_guest_read_general_scope'";
+
+pub(super) async fn general_scope_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+) -> Result<bool, AuthorError> {
+    sqlx::query_scalar::<_, bool>(GENERAL_SCOPE_SQL)
+        .fetch_optional(&mut **tx)
+        .await
+        .map(|scope| scope == Some(true))
+        .map_err(|_| AuthorError::Unavailable)
+}
+
 impl PgAuthoring {
+    /// None: general scope not installed. Some(false): invalid catalog state.
+    pub async fn probe_guest_reading_general_scope(&self) -> Result<Option<bool>, AuthorError> {
+        sqlx::query_scalar::<_, bool>(GENERAL_SCOPE_SQL)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|_| AuthorError::Unavailable)
+    }
+
     /// Read-only startup probe; does not lift the rollout fence or authorize readers.
     pub async fn probe_guest_reading_pilot(&self, book_id: i64) -> Result<bool, AuthorError> {
         sqlx::query_scalar::<_, bool>(
             "SELECT NOT EXISTS (
                  SELECT 1 FROM pg_catalog.pg_constraint
                  WHERE conrelid='public.books'::regclass
-                   AND conname='books_guest_read_rollout_closed'
+                   AND conname IN ('books_guest_read_rollout_closed','books_guest_read_general_scope')
              ) AND EXISTS (
                  SELECT 1 FROM pg_catalog.pg_constraint c
                  WHERE c.conrelid='public.books'::regclass
@@ -126,8 +161,7 @@ impl PgAuthoring {
              JOIN sessions s ON s.user_id=u.id AND s.token_hash=$2
              WHERE b.id=$1 AND NOT b.admin_hold AND NOT b.is_deleted
                AND (b.visibility_status='active' OR
-                    ($3::bigint IS NOT NULL AND b.visibility='draft'
-                     AND b.visibility_status='pending_moderation'))
+                    (b.visibility='draft' AND b.visibility_status='pending_moderation'))
                AND ($3::bigint IS NULL OR (u.id=$3 AND b.guest_read_mode='open'))
                AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
                AND m.role='owner' AND m.is_active AND u.account_state='active'
@@ -142,9 +176,8 @@ impl PgAuthoring {
         row.map(decode).transpose()
     }
 
-    /// Inactive repository command. Callers must never mount this before
-    /// the reader, SEO and rollout fences are accepted. CSRF/Origin belong
-    /// to the future HTTP adapter. No chapter or financial write is performed.
+    /// Owner CAS. HTTP callers must hold the admitted editor capability.
+    /// No chapter or financial write is performed.
     pub async fn replace_guest_reading(
         &self,
         digest: &[u8; 32],
@@ -190,50 +223,76 @@ impl PgAuthoring {
             .await
             .map_err(|_| AuthorError::Unavailable)?;
         let actor = lock_session(&mut tx, digest).await?;
-        if preparing_actor.is_some_and(|expected| expected != actor) {
-            return Err(AuthorError::Forbidden);
-        }
-        // B: Book before membership, matching owner transfer and revocation.
-        let row: Stored = sqlx::query_as(
-            "SELECT guest_read_mode,guest_open_through_chapter_no,
-                    guest_preview_percent,guest_policy_revision
-             FROM books WHERE id=$1 AND owner_user_id=$2
-               AND NOT admin_hold AND NOT is_deleted
-               AND (visibility_status='active' OR
-                    ($3::bigint IS NOT NULL AND visibility='draft'
-                     AND visibility_status='pending_moderation'))
-               AND ($3::bigint IS NULL OR guest_read_mode='open')
-               AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-             FOR UPDATE",
+        let saved = replace_guest_reading_in_tx(
+            &mut tx,
+            digest,
+            actor,
+            book_id,
+            expected_revision,
+            requested,
+            preparing_actor,
         )
-        .bind(book_id)
-        .bind(actor)
-        .bind(preparing_actor)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?
-        .ok_or(AuthorError::Missing)?;
-        let owner: Option<i64> = sqlx::query_scalar(
-            "SELECT user_id FROM book_members WHERE book_id=$1 AND user_id=$2
-               AND role='owner' AND is_active FOR SHARE",
-        )
-        .bind(book_id)
-        .bind(actor)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
-        if owner.is_none() {
-            return Err(AuthorError::Missing);
-        }
-        let current = decode(row)?;
-        if current.revision != expected_revision {
-            return Err(AuthorError::Conflict);
-        }
-        let saved =
-            write_policy_change(&mut tx, digest, actor, book_id, current, requested).await?;
+        .await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         Ok(saved)
     }
+}
+
+/// The same guarded policy writer can participate in a larger owner transaction.
+pub(super) async fn replace_guest_reading_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    digest: &[u8; 32],
+    actor: i64,
+    book_id: i64,
+    expected_revision: i64,
+    requested: GuestReadingPolicy,
+    preparing_actor: Option<i64>,
+) -> Result<ManagedGuestReading, AuthorError> {
+    if book_id <= 0 || expected_revision < 0 {
+        return Err(AuthorError::Invalid);
+    }
+    if preparing_actor.is_some() && requested.mode() != "open" {
+        return Err(AuthorError::Forbidden);
+    }
+    if preparing_actor.is_some_and(|expected| expected != actor) {
+        return Err(AuthorError::Forbidden);
+    }
+    // B: Book before membership, matching owner transfer and revocation.
+    let row: Stored = sqlx::query_as(
+        "SELECT guest_read_mode,guest_open_through_chapter_no,
+                guest_preview_percent,guest_policy_revision
+         FROM books WHERE id=$1 AND owner_user_id=$2
+           AND NOT admin_hold AND NOT is_deleted
+           AND (visibility_status='active' OR
+                (visibility='draft' AND visibility_status='pending_moderation'))
+           AND ($3::bigint IS NULL OR guest_read_mode='open')
+           AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+         FOR UPDATE",
+    )
+    .bind(book_id)
+    .bind(actor)
+    .bind(preparing_actor)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?
+    .ok_or(AuthorError::Missing)?;
+    let owner: Option<i64> = sqlx::query_scalar(
+        "SELECT user_id FROM book_members WHERE book_id=$1 AND user_id=$2
+           AND role='owner' AND is_active FOR SHARE",
+    )
+    .bind(book_id)
+    .bind(actor)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?;
+    if owner.is_none() {
+        return Err(AuthorError::Missing);
+    }
+    let current = decode(row)?;
+    if current.revision != expected_revision {
+        return Err(AuthorError::Conflict);
+    }
+    write_policy_change(tx, digest, actor, book_id, current, requested).await
 }
 
 /// Both owner CAS and initial registration use one audited policy write.

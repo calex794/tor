@@ -7,6 +7,7 @@ pub enum Network {
     Isp,
     Hosting,
     Mixed,
+    Organization,
     #[default]
     Unknown,
 }

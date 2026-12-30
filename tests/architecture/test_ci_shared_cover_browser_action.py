@@ -40,9 +40,11 @@ class SharedCoverBrowserActionTests(unittest.TestCase):
                                 job.index("Diagnostic logs if the browser journey fails"))
                 self.assertIn("        if: failure()\n        run: |", job)
                 self.assertIn("        if: always()\n        uses: actions/upload-artifact@v4", job)
+                capture_guard = "        if: always() && env.TOR_VISUAL_REVIEW == '1'"
+                if filename != "tor-integration.yml":
+                    capture_guard += " && github.event_name == 'workflow_dispatch'"
                 self.assertIn("      - name: Save real browser screenshots\n"
-                              "        if: always() && env.TOR_VISUAL_REVIEW == '1' && "
-                              "github.event_name == 'workflow_dispatch'\n"
+                              + capture_guard + "\n"
                               "        uses: actions/upload-artifact@v4", job)
                 self.assertIn("name: tor-owner-cover-real-pg-s3-390-1440", job)
                 self.assertIn("path: ${{ runner.temp }}/cover-browser-shots/*.png", job)

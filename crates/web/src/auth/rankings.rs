@@ -351,21 +351,21 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
             question.state_version,
             pages::escape_html(&question.comparison_id),
         ),
-        None if result.state == "restricted" => "<p class=\"ranking-info\">Часть книг временно недоступна. После восстановления допуска прежние сравнения появятся снова.</p>".into(),
+        None if result.state == "restricted" => r#"<section class="ui-empty-state"><h2 class="ui-empty-state__title">Часть книг временно недоступна.</h2><p class="ui-empty-state__text">После восстановления допуска прежние сравнения появятся снова.</p></section>"#.into(),
         None if result.state == "exhausted" => format!(
-            r#"<p class="ranking-info">Все предложенные пары пропущены. Можно возобновить сравнение.</p>
-<form method="post" action="/me/rankings/resume">
+            r#"<section class="ui-empty-state"><h2 class="ui-empty-state__title">Все предложенные пары пропущены.</h2><p class="ui-empty-state__text">Можно возобновить сравнение.</p>
+<form method="post" action="/me/rankings/resume" class="ui-form-actions">
   <input type="hidden" name="csrf_token" value="{}">
   <input type="hidden" name="expected_revision" value="{}">
   <button class="ui-button ui-button--primary" type="submit">Повторить вопросы</button>
-</form>"#,
+</form></section>"#,
             pages::escape_html(&csrf),
             result.revision
         ),
         None if !result.ranked_books.is_empty() => {
-            "<p class=\"ranking-info\">Новых пар для сравнения пока нет.</p>".into()
+            r#"<section class="ui-empty-state"><h2 class="ui-empty-state__title">Новых пар для сравнения пока нет.</h2></section>"#.into()
         },
-        None => "<p class=\"ranking-info\">Пока нет книг для сравнения. Рейтинг появится после подтверждённого завершения чтения глав.</p>".into(),
+        None => r#"<section class="ui-empty-state"><h2 class="ui-empty-state__title">Пока нет книг для сравнения.</h2><p class="ui-empty-state__text">Рейтинг появится после подтверждённого завершения чтения глав.</p></section>"#.into(),
     };
     let mut ranked = String::new();
     if !result.ranked_books.is_empty() {

@@ -304,6 +304,11 @@ async function inspect(page, name, where) {
       // H/S047: TOC is loaded from the real bounded, free+paid metadata API.
       assert(await page.locator('[data-free-toc-list] li').count() === 0,
         name + ': free TOC loaded before opening');
+      if (name !== 'mobile') {
+        await page.locator('[data-free-toc] > summary').hover();
+        assert(!(await page.locator('[data-free-toc]').evaluate(el => el.open)),
+          name + ': hovering the TOC trigger must not open it');
+      }
       await page.locator('[data-free-toc] > summary').click();
       await page.waitForFunction(() =>
         document.querySelectorAll('[data-free-toc-list] li').length >= 2);
@@ -321,6 +326,8 @@ async function inspect(page, name, where) {
         await page.locator('#reader-title').textContent(), name + ': TOC changed the authored title');
       assert(await page.locator('[data-free-toc-status]').textContent() === '',
         name + ': technical row count must not remain after loading');
+      assert(await page.locator('[data-free-toc-list] .reader-free-toc__row--current small').count() === 0,
+        name + ': redundant current-chapter label');
       const tocViewport = page.viewportSize();
       for (const checkWidth of (name === 'mobile' ? [320, 390] : [1440])) {
         await page.setViewportSize({ width: checkWidth, height });
@@ -343,6 +350,38 @@ async function inspect(page, name, where) {
           geometry.modalRight <= geometry.viewport + 1 &&
           geometry.modalHeight < 360,
           name + '/' + checkWidth + ': TOC layout broken ' + JSON.stringify(geometry));
+        if (checkWidth === 1440) {
+          const backdrop = page.locator('[data-free-toc-backdrop]');
+          await page.locator('[data-free-toc-close]').hover();
+          const idle = await backdrop.evaluate(el => getComputedStyle(el).backgroundColor);
+          await page.mouse.move(2, 2);
+          const hovered = await backdrop.evaluate(el => ({
+            color: getComputedStyle(el).backgroundColor, hovered: el.matches(':hover'),
+          }));
+          assert(idle === 'rgba(18, 22, 29, 0.45)' && hovered.hovered && hovered.color === idle,
+            name + ': TOC backdrop must remain translucent on hover ' + JSON.stringify(hovered));
+          // Temporarily reduce the rendered metadata window to exercise the
+          // small-book CSS without changing the server fixture or paging state.
+          const small = await page.locator('[data-free-toc-modal]').evaluate(modal => {
+            const list = modal.querySelector('[data-free-toc-list]');
+            const rows = [...list.children];
+            const measure = () => ({
+              width: modal.getBoundingClientRect().width,
+              columns: getComputedStyle(list).gridTemplateColumns.split(' ').length,
+            });
+            try {
+              list.replaceChildren(rows[0]);
+              const one = measure();
+              list.replaceChildren(...rows.slice(0, 2));
+              return { one, two: measure() };
+            } finally {
+              list.replaceChildren(...rows);
+            }
+          });
+          assert(small.one.columns === 1 && small.one.width <= 420 &&
+            small.two.columns === 2 && small.two.width <= 720,
+            name + ': compact TOC sizing broken ' + JSON.stringify(small));
+        }
       }
       await page.setViewportSize(tocViewport);
       await page.locator('[data-free-toc-close]').click();
@@ -1172,6 +1211,56 @@ async function inspect(page, name, where) {
       assert(await page.locator('.library-reading-card .library-book-art__glyph').count() === 1,
         name + ': missing cover must preserve the illustrated fallback');
       await inspect(page, name, 'library-saved');
+
+      // A populated reading card (not an empty library or saved-book tile)
+      // must stack its cover, metadata and action inside the card at all
+      // four widths. The old mobile row flex-basis became a height in cards.
+      const resumeLink = page.locator('#continue-reading')
+        .getByRole('link', { name: 'Продолжить', exact: true });
+      const resumeHref = await resumeLink.getAttribute('href');
+      const resumeLayouts = page.getByRole('navigation', { name: 'Вид личной библиотеки' });
+      await resumeLayouts.getByRole('link', { name: 'Карточки', exact: true }).click();
+      await page.waitForURL(url => url.searchParams.get('layout') === 'cards');
+      assert(await page.locator('section.library-v2').getAttribute('data-tor-library-layout') === 'cards',
+        name + ': populated reading cards layout not selected');
+      assert(await resumeLink.getAttribute('href') === resumeHref,
+        name + ': cards layout changed the saved reading target');
+      await reviewPrivateMatrix(page, { surface: 'library-resume', variant: 'cards', width, out,
+        check: async label => {
+          assert(await page.locator('#continue-reading .library-reading-card').count() === 1,
+            label + ': expected populated reading card');
+          const geometry = await page.locator('#continue-reading .library-reading-card').evaluate(card => {
+            const rect = node => {
+              const { left, right, top, bottom, width, height } = node.getBoundingClientRect();
+              return { left, right, top, bottom, width, height };
+            };
+            const cover = card.querySelector('.library-book-art');
+            const copy = card.querySelector('.library-reading-card__copy');
+            const action = card.querySelector(':scope > a.button');
+            const style = getComputedStyle(card);
+            return {
+              card: rect(card), cover: rect(cover), copy: rect(copy), action: rect(action),
+              direction: style.flexDirection, wrap: style.flexWrap,
+              actionBasis: getComputedStyle(action).flexBasis,
+              scrollWidth: card.scrollWidth, clientWidth: card.clientWidth
+            };
+          });
+          const { card, cover, copy, action } = geometry;
+          const inside = child => child.left >= card.left - 1 && child.right <= card.right + 1 &&
+            child.top >= card.top - 1 && child.bottom <= card.bottom + 1;
+          assert(geometry.direction === 'column' && geometry.wrap === 'nowrap' &&
+            geometry.actionBasis === 'auto' &&
+            inside(cover) && inside(copy) && inside(action) &&
+            cover.bottom <= copy.top + 1 && copy.bottom <= action.top + 1 &&
+            action.height >= 44 && action.height <= 80 &&
+            geometry.scrollWidth <= geometry.clientWidth + 1,
+            label + ': broken reading card geometry ' + JSON.stringify(geometry));
+        }
+      });
+      await resumeLayouts.getByRole('link', { name: 'Обычный', exact: true }).click();
+      await page.waitForURL(url => url.searchParams.get('layout') === 'standard');
+      assert(await resumeLink.getAttribute('href') === resumeHref,
+        name + ': restoring layout changed the saved reading target');
       checkpoint = reportPhase('private_library', name, checkpoint);
       await page.locator('#continue-reading').getByRole('link', { name: 'Продолжить', exact: true }).click();
       await page.waitForURL('**/read/101#p-1');

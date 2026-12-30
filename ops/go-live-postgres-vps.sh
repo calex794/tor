@@ -408,16 +408,19 @@ def validate(values, locations):
             setting(required in values, "TOR_PAID_GRANTS_ENABLED", "missing-" + required)
     author_flag = "TOR_PAID_AUTHOR_PUBLISH_ENABLED"
     s3_only_flag = "TOR_PAID_AUTHOR_S3_ONLY_ENABLED"
-    s3_only = values.get(s3_only_flag) == "1"
-    # The modern publishing mode implies its own author path only when
-    # the legacy author selector is absent. Grants always remain explicit.
+    grants = values.get("TOR_PAID_GRANTS_ENABLED") == "1"
+    # The protected writer is the default after explicit grant admission;
+    # either explicit author selector retains its historical behavior.
+    s3_only = values.get(s3_only_flag, "1" if grants and author_flag not in values else "0") == "1"
     author = values.get(author_flag, "1" if s3_only else "0") == "1"
+    # Inferred selectors have no source line. Report the explicit setting
+    # that activated the mode, including grant-only default-on profiles.
+    s3_source = s3_only_flag if s3_only_flag in values else "TOR_PAID_GRANTS_ENABLED"
+    author_source = author_flag if author_flag in values else s3_source
     if author:
-        setting(values.get("TOR_PAID_GRANTS_ENABLED") == "1",
-                author_flag if author_flag in values else s3_only_flag,
-                "paid-grants-not-enabled")
+        setting(grants, author_source, "paid-grants-not-enabled")
     if s3_only:
-        setting(author, s3_only_flag, "paid-author-not-enabled")
+        setting(author, s3_source, "paid-author-not-enabled")
     selected_reader = "TOR_DROP_U_SELECTED_READER_ENABLED"
     scheduled_tariff = "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED"
     if values.get(selected_reader) == "1":
@@ -430,8 +433,9 @@ def validate(values, locations):
         # Missing derivative switches imply strict preparation; a deliberate
         # stop still contradicts the dependent profile. The binary probes
         # provider/schema readiness before starting the tariff worker.
-        for required in (selected_reader, "TOR_PAID_AUTHOR_S3_ONLY_ENABLED"):
-            setting(values.get(required) == "1", scheduled_tariff, "requires-" + required)
+        setting(values.get(selected_reader) == "1", scheduled_tariff,
+                "requires-" + selected_reader)
+        setting(s3_only, scheduled_tariff, "requires-" + s3_only_flag)
         prefix_worker = "TOR_GUEST_PREFIX_WORKER_ENABLED"
         setting(values.get(prefix_worker, "1") == "1", scheduled_tariff,
                 "requires-" + prefix_worker)
@@ -461,6 +465,10 @@ def canonical_plan(values, locations):
     s3 = "TOR_PAID_AUTHOR_S3_ONLY_ENABLED"
     if values.get(author) == "1" and values.get(s3) != "1":
         blockers[author] = "legacy-paid-write-path-needs-storage-acceptance"
+    elif (values.get(author) == "0" and s3 not in values
+          and values.get("TOR_PAID_GRANTS_ENABLED") == "1"):
+        # Removing this explicit stop would now turn on the writer.
+        pass
     else:
         remove(author)
 

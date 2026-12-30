@@ -9,7 +9,7 @@ use tor_contracts::guest_prefix::GUEST_PREFIX_ALGORITHM;
 
 mod producer;
 mod source;
-pub(crate) use producer::enqueue_published_guest_prefix;
+pub(crate) use producer::{enqueue_published_guest_prefix, enqueue_published_guest_prefixes};
 pub use source::{GuestPrefixSource, GuestPrefixStoredSource};
 
 pub const GUEST_PREFIX_EVENT: &str = "GuestPrefixPrepare";

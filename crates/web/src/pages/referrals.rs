@@ -26,7 +26,7 @@ pub fn referrals_page(
                      Создать новую ссылку вместо заблокированной нельзя.</p>"
             .to_owned(),
         None => format!(
-            "<p class=\"ui-section-header__text\">У вас пока нет ссылки для приглашений.</p>\
+            "<h2 class=\"ui-empty-state__title\">У вас пока нет ссылки для приглашений.</h2>\
              <form method=\"post\" action=\"/me/referrals\">\
                <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
                {}\
@@ -46,10 +46,10 @@ pub fn referrals_page(
                 owned.code
             );
             format!(
-                "<section class=\"me-section\" aria-label=\"Ссылка на книгу\">\
+                "<section class=\"me-section book-section-card\" aria-label=\"Ссылка на книгу\">\
                  <h2 class=\"ui-section-header__title\">Поделиться книгой</h2>\
                  <label for=\"book-referral-url\">Ссылка на публичную книгу</label>\
-                 <input type=\"text\" id=\"book-referral-url\" readonly \
+                 <input class=\"ui-input\" type=\"text\" id=\"book-referral-url\" readonly \
                  aria-label=\"Ссылка для приглашения на книгу\" value=\"{}\">\
                  <p class=\"ui-section-header__text\">Книга остаётся публичной; \
                  ссылка не открывает платные главы.</p></section>",
@@ -74,7 +74,7 @@ pub fn referrals_page(
                 (Some(prefix), Some(alias)) => {
                     let url = format!("{}/{prefix}/{alias}", origin.trim_end_matches('/'));
                     format!(
-                        "<section class=\"me-section\" aria-label=\"Короткая ссылка\">\
+                        "<section class=\"me-section book-section-card\" aria-label=\"Короткая ссылка\">\
                          <h2 class=\"ui-section-header__title\">Короткая ссылка</h2>\
                          <label for=\"referral-short-url\">Ваш неизменяемый адрес</label>\
                          <input class=\"ui-input\" type=\"text\" id=\"referral-short-url\" \
@@ -85,12 +85,12 @@ pub fn referrals_page(
                     )
                 }
                 _ => format!(
-                    "<section class=\"me-section\" aria-label=\"Создать короткую ссылку\">\
+                    "<section class=\"me-section book-section-card\" aria-label=\"Создать короткую ссылку\">\
                      <h2 class=\"ui-section-header__title\">Короткая ссылка</h2>{alias_notice}\
-                     <form method=\"post\" action=\"/me/referrals/alias\">\
+                     <form class=\"auth-form\" method=\"post\" action=\"/me/referrals/alias\">\
                        <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
                        <label for=\"referral-alias-prefix\">Тип короткой ссылки</label>\
-                       <select id=\"referral-alias-prefix\" name=\"prefix\">\
+                       <select class=\"ui-select\" id=\"referral-alias-prefix\" name=\"prefix\">\
                          <option value=\"go\">/go/</option>\
                          <option value=\"promo\">/promo/</option>\
                        </select>\
@@ -111,20 +111,18 @@ pub fn referrals_page(
         _ => String::new(),
     };
     let body = format!(
-        "<header class=\"ui-page-header\"><div>\
-             <p class=\"ui-page-header__kicker\">Личный кабинет</p>\
+        "<header class=\"ui-page-header\"><div class=\"ui-page-header__content\">\
              <h1 class=\"ui-page-header__title\">Мои приглашения</h1>\
-             <p class=\"ui-page-header__text\">Делитесь ссылкой и отслеживайте привязанные регистрации.</p>\
            </div></header>\
-           <section class=\"me-section\" aria-label=\"Реферальная ссылка\">{invitation}</section>\
+           <section class=\"me-section book-section-card\" aria-label=\"Реферальная ссылка\">{invitation}</section>\
            {book_share}\
            {alias_panel}\
-           <section class=\"me-section\" aria-label=\"Атрибуция регистраций\">\
-             <h2 class=\"ui-section-header__title\">Атрибуция</h2>\
-             <p>Активных привязок: <strong>{}</strong></p>\
+           <section class=\"me-section book-section-card\" aria-label=\"Атрибуция регистраций\">\
+             <h2 class=\"ui-section-header__title\">Регистрации по ссылкам</h2>\
+             <div class=\"referral-totals\"><p>Активных привязок: <strong>{}</strong></p>\
              <p>На проверке: <strong>{}</strong></p>\
              <p>Заблокировано: <strong>{}</strong></p>\
-             <p>Истекло: <strong>{}</strong></p>\
+             <p>Истекло: <strong>{}</strong></p></div>\
              <p class=\"ui-section-header__text\">Это только учёт приглашений. \
                 Регистрация, результативное чтение и финансовые начисления — разные события. \
                 Привязка не обещает вознаграждение.</p>\
@@ -134,7 +132,7 @@ pub fn referrals_page(
     private_account_layout(
         "Мои приглашения",
         "Личная реферальная ссылка и агрегированная атрибуция.",
-        &super::account_workspace("/me/referrals", csrf, "", &body),
+        &super::account_workspace("/me/referrals", csrf, "referral-page", &body),
     )
 }
 
@@ -168,6 +166,7 @@ mod tests {
         assert!(html.contains("https://books.example/?x=&lt;script&gt;/r/r_example"));
         assert!(!html.contains("<script>"));
         assert!(html.contains("Активных привязок: <strong>1</strong>"));
+        assert!(html.contains("class=\"referral-totals\""));
         assert!(!html.contains("subject_user_id"));
         let hidden = referrals_page(
             "csrf",

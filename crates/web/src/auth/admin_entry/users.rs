@@ -150,8 +150,8 @@ async fn page(
             <input type="hidden" name="csrf_token" value="{csrf}">
             <input type="hidden" name="user_id" value="{id}">
             <input type="hidden" name="expected" value="{expected}">
-            <label><input type="checkbox" name="enabled" value="1"{checked}>
-            Разрешить создание книг</label>
+            <label class="ui-check-row"><input type="checkbox" name="enabled" value="1"{checked}>
+            <span>Разрешить создание книг</span></label>
             <button class="ui-button" type="submit">Сохранить</button></form></article>"#,
             name = pages::escape_html(&account.display_name),
             id = account.id,

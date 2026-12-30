@@ -126,13 +126,20 @@ async function png(page,book){
 }
 async function cover(owner,reviewer,book,hashes){
   const page=owner.page,review=reviewer.page;
-  const settings=base+'/me/books/'+book+'/settings/covers';
+  const settings=base+'/me/books/'+book+'/settings#bp-cover';
   const publicCard=base+'/covers/'+book+'/card.webp';
   assert.equal((await page.goto(settings)).status(),200,'fixture owner lost cover access');
-  await page.locator('[data-cover-picker-input]').setInputFiles({
+  const uploadPath='/me/books/'+book+'/cover';
+  const uploadForm=page.locator('form[data-cover-slots-form][action="'+uploadPath+'"]');
+  assert.equal(await uploadForm.count(),1,'expected the current book cover form');
+  await uploadForm.locator('[data-cover-picker-input]').setInputFiles({
     name:'rich-home-'+book+'.png',mimeType:'image/png',buffer:await png(page,book)});
-  await page.getByRole('button',{name:'Загрузить обложку'}).click();
-  await page.waitForURL(settings);
+  const [submitted,returned]=await Promise.all([
+    page.waitForResponse(r=>r.request().method()==='POST'&&r.url()===base+uploadPath),
+    page.waitForNavigation({url:settings,waitUntil:'load'}),
+    uploadForm.getByRole('button',{name:'Сохранить',exact:true}).click()]);
+  assert.equal(submitted.status(),303,'cover submission did not redirect');
+  assert.equal(returned.status(),200,'cover settings did not reload after submission');
   assert.equal((await owner.context.request.get(publicCard)).status(),404,'unapproved cover leaked');
   const selector='form[action^="/moderation/covers/"][action$="/decision"]';
   const candidate=review.locator('article').filter({has:review.locator(selector),hasText:'Книга #'+book+' ·'});

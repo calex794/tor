@@ -72,8 +72,8 @@ impl PaidS3Startup {
     }
 }
 
-/// Only the independent grant opt-in permits a signer/keyring. Author
-/// publication and bodyless publication retain their separate flags.
+/// The independent grant opt-in permits a signer/keyring and defaults to
+/// the modern writer. Explicit read-only and legacy modes remain available.
 pub(crate) async fn configure_delivery(
     catalog: &PgCatalog,
     flags: PaidFlags,

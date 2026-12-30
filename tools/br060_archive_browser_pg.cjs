@@ -139,12 +139,15 @@ async function rejectAndResubmitRegistration(owner, reviewer, book, afterRejecti
   const settings = base + '/me/books/' + book + '/settings';
   await owner.waitForURL(settings);
   const projectPath = '/me/books/' + book + '/settings/project-status';
+  await owner.locator('.bp-tabs [data-bp-tab="release"]').click();
+  await owner.waitForURL(settings + '?tab=release');
+  assert(await owner.locator('#bp-release').isVisible());
   await owner.locator('a[href="' + projectPath + '"]').first().click();
   await owner.waitForURL(base + projectPath);
   await owner.getByLabel('Состояние работы').selectOption('ongoing');
   await owner.getByLabel('Комментарий к состоянию проекта').fill(correction);
   await owner.getByRole('button', { name: 'Сохранить', exact: true }).click();
-  await owner.waitForURL(settings);
+  await owner.waitForURL(settings + '#bp-release');
   await owner.goto(base + projectPath);
   assert.equal(await owner.getByLabel('Комментарий к состоянию проекта').inputValue(), correction);
 
@@ -489,6 +492,24 @@ async function checkViewport(page, screen) {
     viewport: document.documentElement.clientWidth,
   }));
   assert(result.width <= result.viewport + 1, screen + ' horizontal overflow');
+  const surface = await page.locator('.saved-reader').evaluate(column => {
+    const text = column.querySelector('article.reader-markdown');
+    const toc = column.querySelector('[data-archive-toc]');
+    const trigger = toc.querySelector('summary').getBoundingClientRect();
+    const back = column.querySelector('.reader-page__return a').getBoundingClientRect();
+    const rect = text.getBoundingClientRect();
+    const shell = column.closest('.container').getBoundingClientRect();
+    return {
+      centered: Math.abs(rect.left + rect.right - shell.left - shell.right) <= 2,
+      width: rect.width,
+      triggerVisible: trigger.top >= 0 && trigger.bottom <= innerHeight + 1 &&
+        trigger.left >= 0 && trigger.right <= document.documentElement.clientWidth + 1,
+      bounded: getComputedStyle(toc).position === 'sticky' && trigger.bottom <= back.top,
+    };
+  });
+  assert(surface.centered && surface.width <= 820 && surface.width >= 280,
+    screen + ' saved chapter must use the centered reading column');
+  assert(surface.triggerVisible && surface.bounded, screen + ' archive trigger must stay above the return link');
   const root = process.env.TOR_READER_SHOTS;
   if (root) {
     await fs.mkdir(root, { recursive: true });

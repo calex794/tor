@@ -157,8 +157,8 @@ def configuration_archive(files=CONFIG_FILES):
     return output.getvalue()
 
 
-def state_read():
-    path = STATE / "last-success.json"
+def state_read(filename="last-success.json"):
+    path = STATE / filename
     if not os.path.lexists(path):
         return {}
     result = json.loads(read_file(path, 0o600))
@@ -166,14 +166,14 @@ def state_read():
     return result
 
 
-def state_write(result):
+def state_write(result, target="last-success.json"):
     fd, filename = tempfile.mkstemp(prefix=".last-success-", dir=STATE)
     try:
         with os.fdopen(fd, "w", encoding="ascii") as output:
             json.dump(result, output, sort_keys=True)
             output.flush()
             os.fsync(output.fileno())
-        os.replace(filename, STATE / "last-success.json")
+        os.replace(filename, STATE / target)
         directory = os.open(STATE, os.O_RDONLY | os.O_DIRECTORY)
         try:
             os.fsync(directory)

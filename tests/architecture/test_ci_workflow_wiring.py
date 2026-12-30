@@ -89,7 +89,7 @@ class WorkflowWiringTests(unittest.TestCase):
                 )
                 self.assertIn("    needs: [select, preflight]\n    if: " + gate + "\n",
                               sections[job_id])
-                # Keep exact job parity except the required preflight gate.
+                # Compare every step, including the two explicit capture policies.
                 manual = job_sections(old)[job_id]
                 expected = manual.replace(
                     "    needs: select\n    if: " + workflow_gate(suite) + "\n",
@@ -97,6 +97,14 @@ class WorkflowWiringTests(unittest.TestCase):
                     1,
                 )
                 self.assertNotEqual(manual, expected)
+                if suite in {"reader_browser", "visual", "cover_browser", "paid_e2e"}:
+                    # Only integration accepts a same-repo visual-review label.
+                    # Manual wrappers still require dispatch for PNG uploads.
+                    upload = "        uses: actions/upload-artifact@v4\n"
+                    capture = "        if: always() && env.TOR_VISUAL_REVIEW == '1'"
+                    dispatch = capture + " && github.event_name == 'workflow_dispatch'\n" + upload
+                    self.assertEqual(expected.count(dispatch), 1)
+                    expected = expected.replace(dispatch, capture + "\n" + upload, 1)
                 self.assertEqual(sections[job_id].rstrip("\n"), expected.rstrip("\n"))
 
     def test_rec13_matrix_preserves_current_history_and_scale(self):
@@ -1535,7 +1543,7 @@ class WorkflowWiringTests(unittest.TestCase):
                     "tor-rust-fuzz.yml", "tor-global-coverage.yml", "tor-fuzz-mutation.yml",
                     "flow-reading-mutations.yml", "flow-next-real-ttl.yml",
                     "flow-reading-session.yml", "ci-closed-pr.yml"}
-                 | {"tor-quality-audit.yml", "tor-deploy-command.yml"}
+                 | {"tor-quality-audit.yml", "tor-deploy-command.yml", "tor-fuzz-campaign.yml"}
                  | MANUAL_WORKFLOWS | RELEASE_ENGINE_WORKFLOWS | BUILD_ONLY_WORKFLOWS | PERFORMANCE_WORKFLOWS | ISOLATED_GATEWAY_WORKFLOWS | ACCEPTANCE_WORKFLOWS)
         self.assertEqual({p.name for p in WORKFLOWS.glob("*.yml")}, known)
         self.assertEqual(set(SUITES), set(SUITE_JOB_IDS))

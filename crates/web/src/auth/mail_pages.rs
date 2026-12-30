@@ -86,17 +86,21 @@ pub(super) fn index(
     csrf: &str,
 ) -> Html<String> {
     let mut body = String::from(
-        r#"<header class="ui-page-header"><div><h1 class="ui-page-header__title">Личная почта</h1></div></header>"#,
+        r#"<header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Личная почта</h1></div></header>"#,
     );
     if error == Some("blocked") {
         body.push_str("<p role=\"alert\">Переписка заблокирована.</p>");
     }
-    write!(
-        body,
-        r#"<div class="mail-workspace mail-workspace--index">{}<section class="mail-thread mail-index-hint"><h2>Выберите диалог</h2><p>Откройте переписку из списка. Новый диалог можно начать из профиля пользователя.</p></section></div>"#,
-        conversation_list(Some(rows), limit, None)
-    )
-    .expect("mail index");
+    if rows.is_empty() {
+        body.push_str(r#"<section class="ui-empty-state"><h2 class="ui-empty-state__title">Диалогов пока нет.</h2><p class="ui-empty-state__text">Начать переписку можно из профиля пользователя.</p></section>"#);
+    } else {
+        write!(
+            body,
+            r#"<div class="mail-workspace mail-workspace--index">{}<section class="mail-thread mail-index-hint"><h2>Выберите диалог</h2><p>Откройте переписку из списка.</p></section></div>"#,
+            conversation_list(Some(rows), limit, None)
+        )
+        .expect("mail index");
+    }
     shell("/mail", csrf, &body)
 }
 

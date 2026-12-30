@@ -11,7 +11,7 @@ use axum::{
 use serde::Deserialize;
 use tor_accounts::services::security::session_token_digest;
 use tor_books::{
-    repositories::postgres::AuthorDelayedTemplate,
+    repositories::postgres::{book_delayed_schedule::QueueHead, AuthorDelayedTemplate},
     services::{authoring::AuthorError, book_delayed_schedule::BookDelayedSchedule},
 };
 
@@ -70,12 +70,14 @@ fn render(
             csrf = pages::escape_html(csrf),
         )
     });
+    let header = super::super::book_titles::settings_header(
+        id,
+        "Отложенная публикация",
+        "Расписание глав этой книги. Сохранение расписания не публикует книгу и не гарантирует работу фонового обработчика.",
+    );
     let content = format!(
         r#"<section class="me-page author-workspace author-editor"><div class="container account-layout">{navigation}
-<div class="account-main"><header class="ui-page-header"><div class="ui-page-header__content">
-<h1 class="ui-page-header__title">Отложенная публикация</h1>
-<p class="ui-page-header__text">Расписание глав этой книги. Сохранение расписания не публикует книгу и не гарантирует работу фонового обработчика.</p>
-</div></header>{conflict}
+<div class="account-main">{header}{conflict}
 <form class="author-editor__form" method="post" action="/me/books/{id}/settings/delayed-publication">
 <fieldset class="author-editor__panel"><legend>Расписание по Москве</legend>
 <div class="author-editor__fields">
@@ -218,4 +220,50 @@ async fn save(
         Err(AuthorError::Conflict) => render_current(&state, actor, id, &headers, true).await,
         Err(err) => error(err),
     }
+}
+
+pub(super) async fn queue_form(
+    state: &AuthState,
+    actor: i64,
+    id: i64,
+    csrf: &str,
+    owner: bool,
+) -> Result<String, StatusCode> {
+    if !owner {
+        return Ok(String::new());
+    }
+    match state.authoring.owned_queue_head(actor, id).await {
+        Ok(Some(first)) => Ok(release_form(id, csrf, &first, state.paid_author_available)),
+        Ok(None) => Ok(String::new()),
+        Err(_) => Err(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
+pub(super) fn release_form(id: i64, csrf: &str, first: &QueueHead, allow_paid: bool) -> String {
+    let title = pages::escape_html(&first.title);
+    let access = if first.paid {
+        "Платная глава в очереди"
+    } else {
+        "Бесплатная глава в очереди"
+    };
+    let number = first.number;
+    let label = format!("<p>{access} · №{number} · {title}</p>");
+    let Some(version) = first.version_id else {
+        return format!("{label}<p>Выпуск приостановлен. Проверьте готовность главы и ограничения публикации.</p>");
+    };
+    if first.paid && !allow_paid {
+        return format!("{label}<p>Платная публикация временно недоступна.</p>");
+    }
+    format!(
+        r#"<form method="post" action="/me/books/{id}/chapters/{}/release">
+{label}
+<input type="hidden" name="csrf_token" value="{}">
+<input type="hidden" name="expected_revision" value="{}">
+<input type="hidden" name="version_id" value="{version}">
+<button class="ui-button" type="submit">Выпустить следующую главу</button>
+</form>"#,
+        first.chapter_id,
+        pages::escape_html(csrf),
+        first.revision,
+    )
 }

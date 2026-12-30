@@ -51,10 +51,17 @@ organization. Отсутствие результата не является о
 Справочник [ASN](../../ops/security/asn-classification.json) содержит оценки
 для сетей, а не для отдельных абонентов. Целочисленные ключи записываются без
 AS. Неизвестный ASN даёт UNKNOWN. Можно передать локальный файл `--asn-map`.
-Для SCANNER нужны минимум 8 попаданий в ловушки при доле от 25% или сочетание
-не менее 40 разных путей, пика от 30 запросов в минуту и 90% ответов 404.
-Для AUTOMATION нужны минимум 10 внешних сигналов и доля от 50%. Это стартовые
-эвристики. Проверенный читатель или робот требует независимого подтверждения.
+Политика поведения v2 снижает порог SCANNER до 3
+попаданий в ловушки при доле от 25%. Сохранено условие: не менее 40 разных путей, пик от
+30 запросов в минуту и 90% ответов 404. Дополнительное условие: минимум
+10 запросов, 3 попадания в ловушки и не менее 80% ответов 404.
+Любое попадание в ловушку, не удовлетворяющее условиям SCANNER, относится
+к SCANNER_CANDIDATE. Не менее 20 запросов и 80% ответов 404 без ловушек
+и без подтвержденной роли либо автоматизации — ERROR_HEAVY, не SCANNER.
+Для AUTOMATION нужны минимум 10 внешних сигналов и доля от 50%.
+Проверенный читатель или робот требует независимого подтверждения.
+Категории описывают наблюдаемое поведение источника, не отдельную атаку.
+Они не меняют правила Nginx и не используются для блокировки.
 Ни один из этих журналов не удостоверяет личность. Общий IP может обслуживать
 разных людей. Библиотека не выдаёт разрешений и не изменяет лимиты.
 
@@ -105,9 +112,36 @@ null. Поле `untracked_source_requests` показывает объём за�
 С аргументом `--file` она считает обращения выбранного адреса независимо
 от лимита профилей. Если задано окно (--hours/--days/--minutes/--at), но
 файл не указан, используются стандартные SECURITY журналы с ротациями. В `window_all_sources` указаны итоги всего окна.
-Журнал SECURITY сохраняет группу маршрута. Число уникальных путей
-недоступно, поэтому для SCANNER используются повторные обращения к trap.
+Журнал SECURITY сохраняет группу маршрута. Число уникальных путей, подтвержденные роли и признаки автоматизации
+в этом формате не заполняются. Пик отдельного источника вычисляется
+по точным UTC-минутам внутри окна, независимо от порядка строк.
+Мониторинг и local_peer исключены из агрегатных профилей.
+В lookup сохраняется прежний охват (исключается monitoring).
+SCANNER и SCANNER_CANDIDATE используют trap и статусы HTTP.
+Дополнительные категории в by_activity и счетчики
+scanner_candidate_source_requests / error_heavy_source_requests в группах
+добавляются к схеме v1. scanner_source_requests и
+scanner_source_request_percent учитывают только SCANNER, без кандидатов.
+Строка ASN текстового отчета показывает также число источников, 404 и trap.
 Журнал не подтверждает личность читателя или поискового робота.
+
+### Частота источников
+
+BURST — не менее 120 запросов одного источника в одной календарной
+UTC-минуте, при отсутствии более сильной категории или подтвержденной
+роли. Это не доказательство автоматизации: один IP может обслуживать
+нескольких читателей, а браузер — загружать много ресурсов. Показатели
+burst_sources и burst_source_requests в группах независимы от категории.
+max_observed_source_rpm — максимум только среди источников с доступным
+полным поминутным профилем, не глобальный пик всех запросов.
+Лимит — 262144 пар (источник, минута) на отчет. При нехватке нового
+слота профиль теряет peak_rpm (null), но сохраняет все остальные счетчики.
+source_rate показывает лимит, использованные слоты, число полных и неполных
+профилей, максимум среди полных и число источников со всплесками.
+Непрофилированные источники по-прежнему учитываются отдельно.
+lookup использует те же правила подсчета минут для выбранного адреса.
+Сырые IP, минуты отдельных источников и идентификаторы сессий в агрегат
+не добавляются. Никаких изменений правил доступа или лимитера.
 
 ### Исторические сводки
 
@@ -333,3 +367,33 @@ EDGE отдельно помечает заявленные ИИ-агенты (`
 новые категории, поэтому до установки нового companion отчёты могут
 отмечать строки как некорректные. После обновления можно пересчитать их
 из сохранённых журналов; при откате сохранять совместимый анализатор.
+
+### Reviewed ASN estimates
+
+The [local ASN reference](asn-classification.md) documents additional network
+estimates. ORGANIZATION is a separate category for dedicated business,
+research and public institution networks; it does not identify a user or
+prove scanning. The lookup is still offline and independent of behavior.
+
+### Distributed probe correlation (SEC-CLASS-04)
+
+The SECURITY report adds `distributed_probes` without changing the existing
+schema name or EDGE behavior. A signal is at least 3 trap events from at
+least 3 distinct observed IP addresses in one fixed five-minute UTC bucket.
+Counts describe co-occurrence, not a confirmed botnet, common operator,
+unique people, or individual attack. Ordinary 404 responses and marked
+monitoring/local_peer events do not contribute. A single address cannot
+produce a distributed signal by volume alone. IPv4-mapped IPv6 is canonicalized.
+
+The detector is independent of the source profile budget: at most 65536
+distinct address/bucket pairs per report, retaining all trap event totals.
+If the limit is reached, the distinct count is a lower bound and the report
+explicitly shows untracked events and incomplete windows. The number of
+signal windows can then be an underestimate. The top 20 signal windows are
+ranked by trap count, distinct observed addresses, then UTC start. For each,
+up to 10 known ASN groups are ranked by trap count; unknown ASN events and
+omitted groups are explicit. Counts for ASN groups cover admitted addresses
+only. The text summary shows at most five windows; JSON carries the top 20.
+Neither addresses nor per-address activity are emitted. Fixed bucket boundaries
+can split activity; historical aggregate summaries cannot reconstruct it.
+Thresholds are provisional reporting heuristics, not access policy.

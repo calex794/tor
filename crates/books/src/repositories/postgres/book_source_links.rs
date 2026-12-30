@@ -3,7 +3,7 @@
 //! never change when an active Book member updates these URLs.
 use super::PgAuthoring;
 use crate::services::{authoring::AuthorError, book_registration::edited_link_claims};
-use sqlx::Row;
+use sqlx::{Postgres, Row, Transaction};
 
 pub struct ManagedBookSourceLinks {
     pub title: String,
@@ -87,73 +87,119 @@ impl PgAuthoring {
             .await
             .map_err(|_| AuthorError::Unavailable)?;
         super::registration_links::lock_identity(&mut tx).await?;
-        let book = sqlx::query(
-            "SELECT b.target_language, b.registration_links_revision
-             FROM books b WHERE b.id=$1
-             AND NOT b.is_deleted AND NOT b.admin_hold FOR UPDATE OF b",
-        )
-        .bind(book_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?
-        .ok_or(AuthorError::Missing)?;
-        super::book_related::lock_manageable_member(&mut tx, actor, book_id).await?;
-
-        let language: String = book
-            .try_get("target_language")
-            .map_err(|_| AuthorError::Unavailable)?;
-        let revision: i64 = book
-            .try_get("registration_links_revision")
-            .map_err(|_| AuthorError::Unavailable)?;
-        if revision != expected_revision {
-            return Err(AuthorError::Conflict);
-        }
-        // Validate URLs only after proving active membership of this Book.
-        let claims = edited_link_claims(raw_links)?;
-        if super::registration_links::conflicts(&mut tx, &claims, Some(book_id)).await? {
-            return Err(AuthorError::Conflict);
-        }
-
-        // Replace only this book's claims; the UNIQUE constraint resolves
-        // concurrent attempts to claim the same source URL across books.
-        sqlx::query("DELETE FROM book_registration_links WHERE book_id=$1")
-            .bind(book_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|_| AuthorError::Unavailable)?;
-        for (identity, url) in &claims {
-            let result = sqlx::query(
-                "INSERT INTO book_registration_links
-                 (book_id, target_language, link_identity, source_url)
-                 VALUES($1,$2,$3,$4)",
-            )
-            .bind(book_id)
-            .bind(&language)
-            .bind(identity)
-            .bind(url)
-            .execute(&mut *tx)
-            .await;
-            match result {
-                Ok(_) => (),
-                Err(sqlx::Error::Database(ref db)) if db.code().as_deref() == Some("23505") => {
-                    return Err(AuthorError::Conflict);
-                }
-                Err(_) => return Err(AuthorError::Unavailable),
-            }
-        }
-
-        let new_revision = revision.checked_add(1).ok_or(AuthorError::Unavailable)?;
-        sqlx::query(
-            "UPDATE books SET source_url=$1, registration_links_revision=$2
-             WHERE id=$3",
-        )
-        .bind(raw_links[0].trim())
-        .bind(new_revision)
-        .bind(book_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
+        let new_revision =
+            update_source_links_in_tx(&mut tx, actor, book_id, expected_revision, raw_links, false)
+                .await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         Ok(new_revision)
     }
+}
+
+/// The identity lock must be acquired by the caller before any Book row lock.
+pub(super) async fn update_source_links_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: i64,
+    book_id: i64,
+    expected_revision: i64,
+    raw_links: [&str; 3],
+    skip_unchanged: bool,
+) -> Result<i64, AuthorError> {
+    if actor <= 0 || book_id <= 0 {
+        return Err(AuthorError::Missing);
+    }
+    if expected_revision <= 0 {
+        return Err(AuthorError::Invalid);
+    }
+    let book = sqlx::query(
+        "SELECT b.target_language, b.registration_links_revision,b.source_url
+         FROM books b WHERE b.id=$1
+         AND NOT b.is_deleted AND NOT b.admin_hold FOR UPDATE OF b",
+    )
+    .bind(book_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?
+    .ok_or(AuthorError::Missing)?;
+    super::book_related::lock_manageable_member(tx, actor, book_id).await?;
+
+    let language: String = book
+        .try_get("target_language")
+        .map_err(|_| AuthorError::Unavailable)?;
+    let revision: i64 = book
+        .try_get("registration_links_revision")
+        .map_err(|_| AuthorError::Unavailable)?;
+    if revision != expected_revision {
+        return Err(AuthorError::Conflict);
+    }
+    // Metadata-only saves do not rewrite unchanged historical source claims.
+    // Always check the source revision first, even if the links are unchanged.
+    if skip_unchanged {
+        let primary: String = book
+            .try_get("source_url")
+            .map_err(|_| AuthorError::Unavailable)?;
+        let existing: Vec<String> = sqlx::query_scalar(
+            "SELECT source_url FROM book_registration_links
+             WHERE book_id=$1 AND source_url<>$2 ORDER BY source_url",
+        )
+        .bind(book_id)
+        .bind(&primary)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        let mut requested: Vec<&str> = raw_links[1..]
+            .iter()
+            .map(|raw| raw.trim())
+            .filter(|raw| !raw.is_empty())
+            .collect();
+        requested.sort_unstable();
+        if primary == raw_links[0].trim() && existing.iter().map(String::as_str).eq(requested) {
+            return Ok(revision);
+        }
+    }
+    // Validate URLs only after proving active membership of this Book.
+    let claims = edited_link_claims(raw_links)?;
+    if super::registration_links::conflicts(tx, &claims, Some(book_id)).await? {
+        return Err(AuthorError::Conflict);
+    }
+
+    // Replace only this book's claims; the UNIQUE constraint resolves
+    // concurrent attempts to claim the same source URL across books.
+    sqlx::query("DELETE FROM book_registration_links WHERE book_id=$1")
+        .bind(book_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+    for (identity, url) in &claims {
+        let result = sqlx::query(
+            "INSERT INTO book_registration_links
+             (book_id, target_language, link_identity, source_url)
+             VALUES($1,$2,$3,$4)",
+        )
+        .bind(book_id)
+        .bind(&language)
+        .bind(identity)
+        .bind(url)
+        .execute(&mut **tx)
+        .await;
+        match result {
+            Ok(_) => (),
+            Err(sqlx::Error::Database(ref db)) if db.code().as_deref() == Some("23505") => {
+                return Err(AuthorError::Conflict);
+            }
+            Err(_) => return Err(AuthorError::Unavailable),
+        }
+    }
+
+    let new_revision = revision.checked_add(1).ok_or(AuthorError::Unavailable)?;
+    sqlx::query(
+        "UPDATE books SET source_url=$1, registration_links_revision=$2
+         WHERE id=$3",
+    )
+    .bind(raw_links[0].trim())
+    .bind(new_revision)
+    .bind(book_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?;
+    Ok(new_revision)
 }

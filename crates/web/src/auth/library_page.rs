@@ -383,7 +383,11 @@ pub(super) async fn my_library(
             "tor-ui-library-v1={selected}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax{secure}"
         ));
     }
-    private_response(page, &cookies)
+    let mut response = private_response(page, &cookies);
+    response
+        .extensions_mut()
+        .insert(crate::recommendation_http::LibraryOccupied(metadata_ids));
+    response
 }
 
 /// Render the preferred *public* color theme without executing scripts on a

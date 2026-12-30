@@ -76,16 +76,17 @@ pub(super) async fn page(
         Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    let latest_cover = if state.cover_upload_enabled {
-        match tor_books::repositories::cover_slots::PgCoverSlots::new(state.accounts.pool().clone())
-            .owner_latest_status(id, actor)
+    let current_public_cover = if published {
+        use tor_books::repositories::cover_slots::{PgCoverSlots, PublicCoverKind};
+        match PgCoverSlots::new(state.accounts.pool().clone())
+            .public_variant(id, PublicCoverKind::Main)
             .await
         {
-            Ok(latest) => latest,
+            Ok(current) => current.is_some(),
             Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
         }
     } else {
-        None
+        false
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     private_response(
@@ -96,7 +97,7 @@ pub(super) async fn page(
             &csrf,
             OwnerChapterPageOptions {
                 uploads_enabled: state.cover_upload_enabled,
-                latest_job: latest_cover.as_deref(),
+                current_public_cover,
                 demand_count,
                 paid_editor_enabled: state.paid_author_available,
                 age_editor_enabled: state.age_editor_enabled,

@@ -11,9 +11,9 @@ const ELIGIBLE: &str = r#"
 WITH anchor AS (
     SELECT c.book_id
     FROM library_purchased_chapters l
-    JOIN chapter_purchase_facts p
+    JOIN tor_reader_purchases p
       ON p.id=l.purchase_id AND p.user_id=l.user_id
-     AND p.chapter_id=l.chapter_id AND p.version_id=l.active_version_id
+     AND p.chapter_id=l.chapter_id AND p.original_version_id=l.active_version_id
     JOIN chapters c ON c.id=p.chapter_id
     WHERE l.user_id=$1 AND p.chapter_id=$2 AND p.id=$3
       AND tor_purchase_version_readable($1,p.id,p.chapter_id,p.version_id)
@@ -29,9 +29,9 @@ JOIN books b ON b.id=c.book_id
 LEFT JOIN LATERAL (
     SELECT p.id AS purchase_id, p.version_id, v.version_no
     FROM library_purchased_chapters l
-    JOIN chapter_purchase_facts p
+    JOIN tor_reader_purchases p
       ON p.id=l.purchase_id AND p.user_id=l.user_id
-     AND p.chapter_id=l.chapter_id AND p.version_id=l.active_version_id
+     AND p.chapter_id=l.chapter_id AND p.original_version_id=l.active_version_id
     JOIN chapter_versions v
       ON v.chapter_id=p.chapter_id AND v.id=p.version_id
     WHERE l.user_id=$1 AND l.chapter_id=c.id

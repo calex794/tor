@@ -226,12 +226,16 @@ pub(super) async fn page(
         } else {
             "Уведомлений пока нет."
         };
-        write!(cards, "<div class=\"notifications-empty-state\"><strong>Здесь пока пусто</strong><p>{empty}</p></div>").expect("notification empty state");
+        write!(
+            cards,
+            "<div class=\"notifications-empty-state\"><strong>{empty}</strong></div>"
+        )
+        .expect("notification empty state");
     }
     let older = if rows.len() == 50 {
         rows.last().map_or_else(String::new, |row| {
             format!(
-                "<a href=\"/notifications?tab={tab}&amp;before={}\">Следующие уведомления</a>",
+                "<a class=\"ui-button ui-button--ghost\" href=\"/notifications?tab={tab}&amp;before={}\">Следующие уведомления</a>",
                 row.id
             )
         })
@@ -277,10 +281,8 @@ pub(super) async fn page(
         r#"<section class="me-page notifications-page"><div class="container account-layout">
            {account_nav}
            <div class="account-main">
-             <header class="ui-page-header"><div>
-               <p class="ui-page-header__kicker">Личный кабинет</p>
+             <header class="ui-page-header"><div class="ui-page-header__content">
                <h1 class="ui-page-header__title">Уведомления</h1>
-               <p class="ui-page-header__text">Новые главы, обсуждения и события ваших книг.</p>
              </div></header>
              <div class="notifications-toolbar">
                <nav class="ui-tabs notifications-tabs" aria-label="Раздел уведомлений">{tab_links}</nav>

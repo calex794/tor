@@ -3,6 +3,9 @@
 #![forbid(unsafe_code)]
 use sqlx::{postgres::PgRow, PgPool, Row};
 
+mod slugs;
+pub use slugs::{TeamSlugMatch, VisibleTeamAddress};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TranslationTeam {
     pub id: i64,

@@ -351,6 +351,35 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     await require('./enot_team_invite_audit.cjs')(alice.context,bob.context,base,shots,new URL(alice.page.url()).pathname,`b-browser-${nonce}@example.invalid`);
     const guest=await browser.newContext();
     assert.equal((await guest.request.get(`${base}/api/v1/me`)).status(),401);
+    const teamPath=new URL(alice.page.url()).pathname;
+    const canonical=await alice.page.getByRole('link',{name:'Открыть витрину команды',exact:true}).getAttribute('href');
+    assert.match(canonical,/^\/teams\/[a-z0-9-]+$/);
+    assert.equal((await guest.request.get(base+canonical)).status(),404);
+    assert.equal((await alice.context.request.get(base+canonical)).status(),200);
+    await alice.page.goto(base+teamPath+'/books');
+    const publish=alice.page.locator('form[action="'+teamPath+'/publication"]').filter({has:alice.page.locator('[name=action][value=team_public]')});
+    await Promise.all([alice.page.waitForNavigation(),publish.locator('button').click()]);
+    const storefrontPage=await guest.newPage();
+    try {
+      assert.equal((await storefrontPage.goto(base+canonical)).status(),200);
+      assert(await storefrontPage.getByRole('heading',{name:`Browser team ${nonce}`,exact:true}).isVisible());
+      assert.equal(await storefrontPage.getByRole('link',{name:'Управление командой'}).count(),0);
+      assert.equal(await storefrontPage.locator('.team-storefront__cover').count(),1);
+      assert.equal(await storefrontPage.locator('.team-storefront__banner').count(),1);
+      await captureAccountState(storefrontPage,'teams-storefront');
+      for(const width of [390,1440]) {
+        await storefrontPage.setViewportSize({width,height:900});
+        await storefrontPage.getByRole('link',{name:'Участники',exact:true}).click();
+        assert.equal(await storefrontPage.locator('.team-storefront__tabs [aria-current="page"]').innerText(),'Участники');
+        assert(await storefrontPage.getByRole('heading',{name:'Участники команды',exact:true}).isVisible());
+        assert(await storefrontPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+        await storefrontPage.getByRole('link',{name:'Книги',exact:true}).click();
+        assert(await storefrontPage.getByRole('heading',{name:'Книги команды',exact:true}).isVisible());
+      }
+    } finally {await storefrontPage.close();}
+    const unpublish=alice.page.locator('form[action="'+teamPath+'/publication"]').filter({has:alice.page.locator('[name=action][value=team_private]')});
+    await Promise.all([alice.page.waitForNavigation(),unpublish.locator('button').click()]);
+    assert.equal((await guest.request.get(base+canonical)).status(),404);
     await alice.page.goto(`${base}/me/settings`);
     await alice.page.locator('[name=display_name]').fill('Updated A reader');
     await alice.page.locator('[name=adult_enabled]').selectOption('true');

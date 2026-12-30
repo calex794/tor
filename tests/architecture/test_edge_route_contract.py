@@ -70,6 +70,13 @@ class EdgeRouteContract(unittest.TestCase):
     def test_proxy_policy_is_not_an_unconditional_proxy(self):
         text = (ROOT / "ops/edge/nginx-proxy.conf").read_text(encoding="utf-8")
         self.assertIn("if ($tor_edge_allowed = 0) { return 404; }", text)
+        self.assertIn("if ($tor_edge_browser_miss = 1) { return 404 $tor_edge_missing_html; }", text)
+        http = render_http(route_pairs())
+        self.assertIn('map "$tor_edge_allowed:$tor_edge_scan:$tor_edge_error_resource:'
+                      '$request_method:$tor_edge_navigation:$tor_edge_accepts_html" '
+                      '$tor_edge_browser_miss {', http)
+        self.assertIn("~^0:0:0:(?:GET|HEAD):1:1$ 1;", http)
+        self.assertIn("~^document:(?:navigate)?::::$ 1;", http)
         self.assertIn("limit_req_dry_run on;", text)
         self.assertNotIn("proxy_pass", text)
         self.assertNotIn("limit_req_dry_run off;", text)
@@ -97,6 +104,20 @@ class EdgeRouteContract(unittest.TestCase):
         for forbidden in ("$request_uri", "$args", "$http_user_agent", "$http_cookie",
                           "$http_authorization", "$http_referer", "$http_x_forwarded_for"):
             self.assertNotIn(forbidden, private)
+
+    def test_wordpress_jail_consumes_only_private_fixed_events(self):
+        text = render_http(route_pairs())
+        block = text.split("map $uri $tor_edge_wordpress_probe {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("default 0;", block)
+        self.assertIn("wp-json", block)
+        self.assertIn("default $tor_edge_wordpress_probe;", text)
+        log = text.split("log_format tor_wordpress_probe ", 1)[1].split(";", 1)[0]
+        self.assertEqual(log.strip(), """'$remote_addr - - [$time_local] "TOR_WORDPRESS_PROBE" $status'""")
+        proxy = (ROOT / "ops/edge/nginx-proxy.conf").read_text(encoding="utf-8")
+        self.assertIn(
+            "access_log /var/log/nginx/tor-wordpress-probe.log tor_wordpress_probe "
+            "if=$tor_edge_wordpress_probe;", proxy
+        )
 
     def test_access_log_uses_no_untrusted_or_private_values(self):
         text = render_http(route_pairs()).split("log_format tor_edge_v1", 1)[1]

@@ -3,6 +3,7 @@
 //! This module does not activate background workers.
 use super::super::{chapter_release::release_pending_free_chapter_tx, PgAuthoring};
 use super::frontier::{advance_terminal_slot, finish_terminal};
+use super::republication::release_retained_tx;
 use super::BookSlotClaim;
 use crate::repositories::paid_storage::scheduled::release_staged_paid_chapter_tx;
 use crate::services::authoring::{valid_command_key, AuthorError};
@@ -121,7 +122,7 @@ impl PgAuthoring {
                 return Err(AuthorError::Conflict);
             }
         };
-        let first = sqlx::query(
+        let first = sqlx::query(concat!(
             "SELECT c.id,c.visibility,c.access_level,c.price_amount,
                     c.admin_hold,c.edit_revision,d.version_id AS working_version,
                     (SELECT v.id FROM chapter_versions v
@@ -140,26 +141,25 @@ impl PgAuthoring {
                     (c.reader_released_at IS NULL
                       OR c.reader_released_at<=clock_timestamp()) AS time_allowed,
                     (p.version_id IS NOT NULL) AS published,
+                    p.version_id AS published_version,
+                    c.author_republication_pending AS republishing,",
+            retained_ready!(),
+            " AS retained_ready,
                     (scheduled.chapter_id IS NOT NULL) AS manually_scheduled
              FROM chapters c
              LEFT JOIN chapter_publications p ON p.chapter_id=c.id
              LEFT JOIN chapter_working_drafts d ON d.chapter_id=c.id
              LEFT JOIN chapter_scheduled_releases scheduled
                   ON scheduled.chapter_id=c.id
-                 AND scheduled.status IN ('pending','claimed')
-             WHERE c.book_id=$1 AND NOT c.is_deleted
-               AND c.author_draft_archived_at IS NULL
-               AND NOT (c.visibility='public' AND p.version_id IS NOT NULL
-                    AND NOT c.admin_hold
-                    AND (c.reader_released_at IS NULL
-                         OR c.reader_released_at<=clock_timestamp()))
-             ORDER BY c.chapter_no,c.id LIMIT 1 FOR UPDATE OF c",
-        )
+                 AND scheduled.status IN ('pending','claimed')",
+            first_waiting!("$1"),
+            " FOR UPDATE OF c",
+        ))
         .bind(claim.book_id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        let (reason, version, revision, access) = if let Some(first) = first {
+        let (reason, version, revision, access, republishing) = if let Some(first) = first {
             let first_id: i64 = first.try_get("id").map_err(|_| AuthorError::Unavailable)?;
             let visibility: String = first
                 .try_get("visibility")
@@ -167,7 +167,7 @@ impl PgAuthoring {
             let access: String = first
                 .try_get("access_level")
                 .map_err(|_| AuthorError::Unavailable)?;
-            if access == "paid" && !allow_paid {
+            if first_id == chapter_id && access == "paid" && !allow_paid {
                 tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
                 return Err(AuthorError::Conflict);
             }
@@ -182,6 +182,15 @@ impl PgAuthoring {
                 .map_err(|_| AuthorError::Unavailable)?;
             let published: bool = first
                 .try_get("published")
+                .map_err(|_| AuthorError::Unavailable)?;
+            let republishing: bool = first
+                .try_get("republishing")
+                .map_err(|_| AuthorError::Unavailable)?;
+            let retained_ready: bool = first
+                .try_get("retained_ready")
+                .map_err(|_| AuthorError::Unavailable)?;
+            let published_version: Option<i64> = first
+                .try_get("published_version")
                 .map_err(|_| AuthorError::Unavailable)?;
             let scheduled: bool = first
                 .try_get("manually_scheduled")
@@ -208,10 +217,16 @@ impl PgAuthoring {
                 Some("chapter_admin_hold")
             } else if !time_allowed {
                 Some("future_reader_release")
-            } else if visibility != "draft" || published {
+            } else if visibility != "draft" || (published && !republishing) {
                 Some("chapter_not_pending")
             } else if scheduled {
                 Some("manual_schedule_active")
+            } else if republishing {
+                if retained_ready {
+                    None
+                } else {
+                    Some("retained_version_not_prepared")
+                }
             } else if access == "paid" && price > 0 {
                 if !paid_ready || paid_version.is_none() {
                     Some("paid_version_not_prepared")
@@ -227,17 +242,54 @@ impl PgAuthoring {
             };
             (
                 reason,
-                if access == "paid" {
+                if republishing {
+                    published_version
+                } else if access == "paid" {
                     paid_version
                 } else {
                     version
                 },
                 revision,
                 access,
+                republishing,
             )
         } else {
-            (Some("frontier_changed"), None, 0, String::new())
+            (Some("frontier_changed"), None, 0, String::new(), false)
         };
+        if reason == Some("frontier_changed") {
+            // The bound chapter moved or was released manually. Give the
+            // same slot back to the worker without consuming it or letting
+            // the old token publish a different chapter.
+            let reset = sqlx::query(
+                "UPDATE book_delayed_publication_occurrences
+                 SET status='pending',chapter_id=NULL,processing_token=NULL,
+                     processing_lease_expires_at=NULL,last_error_code='frontier_changed'
+                 WHERE book_id=$1 AND schedule_revision=$2 AND local_date=$3::date
+                   AND slot_index=$4 AND target_at=$5::timestamptz AND chapter_id=$6
+                   AND status='processing' AND processing_token=$7 AND attempt_count=$8
+                   AND processing_lease_expires_at>clock_timestamp()",
+            )
+            .bind(claim.book_id)
+            .bind(claim.schedule_revision)
+            .bind(&claim.local_date)
+            .bind(claim.slot_index)
+            .bind(&claim.target_utc)
+            .bind(chapter_id)
+            .bind(token)
+            .bind(claim.attempt_count)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+            if reset.rows_affected() != 1 {
+                tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
+                return Err(AuthorError::Conflict);
+            }
+            tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+            return Ok(BookSlotReleaseOutcome::Blocked {
+                chapter_id,
+                reason: "frontier_changed",
+            });
+        }
         if let Some(reason) = reason {
             finish_terminal(
                 &mut tx,
@@ -255,7 +307,9 @@ impl PgAuthoring {
         let version_id = version.ok_or(AuthorError::Conflict)?;
         // The paid edition remains private until the same transaction
         // completes the publication and schedule cursor. D gates all reads.
-        if access == "paid" {
+        if republishing {
+            release_retained_tx(&mut tx, claim.book_id, chapter_id, revision, version_id).await?;
+        } else if access == "paid" {
             release_staged_paid_chapter_tx(
                 &mut tx,
                 owner,
@@ -279,30 +333,32 @@ impl PgAuthoring {
         // Each newly released immutable edition has one durable G event.
         // The event, reader pointer, first-release fact and cursor share
         // the same transaction. Consumers never see an uncommitted edition.
-        let created = sqlx::query(
-            "INSERT INTO outbox_events
-               (event_type,schema_version,aggregate_kind,aggregate_id,
-                dedupe_key,payload,required_consumers)
-             VALUES('ChapterPublished',1,'chapter',$1,$2,
-                jsonb_build_object(
-                  'chapter_id',$1,'book_id',$3,'version_id',$4,
-                  'published_at',clock_timestamp(),
-                  'first_release',true
-                ),
-                ARRAY['chapter_release_fanout_v1']::text[])
-             ON CONFLICT(dedupe_key) DO NOTHING",
-        )
-        .bind(chapter_id)
-        .bind(format!("chapter-published:{chapter_id}:{version_id}"))
-        .bind(claim.book_id)
-        .bind(version_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?
-        .rows_affected();
-        if created != 1 {
-            tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
-            return Err(AuthorError::Conflict);
+        if !republishing {
+            let created = sqlx::query(
+                "INSERT INTO outbox_events
+                   (event_type,schema_version,aggregate_kind,aggregate_id,
+                    dedupe_key,payload,required_consumers)
+                 VALUES('ChapterPublished',1,'chapter',$1,$2,
+                    jsonb_build_object(
+                      'chapter_id',$1,'book_id',$3,'version_id',$4,
+                      'published_at',clock_timestamp(),
+                      'first_release',true
+                    ),
+                    ARRAY['chapter_release_fanout_v1']::text[])
+                 ON CONFLICT(dedupe_key) DO NOTHING",
+            )
+            .bind(chapter_id)
+            .bind(format!("chapter-published:{chapter_id}:{version_id}"))
+            .bind(claim.book_id)
+            .bind(version_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?
+            .rows_affected();
+            if created != 1 {
+                tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
+                return Err(AuthorError::Conflict);
+            }
         }
         finish_terminal(&mut tx, claim, token, Some(chapter_id), "completed", None).await?;
         advance_terminal_slot(&mut tx, claim).await?;

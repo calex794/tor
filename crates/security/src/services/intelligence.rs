@@ -1,6 +1,8 @@
 //! Offline aggregate report. An address is a network source, never a person.
 use super::{
+    distributed::{DistributedProbes, DistributedReport},
     logs::{self, Source},
+    source_rate::{SourceProfile, SourceRateCoverage, MAX_MINUTE_BUCKETS},
     window::{add, Latency, Summary, Timing, Window},
 };
 use crate::domain::{Activity, Evidence, Geo, Network, Networks};
@@ -22,14 +24,41 @@ pub struct Group {
     pub tracked_sources: u64,
     pub request_percent: Option<f64>,
     pub scanner_source_requests: u64,
+    pub scanner_candidate_source_requests: u64,
+    pub error_heavy_source_requests: u64,
+    pub rate_observed_sources: u64,
+    pub max_observed_source_rpm: Option<u64>,
+    pub burst_sources: u64,
+    pub burst_source_requests: u64,
     pub http_404: u64,
     pub trap_hits: u64,
 }
 impl Group {
     fn record(&mut self, evidence: &Evidence, tracked: bool) {
         add(&mut self.requests, evidence.requests);
-        if tracked && evidence.classify() == Activity::Scanner {
-            add(&mut self.scanner_source_requests, evidence.requests);
+        if tracked {
+            if let Some(peak) = evidence.peak_rpm {
+                add(&mut self.rate_observed_sources, 1);
+                self.max_observed_source_rpm =
+                    Some(self.max_observed_source_rpm.unwrap_or(0).max(peak));
+            }
+            if evidence.is_burst() {
+                add(&mut self.burst_sources, 1);
+                add(&mut self.burst_source_requests, evidence.requests);
+            }
+            match evidence.classify() {
+                Activity::Scanner => add(&mut self.scanner_source_requests, evidence.requests),
+                Activity::ScannerCandidate => {
+                    add(
+                        &mut self.scanner_candidate_source_requests,
+                        evidence.requests,
+                    );
+                }
+                Activity::ErrorHeavy => {
+                    add(&mut self.error_heavy_source_requests, evidence.requests);
+                }
+                _ => {}
+            }
         }
         add(&mut self.tracked_sources, u64::from(tracked));
         add(&mut self.http_404, evidence.http_404);
@@ -216,6 +245,8 @@ pub struct IntelligenceReport {
     pub distinct_sources: Option<usize>,
     pub tracked_sources: usize,
     pub untracked_source_requests: u64,
+    pub source_rate: SourceRateCoverage,
+    pub distributed_probes: DistributedReport,
     #[serde(flatten)]
     pub breakdown: Breakdown,
     pub activity_note: &'static str,
@@ -226,7 +257,9 @@ pub struct Intelligence<'a> {
     window: Window,
     geo: Option<&'a Geo>,
     networks: &'a Networks,
-    sources: BTreeMap<IpAddr, Evidence>,
+    sources: BTreeMap<IpAddr, SourceProfile>,
+    remaining_minute_buckets: usize,
+    distributed_probes: DistributedProbes,
     latency: Latency,
     untracked: u64,
     monitoring: u64,
@@ -240,6 +273,8 @@ impl<'a> Intelligence<'a> {
             geo,
             networks,
             sources: BTreeMap::new(),
+            remaining_minute_buckets: MAX_MINUTE_BUCKETS,
+            distributed_probes: DistributedProbes::default(),
             latency: Latency::default(),
             untracked: 0,
             monitoring: 0,
@@ -269,12 +304,16 @@ impl<'a> Intelligence<'a> {
         }
         let ip = ip.to_canonical();
         let trap = row.route == "trap";
-        if let Some(evidence) = self.sources.get_mut(&ip) {
-            evidence.observe(row.status, trap);
+        if trap {
+            self.distributed_probes.observe(row.ts, ip);
+        }
+        let minute = row.ts.unix_timestamp().div_euclid(60);
+        if let Some(profile) = self.sources.get_mut(&ip) {
+            profile.observe(row.status, trap, minute, &mut self.remaining_minute_buckets);
         } else if self.sources.len() < MAX_SOURCES {
-            let mut evidence = Evidence::default();
-            evidence.observe(row.status, trap);
-            self.sources.insert(ip, evidence);
+            let mut profile = SourceProfile::default();
+            profile.observe(row.status, trap, minute, &mut self.remaining_minute_buckets);
+            self.sources.insert(ip, profile);
         } else {
             // Preserve request totals and geography even when source tracking fills.
             // No claim about the number or behavior of untracked addresses.
@@ -287,7 +326,21 @@ impl<'a> Intelligence<'a> {
     }
     pub fn finish(mut self) -> IntelligenceReport {
         let tracked_sources = self.sources.len();
-        for (ip, evidence) in self.sources {
+        let mut source_rate = SourceRateCoverage {
+            minute_bucket_limit: MAX_MINUTE_BUCKETS,
+            used_minute_buckets: MAX_MINUTE_BUCKETS - self.remaining_minute_buckets,
+            ..Default::default()
+        };
+        for (ip, profile) in self.sources {
+            let evidence = profile.evidence;
+            if let Some(peak) = evidence.peak_rpm {
+                source_rate.complete_sources += 1;
+                source_rate.max_observed_source_rpm =
+                    Some(source_rate.max_observed_source_rpm.unwrap_or(0).max(peak));
+                source_rate.burst_sources += usize::from(evidence.is_burst());
+            } else {
+                source_rate.incomplete_sources += 1;
+            }
             self.breakdown
                 .profile(ip, self.geo, self.networks, &evidence);
         }
@@ -313,7 +366,9 @@ impl<'a> Intelligence<'a> {
             distinct_sources: (self.untracked == 0).then_some(tracked_sources),
             tracked_sources,
             untracked_source_requests: self.untracked,
-            activity_note: "Source estimates exclude marked monitoring and local peer requests, not all historical internal traffic. Trap repetition is a signal, not proof. Untracked sources are UNKNOWN.",
+            source_rate,
+            distributed_probes: self.distributed_probes.finish(self.geo),
+            activity_note: "Source estimates exclude marked monitoring and local peer requests, not all historical internal traffic. Behavior policy v2: sparse traps, error-heavy sources and bursts are reported separately. Source classifications are signals, not proof or blocking decisions. Rate coverage is limited to complete tracked profiles. Untracked sources are UNKNOWN.",
             privacy: "Aggregate only. SECURITY and EDGE totals may overlap.",
         }
     }
@@ -349,10 +404,84 @@ mod tests {
         assert_eq!(out.distinct_sources, Some(2));
         assert_eq!(out.breakdown.by_country[UNKNOWN].requests, 109);
         assert_eq!(out.breakdown.by_activity[&Activity::Scanner].requests, 9);
-        assert_eq!(out.breakdown.by_activity[&Activity::Unknown].requests, 100);
+        assert_eq!(
+            out.breakdown.by_activity[&Activity::ErrorHeavy].requests,
+            100
+        );
         assert_eq!(out.breakdown.by_network[&Network::Unknown].requests, 109);
         let json = serde_json::to_string(&out).unwrap();
         assert!(!json.contains("192.0.2.1") && !json.contains("2001:db8::1"));
+    }
+
+    #[test]
+    fn individual_bursts_are_not_confused_with_global_load() {
+        let networks = Networks::default();
+        let mut report = Intelligence::new(window(), None, &networks);
+        let busy = line("192.0.2.1", "static").replace("status=404", "status=200");
+        for _ in 0..120 {
+            report.ingest(&busy);
+        }
+        for n in 1..=120 {
+            let row =
+                line(&format!("198.51.100.{n}"), "reading").replace("status=404", "status=200");
+            report.ingest(&row);
+        }
+        let out = report.finish();
+        assert_eq!(out.summary.peak_rpm(), 240);
+        assert_eq!(out.source_rate.max_observed_source_rpm, Some(120));
+        assert_eq!(out.source_rate.burst_sources, 1);
+        assert_eq!(out.source_rate.complete_sources, 121);
+        assert_eq!(out.source_rate.used_minute_buckets, 121);
+        assert_eq!(out.breakdown.by_activity[&Activity::Burst].requests, 120);
+        assert_eq!(out.breakdown.by_activity[&Activity::Unknown].requests, 120);
+        assert_eq!(out.breakdown.by_country[UNKNOWN].burst_sources, 1);
+        assert_eq!(out.breakdown.by_country[UNKNOWN].burst_source_requests, 120);
+    }
+
+    #[test]
+    fn rate_budget_does_not_drop_request_counts_or_invent_peaks() {
+        let networks = Networks::default();
+        let mut report = Intelligence::new(window(), None, &networks);
+        report.remaining_minute_buckets = 1;
+        report.ingest(&line("192.0.2.1", "trap"));
+        report.ingest(&line("192.0.2.2", "trap"));
+        report.ingest(&line("192.0.2.1", "trap"));
+        let out = report.finish();
+        assert_eq!(out.summary.requests, 3);
+        assert_eq!(out.source_rate.complete_sources, 1);
+        assert_eq!(out.source_rate.incomplete_sources, 1);
+        assert_eq!(out.source_rate.max_observed_source_rpm, Some(2));
+        assert_eq!(out.breakdown.by_country[UNKNOWN].rate_observed_sources, 1);
+        assert_eq!(out.breakdown.by_country[UNKNOWN].trap_hits, 3);
+    }
+
+    #[test]
+    fn distributed_probes_remain_visible_without_promoting_all_errors_to_scans() {
+        let networks = Networks::default();
+        let mut report = Intelligence::new(window(), None, &networks);
+        for n in 1..=15 {
+            report.ingest(&line(&format!("192.0.2.{n}"), "trap"));
+        }
+        for _ in 0..100 {
+            report.ingest(&line("198.51.100.1", "other"));
+        }
+        let healthy = line("198.51.100.2", "reading").replace("status=404", "status=200");
+        for _ in 0..100 {
+            report.ingest(&healthy);
+        }
+        let out = report.finish();
+        let d = &out.breakdown;
+        assert_eq!(out.summary.requests, 215);
+        assert_eq!(d.by_activity[&Activity::ScannerCandidate].requests, 15);
+        assert_eq!(d.by_activity[&Activity::ErrorHeavy].requests, 100);
+        assert_eq!(d.by_activity[&Activity::Unknown].requests, 100);
+        assert_eq!(d.by_country[UNKNOWN].scanner_candidate_source_requests, 15);
+        assert_eq!(d.by_country[UNKNOWN].error_heavy_source_requests, 100);
+        assert_eq!(d.by_country[UNKNOWN].trap_hits, 15);
+        assert_eq!(d.scanner_source_request_percent, Some(0.0));
+        let json = serde_json::to_string(&out).unwrap();
+        assert!(json.contains("SCANNER_CANDIDATE") && json.contains("ERROR_HEAVY"));
+        assert!(!json.contains("192.0.2.") && !json.contains("198.51.100."));
     }
 
     #[test]

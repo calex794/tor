@@ -25,9 +25,15 @@ disaster-recovery paths do not install it. No extra sudo rule or root download.
 - Existing manual backup timer is not silently overwritten or duplicated.
   The new schedule uses the same lock as the manual PG backup. Backup
   preparation/availability failures never restart or roll back the website.
-- This is not yet a full disaster-recovery acceptance. S3 object copy,
-  historical key custody, pgBackRest/WAL, remote alerts, restore tests and
-  independent release retention remain explicit I-11 stages.
+- DR-AUTO-02 installs an independent object-copy timer on the same signed
+  forward update. See [managed S3 backup](tor-managed-object-backup.md).
+  DR-AUTO-03 also provisions the physical-backup and WAL-health timers,
+  gated on an independently approved existing PostgreSQL archive.
+  See [managed PITR](tor-managed-pitr.md). DR-AUTO-04 provisions independent
+  outbound backup health signals, with explicit destination enrollment:
+  [external monitoring](tor-managed-backup-alerts.md). Historical key custody,
+  actual alert delivery acceptance, restore tests and independent release
+  retention remain explicit I-11 stages.
 
 ## One-time external configuration
 
@@ -72,4 +78,5 @@ I-11 restore drill. Never restore the config tar blindly to a running or
 compromised host.
 
 The normal release does not change tor-app.env, create backup credentials,
-enable WAL, copy the production object bucket, run a restore or promise RPO.
+enable WAL, synchronously copy the production object bucket, run a restore or
+promise RPO. The object timer can copy only after independent approval.

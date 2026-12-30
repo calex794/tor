@@ -206,7 +206,9 @@ impl PgReadingSync {
             .map_err(|_| SyncError::Unavailable)?;
         // The D-owned purchase row is locked before rights are checked.
         // A refund's FK insertion needs KEY SHARE and waits for this commit.
-        // B moderation rows are locked too; a pinned V1 survives V2 release.
+        // Lock the immutable settlement, not the derived selected-edition view.
+        // B moderation rows are locked too; D checks the requested edition
+        // after the lock, including the legacy original-only schema.
         let edition = sqlx::query(
             "SELECT chapter.book_id, edition.body_markdown,
                     edition.storage_object_id::text AS object_id
@@ -214,9 +216,9 @@ impl PgReadingSync {
              JOIN chapters AS chapter ON chapter.id=purchase.chapter_id
              JOIN books AS book ON book.id=chapter.book_id
              JOIN chapter_versions AS edition ON edition.chapter_id=purchase.chapter_id
-                 AND edition.id=purchase.version_id
+                 AND edition.id=$4
              WHERE purchase.user_id=$1 AND purchase.id=$2
-               AND purchase.chapter_id=$3 AND purchase.version_id=$4
+               AND purchase.chapter_id=$3
              FOR UPDATE OF purchase FOR SHARE OF chapter,book,edition",
         )
         .bind(actor)
@@ -268,14 +270,14 @@ impl PgReadingSync {
              WHERE tor_purchase_version_readable($1, $2, $3, $4) \
                AND ($7 = 0 OR EXISTS ( \
                   SELECT 1 FROM reader_purchased_positions AS old \
-                  WHERE old.user_id = $1 AND old.purchase_id = $2 \
+                  WHERE old.user_id = $1 AND old.purchase_id = $2 AND old.version_id = $4 \
                     AND old.revision = $7 \
                )) \
              ON CONFLICT (user_id, purchase_id) DO UPDATE SET \
                block_index = EXCLUDED.block_index, \
                char_offset = EXCLUDED.char_offset, \
                revision = saved.revision + 1, updated_at = now() \
-             WHERE saved.revision = $7 \
+             WHERE saved.version_id = $4 AND saved.revision = $7 \
                AND (saved.block_index < EXCLUDED.block_index \
                  OR (saved.block_index = EXCLUDED.block_index \
                      AND saved.char_offset < EXCLUDED.char_offset)) \

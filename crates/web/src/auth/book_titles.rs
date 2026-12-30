@@ -21,51 +21,71 @@ pub(super) struct TitlesForm {
     alt_title_3: String,
     expected_revision: i64,
     csrf_token: Option<String>,
+    description: Option<String>,
+    description_fingerprint: Option<String>,
 }
 
 pub(super) fn router() -> Router<AuthState> {
     Router::new().route("/me/books/{id}/settings/titles", get(edit).post(save))
 }
 
-pub(super) fn form(id: i64, book: &OwnedBookTitles, csrf: &str) -> String {
+pub(super) fn fields(book: &OwnedBookTitles) -> String {
     let alt = |index: usize| book.alternatives.get(index).map_or("", String::as_str);
     format!(
-        r#"<form class="auth-form" method="post" action="/me/books/{id}/settings/titles">
-        <input type="hidden" name="csrf_token" value="{}">
-        <input type="hidden" name="expected_revision" value="{}">
+        r#"<input type="hidden" name="expected_revision" value="{}">
         <label for="s020-title">Основное название</label>
         <input id="s020-title" name="title" maxlength="200" required value="{}">
-        <label for="s020-alt1">Альтернативное название 1 (например, английское)</label>
-        <input id="s020-alt1" name="alt_title_1" maxlength="200" value="{}">
         <label for="s020-original">Оригинальное название</label>
         <input id="s020-original" name="original_title" maxlength="200" value="{}">
+        <label for="s020-alt1">Альтернативное название 1 (например, английское)</label>
+        <input id="s020-alt1" name="alt_title_1" maxlength="200" value="{}">
         <label for="s020-alt2">Альтернативное название 2</label>
         <input id="s020-alt2" name="alt_title_2" maxlength="200" value="{}">
         <label for="s020-alt3">Альтернативное название 3</label>
         <input id="s020-alt3" name="alt_title_3" maxlength="200" value="{}">
-        <p>Здесь меняются только названия, не публикация, покупки или ссылки на источник.</p>
-        <button class="button" type="submit">Сохранить названия</button>
-        <button type="reset" class="ui-button ui-button--ghost">Отменить изменения</button></form>"#,
-        pages::escape_html(csrf),
+        "#,
         book.revision,
         pages::escape_html(&book.title),
-        pages::escape_html(alt(0)),
         pages::escape_html(&book.original_title),
+        pages::escape_html(alt(0)),
         pages::escape_html(alt(1)),
         pages::escape_html(alt(2)),
     )
 }
 
+pub(super) fn form(id: i64, book: &OwnedBookTitles, csrf: &str) -> String {
+    format!(
+        r#"<form class="auth-form" method="post" action="/me/books/{id}/settings/titles">
+        <input type="hidden" name="csrf_token" value="{}">{}
+        <div class="ui-form-actions"><button class="ui-button" type="submit">Сохранить названия</button>
+        <button type="reset" class="ui-button ui-button--ghost">Отменить изменения</button></div></form>"#,
+        pages::escape_html(csrf),
+        fields(book),
+    )
+}
+
+/// Common property editor title and return action, including chapter tools.
+pub(super) fn settings_header(id: i64, heading: &str, subtitle: &str) -> String {
+    format!(
+        r#"<header class="ui-page-header ui-page-header--stackable">
+        <div class="ui-page-header__content"><h1 class="ui-page-header__title">{}</h1>
+        <p class="ui-page-header__text">{}</p></div>
+        <div class="ui-page-header__actions">
+        <a class="ui-button ui-button--ghost" href="/me/books/{id}/settings">Свойства книги</a>
+        </div></header>"#,
+        pages::escape_html(heading),
+        pages::escape_html(subtitle),
+    )
+}
+
 fn render(id: i64, book: &OwnedBookTitles, csrf: &str) -> Html<String> {
     let fields = form(id, book, csrf);
+    let header = settings_header(id, "Названия книги", &book.title);
     let content = format!(
-        r#"<div class="author-editor__panel">
-        <h1>Названия книги «{}»</h1>
-        <p>Изменения проверяются на повторы во всех названиях книг с тем же языком перевода.
-        Совпадение с чужой закрытой книгой не раскрывает её данные.</p>
-        {fields}<p><a href="/me/books/{id}/settings">Все настройки книги</a></p>
-        </div>"#,
-        pages::escape_html(&book.title),
+        r#"{header}<div class="author-editor__panel">
+        <p class="author-editor__hint">При сохранении мы проверяем основное, оригинальное и альтернативные названия независимо от языка перевода.
+        При совпадении с чужой закрытой книгой её данные останутся скрыты.</p>
+        {fields}</div>"#,
     );
     pages::private_account_layout(
         "Названия книги",
@@ -73,7 +93,7 @@ fn render(id: i64, book: &OwnedBookTitles, csrf: &str) -> Html<String> {
         &pages::account_workspace(
             &format!("/me/books/{id}/settings/titles"),
             csrf,
-            "author-workspace author-editor",
+            "author-workspace author-editor book-property-editor",
             &content,
         ),
     )
@@ -116,18 +136,40 @@ pub(super) async fn save(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
-    match state
-        .authoring
-        .update_book_titles(
-            actor,
-            id,
-            form.expected_revision,
-            &form.title,
-            &form.original_title,
-            [&form.alt_title_1, &form.alt_title_2, &form.alt_title_3],
-        )
-        .await
-    {
+    let names = (
+        form.title.as_str(),
+        form.original_title.as_str(),
+        [
+            form.alt_title_1.as_str(),
+            form.alt_title_2.as_str(),
+            form.alt_title_3.as_str(),
+        ],
+    );
+    let saved = match (
+        form.description_fingerprint.as_deref(),
+        form.description.as_deref(),
+    ) {
+        (Some(expected), Some(description)) => {
+            state
+                .authoring
+                .update_book_main_properties(
+                    actor,
+                    id,
+                    form.expected_revision,
+                    names,
+                    (expected, description),
+                )
+                .await
+        }
+        (None, None) => {
+            state
+                .authoring
+                .update_book_titles(actor, id, form.expected_revision, names.0, names.1, names.2)
+                .await
+        }
+        _ => return deny(StatusCode::BAD_REQUEST),
+    };
+    match saved {
         Ok(_) => private_response(Redirect::to(&format!("/me/books/{id}/settings")), &[]),
         Err(AuthorError::Conflict) => deny(StatusCode::CONFLICT),
         Err(AuthorError::Invalid) => deny(StatusCode::BAD_REQUEST),
@@ -151,6 +193,9 @@ mod tests {
         assert!(html.contains("&lt;script&gt;"));
         assert!(!html.contains("<script>bad</script>"));
         assert!(html.contains("&lt;img"));
+        assert!(html.contains("независимо от языка перевода"));
+        assert!(!html.contains("с тем же языком перевода"));
+        assert!(html.contains(r#"href="/me/books/42/settings">Свойства книги"#));
         assert!(html.contains("name=\"expected_revision\" value=\"3\""));
         assert!(!html.contains("name=\"visibility\""));
         assert!(!html.contains("name=\"access_level\""));

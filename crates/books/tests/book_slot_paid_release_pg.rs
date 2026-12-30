@@ -169,15 +169,13 @@ async fn s058_prepared_paid_is_private_then_one_exact_slot_release() {
             .unwrap();
     assert_eq!(prior, 0, "attached ciphertext cannot appear in reader TOC");
     let author = PgAuthoring::new(pool.clone());
-    assert!(paid
-        .require_active_book_schedule(owner, book)
-        .await
-        .is_err());
+    assert_eq!(
+        paid.rearm_prepared_paid_frontier(owner, book, chapter, version)
+            .await,
+        Ok(false)
+    );
     author
         .replace_book_delayed_schedule(owner, book, true, 1, &["09:00".to_owned()])
-        .await
-        .unwrap();
-    paid.require_active_book_schedule(owner, book)
         .await
         .unwrap();
     sqlx::query(
@@ -341,6 +339,9 @@ async fn s058_unprepared_paid_never_advances_past_frontier() {
          VALUES($1,1,'Unprepared paid chapter','draft','paid',210,1) RETURNING id",
     ).bind(book).fetch_one(&pool).await.unwrap();
     let author = PgAuthoring::new(pool.clone());
+    let first = author.owned_queue_head(owner, book).await.unwrap().unwrap();
+    assert!(first.paid);
+    assert_eq!(first.version_id, None);
     author
         .replace_book_delayed_schedule(owner, book, true, 1, &["09:00".to_owned()])
         .await
@@ -410,6 +411,25 @@ async fn s058_unprepared_paid_never_advances_past_frontier() {
         Ok(false),
         "rearming is idempotent"
     );
+    let first = author.owned_queue_head(owner, book).await.unwrap().unwrap();
+    assert_eq!(first.version_id, Some(version));
+    let mut digest = [0x58; 32];
+    digest[..8].copy_from_slice(&book.to_be_bytes());
+    sqlx::query(
+        "INSERT INTO sessions(user_id,token_hash,expires_at)
+         VALUES($1,$2,clock_timestamp()+interval '1 hour')",
+    )
+    .bind(owner)
+    .bind(digest.as_slice())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        author
+            .release_queue_head(owner, &digest, book, (chapter, 1, version), false)
+            .await,
+        Err(AuthorError::Unavailable)
+    );
     let retry_token = "y".repeat(43);
     let retry = author
         .claim_due_book_slot(&retry_token)
@@ -437,5 +457,53 @@ async fn s058_unprepared_paid_never_advances_past_frontier() {
     .await
     .unwrap();
     assert_eq!(metadata, ("public".to_owned(), "paid".to_owned(), 210));
+    // A repeat delay closes public discovery without changing the historical
+    // encrypted version. It must not bypass the paid runtime on release.
+    let original: (String, String) = sqlx::query_as(
+        "SELECT row_to_json(p)::text,row_to_json(f)::text
+         FROM chapter_publications p JOIN chapter_first_release_events f
+         ON f.chapter_id=p.chapter_id WHERE p.chapter_id=$1",
+    )
+    .bind(chapter)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    author
+        .redelay_published_chapter(owner, &digest, book, chapter, 1, version)
+        .await
+        .unwrap();
+    let first = author.owned_queue_head(owner, book).await.unwrap().unwrap();
+    assert!(first.paid && first.republishing);
+    assert_eq!(first.version_id, Some(version));
+    assert_eq!(first.revision, 2);
+    let hidden: (String, bool, i64) = sqlx::query_as(
+        "SELECT c.visibility,c.author_republication_pending,p.version_id
+         FROM chapters c JOIN chapter_publications p ON p.chapter_id=c.id WHERE c.id=$1",
+    )
+    .bind(chapter)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(hidden, ("draft".to_owned(), true, version));
+    assert_eq!(
+        author
+            .release_queue_head(owner, &digest, book, (chapter, 2, version), false)
+            .await,
+        Err(AuthorError::Unavailable)
+    );
+    author
+        .release_queue_head(owner, &digest, book, (chapter, 2, version), true)
+        .await
+        .unwrap();
+    let current: (String, String) = sqlx::query_as(
+        "SELECT row_to_json(p)::text,row_to_json(f)::text
+         FROM chapter_publications p JOIN chapter_first_release_events f
+         ON f.chapter_id=p.chapter_id WHERE p.chapter_id=$1",
+    )
+    .bind(chapter)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(original, current);
     pool.close().await;
 }

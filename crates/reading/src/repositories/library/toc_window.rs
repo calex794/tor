@@ -68,9 +68,9 @@ impl PgLibrary {
                ON free_version.chapter_id=f.chapter_id AND free_version.id=f.version_id \
              LEFT JOIN library_purchased_chapters l \
                ON l.user_id=$1 AND l.chapter_id=c.id \
-             LEFT JOIN chapter_purchase_facts paid \
+             LEFT JOIN tor_reader_purchases paid \
                ON paid.id=l.purchase_id AND paid.user_id=l.user_id \
-              AND paid.chapter_id=l.chapter_id AND paid.version_id=l.active_version_id \
+              AND paid.chapter_id=l.chapter_id AND paid.original_version_id=l.active_version_id \
               AND tor_purchase_version_readable($1,paid.id,paid.chapter_id,paid.version_id) \
              LEFT JOIN chapter_versions paid_version \
                ON paid_version.chapter_id=paid.chapter_id AND paid_version.id=paid.version_id \

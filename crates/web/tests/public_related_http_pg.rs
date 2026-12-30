@@ -89,10 +89,8 @@ async fn s020_public_related_books_are_reciprocal_and_revocable() {
         sql(
             &url,
             &format!(
-                "INSERT INTO book_related_links(smaller_book_id,larger_book_id)
-                 VALUES({},{})",
-                source.min(target_id),
-                source.max(target_id)
+                "INSERT INTO book_related_directed_links(source_book_id,target_book_id)
+                 VALUES({source},{target_id})"
             ),
         );
     }
@@ -128,8 +126,19 @@ async fn s020_public_related_books_are_reciprocal_and_revocable() {
     assert!(!html.contains("Скрытый том"));
     assert!(!html.contains("Заблокированный том"));
 
-    // A Book pending deletion is unlisted, even when a public bilateral link
-    // was created before the lifecycle transition. Management keeps that link.
+    let (reverse_status, reverse) = page(app.clone(), target).await;
+    assert_eq!(reverse_status, StatusCode::OK);
+    assert!(!reverse.contains(&format!("href=\"/books/{source}\"")));
+    assert!(!reverse.contains("Связанные книги"));
+    // The reverse direction exists only when separately inserted.
+    sql(
+        &url,
+        &format!(
+            "INSERT INTO book_related_directed_links(source_book_id,target_book_id)
+             VALUES({target},{source})"
+        ),
+    );
+    // A Book pending deletion is unlisted; management keeps the stored edge.
     sql(
         &url,
         &format!("UPDATE books SET lifecycle_status='pending_deletion' WHERE id={target}"),

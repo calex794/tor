@@ -336,6 +336,19 @@ async fn with_visitor(
     response
 }
 
+/// Only after handler authorization. Keep an existing session-aware header,
+/// otherwise use a neutral menu just for this render (no roles or new CSRF).
+pub(crate) fn with_verified_header<T>(render: impl FnOnce() -> T) -> T {
+    if VISITOR.try_with(|v| v.authenticated).unwrap_or(false) {
+        return render();
+    }
+    let visitor = Visitor {
+        authenticated: true,
+        ..Visitor::default()
+    };
+    VISITOR.sync_scope(visitor, render)
+}
+
 /// Public/demo renders have no verified session context and always show guest links.
 pub(crate) fn render(html: String) -> String {
     let visitor = VISITOR.try_with(Clone::clone).unwrap_or_default();
@@ -431,7 +444,7 @@ fn render_for(mut html: String, visitor: &Visitor) -> String {
                 };
                 format!(
                     r#"<div class="{account_class}">
-<button class="button button--small site-header__profile site-account-menu__trigger" type="button" popovertarget="tor-account-menu" title="{name}" aria-label="Меню аккаунта"><span class="site-header__avatar" aria-hidden="true">{initial}</span><span class="site-header__profile-name">{name}</span><svg class="site-account-menu__chevron" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+<button class="button button--small site-header__profile site-account-menu__trigger" type="button" popovertarget="tor-account-menu" title="{name}" aria-label="Меню аккаунта"><span class="site-header__avatar" aria-hidden="true">{initial}</span><span class="site-header__profile-name">{name}</span></button>
 <a class="button button--small site-account-menu__fallback" href="/me">Кабинет</a>
 <nav class="site-account-menu__panel" id="tor-account-menu" popover="auto" aria-label="Меню аккаунта">
 <div class="site-account-menu__group">

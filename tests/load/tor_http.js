@@ -2,7 +2,7 @@
 // Profiles separate expensive PostgreSQL paths from cheap HTTP and the generator.
 import http from 'k6/http';
 import { check } from 'k6';
-import { Trend } from 'k6/metrics';
+import { Counter, Gauge, Trend } from 'k6/metrics';
 
 const allowedRates = [25, 50, 100, 200, 250, 300, 350, 400, 500];
 const rate = Number(__ENV.TARGET_RPS || '25');
@@ -67,6 +67,11 @@ export const options = {
   },
 };
 
+// Record zeros as observations, so older summaries without these metrics
+// remain distinguishable from a stage with no 429 or 5xx responses.
+const http429 = new Counter('tor_http_429');
+const http5xx = new Counter('tor_http_5xx');
+const stageSeconds = new Gauge('tor_stage_seconds');
 const routeDurations = {};
 for (const route of routes.concat(
   profileRoutes.health, profileRoutes.catalog_cursor, profileRoutes.search_rare,
@@ -80,8 +85,12 @@ export default function () {
   const route = selected.find((item) => roll < item.end) || selected[selected.length - 1];
   const response = http.get('http://127.0.0.1:3089' + route.path, {
     tags: { name: route.label },
+    redirects: 0,
     timeout: '5s',
   });
+  stageSeconds.add(seconds);
+  http429.add(response.status === 429 ? 1 : 0);
+  http5xx.add(response.status >= 500 && response.status < 600 ? 1 : 0);
   check(response, { 'HTTP 200': (res) => res.status === 200 });
   routeDurations[route.label].add(response.timings.duration);
 }

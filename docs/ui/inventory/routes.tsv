@@ -126,7 +126,7 @@ GET	/me/books/{id}/recommendations	crates/web/src/recommendation_http/mod.rs	aut
 GET	/me/books/{id}/registration-status	crates/web/src/auth.rs	author_book_page::registration_status	screen	GET /me/books/{id}/registration-status
 GET	/me/books/{id}/settings	crates/web/src/auth/book_origin_metadata.rs	index	screen	GET /me/books/{id}/settings
 GET	/me/books/{id}/settings/access-level	crates/web/src/auth/book_access_level.rs	edit	screen	GET /me/books/{id}/settings/access-level
-GET	/me/books/{id}/settings/covers	crates/web/src/auth.rs	cover_settings	screen	GET /me/books/{id}/settings/covers
+GET	/me/books/{id}/settings/covers	crates/web/src/auth.rs	book_origin_metadata::index	screen	GET /me/books/{id}/settings/covers
 GET	/me/books/{id}/settings/chapter-order	crates/web/src/auth/book_origin_metadata/chapter_order.rs	page	screen	GET /me/books/{id}/settings/chapter-order
 GET	/me/books/{id}/settings/delayed-publication	crates/web/src/auth/book_origin_metadata/delayed_publication.rs	page	screen	GET /me/books/{id}/settings/delayed-publication
 GET	/me/books/{id}/settings/delete	crates/web/src/auth/book_ordinary_deletion.rs	page	screen	GET /me/books/{id}/settings/delete
@@ -156,7 +156,7 @@ GET	/me/library/{id}/saved	crates/web/src/auth/saved_free_chapters.rs	list	scree
 GET	/me/notification-settings	crates/web/src/auth/settings_routes.rs	notification_settings::page	screen	GET /me/notification-settings
 GET	/me/paid-comment-appeals	crates/web/src/auth/book_shares.rs	paid_comment_appeals::author_page	screen	GET /me/paid-comment-appeals
 GET	/me/purchases	crates/web/src/auth/purchased_library.rs	page	screen	GET /me/purchases
-GET	/me/purchases	crates/web/src/paid_grants_http.rs	purchased_library	screen	GET /me/purchases
+GET	/me/purchases	crates/web/src/paid_grants_http.rs	upgrade::purchased_library	screen	GET /me/purchases
 GET	/me/rankings	crates/web/src/auth.rs	rankings::page	screen	GET /me/rankings
 GET	/me/recommendations	crates/web/src/recommendation_http/mod.rs	pages::page	screen	GET /me/recommendations
 GET	/me/referrals	crates/web/src/auth/referral_routes.rs	referral_dashboard::page	screen	GET /me/referrals
@@ -405,6 +405,7 @@ POST	/me/notification-email/request	crates/web/src/auth/settings_routes.rs	notif
 POST	/me/notification-email/revoke	crates/web/src/auth/settings_routes.rs	notification_settings::revoke_email_consent	action_review	
 POST	/me/notification-settings	crates/web/src/auth/settings_routes.rs	notification_settings::save	action_review	
 POST	/me/paid-comment-appeals/{hide_event_id}	crates/web/src/auth/book_shares.rs	paid_comment_appeals::submit	action_review	
+POST	/me/purchases/upgrade	crates/web/src/paid_grants_http.rs	upgrade::confirm	action_review	""
 POST	/me/rankings/choice	crates/web/src/auth.rs	rankings::browser_choice	action_review	
 POST	/me/rankings/resume	crates/web/src/auth.rs	rankings::browser_resume	action_review	
 POST	/me/recommendations/consent	crates/web/src/recommendation_http/mod.rs	pages::consent	action_review	
@@ -503,3 +504,5 @@ POST	/me/books/{id}/settings/paid-opening	crates/web/src/auth/author_opening_set
 GET	/books/{id}/stats/reading	crates/web/src/auth.rs	book_reading_stats::page	screen	GET /books/{id}/stats/reading
 GET	/odmen/audience/commerce	crates/web/src/auth/audience_http.rs	commerce::page	screen	GET /odmen/audience/commerce
 GET	/odmen/users	crates/web/src/auth/admin_entry/users.rs	page	screen	GET /odmen/users
+POST	/me/books/{id}/settings/team	crates/web/src/auth/teams.rs	assignment::save	action_review	
+GET	/teams/{slug}	crates/web/src/auth/teams.rs	canonical::show	screen	GET /teams/{slug}

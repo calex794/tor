@@ -44,7 +44,7 @@ impl PgFreeS3Publication {
         .await
     }
 
-    async fn prepare_import_mode(
+    pub async fn prepare_import_mode(
         &self,
         actor: i64,
         book: i64,
@@ -93,7 +93,9 @@ impl PgFreeS3Publication {
         }
         match mode {
             ChapterImportMode::DraftBook if visibility == "draft" => (),
-            ChapterImportMode::PublishedAppend if visibility == "public" => {
+            ChapterImportMode::PublishedAppend | ChapterImportMode::ImmediateAppend
+                if visibility == "public" =>
+            {
                 let last: i32 = sqlx::query_scalar(
                     "SELECT COALESCE(MAX(chapter_no),0) FROM chapters WHERE book_id=$1",
                 )

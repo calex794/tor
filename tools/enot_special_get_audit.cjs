@@ -145,8 +145,11 @@ async function main(){
         if(id.startsWith('/odmen/storage/')){
           assert.match(response.headers()['cache-control']||'',/\bno-store\b/);
           assert.equal(await page.locator('h1').count(),1);
-          if(id.endsWith('/g09')) assert.match(await page.locator('h1').innerText(),/G-09/);
-          else assert.equal(await page.locator('input[type=password][name=access_key_id]').count(),1);
+          if(id.endsWith('/g09')){
+            assert.match(await page.locator('h1').innerText(),/G-09/);
+            assert.equal(await page.locator('.site-header a[href="/login"]').count(),0);
+            assert.equal(await page.locator('.site-header .site-account-menu__trigger').count(),1);
+          }else assert.equal(await page.locator('input[type=password][name=access_key_id]').count(),1);
           await assertSharedStyles(page);
         }
         if(id==='/reader/{chapter_id}/comments/{comment_id}/report'){

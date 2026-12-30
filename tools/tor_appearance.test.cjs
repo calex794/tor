@@ -32,6 +32,7 @@ function boot(value, storageBroken = false) {
       };
     },
     getElementById() { return null; },
+    querySelectorAll() { return []; },
     querySelector() { return panel; }
   };
   const window = {
@@ -190,7 +191,14 @@ test("UI-07: catalog and book detail keep working content without decorative int
     "<!--PRIMARY_ACTION-->", "<!--CHAPTERS-->", "<!--EDITORIAL_PROMOTION-->"])
     assert(book.includes(slot));
   assert(css.includes("UI-07: compact public catalog and book detail"));
-  assert(css.includes(":root .book-detail-page .book-hero-card__title"));
+  const v14 = fs.readFileSync(
+    path.join(__dirname, "../crates/web/assets/newboo-book-detail.css"), "utf8"
+  );
+  assert(book.includes("book-detail-v14"));
+  assert(css.includes(":root .book-detail-page:not(.book-detail-v14) .book-hero-card__title"));
+  assert(!css.includes(":root .book-detail-page .book-hero-card__title"),
+    "legacy title styles must not override the approved V14 layout");
+  assert.match(v14, /\.book-detail-v14 \.book-hero-card__title\s*\{[^}]*font-size:\s*var\(--tor-type-book\)/);
 });
 
 
@@ -240,15 +248,19 @@ test("UI-08: compact author surfaces keep all server actions and safeguards", ()
 });
 
 
-test("UI-MOB-01: compact author navigation keeps native groups, links and safe logout", () => {
+test("UI-MOB-01: one mobile account navigation keeps native groups, links and safe logout", () => {
   const css = fs.readFileSync(path.join(__dirname,
     "../crates/web/assets/account-ui.css"), "utf8");
   const nav = fs.readFileSync(path.join(__dirname,
     "../crates/web/templates/account_nav.html"), "utf8");
   const layout = fs.readFileSync(path.join(__dirname,
     "../crates/web/templates/layout.html"), "utf8");
-  assert(css.includes("UI-MOB-01: compact mobile author navigation"));
-  assert(css.includes(".author-workspace .account-sidebar__header"));
+  // The shared mobile rules now apply to both the reader and author cabinet.
+  // An author-only override would recreate inconsistent navigation geometry.
+  assert.match(css, /@media \(max-width:800px\)\s*\{\s*\.account-sidebar\s*\{[^}]*position:relative;[^}]*padding:8px;[^}]*\}\s*\.account-sidebar__header\s*\{\s*display:none;\s*\}/);
+  assert(!/\.author-workspace\s+\.(?:account-sidebar|account-nav-)[\w-]*/.test(css));
+  assert(css.includes(".account-sidebar .dashboard-nav__item { min-height:44px; padding:9px; }"));
+  assert(css.includes(".account-nav-group[open] { grid-column:1/-1; }"));
   assert(!css.includes(".account-sidebar__logout"));
   assert(nav.includes('aria-label="Меню личного кабинета"'));
   assert(!nav.includes('action="/logout"'));

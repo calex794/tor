@@ -123,15 +123,15 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
         };
         write!(
             list,
-            r#"<article class="admin-record">
+            r#"<article class="admin-record moderation-control__record">
                <h2>{title}</h2><div class="admin-record__meta">
                <p>{visibility} · {current}</p><p>Книга #{id} · Владелец #{owner}</p></div>
-               <p>{registration_reviewer}
-                 · <a href="/moderation/books/{id}/registration-history">
-                 Системная история регистрации</a>
-                 · <a href="/moderation/books/{id}/history">Все решения модерации</a>
-                 · <a href="/moderation/books/{id}/cover-history">Снять обложку / история</a></p>
-               <form method="post" action="/moderation/books/{id}/hold" class="admin-form">
+               <p class="moderation-control__reviewer">{registration_reviewer}</p>
+               <nav class="moderation-control__links" aria-label="История и обложка книги">
+                 <a class="ui-button ui-button--ghost ui-button--small" href="/moderation/books/{id}/registration-history">История регистрации</a>
+                 <a class="ui-button ui-button--ghost ui-button--small" href="/moderation/books/{id}/history">Все решения</a>
+                 <a class="ui-button ui-button--ghost ui-button--small" href="/moderation/books/{id}/cover-history">Обложка / история</a></nav>
+               <form method="post" action="/moderation/books/{id}/hold" class="admin-form moderation-control__hold">
                <input type="hidden" name="csrf_token" value="{csrf}">
                <input type="hidden" name="expected_hold" value="{held}">
                <input type="hidden" name="new_hold" value="{next}">
@@ -161,13 +161,13 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
         }
         write!(
             list,
-            r#"<form method="post" action="/moderation/books/{id}/visibility" class="admin-form">
+            r#"<form method="post" action="/moderation/books/{id}/visibility" class="admin-form moderation-control__visibility">
                <input type="hidden" name="csrf_token" value="{csrf}">
                <input type="hidden" name="expected_status" value="{current}">
                <input type="hidden" name="expected_revision" value="{revision}">
                <label for="visibility-status-{id}">Видимость на сайте</label>
                <select class="ui-select" id="visibility-status-{id}" name="new_status">{choices}</select>
-               <label><input type="checkbox" name="confirmed" value="yes"> Подтверждаю блокировку книги (только при выборе блокировки)</label>
+               <label class="moderation-control__confirm"><input type="checkbox" name="confirmed" value="yes"><span>Подтверждаю блокировку книги (только при выборе блокировки)</span></label>
                <button class="ui-button" type="submit">Сохранить видимость</button></form></article>"#,
             id = row.id,
             current = pages::escape_html(&row.visibility_status),
@@ -183,27 +183,22 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
     {
         write!(
             list,
-            r#"<a href="/moderation/books/control?before={}">Следующая страница</a>"#,
+            r#"<a class="ui-button ui-button--ghost" href="/moderation/books/control?before={}">Следующая страница</a>"#,
             last.id
         )
         .expect("String");
     }
+    let nav = pages::admin_shell::moderation_navigation(
+        "/moderation/books/control",
+        &pages::admin_shell::AttentionCounts::default(),
+        false,
+    );
     format!(
-        r#"<section class="me-page moderation-workspace"><div class="container">
+        r#"<section class="me-page moderation-workspace moderation-control"><div class="container">
               <h1>Контроль книг модератором</h1>
-              <nav class="moderation-queues" aria-label="Очереди модератора">
-                <a href="/moderation/books/registrations">Регистрация</a>
-                <a href="/moderation/covers">Обложки</a>
-                <a href="/moderation/books/deletions">Удаление</a>
-                <a href="/moderation/books/control" aria-current="page">Контроль</a>
-              </nav>
-              <nav class="mod-tools" aria-label="Дополнительные разделы модерации">
-                <a href="/moderation/books/reviews">Журнал рассмотренных заявок</a>
-                <a href="/moderation/books/alerts">Сигналы ожидания</a>
-                <a href="/moderation/layers/covers">Обложки пакетов</a>
-              </nav>
-              <p>Контроль видимости и удержаний — не подтверждение заявки.</p>
-              <p>Удержание не меняет авторскую публикацию и не создаёт
+              {nav}
+              <p class="moderation-control__help">Контроль видимости и удержаний — не подтверждение заявки.
+              Удержание не меняет авторскую публикацию и не создаёт
               административное право на платные главы.</p>
               {list}</div></section>"#
     )
@@ -501,6 +496,9 @@ mod tests {
         assert!(html.contains("name=\"expected_status\" value=\"pending_moderation\""));
         assert!(html.contains("name=\"expected_revision\" value=\"2\""));
         assert!(html.contains("/moderation/books/42/visibility"));
+        assert!(html.contains("class=\"moderation-control__confirm\""));
+        assert!(html.contains("name=\"confirmed\" value=\"yes\""));
+        assert!(html.contains("aria-label=\"История и обложка книги\""));
         assert!(!html.contains("name=\"access_level\""));
     }
 }

@@ -126,7 +126,8 @@ fn render(
 ) -> Html<String> {
     let (tab, number) = selection;
     let matched = |id: i64| number.is_none_or(|value| value == id);
-    let no_match = "<li>В последних операциях такого номера нет.</li>";
+    let no_match =
+        "<li class=\"review-queue__empty\">В последних операциях такого номера нет.</li>";
     let mut rows = String::new();
     for row in history.iter().filter(|row| matched(row.id)) {
         let state = match row.state.as_str() {
@@ -148,7 +149,7 @@ fn render(
         rows.push_str(if number.is_some() {
             no_match
         } else {
-            "<li>Заявок пока нет.</li>"
+            "<li class=\"review-queue__empty\">Заявок пока нет.</li>"
         });
     }
     // In NEwBOO the finance area has three tabs. Render only the actor-bound,
@@ -164,7 +165,9 @@ fn render(
                  <h2>Резервирование</h2>{form}</section>"
             )
             .expect("String");
-            details.push_str("<h2>Последние начисления</h2><ul class=\"me-block-grid\">");
+            details.push_str(
+                "<section class=\"finance-history\"><h2 class=\"ui-section-header__title\">Последние начисления</h2><ul class=\"me-block-grid\">",
+            );
             let mut found = false;
             for line in earnings.iter().filter(|line| matched(line.purchase_id)) {
                 found = true;
@@ -192,13 +195,17 @@ fn render(
                 details.push_str(if number.is_some() {
                     no_match
                 } else {
-                    "<li>Подтверждённых начислений пока нет.</li>"
+                    "<li class=\"review-queue__empty\">Подтверждённых начислений пока нет.</li>"
                 });
             }
-            details.push_str("</ul><p>Показаны последние 50 начислений.</p>");
+            details.push_str(
+                "</ul><p class=\"ui-section-header__text\">Показаны последние 50 начислений.</p></section>",
+            );
         }
         FinanceTab::Refunds => {
-            details.push_str("<h2>Возвраты авторских начислений</h2><ul class=\"me-block-grid\">");
+            details.push_str(
+                "<section class=\"finance-history\"><h2 class=\"ui-section-header__title\">Возвраты авторских начислений</h2><ul class=\"me-block-grid\">",
+            );
             let mut found = false;
             for line in refunds.iter().filter(|line| matched(line.purchase_id)) {
                 found = true;
@@ -215,16 +222,18 @@ fn render(
                 details.push_str(if number.is_some() {
                     no_match
                 } else {
-                    "<li>Подтверждённых возвратов пока нет.</li>"
+                    "<li class=\"review-queue__empty\">Подтверждённых возвратов пока нет.</li>"
                 });
             }
-            details.push_str("</ul><p>Показаны последние 50 возвратов.</p>");
+            details.push_str(
+                "</ul><p class=\"ui-section-header__text\">Показаны последние 50 возвратов.</p></section>",
+            );
         }
         FinanceTab::Payouts => {
             write!(
                 details,
-                "<h2>История заявок на резерв</h2><ul class=\"me-block-grid\">{rows}</ul>\
-                 <p>Показаны последние 30 заявок. Банковский перевод требует отдельного подтверждения.</p>"
+                "<section class=\"finance-history\"><h2 class=\"ui-section-header__title\">История заявок на резерв</h2><ul class=\"me-block-grid\">{rows}</ul>\
+                 <p class=\"ui-section-header__text\">Показаны последние 30 заявок. Банковский перевод требует отдельного подтверждения.</p></section>"
             )
             .expect("String");
         }

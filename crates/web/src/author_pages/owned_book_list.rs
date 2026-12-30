@@ -5,8 +5,13 @@ use std::{collections::HashSet, fmt::Write};
 use tor_books::services::owned_book_list::OwnedBooksPage;
 use tor_commerce::domain::layers::OwnedLayerSummary;
 
-pub fn index(page: &OwnedBooksPage, covers: &HashSet<u64>, csrf: &str) -> Html<String> {
-    render_index(page, covers, None, csrf)
+pub fn index(
+    page: &OwnedBooksPage,
+    covers: &HashSet<u64>,
+    csrf: &str,
+    uploads_enabled: bool,
+) -> Html<String> {
+    render_index(page, covers, None, csrf, uploads_enabled)
 }
 
 pub fn index_with_layers(
@@ -14,8 +19,9 @@ pub fn index_with_layers(
     covers: &HashSet<u64>,
     layers: &[OwnedLayerSummary],
     csrf: &str,
+    uploads_enabled: bool,
 ) -> Html<String> {
-    render_index(page, covers, Some(layers), csrf)
+    render_index(page, covers, Some(layers), csrf, uploads_enabled)
 }
 
 fn render_index(
@@ -23,6 +29,7 @@ fn render_index(
     covers: &HashSet<u64>,
     layers: Option<&[OwnedLayerSummary]>,
     csrf: &str,
+    uploads_enabled: bool,
 ) -> Html<String> {
     let mut list = String::new();
     if page.books.is_empty() {
@@ -52,6 +59,13 @@ fn render_index(
                 )
                 .to_owned()
             };
+            let cover = crate::pages::book_card_parts::owner_cover_action(
+                book.id,
+                &book.title,
+                has_cover,
+                uploads_enabled,
+                cover,
+            );
             let status = match book.state.as_str() {
                 "published" => "",
                 "moderation" => "На модерации",

@@ -113,6 +113,10 @@ const personalMatrices = new Map([
 const requiredLayouts = new Map([
   ['private-reader-fixture /personal-books/{id}/chapters/{chapter_id}', 'chapter'],
   ['existing-author /me/books/{id}/recommendations', 'recommendations'],
+  ['existing-author /me/books/{id}/settings/titles', 'book-titles'],
+  ['existing-author /me/books/{id}/preview', 'mail-preview'],
+  ['existing-author /me/layers/{layer_id}/sales', 'layer-sales'],
+  ['existing-reader /me/stats/continuations', 'continuations'],
   ['existing-author /books/{id}/stats', 'stats'],
   ['existing-author /me/teams/{id}/analytics', 'analytics'],
   ['existing-admin /odmen/system-mail', 'system-mail'],
@@ -120,6 +124,21 @@ const requiredLayouts = new Map([
   ['existing-reader /books/{id}/report', 'book-report'],
   ['existing-reader /mail/groups/{id}/invite', 'group-invite'],
   ['existing-author /me/books/{id}/settings/related', 'related-books'],
+  ['existing-reader /me/comment-appeals', 'review-queue'],
+  ['existing-reader /me/free-comment-appeals', 'review-queue'],
+  ['existing-reader /me/paid-comment-appeals', 'review-queue'],
+  ['existing-admin /odmen/book-reports', 'review-queue'],
+  ['existing-admin /odmen/book-comment-appeals', 'review-queue'],
+  ['existing-admin /odmen/free-comment-reports', 'review-queue'],
+  ['existing-admin /odmen/free-comment-appeals', 'review-queue'],
+  ['existing-admin /odmen/paid-comment-reports', 'review-queue'],
+  ['existing-admin /odmen/paid-comment-appeals', 'review-queue'],
+  ['existing-admin /odmen/recommendation-reports', 'review-queue'],
+  ['existing-moderator /moderation/books/control', 'moderation-control'],
+  ['existing-moderator /moderation/books/reviews', 'moderation-reviews'],
+  ['existing-moderator /moderation/books/{id}/cover-history', 'moderation-cover-history'],
+  ['existing-reader /mail/group-invitations', 'group-invitations'],
+  ['existing-reader /mail/group-transfers', 'group-transfers'],
 ]);
 
 async function checkNotificationChoices(page, label) {
@@ -163,13 +182,127 @@ async function checkLayout(page, kind, layout, width) {
   };
   if (Object.hasOwn(sharedForms, kind)) {
     await assertStyledPostForms(page, sharedForms[kind], kind + '-' + width);
+    if (kind === 'group-invite') {
+      assert.equal(await page.locator('main h1.ui-page-header__title').count(), 1);
+      assert.equal(await page.locator('main .book-section-card form[action$="/invite"]').count(), 1);
+    }
+  } else if (kind === 'group-invitations' || kind === 'group-transfers') {
+    assert.equal(await page.locator('main h1.ui-page-header__title').count(), 1);
+    assert.equal(await page.locator('main .ui-page-header__actions a[href="/mail/groups"].ui-button').count(), 1);
+    if (kind === 'group-invitations') {
+      assert.ok(await page.locator('main .review-queue__empty, main .me-now-card').count() > 0);
+    } else {
+      const sections = page.locator('main .group-transfer-section');
+      assert.equal(await sections.count(), 2);
+      for (const section of await sections.all())
+        assert.ok(await section.locator('.ui-empty-state, .me-now-card').count() > 0);
+    }
+  } else if (kind === 'moderation-reviews') {
+    const active = page.locator('main .moderation-workspace :is(.moderation-queues,.mod-tools) a[aria-current="page"]');
+    assert.equal(await active.count(), 1);
+    assert.equal(await active.getAttribute('href'), '/moderation/books/reviews');
+    assert.ok(await active.isVisible());
+    assert.ok(await active.evaluate(link =>
+      Boolean(link.compareDocumentPosition(document.querySelector('main .admin-report-filters')) &
+        Node.DOCUMENT_POSITION_FOLLOWING)), 'review navigation must precede filters');
+  } else if (kind === 'moderation-cover-history') {
+    const form = page.locator('main .moderation-cover-withdraw');
+    if (await form.count()) {
+      const confirm = form.locator('input[type="checkbox"][name="confirmed"]');
+      assert.equal(await confirm.count(), 1);
+      assert.equal(await confirm.getAttribute('value'), 'yes');
+      assert.notEqual(await confirm.getAttribute('required'), null);
+      assert.ok(await confirm.evaluate(input => {
+        const label = input.parentElement;
+        const r = input.getBoundingClientRect();
+        const text = label.querySelector('span').getBoundingClientRect();
+        const box = label.getBoundingClientRect();
+        return r.width >= 16 && r.width <= 22 && r.height >= 16 && r.height <= 22 &&
+          r.right + 4 <= text.left && text.right <= box.right + 1 &&
+          Math.abs((r.top + r.bottom) / 2 - (text.top + text.bottom) / 2) <= 2;
+      }), 'native confirmation must sit next to its caption');
+    } else {
+      assert.ok(await page.getByText('Действующая обложка отсутствует.', {exact:true}).isVisible());
+    }
+  } else if (kind === 'review-queue') {
+    const queue = page.locator('main .review-queue');
+    assert.equal(await queue.count(), 1, 'shared review queue');
+    assert.equal(await queue.locator('h1.ui-page-header__title').count(), 1);
+    const entries = queue.locator('.review-queue__record, .review-queue__empty');
+    assert.ok(await entries.count() > 0, 'review list or real empty state');
+    assert.ok(await entries.evaluateAll(nodes => nodes.every(node => {
+      const r = node.getBoundingClientRect();
+      return r.width > 0 && r.left >= 0 && r.right <= document.documentElement.clientWidth + 1;
+    })), 'review entries overflow');
+    const forms = queue.locator('.review-queue__form');
+    if (await forms.count()) await assertStyledPostForms(page, 'main .review-queue__form', kind + '-' + width);
+    if (new URL(page.url()).pathname.startsWith('/me/')) {
+      assert.equal(await queue.locator('nav[aria-label="Виды апелляций"] a').count(), 3);
+      assert.equal(await queue.locator('nav[aria-label="Виды апелляций"] a[aria-current="page"]').count(), 1);
+    }
+  } else if (kind === 'moderation-control') {
+    const records = page.locator('.moderation-control__record');
+    if (await records.count()) {
+      await assertStyledPostForms(page, '.moderation-control__record form', kind + '-' + width);
+      assert.ok(await records.locator('.moderation-control__confirm input').evaluateAll(nodes =>
+        nodes.every(node => {
+          const r = node.getBoundingClientRect(), l = node.parentElement.getBoundingClientRect();
+          return r.width >= 16 && r.width <= 22 && r.left >= l.left - 1 && r.right <= l.right + 1;
+        })));
+    }
   } else if (kind === 'chapter') {
     const wrap = await page.locator('pre.reader-piece__text').evaluate(node => {
       const style = getComputedStyle(node);
       return [style.whiteSpace, style.overflowWrap];
     });
     assert.deepEqual(wrap, ['pre-wrap', 'anywhere']);
+  } else if (kind === 'book-titles') {
+    const panel = page.locator('main .author-editor__panel');
+    assert.match(await panel.locator('.author-editor__hint').innerText(), /независимо от языка перевода/);
+    const form = panel.locator('form[method="post"][action$="/settings/titles"]');
+    for (const field of ['title','original_title','alt_title_1','alt_title_2','alt_title_3',
+      'csrf_token','expected_revision']) {
+      assert.equal(await form.locator('input[name="' + field + '"]').count(), 1);
+    }
+    const back = page.getByRole('link', {name:'Свойства книги', exact:true});
+    assert.equal(await back.getAttribute('href'), new URL(page.url()).pathname.replace(/\/titles$/, ''));
+  } else if (kind === 'mail-preview') {
+    const card = page.locator('main .mail-title-preview');
+    assert.equal(await page.locator('main .mail-book-preview').count(), 0);
+    assert.ok(await card.evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      const bounds = node.parentElement.getBoundingClientRect();
+      return rect.width <= 48 * parseFloat(getComputedStyle(document.documentElement).fontSize) + 1 &&
+        Math.abs(rect.left + rect.right - bounds.left - bounds.right) <= 2;
+    }), 'private title preview must stay centered within its own column');
+    assert.equal(await card.locator('h1.ui-page-header__title').count(), 1);
+    assert.equal(await card.locator('a.ui-button[href="/mail"]').count(), 1);
+    assert.equal(await page.locator('main form, main a[href*="/chapters/"]').count(), 0);
+  } else if (kind === 'illustrated') {
+    const form = page.locator('main form[action$="/chapters/illustrated"]');
+    assert.equal(await form.getAttribute('enctype'), 'multipart/form-data');
+    assert.equal(await form.locator('input').first().getAttribute('name'), 'csrf_token');
+    assert.equal(await form.locator('input[name="command_key"]').count(), 1);
+    assert.equal(await form.locator('textarea[name="body"]').getAttribute('maxlength'), '49500');
+    assert.equal(await form.locator('input[type="file"][name="illustration"][required]').count(), 1);
+    assert.ok(await form.locator('button[type="submit"].ui-button').isVisible());
+  } else if (kind === 'layer-sales') {
+    assert.equal(await page.locator('main .ui-page-header--stackable a[href$="/books"]').count(), 1);
+    assert.ok(await page.locator('main .ui-empty-state, main .package-sale__book').count() > 0);
+  } else if (kind === 'continuations') {
+    const report = page.locator('main .account-main.flow-reading-report');
+    assert.equal(await report.locator('[data-metric]').count(), 4);
+    if (await report.locator('table').count()) {
+      const region = report.locator('.admin-table-scroll[role="region"][tabindex="0"]');
+      assert.equal(await region.locator('th[scope="col"]').count(), 5);
+      assert.ok(await region.locator('tbody tr').count() > 0);
+      assert.equal(await region.evaluate(node => getComputedStyle(node).overflowX), 'auto');
+    } else {
+      assert.equal(await report.locator('.ui-empty-state').count(), 1);
+      assert.equal(await report.locator('thead, .admin-table-scroll').count(), 0);
+    }
   } else if (kind === 'recommendations') {
+    assert.equal(await page.locator('main .author-editor__panel form[action$="/recommendations"]').count(), 1);
     const controls = page.locator('#rec-audience, #rec-related');
     assert.equal(await controls.count(), 2);
     for (const control of await controls.all()) {
@@ -246,7 +379,7 @@ async function checkLayout(page, kind, layout, width) {
 let reportReady = Promise.resolve();
 function navigateForLayout(page, url, kind) {
   const open = () => page.goto(url, {waitUntil:'load',timeout:4000});
-  if (kind !== 'stats' && kind !== 'analytics') return open();
+  if (!['stats', 'analytics', 'continuations'].includes(kind)) return open();
   const response = reportReady.then(open);
   reportReady = response.then(() => undefined, () => undefined);
   return response;
@@ -287,7 +420,11 @@ module.exports = async function captureAudit(context, base, out, name, width, he
     await page.setViewportSize({width,height});
     await page.emulateMedia({colorScheme:'light'});
     for (const [id, route] of targets) {
-      const required = requiredLayouts.get(fixture + ' ' + id);
+      // The unconfigured reader server deliberately has no paid author routes.
+      // S048 supplies this exact screen on the isolated paid server.
+      const paidEditor = fixture === 'existing-author' && out === process.env.TOR_PAID_READER_SHOTS &&
+        id === '/me/books/{id}/chapters/illustrated';
+      const required = paidEditor ? 'illustrated' : requiredLayouts.get(fixture + ' ' + id);
       const personal = fixture === 'private-reader-fixture' && personalMatrices.get(id);
       const record = {screen_id:'GET ' + id, width, height,
         fixture, preferred_theme:'light'};
@@ -350,6 +487,15 @@ module.exports = async function captureAudit(context, base, out, name, width, he
                 }
               }
               if (personal==='read-chapter') {
+                await require('./enot_stackable_header.cjs').assertStackableHeader(
+                  page, '.tor-personal-reader article', label);
+                assert.equal(await page.locator('.tor-personal-reader .ui-page-header__actions a').count(), 2);
+                assert.ok(await page.locator('.tor-personal-reader article').evaluate(panel => {
+                  const bounds = panel.getBoundingClientRect();
+                  const text = panel.querySelector('pre').getBoundingClientRect();
+                  return bounds.left >= 10 && bounds.right <= document.documentElement.clientWidth - 10 &&
+                    text.left - bounds.left >= 10 && bounds.right - text.right >= 10;
+                }), label + ': private chapter needs page and text gutters');
                 const wrap=await page.locator('pre.reader-piece__text').evaluate(node=>{
                   const css=getComputedStyle(node);
                   return [css.whiteSpace,css.overflowWrap];
