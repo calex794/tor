@@ -27,6 +27,15 @@ fn marker(number: usize) -> String {
     format!("FREE_TAIL_{number:04}_END")
 }
 
+fn access_form(html: &str) -> &str {
+    html.split_once("data-access-form")
+        .expect("owner properties must contain a combined access form")
+        .1
+        .split_once("</form>")
+        .expect("combined access form must be closed")
+        .0
+}
+
 async fn get(
     app: &Router,
     method: Method,
@@ -292,7 +301,7 @@ async fn auth_read_restricted_matrix() {
     let (status, _, html) = get(&app, Method::GET, &settings, Some(&editor.cookie), false).await;
     assert_eq!(status, StatusCode::OK);
     assert!(html.contains("value=\"login_preview\">"));
-    assert!(html.contains("name=\"expected_revision\" value=\"1\""));
+    assert!(access_form(&html).contains("name=\"guest_revision\" value=\"1\""));
     assert!(html.contains(&format!("value=\"{}\"", editor.csrf)));
     let forged = format!(
         "title=AUTH-READ forged new restricted book&target_language=ru&command_key={}&guest_read_mode=login_preview&guest_open_through_chapter_no=0&guest_preview_percent=20&csrf_token={}",
@@ -400,8 +409,8 @@ async fn auth_read_restricted_matrix() {
         assert_eq!(status, StatusCode::OK);
         assert!(html.contains("value=\"login_preview\" selected"));
         assert!(html.contains(&format!("step=\"1\" value=\"{cutoff}\"")));
-        assert!(html.contains(&format!(
-            "name=\"expected_revision\" value=\"{}\"",
+        assert!(access_form(&html).contains(&format!(
+            "name=\"guest_revision\" value=\"{}\"",
             phase + 2
         )));
         let expected: BTreeSet<_> = ids[..cutoff].iter().copied().collect();
