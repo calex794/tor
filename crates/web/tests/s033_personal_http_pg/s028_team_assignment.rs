@@ -109,19 +109,20 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
         Err(TeamError::Conflict)
     );
     // The invariant also protects direct SQL, not only the application.
-    let duplicate = sqlx::query(
-        "INSERT INTO translation_team_books(team_id,book_id,added_by_user_id)
-         VALUES($1,$2,$3)",
-    )
-    .bind(b)
-    .bind(book)
-    .bind(owner_id)
-    .execute(&pool)
-    .await
-    .unwrap_err();
-    assert_eq!(
-        duplicate.as_database_error().unwrap().constraint(),
-        Some("translation_team_books_one_active")
+    book_creation_fixture::sql(
+        &url,
+        &format!(
+            "DO $ DECLARE violated text; BEGIN
+             INSERT INTO translation_team_books(team_id,book_id,added_by_user_id)
+             VALUES({b},{book},{owner_id});
+             RAISE EXCEPTION 'duplicate active link accepted';
+             EXCEPTION WHEN unique_violation THEN
+             GET STACKED DIAGNOSTICS violated = CONSTRAINT_NAME;
+             IF violated IS DISTINCT FROM 'translation_team_books_one_active' THEN
+                 RAISE;
+             END IF;
+             END $"
+        ),
     );
 
     let start = send(&app, "GET", "/me/teams", &owner, "").await;
@@ -193,16 +194,14 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
         .status(),
         StatusCode::SEE_OTHER
     );
-    let prior_credit: Option<i64> = sqlx::query_scalar(
-        "SELECT public_credit_owner_user_id FROM translation_team_books
-         WHERE team_id=$1 AND book_id=$2",
-    )
-    .bind(a)
-    .bind(book)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(prior_credit, Some(owner_id));
+    let prior_credit = book_creation_fixture::sql(
+        &url,
+        &format!(
+            "SELECT public_credit_owner_user_id FROM translation_team_books
+             WHERE team_id={a} AND book_id={book}"
+        ),
+    );
+    assert_eq!(prior_credit, owner_id.to_string());
     for (from, to, confirm) in [(a, b, true), (b, a, true), (a, 0, false)] {
         assert_eq!(
             send(
@@ -216,32 +215,27 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
             .status(),
             StatusCode::SEE_OTHER
         );
-        let active: Vec<i64> = sqlx::query_scalar(
-            "SELECT team_id FROM translation_team_books WHERE book_id=$1 AND is_active",
-        )
-        .bind(book)
-        .fetch_all(&pool)
-        .await
-        .unwrap();
-        assert_eq!(active, if to == 0 { vec![] } else { vec![to] });
-        let credits: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM translation_team_books
-             WHERE book_id=$1 AND public_credit_owner_user_id IS NOT NULL",
-        )
-        .bind(book)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(credits, 0, "a prior public credit must not revive");
+        let active = book_creation_fixture::sql(
+            &url,
+            &format!(
+                "SELECT team_id FROM translation_team_books WHERE book_id={book} AND is_active"
+            ),
+        );
+        assert_eq!(active, if to == 0 { String::new() } else { to.to_string() });
+        let credits = book_creation_fixture::sql(
+            &url,
+            &format!(
+                "SELECT count(*) FROM translation_team_books
+                 WHERE book_id={book} AND public_credit_owner_user_id IS NOT NULL"
+            ),
+        );
+        assert_eq!(credits, "0", "a prior public credit must not revive");
     }
-    let historical: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM translation_team_books WHERE book_id=$1 AND NOT is_active",
-    )
-    .bind(book)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(historical, 2);
+    let historical = book_creation_fixture::sql(
+        &url,
+        &format!("SELECT count(*) FROM translation_team_books WHERE book_id={book} AND NOT is_active"),
+    );
+    assert_eq!(historical, "2");
 
     let (left, right) = tokio::join!(
         books.attach(owner_id, a, raced),
@@ -252,14 +246,13 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
             || (right == Ok(()) && left == Err(TeamError::Conflict)),
         "only one concurrent attach may commit: {left:?}, {right:?}"
     );
-    let active_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM translation_team_books WHERE book_id=$1 AND is_active",
-    )
-    .bind(raced)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(active_count, 1);
+    let active_count = book_creation_fixture::sql(
+        &url,
+        &format!(
+            "SELECT count(*) FROM translation_team_books WHERE book_id={raced} AND is_active"
+        ),
+    );
+    assert_eq!(active_count, "1");
     let members = PgBookMembers::new(pool.clone());
     assert_eq!(
         members.active_role(owner_id, book).await.unwrap(),
