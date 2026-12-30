@@ -108,7 +108,8 @@ pub(super) async fn preview(
     };
     // Retain admission during blocking work even if the browser disconnects.
     let parsed = tokio::task::spawn_blocking(move || {
-        (parse_rulate_card(book, &page), permit)
+        let card = parse_rulate_card(book, &page);
+        (card, permit)
     })
     .await;
     let (data, permit) = match parsed {

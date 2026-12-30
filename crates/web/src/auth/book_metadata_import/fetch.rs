@@ -3,8 +3,8 @@
 //! No redirects, proxies, cookies, credentials or unbounded bodies.
 use axum::http::StatusCode;
 use base64::{engine::general_purpose::STANDARD, Engine};
-use serde::Serialize;
 use reqwest::{header, redirect, Client, Url};
+use serde::Serialize;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 use tokio::sync::SemaphorePermit;

@@ -54,6 +54,11 @@
     if (!choose(input.files[0], 'manual')) input.value = '';
   });
   clear.addEventListener('click', () => { if (!saving) reset(); });
+  image.addEventListener('error', () => {
+    if (!selected || image.src !== preview || saving) return;
+    reset();
+    feedback.textContent = 'Не удалось открыть изображение. Выберите другой файл.';
+  });
   picker.addEventListener('new-book:cover-preview', event => {
     if (selected || saving) return;
     const value = event.detail;
@@ -95,6 +100,8 @@
     const controls = [...form.elements].filter(control => !control.disabled);
     for (const control of controls) control.disabled = true;
     input.disabled = clear.disabled = true;
+    const importer = document.getElementById('book-metadata-import');
+    if (importer) importer.inert = true;
     form.setAttribute('aria-busy', 'true');
     show('Создаём книгу…');
     try {
@@ -132,6 +139,7 @@
       if (!createdPath) {
         for (const control of controls) control.disabled = false;
         input.disabled = clear.disabled = false;
+        if (importer) importer.inert = false;
       }
     }
   });
