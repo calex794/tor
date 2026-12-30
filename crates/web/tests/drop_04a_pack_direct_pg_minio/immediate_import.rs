@@ -113,17 +113,16 @@ async fn immediate_pack_append_does_not_open_previous_delayed_chapter() {
             2
         );
     }
-    let states: Vec<(i32, bool, i64, i64)> = sqlx::query_as(
-        "SELECT c.chapter_no,p.version_id IS NOT NULL,
-                (SELECT count(*) FROM chapter_first_release_events e WHERE e.chapter_id=c.id),
-                (SELECT count(*) FROM outbox_events o WHERE o.event_type='ChapterPublished'
-                    AND o.aggregate_kind='chapter' AND o.aggregate_id=c.id)
-         FROM chapters c LEFT JOIN chapter_publications p ON p.chapter_id=c.id
-         WHERE c.book_id=$1 ORDER BY c.chapter_no",
-    )
-    .bind(book)
-    .fetch_all(&pool)
-    .await
-    .unwrap();
-    assert_eq!(states, [(1, false, 0, 0), (2, true, 1, 1), (3, true, 1, 1)]);
+    let states = pg(
+        &url,
+        &format!(
+            "SELECT c.chapter_no,p.version_id IS NOT NULL,
+                    (SELECT count(*) FROM chapter_first_release_events e WHERE e.chapter_id=c.id),
+                    (SELECT count(*) FROM outbox_events o WHERE o.event_type='ChapterPublished'
+                        AND o.aggregate_kind='chapter' AND o.aggregate_id=c.id)
+             FROM chapters c LEFT JOIN chapter_publications p ON p.chapter_id=c.id
+             WHERE c.book_id={book} ORDER BY c.chapter_no"
+        ),
+    );
+    assert_eq!(states, "1|f|0|0\n2|t|1|1\n3|t|1|1");
 }
