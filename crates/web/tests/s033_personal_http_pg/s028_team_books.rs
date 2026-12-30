@@ -422,6 +422,118 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
         assert!(public.contains(&book_marker));
         assert!(!public.contains(&format!("TeamDraft{stamp}")));
     }
+    // Roster visibility is independent of book placement and named credit.
+    let visibility = tor_books::repositories::translation_team_publication::PgTeamPublication::new(
+        pool.clone(),
+    );
+    assert_eq!(visibility.public_member_count(team_id).await.unwrap(), 0);
+    assert_eq!(
+        send(
+            &app,
+            "POST",
+            &publish_path,
+            &member_cookies,
+            &format!("csrf_token={member_token}&action=members_public")
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+    for (action, count) in [("members_public", 2), ("members_private", 0)] {
+        assert_eq!(
+            send(
+                &app,
+                "POST",
+                &publish_path,
+                &owner_cookies,
+                &format!("csrf_token={csrf}&action={action}")
+            )
+            .await
+            .status(),
+            StatusCode::SEE_OTHER
+        );
+        assert_eq!(visibility.public_member_count(team_id).await.unwrap(), count);
+        let roster = visibility.public_members(team_id, 0, 100).await.unwrap();
+        assert_eq!(roster.len(), count as usize);
+    }
+    assert_eq!(
+        send(
+            &app,
+            "POST",
+            &publish_path,
+            &owner_cookies,
+            &format!("csrf_token={csrf}&action=member_public&member_id={member_id}")
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
+    let roster = visibility.public_members(team_id, 0, 100).await.unwrap();
+    assert_eq!(roster.len(), 1);
+    assert_eq!(roster[0].user_id, member_id);
+    assert!(!roster[0].is_owner);
+    assert_eq!(
+        send(
+            &app,
+            "POST",
+            &publish_path,
+            &owner_cookies,
+            &format!("csrf_token={csrf}&action=member_private&member_id={member_id}")
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(visibility.public_member_count(team_id).await.unwrap(), 0);
+    assert_eq!(
+        rec.book_page_shelves(None, owner_book_id)
+            .await
+            .unwrap()
+            .team
+            .iter()
+            .map(|card| card.id)
+            .collect::<Vec<_>>(),
+        vec![member_book_id],
+        "hidden roster members may still promote their Books"
+    );
+
+    assert_eq!(
+        send(
+            &app,
+            "POST",
+            &publish_path,
+            &owner_cookies,
+            &format!("csrf_token={csrf}&action=book_hide&book_id={member_book_id}")
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND,
+        "Team ownership alone cannot modify another owner's Book placement"
+    );
+    for (action, shown) in [("book_hide", false), ("book_show", true)] {
+        assert_eq!(
+            send(
+                &app,
+                "POST",
+                &publish_path,
+                &member_cookies,
+                &format!("csrf_token={member_token}&action={action}&book_id={member_book_id}")
+            )
+            .await
+            .status(),
+            StatusCode::SEE_OTHER
+        );
+        let shelf = rec.book_page_shelves(None, owner_book_id).await.unwrap();
+        assert_eq!(shelf.team.iter().any(|card| card.id == member_book_id), shown);
+        let profile = body(send(&app, "GET", &member_profile, "", "").await).await;
+        assert_eq!(profile.contains(&book_marker), shown);
+        let private_team = body(send(&app, "GET", &book_path, &member, "").await).await;
+        assert!(private_team.contains(&format!("Member Book {stamp}")));
+    }
+    assert_eq!(
+        book_members.active_role(member_id, member_book_id).await.unwrap(),
+        Some(BookRole::Owner)
+    );
     fixture_sql(&format!(
         "UPDATE books SET access_level='adult' WHERE id={member_book_id}"
     ));

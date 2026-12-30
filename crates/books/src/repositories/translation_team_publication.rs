@@ -3,6 +3,9 @@
 use super::translation_teams::TeamError;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 
+mod visibility;
+pub use visibility::PublicTeamMember;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublicTeamCard {
     pub id: i64,
@@ -12,7 +15,7 @@ pub struct PublicTeamCard {
 
 pub struct PublicationControls {
     pub team_public: Option<bool>,
-    pub credits: Vec<(i64, String, bool)>,
+    pub credits: Vec<(i64, String, bool, bool)>,
 }
 
 #[derive(Clone)]
@@ -168,7 +171,7 @@ impl PgTeamPublication {
         let mut tx = self.bounded_transaction().await?;
         let rows = sqlx::query(
             "SELECT CASE WHEN t.owner_user_id=$1 THEN t.public_profile_enabled END AS team_public,
-                    credits.book_id,credits.title,credits.public_credit
+                    credits.book_id,credits.title,credits.public_credit,credits.team_hidden
              FROM translation_teams t
              JOIN users owner ON owner.id=t.owner_user_id AND owner.account_state='active'
              JOIN users u ON u.id=$1 AND u.account_state='active'
@@ -176,7 +179,8 @@ impl PgTeamPublication {
                AND s.revoked_at IS NULL AND s.expires_at>now()
              LEFT JOIN LATERAL (
                  SELECT b.id AS book_id,b.title,
-                        COALESCE(tb.public_credit_owner_user_id=$1,FALSE) AS public_credit
+                        COALESCE(tb.public_credit_owner_user_id=$1,FALSE) AS public_credit,
+                        tb.team_hidden
                  FROM translation_team_books tb JOIN books b ON b.id=tb.book_id
                  WHERE tb.team_id=t.id AND tb.is_active AND b.owner_user_id=$1
                    AND NOT b.is_deleted AND NOT b.admin_hold
@@ -209,6 +213,7 @@ impl PgTeamPublication {
                     book,
                     row.try_get("title").map_err(unavailable)?,
                     row.try_get("public_credit").map_err(unavailable)?,
+                    row.try_get("team_hidden").map_err(unavailable)?,
                 ));
             }
         }
@@ -237,7 +242,7 @@ impl PgTeamPublication {
                  JOIN users owner ON owner.id=t.owner_user_id AND owner.account_state='active'
                  WHERE t.public_profile_enabled AND (t.owner_user_id=$1 OR EXISTS (
                      SELECT 1 FROM translation_team_books credit
-                     WHERE credit.team_id=t.id AND credit.is_active
+                     WHERE credit.team_id=t.id AND credit.is_active AND NOT credit.team_hidden
                        AND credit.public_credit_owner_user_id=$1))
                  ORDER BY t.id DESC LIMIT 24
              )
@@ -250,7 +255,7 @@ impl PgTeamPublication {
                      SELECT b.id,b.title FROM translation_team_books tb
                      JOIN books b ON b.id=tb.book_id
                      JOIN users u ON u.id=b.owner_user_id AND u.account_state='active'
-                     WHERE tb.team_id=t.id AND tb.is_active
+                     WHERE tb.team_id=t.id AND tb.is_active AND NOT tb.team_hidden
                        AND tb.public_credit_owner_user_id=b.owner_user_id
                        AND (t.owner_user_id=$1 OR b.owner_user_id=$1)
                        AND (t.owner_user_id=b.owner_user_id OR EXISTS (

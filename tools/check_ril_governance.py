@@ -2697,8 +2697,25 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                     "s.accounts.active_session_user(&digest).await",
                     ".set_team_public(actor,&digest,team_id,public).await",
                     ".set_book_credit(actor,&digest,team_id,book,public).await",
+                    ".set_book_hidden(actor,&digest,team_id,book,hidden).await",
+                    ".set_member_visibility(actor,&digest,team_id,Some(member),public).await",
+                    ".set_member_visibility(actor,&digest,team_id,None,public).await",
                 ))
                 and compact_repo.count("self.live_transaction(actor,digest).await?") == 2
+                and all(marker in _strip_comments(_production(
+                    (root / "crates/books/src/repositories/translation_team_publication/visibility.rs")
+                    .read_text(encoding="utf-8"))) for marker in (
+                    "self.live_transaction(actor, digest).await?",
+                    "WHERE id=$2 AND owner_user_id=$1 FOR UPDATE",
+                    "UPDATE translation_team_members SET is_public=$3",
+                    "SELECT id FROM translation_teams WHERE id=$1 FOR UPDATE",
+                    "m.team_id=t.id AND m.user_id=$1",
+                    "WHERE b.id=$2 AND b.owner_user_id=$1",
+                    "m.user_id=$1 AND m.role='owner' AND m.is_active",
+                    "FOR UPDATE OF b",
+                    "UPDATE translation_team_books SET team_hidden=$3",
+                    "WHERE team_id=$1 AND book_id=$2 AND is_active",
+                ))
                 and all(marker in publication_repo for marker in (
                     "u.id=$1 AND u.account_state='active' AND s.token_hash=$2::bytea",
                     "s.revoked_at IS NULL AND s.expires_at>now() FOR SHARE OF u,s",

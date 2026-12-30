@@ -17,6 +17,7 @@ pub(super) struct PublicationForm {
     csrf_token: String,
     action: String,
     book_id: Option<i64>,
+    member_id: Option<i64>,
 }
 
 pub(super) async fn save(
@@ -38,20 +39,40 @@ pub(super) async fn save(
         Err(_) => return session_failure(StatusCode::SERVICE_UNAVAILABLE),
     };
     let repo = PgTeamPublication::new(s.accounts.pool().clone());
-    let result = match (form.action.as_str(), form.book_id) {
-        (action @ ("team_public" | "team_private"), None) => {
+    let result = match (form.action.as_str(), form.book_id, form.member_id) {
+        (action @ ("team_public" | "team_private"), None, None) => {
             let public = action == "team_public";
             repo.set_team_public(actor, &digest, team_id, public).await
         }
-        (action @ ("credit_public" | "credit_private"), Some(book)) => {
+        (action @ ("credit_public" | "credit_private"), Some(book), None) => {
             let public = action == "credit_public";
             repo.set_book_credit(actor, &digest, team_id, book, public)
                 .await
         }
+        (action @ ("book_hide" | "book_show"), Some(book), None) => {
+            let hidden = action == "book_hide";
+            repo.set_book_hidden(actor, &digest, team_id, book, hidden)
+                .await
+        }
+        (action @ ("member_public" | "member_private"), None, Some(member)) => {
+            let public = action == "member_public";
+            repo.set_member_visibility(actor, &digest, team_id, Some(member), public)
+                .await
+        }
+        (action @ ("members_public" | "members_private"), None, None) => {
+            let public = action == "members_public";
+            repo.set_member_visibility(actor, &digest, team_id, None, public)
+                .await
+        }
         _ => return private_response(StatusCode::BAD_REQUEST, &[]),
     };
+    let destination = if form.action.starts_with("member") {
+        format!("/me/teams/{team_id}")
+    } else {
+        format!("/me/teams/{team_id}/books")
+    };
     match result {
-        Ok(()) => private_response(Redirect::to(&format!("/me/teams/{team_id}/books")), &[]),
+        Ok(()) => private_response(Redirect::to(&destination), &[]),
         Err(error) => team_error(error),
     }
 }
@@ -75,7 +96,7 @@ pub(super) async fn controls(
         return String::new();
     }
     let mut html = String::from(
-        r#"<section class="book-section-card" aria-labelledby="team-publication-heading"><h2 id="team-publication-heading">Публичная команда и проекты</h2><p>Название команды публикует только её владелец. Связь с книгой отдельно разрешает её владелец. Состав команды, приглашения и аналитика остаются закрытыми.</p>"#,
+        r#"<section class="book-section-card" aria-labelledby="team-publication-heading"><h2 id="team-publication-heading">Публичная команда и проекты</h2><p>Название команды публикует только её владелец. Связь с книгой отдельно разрешает её владелец. Видимость книги в команде и публичная связь с её названием настраиваются отдельно.</p>"#,
     );
     let csrf = escape_html(csrf);
     if let Some(public) = data.team_public {
@@ -90,15 +111,20 @@ pub(super) async fn controls(
         )
         .expect("String");
     }
-    for (book, title, public) in data.credits {
+    for (book, title, public, hidden) in data.credits {
         let (action, label) = if public {
             ("credit_private", "Скрыть связь книги с командой")
         } else {
             ("credit_public", "Разрешить публичную связь книги")
         };
+        let (visibility_action, visibility_label) = if hidden {
+            ("book_show", "Показывать книгу в команде")
+        } else {
+            ("book_hide", "Скрыть книгу в команде")
+        };
         write!(
             html,
-            r#"<article class="author-workspace__book"><h3>{}</h3><form method="post" class="author-editor__actions" action="/me/teams/{team}/publication"><input type="hidden" name="csrf_token" value="{csrf}"><input type="hidden" name="action" value="{action}"><input type="hidden" name="book_id" value="{book}"><button type="submit" class="ui-button ui-button--ghost">{label}</button></form></article>"#,
+            r#"<article class="author-workspace__book"><h3>{}</h3><form method="post" class="author-editor__actions" action="/me/teams/{team}/publication"><input type="hidden" name="csrf_token" value="{csrf}"><input type="hidden" name="action" value="{action}"><input type="hidden" name="book_id" value="{book}"><button type="submit" class="ui-button ui-button--ghost">{label}</button></form><form method="post" class="author-editor__actions" action="/me/teams/{team}/publication"><input type="hidden" name="csrf_token" value="{csrf}"><input type="hidden" name="action" value="{visibility_action}"><input type="hidden" name="book_id" value="{book}"><button type="submit" class="ui-button ui-button--ghost">{visibility_label}</button></form></article>"#,
             escape_html(&title)
         )
         .expect("String");
