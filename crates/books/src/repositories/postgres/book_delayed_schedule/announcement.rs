@@ -5,9 +5,7 @@ use super::{
     preview::{forecast_cursor, offset_slot},
     PgAuthoring,
 };
-use crate::services::{
-    authoring::AuthorError, book_delayed_schedule::parse_publication_times,
-};
+use crate::services::{authoring::AuthorError, book_delayed_schedule::parse_publication_times};
 use serde::Serialize;
 use sqlx::{Postgres, Transaction};
 

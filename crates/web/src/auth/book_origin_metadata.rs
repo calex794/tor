@@ -527,8 +527,14 @@ pub(super) async fn index(
                 true,
             ));
             if owner {
-                match state.authoring.owned_delayed_preview_policy(actor, id).await {
-                    Ok(policy) => panel.push_str(&delayed_publication::preview_fields(id, &policy, &csrf)),
+                match state
+                    .authoring
+                    .owned_delayed_preview_policy(actor, id)
+                    .await
+                {
+                    Ok(policy) => {
+                        panel.push_str(&delayed_publication::preview_fields(id, &policy, &csrf));
+                    }
                     Err(AuthorError::Missing | AuthorError::Forbidden) => {}
                     Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
                 }

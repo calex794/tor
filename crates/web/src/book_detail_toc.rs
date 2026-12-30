@@ -204,6 +204,35 @@ mod tests {
     use tor_reading::services::PublicChapterLink;
 
     #[test]
+    fn upcoming_titles_are_not_reader_links_or_offer_items() {
+        use tor_books::repositories::postgres::book_delayed_schedule::{
+            PublicDelayedChapter, PublicDelayedPage,
+        };
+        let page = PublicDelayedPage {
+            chapters: vec![PublicDelayedChapter {
+                number: 12,
+                title: "<secret>".into(),
+                release_moscow: Some("01.01.2027 09:00".into()),
+            }],
+            next_offset: Some(100),
+        };
+        let shell = || Html("<!--DELAYED_CHAPTERS-->".into());
+        assert_eq!(attach_upcoming(shell(), 1, 0, None).0, "");
+        let body = attach_upcoming(shell(), 1, 0, Some(&page)).0;
+        assert!(body.contains("&lt;secret&gt;"));
+        assert!(body.contains("01.01.2027 09:00 МСК"));
+        assert!(body.contains("upcoming_after=100"));
+        assert!(!body.contains("data-book-detail-chapter="));
+        assert!(!body.contains("/reader/"));
+        assert!(!body.contains("/read/paid/"));
+        assert!(!body.contains("purchase_id="));
+        let json = serde_json::to_value(&page).unwrap();
+        assert_eq!(json["chapters"][0]["number"], 12);
+        assert!(json["chapters"][0].get("chapter_id").is_none());
+        assert!(json["chapters"][0].get("price_minor").is_none());
+    }
+
+    #[test]
     fn only_confirmed_visible_purchase_has_read_button() {
         let book = PublicBookPage {
             id: 1,

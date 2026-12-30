@@ -505,6 +505,40 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
     let paused = author.book_queue_preview(owner, book).await.unwrap();
     assert_eq!(paused.waiting, 3);
     assert!(!paused.schedule.enabled && paused.next_moscow.is_none());
+
+    // Default visibility is fail-closed, even with three saved editions.
+    let mut digest = [0x79; 32];
+    digest[..8].copy_from_slice(&book.to_be_bytes());
+    sqlx::query(
+        "INSERT INTO sessions(user_id,token_hash,expires_at)
+         VALUES($1,$2,now()+interval '1 hour')",
+    )
+    .bind(owner)
+    .bind(digest.as_slice())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut policy = author.owned_delayed_preview_policy(owner, book).await.unwrap();
+    assert_eq!(policy.mode, "hidden");
+    assert!(author.public_delayed_preview(book, None, 0).await.unwrap().is_none());
+    policy.mode = "next".into();
+    policy.count = 2;
+    policy.show_dates = true;
+    assert_eq!(
+        author.replace_delayed_preview_policy(reviewer, &digest, book, &policy).await,
+        Err(AuthorError::Forbidden)
+    );
+    policy = author
+        .replace_delayed_preview_policy(owner, &digest, book, &policy)
+        .await
+        .unwrap();
+    let upcoming = author.public_delayed_preview(book, None, 0).await.unwrap().unwrap();
+    assert_eq!(
+        upcoming.chapters.iter().map(|chapter| chapter.number).collect::<Vec<_>>(),
+        [2, 3]
+    );
+    assert!(upcoming.chapters.iter().all(|chapter| chapter.release_moscow.is_none()));
+    assert!(upcoming.next_offset.is_none());
     assert_eq!(
         author.book_queue_preview(reviewer, book).await,
         Err(AuthorError::Missing)
@@ -542,6 +576,20 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
     .unwrap();
     assert_eq!(forecast.next_moscow.as_deref(), Some(expected.0.as_str()));
     assert_eq!(forecast.last_moscow.as_deref(), Some(expected.1.as_str()));
+    let upcoming = author.public_delayed_preview(book, None, 0).await.unwrap().unwrap();
+    assert_eq!(upcoming.chapters.len(), 2);
+    assert_eq!(upcoming.chapters[0].release_moscow.as_deref(), Some(expected.0.as_str()));
+    assert!(upcoming.chapters[1].release_moscow.as_deref().unwrap().ends_with("18:00"));
+    let stale = policy.clone();
+    policy.mode = "all".into();
+    policy = author.replace_delayed_preview_policy(owner, &digest, book, &policy).await.unwrap();
+    assert_eq!(
+        author.replace_delayed_preview_policy(owner, &digest, book, &stale).await,
+        Err(AuthorError::Conflict)
+    );
+    let upcoming = author.public_delayed_preview(book, None, 0).await.unwrap().unwrap();
+    assert_eq!(upcoming.chapters.len(), 3);
+    assert_eq!(upcoming.chapters[2].release_moscow.as_deref(), Some(expected.1.as_str()));
     assert_eq!(
         author.get_book_delayed_schedule(owner, book).await.unwrap(),
         before
@@ -553,6 +601,15 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
         .unwrap();
     let blocked = author.book_queue_preview(owner, book).await.unwrap();
     assert!(blocked.blocked && blocked.next_moscow.is_none());
+    let upcoming = author.public_delayed_preview(book, None, 0).await.unwrap().unwrap();
+    assert_eq!(
+        upcoming.chapters.iter().map(|chapter| chapter.number).collect::<Vec<_>>(),
+        [3, 4]
+    );
+    assert!(upcoming.chapters.iter().all(|chapter| chapter.release_moscow.is_none()));
+    policy.mode = "hidden".into();
+    author.replace_delayed_preview_policy(owner, &digest, book, &policy).await.unwrap();
+    assert!(author.public_delayed_preview(book, None, 0).await.unwrap().is_none());
     author
         .replace_book_delayed_schedule(owner, book, false, 2, &slots)
         .await

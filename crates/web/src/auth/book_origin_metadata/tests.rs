@@ -190,3 +190,21 @@ fn s058_publication_panel_preserves_schedule_and_shows_only_calculated_dates() {
     assert!(publication.contains("name=\"publication_times\""));
     assert!(!publication.contains("Отложить несколько глав"));
 }
+
+#[test]
+fn s058_delayed_visibility_form_is_explicit_and_versioned() {
+    use tor_books::repositories::postgres::book_delayed_schedule::DelayedPreviewPolicy;
+    let policy = DelayedPreviewPolicy {
+        mode: "next".into(),
+        count: 7,
+        show_dates: true,
+        revision: 3,
+    };
+    let form = delayed_publication::preview_fields(42, &policy, "<csrf>");
+    assert!(form.contains(r#"value="next" selected"#));
+    assert!(form.contains(r#"name="preview_count" min="1" max="10000" value="7""#));
+    assert!(form.contains(r#"name="preview_dates" value="on" checked"#));
+    assert!(form.contains(r#"name="expected_revision" value="3""#));
+    assert!(form.contains("&lt;csrf&gt;"));
+    assert!(!form.contains("name=\"enabled\""));
+}

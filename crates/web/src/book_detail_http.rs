@@ -120,7 +120,10 @@ pub(super) async fn book_detail(
             .await;
             let has_upcoming = upcoming.is_some();
             let html = super::book_detail_toc::attach_upcoming(
-                html, book.id, query.upcoming_after.unwrap_or(0), upcoming.as_ref(),
+                html,
+                book.id,
+                query.upcoming_after.unwrap_or(0),
+                upcoming.as_ref(),
             );
             let html = seo_http::decorate_book(&state, book.id, uri.query().is_none(), html).await;
             let html = super::book_detail_shell::decorate(html, &uri);

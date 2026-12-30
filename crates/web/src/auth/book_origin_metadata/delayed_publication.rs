@@ -305,7 +305,12 @@ async fn save(
         };
         return match state
             .authoring
-            .replace_delayed_preview_policy(actor, &session_token_digest(&token), id, &requested)
+            .replace_delayed_preview_policy(
+                actor,
+                &session_token_digest(&token),
+                id,
+                &requested,
+            )
             .await
         {
             Ok(_) => private_response(
