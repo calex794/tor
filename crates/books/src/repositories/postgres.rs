@@ -2,6 +2,8 @@ mod author_delayed_template;
 pub use author_delayed_template::AuthorDelayedTemplate;
 mod book_access_level;
 pub use book_access_level::ManagedBookAccessLevel;
+mod book_access_preferences;
+pub use book_access_preferences::BookAccessPreferences;
 mod book_creation;
 mod book_description;
 pub use book_description::ManagedBookDescription;

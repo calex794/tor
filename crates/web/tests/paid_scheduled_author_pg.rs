@@ -82,6 +82,7 @@ async fn request_body(app: &Router, path: &str) -> (StatusCode, String) {
 async fn post_paid(
     app: &Router,
     book: i64,
+    number: i32,
     session: &str,
     csrf: &str,
     command: &str,
@@ -92,13 +93,47 @@ async fn post_paid(
     } else {
         ""
     };
+    let title = if number == 1 {
+        "S058%20queued%20paid%20chapter"
+    } else {
+        "S058%20queued%20paid%20chapter%20two"
+    };
     let form = format!(
-        "number=1&title=S058%20queued%20paid%20chapter&body={SECRET}&access=paid&price_amount=175&command_key={command}&csrf_token={csrf}{delayed_field}"
+        "number={number}&title={title}&body={SECRET}&access=paid&price_amount=175&command_key={command}&csrf_token={csrf}{delayed_field}"
     );
     app.clone()
         .oneshot(
             Request::builder()
                 .uri(format!("/me/books/{book}/chapters"))
+                .method("POST")
+                .header(header::ORIGIN, ORIGIN)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .header(
+                    header::COOKIE,
+                    format!("tor-dev-session={session}; tor-dev-csrf={csrf}"),
+                )
+                .body(Body::from(form))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .status()
+}
+
+async fn post_release(
+    app: &Router,
+    book: i64,
+    chapter: i64,
+    session: &str,
+    csrf: &str,
+    revision: i64,
+    version: i64,
+) -> StatusCode {
+    let form = format!("csrf_token={csrf}&expected_revision={revision}&version_id={version}");
+    app.clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/me/books/{book}/chapters/{chapter}/release"))
                 .method("POST")
                 .header(header::ORIGIN, ORIGIN)
                 .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
@@ -231,17 +266,17 @@ async fn s058_paid_private_browser_staging_and_exact_book_slot_release() {
     let command = generate_session_token();
 
     assert_eq!(
-        post_paid(&app, book, &owner_session, &csrf, &command, true).await,
+        post_paid(&app, book, 1, &owner_session, &csrf, &command, true).await,
         StatusCode::SEE_OTHER,
         "author must be able to privately stage a paid book-scheduled chapter"
     );
     assert_eq!(
-        post_paid(&app, book, &owner_session, &csrf, &command, true).await,
+        post_paid(&app, book, 1, &owner_session, &csrf, &command, true).await,
         StatusCode::SEE_OTHER,
         "retrying delayed save may not create another edition"
     );
     assert_eq!(
-        post_paid(&app, book, &owner_session, &csrf, &command, false).await,
+        post_paid(&app, book, 1, &owner_session, &csrf, &command, false).await,
         StatusCode::CONFLICT,
         "the delayed command key cannot change into immediate publication"
     );
@@ -524,5 +559,212 @@ async fn s058_paid_private_browser_staging_and_exact_book_slot_release() {
         !after.contains(SECRET),
         "published paid HTML must not reveal plaintext"
     );
+    // The automatic witness above enables the timer after staging. Repeat
+    // through the real HTTP entry point on a separate book while disabled.
+    let manual_book: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level)
+             VALUES('ci:s058-paid-manual:{nonce}','ru','S058 manual paid book {nonce}','public',{owner},'basic')
+             RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    let disabled = author
+        .replace_book_delayed_schedule(owner, manual_book, false, 1, &["09:00".to_owned()])
+        .await
+        .unwrap();
+    assert!(!disabled.enabled);
+    for number in [1, 2] {
+        assert_eq!(
+            post_paid(
+                &app,
+                manual_book,
+                number,
+                &owner_session,
+                &csrf,
+                &generate_session_token(),
+                true,
+            )
+            .await,
+            StatusCode::SEE_OTHER
+        );
+    }
+    let pending = pg(
+        &url,
+        &format!(
+            "SELECT c.id || '|' || v.id || '|' || c.edit_revision
+             FROM chapters c JOIN chapter_versions v ON v.chapter_id=c.id
+             JOIN storage_objects o ON o.id=v.storage_object_id
+             WHERE c.book_id={manual_book} AND c.visibility='draft'
+               AND c.access_level='paid' AND o.state='attached'
+               AND o.verified_at IS NOT NULL AND v.body_markdown IS NULL
+             ORDER BY c.chapter_no"
+        ),
+    );
+    let rows: Vec<Vec<i64>> = pending
+        .lines()
+        .map(|line| {
+            line.split('|')
+                .map(|value| value.parse().unwrap())
+                .collect()
+        })
+        .collect();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row.len() == 3));
+    let (first_id, first_version, first_rev) = (rows[0][0], rows[0][1], rows[0][2]);
+    let (next_id, next_version, next_rev) = (rows[1][0], rows[1][1], rows[1][2]);
+    let first = author
+        .owned_queue_head(owner, manual_book)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (first.chapter_id, first.version_id),
+        (first_id, Some(first_version))
+    );
+    assert!(first.paid);
+    let public = PgReader::new(pool.clone())
+        .public_book_page(manual_book as u64, 100, None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(public.chapters.is_empty());
+    for id in [first_id, next_id] {
+        let (status, html) = request_body(&app, &format!("/reader/{id}")).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(!html.contains(SECRET));
+    }
+    let occurrences_before = pg(
+        &url,
+        &format!(
+            "SELECT count(*) FROM book_delayed_publication_occurrences WHERE book_id={manual_book}"
+        ),
+    );
+    assert_eq!(occurrences_before, "0");
+    assert_eq!(
+        post_release(
+            &app,
+            manual_book,
+            next_id,
+            &owner_session,
+            &csrf,
+            next_rev,
+            next_version,
+        )
+        .await,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        post_release(
+            &app,
+            manual_book,
+            first_id,
+            &owner_session,
+            &csrf,
+            first_rev,
+            next_version,
+        )
+        .await,
+        StatusCode::CONFLICT
+    );
+    assert!(matches!(
+        post_release(
+            &app,
+            manual_book,
+            first_id,
+            &subscriber_session,
+            &csrf,
+            first_rev,
+            first_version,
+        )
+        .await,
+        StatusCode::FORBIDDEN | StatusCode::NOT_FOUND
+    ));
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT count(*) FROM chapter_publications p JOIN chapters c ON c.id=p.chapter_id WHERE c.book_id={manual_book}"),
+        ),
+        "0"
+    );
+    assert_eq!(
+        post_release(
+            &app,
+            manual_book,
+            first_id,
+            &owner_session,
+            &csrf,
+            first_rev,
+            first_version,
+        )
+        .await,
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        post_release(
+            &app,
+            manual_book,
+            first_id,
+            &owner_session,
+            &csrf,
+            first_rev,
+            first_version,
+        )
+        .await,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        author
+            .get_book_delayed_schedule(owner, manual_book)
+            .await
+            .unwrap(),
+        disabled,
+        "manual release must not enable or advance the timer"
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT count(*) FROM book_delayed_publication_occurrences WHERE book_id={manual_book}"),
+        ),
+        occurrences_before
+    );
+    let next = author
+        .owned_queue_head(owner, manual_book)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (next.chapter_id, next.version_id),
+        (next_id, Some(next_version))
+    );
+    let proof = pg(
+        &url,
+        &format!(
+            "SELECT c.visibility || '|' || c.access_level || '|' ||
+                    c.price_amount || '|' || p.version_id || '|' ||
+                    (SELECT count(*) FROM chapter_first_release_events WHERE chapter_id={first_id}) || '|' ||
+                    (SELECT count(*) FROM chapter_encrypted_release_events WHERE chapter_id={first_id}) || '|' ||
+                    (SELECT count(*) FROM outbox_events WHERE dedupe_key='chapter-published:{first_id}:{first_version}') || '|' ||
+                    (SELECT count(*) FROM chapter_publications WHERE chapter_id={next_id})
+             FROM chapters c JOIN chapter_publications p ON p.chapter_id=c.id
+             WHERE c.id={first_id}"
+        ),
+    );
+    assert_eq!(proof, format!("public|paid|175|{first_version}|1|1|1|0"));
+    let (status, html) = request_body(&app, &format!("/reader/{first_id}")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("Платная глава"));
+    assert!(!html.contains(SECRET));
+    let (status, html) = request_body(&app, &format!("/reader/{next_id}")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(!html.contains(SECRET));
+    let (status, toc) = request_body(&app, &format!("/api/v1/books/{manual_book}/toc")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(toc.contains("S058 queued paid chapter"));
+    assert!(!toc.contains("S058 queued paid chapter two"));
+    assert!(!toc.contains(SECRET));
+    eprintln!("S058_MANUAL_PAID_TIMER_OFF_OK: exact paid edition, unchanged timer, denied replay");
     pool.close().await;
 }

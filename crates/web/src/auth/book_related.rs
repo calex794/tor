@@ -1,6 +1,9 @@
 //! S020: directed promotional related-book management.
 //! Search uses a full main title or exact ID; no private candidate information.
-use super::{book_origin_metadata::properties_tabs, deny, session_user, AuthState};
+use super::{
+    book_origin_metadata::{properties_header, properties_tabs},
+    deny, session_user, AuthState,
+};
 use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{Form, Path, State},
@@ -148,10 +151,7 @@ fn render(
     };
     let tabs = properties_tabs(id, true);
     let content = format!(
-        r#"<header class="ui-page-header ui-page-header--stackable book-settings-header">
-         <div class="ui-page-header__content"><h1 class="ui-page-header__title">Свойства книги</h1>
-         <p class="ui-page-header__text">{title} · №{id}</p></div>
-         <div class="ui-page-header__actions"><a class="ui-button ui-button--ghost" href="/me/books/{id}">К книге</a></div></header>
+        r#"{header}
          <div class="bp-layout" data-bp-default="promo">{tabs}<div class="bp-sections">
          <section id="bp-promo" class="book-section-card"><h2>Связанные книги</h2>
          <p>Связи односторонние: выбранные книги рекомендуются только на странице этой книги. Добавлять можно только существующие публичные книги.
@@ -168,7 +168,7 @@ fn render(
          <h2>Другие книги переводчика</h2>{author}
          <p>Автоматические подборки зависят от доступности книг для конкретного читателя.</p>
          </section></div></div>"#,
-        title = pages::escape_html(&book.title),
+        header = properties_header(id, &book.title),
         csrf = pages::escape_html(csrf),
         info = pages::escape_html(info),
     );
@@ -178,7 +178,7 @@ fn render(
         &pages::account_workspace(
             &format!("/me/books/{id}/settings/related"),
             csrf,
-            "author-workspace author-editor bp book-property-editor",
+            "author-workspace author-editor bp author-covers-page book-property-editor",
             &content,
         ),
     )
@@ -343,6 +343,11 @@ mod tests {
         };
         let html = render(17, &example, "secret", &[], "", Some(&shelves)).0;
         assert!(html.contains("data-bp-default=\"promo\""));
+        assert!(
+            html.contains(
+                r#"<a class="bp-book-title" href="/me/books/17">&lt;script&gt;unsafe&lt;/script&gt;</a>"#
+            )
+        );
         assert_eq!(html.matches("data-bp-tab=").count(), 6);
         assert!(html.contains("Другие книги переводчика"));
         assert!(html.contains("Книги команды"));

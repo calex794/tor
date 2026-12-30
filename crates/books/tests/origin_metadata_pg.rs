@@ -353,5 +353,102 @@ async fn s020_book_member_origin_metadata_preserves_access_and_publication() {
         ("draft", "basic", "Новый автор")
     );
 
+    let source = books
+        .manageable_book_source_links(owner, discovery_book)
+        .await
+        .unwrap()
+        .unwrap();
+    let url = format!("https://example.org/source/{marker}");
+    let duplicate = format!("https://example.org/claimed/{marker}");
+    sqlx::query("UPDATE books SET source_url=$2 WHERE id=$1")
+        .bind(unrelated)
+        .bind(&duplicate)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let origin_fields = || OriginFields {
+        language: "en",
+        year: "2026",
+        section: "novels/english",
+    };
+    let discovery_fields = || DiscoveryFields {
+        author_name: "Combined author",
+        genres: "Fantasy",
+        tags: "",
+        fandoms: "",
+    };
+    let revisions = (saved.revision, source.revision);
+    assert_eq!(
+        books
+            .update_origin_and_sources(
+                owner,
+                discovery_book,
+                revisions,
+                origin_fields(),
+                discovery_fields(),
+                [&duplicate, "", ""],
+            )
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    let unchanged = books
+        .manageable_origin_metadata(owner, discovery_book)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(unchanged.revision, saved.revision);
+    assert_eq!(unchanged.author_name, saved.author_name);
+    assert_eq!(
+        books
+            .update_origin_and_sources(
+                owner,
+                discovery_book,
+                revisions,
+                origin_fields(),
+                discovery_fields(),
+                [&url, "", ""],
+            )
+            .await,
+        Ok(saved.revision + 1)
+    );
+    let updated = books
+        .manageable_book_source_links(owner, discovery_book)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(updated.primary, url);
+    assert_eq!(updated.revision, source.revision + 1);
+    assert_eq!(
+        books
+            .update_origin_and_sources(
+                owner,
+                discovery_book,
+                (saved.revision + 1, source.revision),
+                origin_fields(),
+                discovery_fields(),
+                [&url, "", ""],
+            )
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    assert_eq!(
+        books
+            .update_origin_and_sources(
+                owner,
+                discovery_book,
+                (saved.revision + 1, updated.revision),
+                origin_fields(),
+                discovery_fields(),
+                [&url, "", ""],
+            )
+            .await,
+        Ok(saved.revision + 1)
+    );
+    let final_links = books
+        .manageable_book_source_links(owner, discovery_book)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(final_links.revision, updated.revision);
     pool.close().await;
 }

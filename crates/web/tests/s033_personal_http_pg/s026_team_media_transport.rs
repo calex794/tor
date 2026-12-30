@@ -255,25 +255,47 @@ async fn s026_team_media_upload_and_verified_delivery() {
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        send(&app, "POST", &decision, &review_cookies, "csrf_token=bad&action=approve")
-            .await
-            .status(),
+        send(
+            &app,
+            "POST",
+            &decision,
+            &review_cookies,
+            "csrf_token=bad&action=approve"
+        )
+        .await
+        .status(),
         StatusCode::FORBIDDEN
     );
     let reject = format!("csrf_token={review_csrf}&action=reject&reason=");
     assert_eq!(
-        send(&app, "POST", &decision, &review_cookies, &reject).await.status(),
+        send(&app, "POST", &decision, &review_cookies, &reject)
+            .await
+            .status(),
         StatusCode::BAD_REQUEST
     );
     let approve = format!("csrf_token={review_csrf}&action=approve");
-    objects.objects.lock().unwrap().get_mut(&candidate.storage_key).unwrap()[0] ^= 1;
+    objects
+        .objects
+        .lock()
+        .unwrap()
+        .get_mut(&candidate.storage_key)
+        .unwrap()[0] ^= 1;
     assert_eq!(
-        send(&app, "POST", &decision, &review_cookies, &approve).await.status(),
+        send(&app, "POST", &decision, &review_cookies, &approve)
+            .await
+            .status(),
         StatusCode::SERVICE_UNAVAILABLE
     );
-    objects.objects.lock().unwrap().get_mut(&candidate.storage_key).unwrap()[0] ^= 1;
+    objects
+        .objects
+        .lock()
+        .unwrap()
+        .get_mut(&candidate.storage_key)
+        .unwrap()[0] ^= 1;
     assert_eq!(
-        send(&app, "POST", &decision, &review_cookies, &approve).await.status(),
+        send(&app, "POST", &decision, &review_cookies, &approve)
+            .await
+            .status(),
         StatusCode::SEE_OTHER
     );
     assert_eq!(

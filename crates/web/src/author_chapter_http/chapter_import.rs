@@ -1,5 +1,5 @@
 //! Owner-only chapter TXT/Markdown/DOCX/ZIP import. Preview has no writes.
-//! Confirm writes one atomic batch; public-book imports create private drafts.
+//! Confirm writes one atomic batch in the exact approved publication mode.
 use super::{deny, session_actor, AuthorChapterState};
 use crate::{auth_cookies::private_response, author_chapter_pages};
 use axum::{
@@ -30,6 +30,9 @@ pub(super) struct ImportInput {
     #[serde(default)]
     archive_encoding: Option<String>,
     csrf_token: String,
+    // Older clients omit this field and retain the closed append.
+    #[serde(default)]
+    publish_now: bool,
     #[serde(default)]
     command_key: Option<String>,
     #[serde(default)]
@@ -241,12 +244,11 @@ pub(super) async fn preview(
     }
     let started = std::time::Instant::now();
     let mode = match state.authoring.owned_book_is_public(actor, id).await {
-        Ok(false) => ChapterImportMode::DraftBook,
-        Ok(true) => ChapterImportMode::PublishedAppend,
+        Ok(published) => ChapterImportMode::for_book(published, input.publish_now),
         Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return preview_database_unavailable("publication_state", started),
     };
-    let last = if mode == ChapterImportMode::PublishedAppend {
+    let last = if mode.is_public_append() {
         let started = std::time::Instant::now();
         match state.authoring.public_append_last_number(actor, id).await {
             Ok(value) => Some(value),
@@ -324,8 +326,7 @@ pub(super) async fn confirm(
         Err(_) => return database_unavailable(),
     }
     let mode = match state.authoring.owned_book_is_public(actor, id).await {
-        Ok(false) => ChapterImportMode::DraftBook,
-        Ok(true) => ChapterImportMode::PublishedAppend,
+        Ok(published) => ChapterImportMode::for_book(published, input.publish_now),
         Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return database_unavailable(),
     };
@@ -377,6 +378,11 @@ pub(super) async fn confirm(
                     .append_public_batch(actor, id, &key, &chapters)
                     .await
             }
+            ChapterImportMode::ImmediateAppend => {
+                publisher
+                    .publish_imported_batch(actor, id, &key, &chapters)
+                    .await
+            }
         }
     } else if cfg!(feature = "s3-free") {
         Err(AuthorError::Unavailable)
@@ -392,6 +398,12 @@ pub(super) async fn confirm(
                 state
                     .authoring
                     .append_public_chapter_batch(actor, id, &key, &chapters)
+                    .await
+            }
+            ChapterImportMode::ImmediateAppend => {
+                state
+                    .authoring
+                    .publish_imported_chapter_batch(actor, id, &key, &chapters)
                     .await
             }
         }

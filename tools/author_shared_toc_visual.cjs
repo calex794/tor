@@ -99,7 +99,7 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
     await link.click();
     await page.waitForURL(base + target);
     await page.locator('.bp-tabs [data-bp-tab="release"]').click();
-    await page.waitForURL(base + target + '#bp-release');
+    await page.waitForURL(base + target + '?tab=release');
     assert(await page.locator('#bp-release').isVisible(), viewport + ': publication pane hidden');
   };
   await page.waitForURL(url => url.href === orderUrl || url.href === orderUrl + '?');

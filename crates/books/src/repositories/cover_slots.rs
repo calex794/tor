@@ -2,6 +2,9 @@
 //! A single PG commit verifies actor, staged main/card pair and revision CAS.
 use sqlx::{PgPool, Row};
 
+mod private_preview;
+pub use private_preview::PrivateBookCover;
+
 #[derive(Clone)]
 pub struct PgCoverSlots {
     pool: PgPool,

@@ -70,61 +70,72 @@ impl PgAuthoring {
             .begin()
             .await
             .map_err(|_| AuthorError::Unavailable)?;
-        // Lock Book first, then BookMember: same order as S020 and B-09.
-        let stored: Option<Option<String>> = sqlx::query_scalar(
-            "SELECT access_level FROM books
-             WHERE id=$1 AND NOT is_deleted AND NOT admin_hold
-               AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted') FOR UPDATE",
-        )
-        .bind(book_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
-        let current = stored.ok_or(AuthorError::Missing)?;
-        lock_manageable_member(&mut tx, actor, book_id).await?;
-        // A client cannot assign a tier to a legacy imported Book whose tier
-        // was never attested; do not treat NULL as the weakest tier.
-        let current = current.as_deref().ok_or(AuthorError::Forbidden)?;
-        if current != expected {
-            return Err(AuthorError::Conflict);
-        }
-        let needs_grant = transition_requires_grant(Some(current), requested)?;
-        if needs_grant {
-            // Lock the live account and grant until transaction commit, so a
-            // concurrent moderation revocation cannot race a 21+ promotion.
-            let grant: Option<i64> = sqlx::query_scalar(
-                "SELECT g.user_id FROM user_level_grants g
-                 JOIN users u ON u.id=g.user_id
-                 WHERE g.user_id=$1 AND g.level='pro_adult'
-                   AND g.is_active AND u.account_state='active'
-                 FOR SHARE OF g, u",
-            )
-            .bind(actor)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(|_| AuthorError::Unavailable)?;
-            if grant.is_none() {
-                return Err(AuthorError::Forbidden);
-            }
-        }
-        if requested != current {
-            let changed = sqlx::query(
-                "UPDATE books SET access_level=$2
-                 WHERE id=$1 AND access_level=$3",
-            )
-            .bind(book_id)
-            .bind(requested)
-            .bind(current)
-            .execute(&mut *tx)
-            .await
-            .map_err(|_| AuthorError::Unavailable)?;
-            if changed.rows_affected() != 1 {
-                return Err(AuthorError::Conflict);
-            }
-        }
+        upgrade_access_level_in_tx(&mut tx, actor, book_id, expected, requested).await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         Ok(())
     }
+}
+
+pub(super) async fn upgrade_access_level_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    actor: i64,
+    book_id: i64,
+    expected: &str,
+    requested: &str,
+) -> Result<(), AuthorError> {
+    // Lock Book first, then BookMember: same order as S020 and B-09.
+    let stored: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT access_level FROM books
+         WHERE id=$1 AND NOT is_deleted AND NOT admin_hold
+           AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted') FOR UPDATE",
+    )
+    .bind(book_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?;
+    let current = stored.ok_or(AuthorError::Missing)?;
+    lock_manageable_member(tx, actor, book_id).await?;
+    // A client cannot assign a tier to a legacy imported Book whose tier
+    // was never attested; do not treat NULL as the weakest tier.
+    let current = current.as_deref().ok_or(AuthorError::Forbidden)?;
+    if current != expected {
+        return Err(AuthorError::Conflict);
+    }
+    let needs_grant = transition_requires_grant(Some(current), requested)?;
+    if needs_grant {
+        // Lock the live account and grant until transaction commit, so a
+        // concurrent moderation revocation cannot race a 21+ promotion.
+        let grant: Option<i64> = sqlx::query_scalar(
+            "SELECT g.user_id FROM user_level_grants g
+             JOIN users u ON u.id=g.user_id
+             WHERE g.user_id=$1 AND g.level='pro_adult'
+               AND g.is_active AND u.account_state='active'
+             FOR SHARE OF g, u",
+        )
+        .bind(actor)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        if grant.is_none() {
+            return Err(AuthorError::Forbidden);
+        }
+    }
+    if requested != current {
+        let changed = sqlx::query(
+            "UPDATE books SET access_level=$2
+             WHERE id=$1 AND access_level=$3",
+        )
+        .bind(book_id)
+        .bind(requested)
+        .bind(current)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        if changed.rows_affected() != 1 {
+            return Err(AuthorError::Conflict);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
