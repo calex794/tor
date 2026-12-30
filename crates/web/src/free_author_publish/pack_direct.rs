@@ -6,9 +6,7 @@ use tor_books::{
     repositories::free_s3_publish::{
         DirectPackFinalize, DirectPackStageRequest, FreeImportTransport, ImportTransportRequest,
     },
-    services::chapter_file_import::{
-        mode_for_fingerprint, ImportedChapter, MAX_IMPORT_CHAPTERS,
-    },
+    services::chapter_file_import::{mode_for_fingerprint, ImportedChapter, MAX_IMPORT_CHAPTERS},
 };
 use tor_contracts::drop_pack::PackPlacementReceipt;
 use tor_storage::{

@@ -429,7 +429,11 @@ impl PgFreeS3Publication {
             }
         }
         if mode == ChapterImportMode::ImmediateAppend {
-            let released: Vec<_> = receipt.frames.iter().map(|frame| frame.chapter_id).collect();
+            let released: Vec<_> = receipt
+                .frames
+                .iter()
+                .map(|frame| frame.chapter_id)
+                .collect();
             super::super::postgres::chapter_outbox::enqueue_import_first_releases(
                 &mut tx, book, actor, &released, &versions,
             )

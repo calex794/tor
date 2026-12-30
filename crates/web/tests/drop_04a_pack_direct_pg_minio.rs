@@ -28,10 +28,10 @@ use tor_storage::{
 };
 use tor_web::free_author_publish::PgFreeAuthorPublisher;
 
-#[path = "support/isolated_env.rs"]
-mod isolated_env;
 #[path = "drop_04a_pack_direct_pg_minio/immediate_import.rs"]
 mod immediate_import;
+#[path = "support/isolated_env.rs"]
+mod isolated_env;
 #[path = "drop_04a_pack_direct_pg_minio/layer_archive.rs"]
 mod layer_archive;
 #[path = "drop_04a_pack_direct_pg_minio/pack_editor.rs"]

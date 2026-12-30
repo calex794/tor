@@ -327,13 +327,12 @@ async fn h_09_batch_import_is_atomic_private_and_idempotent() {
     .await
     .unwrap();
     assert_eq!(states, [(5, false, 0, 0), (7, true, 1, 1), (8, true, 1, 1)]);
-    let bodyless: bool = sqlx::query_scalar(
-        "SELECT body_markdown IS NULL FROM chapter_versions WHERE id=$1",
-    )
-    .bind(editions[0].version_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let bodyless: bool =
+        sqlx::query_scalar("SELECT body_markdown IS NULL FROM chapter_versions WHERE id=$1")
+            .bind(editions[0].version_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert!(bodyless);
     pool.close().await;
 }

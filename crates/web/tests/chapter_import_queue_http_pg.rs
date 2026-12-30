@@ -683,9 +683,15 @@ async fn s023_queue_http_worker_status_and_cancel_are_owner_scoped() {
     );
     assert!(store.0.lock().await.is_empty());
     assert_eq!(
-        call(&app, &queue_path, "POST", &owner_cookie, Some(immediate.clone()))
-            .await
-            .0,
+        call(
+            &app,
+            &queue_path,
+            "POST",
+            &owner_cookie,
+            Some(immediate.clone())
+        )
+        .await
+        .0,
         StatusCode::OK
     );
     assert_eq!(
@@ -694,7 +700,10 @@ async fn s023_queue_http_worker_status_and_cancel_are_owner_scoped() {
     );
     let (status, replay) = call(&app, &queue_path, "POST", &owner_cookie, Some(immediate)).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(serde_json::from_str::<Value>(&replay).unwrap()["status"], "succeeded");
+    assert_eq!(
+        serde_json::from_str::<Value>(&replay).unwrap()["status"],
+        "succeeded"
+    );
     let chapters = authoring.list_owned_chapters(owner, book_id).await.unwrap();
     assert_eq!(
         chapters

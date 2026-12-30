@@ -97,7 +97,10 @@ async fn immediate_pack_append_does_not_open_previous_delayed_chapter() {
         .await
         .unwrap();
     assert_eq!(
-        pg(&url, &format!("SELECT count(*) FROM chapters WHERE book_id={book}")),
+        pg(
+            &url,
+            &format!("SELECT count(*) FROM chapters WHERE book_id={book}")
+        ),
         "1"
     );
     let proof = S3PackProofStore::new(client);
