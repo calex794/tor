@@ -36,8 +36,20 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
         "<script>unsafe</script>",
         "csrf",
         Properties {
-            titles: "<form action=\"/me/books/42/settings/titles\"></form>".into(),
-            description: "<form action=\"/me/books/42/description\"></form>".into(),
+            titles: super::super::book_titles::fields(
+                &tor_books::repositories::postgres::OwnedBookTitles {
+                    title: "Test title".into(),
+                    original_title: String::new(),
+                    alternatives: vec![],
+                    revision: 1,
+                },
+            ),
+            description: super::super::book_description::main_fields(
+                &tor_books::repositories::postgres::ManagedBookDescription {
+                    title: "Test title".into(),
+                    description: "Test description".into(),
+                },
+            ),
             origin: "<form action=\"/me/books/42/settings/origin\"></form>".into(),
             sources: "<form action=\"/me/books/42/settings/sources\"></form>".into(),
             ..Properties::default()
@@ -60,7 +72,6 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
     assert!(!html.contains("<script>"));
     for path in [
         "/me/books/42/settings/titles",
-        "/me/books/42/description",
         "/me/books/42/settings/sources",
         "/me/books/42/settings/origin",
         "/me/books/42/settings/project-status",
@@ -69,6 +80,18 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
     ] {
         assert!(html.contains(path));
     }
+    let main = html
+        .split("id=\"bp-main\"")
+        .nth(1)
+        .unwrap()
+        .split("</section>")
+        .next()
+        .unwrap();
+    assert_eq!(main.matches("<form ").count(), 1);
+    assert_eq!(main.matches("type=\"submit\"").count(), 1);
+    assert!(main.contains("name=\"description_fingerprint\""));
+    assert!(main.contains("name=\"description\""));
+    assert!(!main.contains("Сохранить названия"));
     assert!(!html.contains("name=\"guest_read_mode\""));
     assert!(!html.contains("/me/books/42/publish"));
     assert!(!html.contains("/me/books/42/chapters"));

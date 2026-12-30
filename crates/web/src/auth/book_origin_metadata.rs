@@ -344,9 +344,12 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
         r##"<section class="me-page author-workspace author-editor bp author-covers-page"><div class="container account-layout">{navigation}
         <div class="account-main">{header}
         <div class="bp-layout" data-bp-default="{default_pane}">{tabs}<div class="bp-sections">
-        <section id="bp-main" class="book-section-card"><h2>Названия и описание</h2>
-        <h3>Названия книги</h3>{titles}
-        {description}</section>
+        <section id="bp-main" class="book-section-card" aria-label="Основное">
+        <form class="auth-form" data-property-save-form method="post" action="/me/books/{id}/settings/titles">
+        <input type="hidden" name="csrf_token" value="{csrf_value}">
+        {titles}{description}
+        <div class="ui-form-actions"><button class="ui-button" type="submit" data-property-save>Сохранить</button>
+        <button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button></div></form></section>
         <section id="bp-cover">{cover}</section>
         <section id="bp-origin" class="book-section-card"><h2>Оригинал и источники</h2>
         {origin}<div class="bp-source-fields"><h3>Ссылки на источники</h3>{sources}</div></section>
@@ -361,6 +364,7 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
         </div></div></div></div></section>"##,
         navigation = pages::account_navigation(&format!("/me/books/{id}/settings"), csrf),
         tabs = properties_tabs(id, false),
+        csrf_value = pages::escape_html(csrf),
         default_pane = selected_tab.unwrap_or(if cover_default { "cover" } else { "main" }),
         header = properties_header(id, title),
         registration = if owner {
@@ -468,13 +472,13 @@ pub(super) async fn index(
         guest_reading::access_fields(policy, pilot_enabled)
     });
     let description = match state.authoring.manageable_book_description(actor, id).await {
-        Ok(Some(value)) => super::book_description::form(id, &value, &csrf),
+        Ok(Some(value)) => super::book_description::main_fields(&value),
         Ok(None) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     // The title repository authorizes active translators and moderators too.
     let titles = match state.authoring.owned_book_titles(actor, id).await {
-        Ok(Some(value)) => super::book_titles::form(id, &value, &csrf),
+        Ok(Some(value)) => super::book_titles::fields(&value),
         Ok(None) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };

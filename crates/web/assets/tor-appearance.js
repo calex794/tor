@@ -588,3 +588,19 @@ document.addEventListener("DOMContentLoaded", function () {
   window.addEventListener("pageshow", refresh);
   refresh();
 });
+
+// Other ordinary property panes use the same native single-save behavior.
+document.addEventListener("DOMContentLoaded", function () {
+  for (const form of document.querySelectorAll("[data-property-save-form]")) {
+    const save = form.querySelector("[data-property-save]");
+    if (!save) continue;
+    const snapshot = () => JSON.stringify([...new FormData(form)]);
+    const initial = snapshot();
+    const refresh = () => { save.disabled = snapshot() === initial; };
+    form.addEventListener("input", refresh);
+    form.addEventListener("change", refresh);
+    form.addEventListener("reset", () => requestAnimationFrame(refresh));
+    window.addEventListener("pageshow", refresh);
+    refresh();
+  }
+});

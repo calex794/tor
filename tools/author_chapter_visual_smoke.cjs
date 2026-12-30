@@ -740,11 +740,17 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         assert(await bookPanels.locator('#bp-' + section).count() === 1,
           'missing property section ' + section);
       }
-      for (const route of ['/settings/titles', '/description', '/settings/origin', '/settings/sources']) {
+      for (const route of ['/settings/titles', '/settings/origin', '/settings/sources']) {
         const form = bookPanels.locator('form[action="/me/books/' + bookId + route + '"]');
         assert(await form.count() === 1 && await form.locator('[name=csrf_token]').count() === 1,
           'missing protected form ' + route);
       }
+      const mainForm = bookPanels.locator('#bp-main form');
+      assert(await mainForm.count() === 1 &&
+        await mainForm.locator('button[type=submit]').count() === 1,
+        'main settings must have one save action');
+      assert(await mainForm.locator('[data-property-save]').isDisabled(),
+        'unchanged main properties must not be submitted');
       const annotation = bookPanels.locator('#book-description');
       const originalAnnotation = await annotation.inputValue();
       if (importedMetadata) {
@@ -926,7 +932,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         .textContent === expected, countText(initialDescription));
       await page.getByLabel('Описание', { exact: true }).fill(description);
       await inspect(page, viewport, 'description-editor');
-      await page.getByRole('button', { name: 'Сохранить описание', exact: true }).click();
+      await page.locator('#bp-main [data-property-save]').click();
       await page.waitForURL(base + '/me/books/' + bookId + '/settings');
       assert(await page.locator('#bp-main').isVisible(), viewport + ': main properties pane hidden');
       assert(await page.getByLabel('Описание', { exact: true }).inputValue() === description,

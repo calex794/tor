@@ -15,17 +15,31 @@ pub(super) struct DescriptionForm {
     csrf_token: Option<String>,
 }
 
-pub(super) fn form(book_id: i64, book: &ManagedBookDescription, csrf: &str) -> String {
+pub(super) fn fields(book: &ManagedBookDescription) -> String {
+    format!(
+        r#"<div class="book-description-meta"><label for="book-description">Описание</label>
+        <span id="book-description-count" class="book-description-count">до 4 000 символов</span></div>
+        <textarea class="ui-textarea" id="book-description" name="description" rows="12" maxlength="4000" aria-describedby="book-description-count">{}</textarea>"#,
+        pages::escape_html(&book.description),
+    )
+}
+
+pub(super) fn main_fields(book: &ManagedBookDescription) -> String {
+    format!(
+        r#"<input type="hidden" name="description_fingerprint" value="{}">{}"#,
+        book.fingerprint(),
+        fields(book),
+    )
+}
+
+fn form(book_id: i64, book: &ManagedBookDescription, csrf: &str) -> String {
     format!(
         r#"<form class="auth-form" method="post" action="/me/books/{book_id}/description">
-        <input type="hidden" name="csrf_token" value="{}">
-        <div class="book-description-meta"><label for="book-description">Описание</label>
-        <span id="book-description-count" class="book-description-count">до 4 000 символов</span></div>
-        <textarea class="ui-textarea" id="book-description" name="description" rows="12" maxlength="4000" aria-describedby="book-description-count">{}</textarea>
+        <input type="hidden" name="csrf_token" value="{}">{}
         <div class="ui-form-actions"><button class="ui-button ui-button--primary" type="submit">Сохранить описание</button>
         <button type="reset" class="ui-button ui-button--ghost">Отменить изменения</button></div></form>"#,
         pages::escape_html(csrf),
-        pages::escape_html(&book.description),
+        fields(book),
     )
 }
 

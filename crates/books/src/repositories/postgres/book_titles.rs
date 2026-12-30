@@ -1,7 +1,10 @@
 //! S020: atomic active-book-member editing of book titles and their duplicate claims.
 //! Published editions and private drafts keep their source identity and reader rights.
-use super::PgAuthoring;
-use crate::services::{authoring::AuthorError, book_registration::normalized_title};
+use super::{book_description::description_fingerprint, PgAuthoring};
+use crate::services::{
+    authoring::{normalize_book_description, AuthorError},
+    book_registration::normalized_title,
+};
 use sqlx::Row;
 
 pub struct OwnedBookTitles {
@@ -108,6 +111,38 @@ impl PgAuthoring {
         original: &str,
         alternatives: [&str; 3],
     ) -> Result<i64, AuthorError> {
+        self.update_main_inner(
+            actor,
+            book_id,
+            expected_revision,
+            (title, original, alternatives),
+            None,
+        )
+        .await
+    }
+
+    /// S020: one save for names and description; the fingerprint also detects
+    /// concurrent writes through the original description-only endpoint.
+    pub async fn update_book_main_properties(
+        &self,
+        actor: i64,
+        book_id: i64,
+        expected_revision: i64,
+        names: (&str, &str, [&str; 3]),
+        description: (&str, &str),
+    ) -> Result<i64, AuthorError> {
+        self.update_main_inner(actor, book_id, expected_revision, names, Some(description))
+            .await
+    }
+
+    async fn update_main_inner(
+        &self,
+        actor: i64,
+        book_id: i64,
+        expected_revision: i64,
+        names: (&str, &str, [&str; 3]),
+        description: Option<(&str, &str)>,
+    ) -> Result<i64, AuthorError> {
         if actor <= 0 || book_id <= 0 {
             return Err(AuthorError::Missing);
         }
@@ -115,7 +150,15 @@ impl PgAuthoring {
             return Err(AuthorError::Invalid);
         }
         let (title, original, alternatives, claims) =
-            checked_titles(title, original, alternatives)?;
+            checked_titles(names.0, names.1, names.2)?;
+        let description = description
+            .map(|(expected, raw)| {
+                if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err(AuthorError::Invalid);
+                }
+                Ok((expected, normalize_book_description(raw)?))
+            })
+            .transpose()?;
         let mut tx = self
             .pool
             .begin()
@@ -123,7 +166,8 @@ impl PgAuthoring {
             .map_err(|_| AuthorError::Unavailable)?;
         super::registration_links::lock_identity(&mut tx).await?;
         let book = sqlx::query(
-            "SELECT b.target_language,b.title_metadata_revision
+            "SELECT b.target_language,b.title_metadata_revision,b.title,
+                    b.original_title,b.alt_titles,b.description
              FROM books b WHERE b.id=$1
                AND NOT b.is_deleted AND NOT b.admin_hold FOR UPDATE OF b",
         )
@@ -141,6 +185,34 @@ impl PgAuthoring {
             .map_err(|_| AuthorError::Unavailable)?;
         if revision != expected_revision {
             return Err(AuthorError::Conflict);
+        }
+
+        if let Some((expected, value)) = &description {
+            let stored: String = book
+                .try_get("description")
+                .map_err(|_| AuthorError::Unavailable)?;
+            if description_fingerprint(&stored) != *expected {
+                return Err(AuthorError::Conflict);
+            }
+            if &stored != value {
+                sqlx::query("UPDATE books SET description=$2 WHERE id=$1")
+                    .bind(book_id)
+                    .bind(value)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(|_| AuthorError::Unavailable)?;
+            }
+            let prior: String = book.try_get("title").map_err(|_| AuthorError::Unavailable)?;
+            let prior_original: String = book
+                .try_get("original_title")
+                .map_err(|_| AuthorError::Unavailable)?;
+            let prior_alts: Vec<String> = book
+                .try_get("alt_titles")
+                .map_err(|_| AuthorError::Unavailable)?;
+            if prior == title && prior_original == original && prior_alts == alternatives {
+                tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+                return Ok(revision);
+            }
         }
 
         // Registered aliases of other books, including private drafts, must
