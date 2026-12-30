@@ -1,5 +1,5 @@
 //! TEAM-02B / TEAM-04A: canonical public Team entry and member preview.
-use super::{page, team_error, TeamState};
+use super::{page, picker, team_error, TeamState};
 use crate::auth_cookies::private_response;
 use axum::{
     extract::{OriginalUri, Path, Query, State},
@@ -31,6 +31,9 @@ pub(super) struct StorefrontQuery {
     tab: Option<String>,
     view: Option<String>,
     after: Option<i64>,
+    pick: Option<bool>,
+    pick_search: Option<String>,
+    pick_before: Option<i64>,
 }
 
 async fn viewer(s: &TeamState, headers: &HeaderMap) -> Result<Option<i64>, StatusCode> {
@@ -61,6 +64,9 @@ pub(super) async fn show(
         Ok(address) => address,
         Err(error) => return team_error(error),
     };
+    if query.pick.unwrap_or(false) && !address.can_manage {
+        return team_error(TeamError::Missing);
+    }
     let tab = match query.tab.as_deref().unwrap_or("books") {
         "books" => StorefrontTab::Books,
         "members" => StorefrontTab::Members,
@@ -170,7 +176,13 @@ pub(super) async fn show(
             }
         }
     }
-    let (artwork, cookies) = if s.media_enabled && address.is_owner {
+    // Both native forms must share the same CSRF cookie on the first visit.
+    let (csrf, cookies) = if (s.media_enabled && address.is_owner) || query.pick.unwrap_or(false) {
+        s.cookies.csrf_for_page(&headers)
+    } else {
+        (String::new(), Vec::new())
+    };
+    let artwork = if s.media_enabled && address.is_owner {
         let (Some(actor), Some(digest)) = (actor, digest.as_ref()) else {
             return private_response(StatusCode::UNAUTHORIZED, &[]);
         };
@@ -181,16 +193,15 @@ pub(super) async fn show(
             Ok(rows) => rows,
             Err(error) => return team_error(error),
         };
-        let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
-        (Artwork::owner(rows, csrf), cookies)
+        Artwork::owner(rows, csrf.clone())
     } else if s.media_enabled && address.published {
         let rows = PgTeamMedia::new(s.accounts.pool().clone())
             .public_current(address.team_id)
             .await
             .unwrap_or_default();
-        (Artwork::public(&rows), Vec::new())
+        Artwork::public(&rows)
     } else {
-        (Artwork::default(), Vec::new())
+        Artwork::default()
     };
     let options = ViewOptions {
         tab,
@@ -201,16 +212,33 @@ pub(super) async fn show(
         after,
         page_size: PAGE_SIZE,
     };
-    page(
-        &address.name,
-        &presentation::render(
+    let mut html = presentation::render(
+        &address,
+        public.as_ref(),
+        &covers,
+        &members,
+        &artwork,
+        options,
+    );
+    if query.pick.unwrap_or(false) {
+        let (Some(actor), Some(digest)) = (actor, digest.as_ref()) else {
+            return team_error(TeamError::Missing);
+        };
+        let dialog = match picker::load(
+            &s,
+            actor,
+            digest,
             &address,
-            public.as_ref(),
-            &covers,
-            &members,
-            &artwork,
-            options,
-        ),
-        &cookies,
-    )
+            query.pick_search.as_deref().unwrap_or(""),
+            query.pick_before,
+            &csrf,
+        )
+        .await
+        {
+            Ok(dialog) => dialog,
+            Err(error) => return team_error(error),
+        };
+        html.push_str(&dialog);
+    }
+    page(&address.name, &html, &cookies)
 }

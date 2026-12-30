@@ -364,6 +364,51 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
         Err(TeamError::Invalid)
     );
 
+    let slug = teams.current_slug(owner_id, a).await.unwrap();
+    let storefront = format!("/teams/{slug}");
+    let dialog_path = format!("{storefront}?pick=true");
+    let selection = format!("/me/teams/{a}/books/selection");
+    let dialog = send(&app, "GET", &dialog_path, &owner, "").await;
+    assert_eq!(dialog.status(), StatusCode::OK);
+    let dialog_html = body(dialog).await;
+    assert!(dialog_html.contains("data-team-book-picker"));
+    assert!(dialog_html.contains(&format!(r#"name="shown" value="{book}:0""#)));
+    assert!(dialog_html.contains(&format!(r#"action="{selection}""#)));
+    assert_eq!(
+        send(&app, "GET", &dialog_path, &other, "").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    let attach = format!("csrf_token={csrf}&shown={book}%3A0&selected={book}");
+    assert_eq!(
+        send(&app, "POST", &selection, &owner, &attach)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(&app, "POST", &selection, &owner_cookies, &attach)
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    let selected_html = body(send(&app, "GET", &dialog_path, &owner, "").await).await;
+    assert!(selected_html.contains(&format!(r#"name="selected" value="{book}" checked"#)));
+    let detach = format!("csrf_token={csrf}&shown={book}%3A1");
+    assert_eq!(
+        send(&app, "POST", &selection, &owner_cookies, &detach)
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    let stale = format!("csrf_token={csrf}&shown={raced}%3A0&selected={raced}");
+    assert_eq!(
+        send(&app, "POST", &selection, &owner_cookies, &stale)
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(current(book).await.unwrap().current_team_id, None);
+
     let active_count = book_creation_fixture::sql(
         &url,
         &format!("SELECT count(*) FROM translation_team_books WHERE book_id={raced} AND is_active"),

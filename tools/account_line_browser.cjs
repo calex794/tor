@@ -391,6 +391,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     const unpublish=alice.page.locator('form[action="'+teamPath+'/publication"]').filter({has:alice.page.locator('[name=action][value=team_private]')});
     await Promise.all([alice.page.waitForNavigation(),unpublish.locator('button').click()]);
     assert.equal((await guest.request.get(base+canonical)).status(),404);
+    await require('./team_book_picker_browser.cjs')(alice.page,bob.context,guest,base,canonical,teamPath,nonce);
     await alice.page.goto(`${base}/me/settings`);
     await alice.page.locator('[name=display_name]').fill('Updated A reader');
     await alice.page.locator('[name=adult_enabled]').selectOption('true');
