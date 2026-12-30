@@ -90,12 +90,12 @@ CREATE TRIGGER translation_team_slug_on_create
 -- Preserve reservations even if an existing fixture/administrative data
 -- cleanup deletes a Team. This adds no user-facing deletion operation.
 CREATE FUNCTION tor_team_retire_slugs() RETURNS trigger
-LANGUAGE plpgsql AS $
+LANGUAGE plpgsql AS $$
 BEGIN
     UPDATE translation_team_slugs SET is_current=false WHERE team_id=OLD.id;
     RETURN OLD;
 END;
-$;
+$$;
 CREATE TRIGGER translation_team_slug_on_delete
     BEFORE DELETE ON translation_teams FOR EACH ROW
     EXECUTE FUNCTION tor_team_retire_slugs();
