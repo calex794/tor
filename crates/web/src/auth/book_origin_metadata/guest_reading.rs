@@ -36,16 +36,6 @@ pub(super) fn pilot_enabled(
     state.free_content.is_some() && pilot.is_some_and(|pilot| pilot.0.allows(book_id))
 }
 
-#[cfg(test)]
-pub(super) fn render_form(
-    id: i64,
-    current: ManagedGuestReading,
-    csrf: &str,
-    pilot_enabled: bool,
-) -> String {
-    editor(id, current, csrf, pilot_enabled, false)
-}
-
 pub(super) fn access_fields(current: ManagedGuestReading, pilot: bool) -> String {
     let fields = author_pages::guest_reading_fields_for_policy(current.policy, pilot, false);
     format!(
@@ -206,6 +196,15 @@ async fn save(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn render_form(
+        id: i64,
+        current: ManagedGuestReading,
+        csrf: &str,
+        pilot_enabled: bool,
+    ) -> String {
+        editor(id, current, csrf, pilot_enabled, false)
+    }
 
     #[test]
     fn editor_shares_fields_preserves_prepared_values_and_never_grants_indexing() {
