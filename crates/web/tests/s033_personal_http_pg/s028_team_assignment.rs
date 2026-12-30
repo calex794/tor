@@ -112,7 +112,7 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
     book_creation_fixture::sql(
         &url,
         &format!(
-            "DO $ DECLARE violated text; BEGIN
+            "DO $assignment$ DECLARE violated text; BEGIN
              INSERT INTO translation_team_books(team_id,book_id,added_by_user_id)
              VALUES({b},{book},{owner_id});
              RAISE EXCEPTION 'duplicate active link accepted';
@@ -121,7 +121,7 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
              IF violated IS DISTINCT FROM 'translation_team_books_one_active' THEN
                  RAISE;
              END IF;
-             END $"
+             END; $assignment$;"
         ),
     );
 
