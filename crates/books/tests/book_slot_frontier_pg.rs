@@ -337,7 +337,7 @@ async fn s058_empty_slot_advances_duplicate_time_and_paid_frontier_blocks() {
     let paid: i64 = sqlx::query_scalar(
         "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,
                               price_amount,edit_revision)
-         VALUES($1,2,'Платная скрытая глава','draft','paid',175,1)
+         VALUES($1,4,'Платная скрытая глава','draft','paid',175,1)
          RETURNING id",
     )
     .bind(paid_book)
@@ -360,8 +360,30 @@ async fn s058_empty_slot_advances_duplicate_time_and_paid_frontier_blocks() {
         .replace_book_delayed_schedule(owner, paid_book, true, 1, &["09:00".to_owned()])
         .await
         .unwrap();
-    force_due(&pool, paid_book).await;
+    sqlx::query(
+        "UPDATE book_delayed_publication_settings
+         SET next_slot_at=clock_timestamp()-interval '6 minutes' WHERE book_id=$1",
+    )
+    .bind(paid_book)
+    .execute(&pool)
+    .await
+    .unwrap();
     let token = "x".repeat(43);
+    // Number 4 was moved before 3. Free-only admission must not
+    // reserve this book, even with jitter enabled.
+    sqlx::query("UPDATE chapters SET display_order_key=6442450944 WHERE id=$1")
+        .bind(paid)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for jitter in [false, true] {
+        assert_eq!(
+            author
+                .claim_due_book_slot_scoped_with_jitter(&token, false, jitter)
+                .await,
+            Ok(None)
+        );
+    }
     let claim = author.claim_due_book_slot(&token).await.unwrap().unwrap();
     assert_eq!(
         author.bind_book_slot_frontier(&claim, &token).await,

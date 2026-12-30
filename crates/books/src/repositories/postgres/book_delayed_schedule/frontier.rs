@@ -246,7 +246,7 @@ impl PgAuthoring {
                 reason: "book_not_public",
             });
         }
-        let first = sqlx::query(
+        let first = sqlx::query(concat!(
             "SELECT c.id,c.visibility,c.access_level,c.price_amount,c.admin_hold,
                     (c.reader_released_at IS NULL
                      OR c.reader_released_at<=clock_timestamp()) AS time_allowed,
@@ -271,15 +271,10 @@ impl PgAuthoring {
              LEFT JOIN chapter_working_drafts d ON d.chapter_id=c.id
              LEFT JOIN chapter_scheduled_releases scheduled
                  ON scheduled.chapter_id=c.id
-                AND scheduled.status IN ('pending','claimed')
-             WHERE c.book_id=$1 AND NOT c.is_deleted
-               AND c.author_draft_archived_at IS NULL
-               AND NOT (c.visibility='public' AND p.version_id IS NOT NULL
-                        AND NOT c.admin_hold
-                        AND (c.reader_released_at IS NULL
-                             OR c.reader_released_at<=clock_timestamp()))
-             ORDER BY c.chapter_no,c.id LIMIT 1 FOR UPDATE OF c",
-        )
+                AND scheduled.status IN ('pending','claimed')",
+            first_waiting!("$1"),
+            " FOR UPDATE OF c",
+        ))
         .bind(claim.book_id)
         .fetch_optional(&mut *tx)
         .await
