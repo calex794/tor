@@ -3,7 +3,9 @@
 use super::translation_teams::TeamError;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 
+mod storefront;
 mod visibility;
+pub use storefront::{PublicTeamBook, TeamBookSort, TeamStorefront, TeamStorefrontQuery};
 pub use visibility::PublicTeamMember;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -241,9 +243,8 @@ impl PgTeamPublication {
                  SELECT t.id,t.name,t.owner_user_id FROM translation_teams t
                  JOIN users owner ON owner.id=t.owner_user_id AND owner.account_state='active'
                  WHERE t.public_profile_enabled AND (t.owner_user_id=$1 OR EXISTS (
-                     SELECT 1 FROM translation_team_books credit
-                     WHERE credit.team_id=t.id AND credit.is_active AND NOT credit.team_hidden
-                       AND credit.public_credit_owner_user_id=$1))
+                     SELECT 1 FROM translation_team_public_books credit
+                     WHERE credit.team_id=t.id AND credit.owner_user_id=$1))
                  ORDER BY t.id DESC LIMIT 24
              )
              SELECT t.id,t.name,projects.ids,projects.titles
@@ -252,25 +253,13 @@ impl PgTeamPublication {
                  SELECT COALESCE(array_agg(p.id ORDER BY p.id DESC),ARRAY[]::bigint[]) AS ids,
                         COALESCE(array_agg(p.title ORDER BY p.id DESC),ARRAY[]::text[]) AS titles
                  FROM (
-                     SELECT b.id,b.title FROM translation_team_books tb
-                     JOIN books b ON b.id=tb.book_id
-                     JOIN users u ON u.id=b.owner_user_id AND u.account_state='active'
-                     WHERE tb.team_id=t.id AND tb.is_active AND NOT tb.team_hidden
-                       AND tb.public_credit_owner_user_id=b.owner_user_id
-                       AND (t.owner_user_id=$1 OR b.owner_user_id=$1)
-                       AND (t.owner_user_id=b.owner_user_id OR EXISTS (
-                           SELECT 1 FROM translation_team_members m
-                           WHERE m.team_id=t.id AND m.user_id=b.owner_user_id))
-                       AND EXISTS (SELECT 1 FROM book_members bm WHERE bm.book_id=b.id
-                           AND bm.user_id=b.owner_user_id AND bm.role='owner' AND bm.is_active)
-                       AND b.visibility='public' AND b.visibility_status='active'
-                       AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-                       AND NOT b.admin_hold AND NOT b.is_deleted
+                     SELECT b.book_id AS id,b.title FROM translation_team_public_books b
+                     WHERE b.team_id=t.id AND (t.owner_user_id=$1 OR b.owner_user_id=$1)
                        AND (b.access_level='basic' OR (b.access_level='adult' AND v.adult_enabled)
                            OR (b.access_level='pro_adult' AND EXISTS (
                                SELECT 1 FROM user_level_grants g WHERE g.user_id=v.id
                                  AND g.level='pro_adult' AND g.is_active)))
-                     ORDER BY b.id DESC LIMIT 6
+                     ORDER BY b.book_id DESC LIMIT 6
                  ) p
              ) projects
              WHERE t.owner_user_id=$1 OR cardinality(projects.ids)>0
