@@ -115,12 +115,7 @@ impl PgTeamInvites {
 
     /// Repeating an active application returns its existing ID. A new request
     /// after a final decision receives its own record. No membership here.
-    pub async fn apply(
-        &self,
-        actor: i64,
-        digest: &[u8; 32],
-        team: i64,
-    ) -> Result<i64, TeamError> {
+    pub async fn apply(&self, actor: i64, digest: &[u8; 32], team: i64) -> Result<i64, TeamError> {
         check_ids(&[team])?;
         let mut tx = self.application_transaction(actor, digest).await?;
         let (owner, enabled, published) = lock_team(&mut tx, team).await?;

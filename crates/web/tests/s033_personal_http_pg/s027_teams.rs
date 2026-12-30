@@ -7,7 +7,8 @@ use tor_accounts::{
     services::security::{generate_session_token, session_token_digest},
 };
 use tor_books::repositories::{
-    translation_team_invites::PgTeamInvites, translation_team_publication::PgTeamPublication,
+    translation_team_invites::PgTeamInvites,
+    translation_team_publication::PgTeamPublication,
     translation_teams::{PgTranslationTeams, TeamError},
     PgCatalog,
 };
@@ -224,7 +225,8 @@ async fn s027_applications_owner_review_and_invitation_race() {
         Err(TeamError::Missing)
     );
     assert_eq!(
-        repo.set_applications_enabled(other_id, &xd, team, true).await,
+        repo.set_applications_enabled(other_id, &xd, team, true)
+            .await,
         Err(TeamError::Missing)
     );
     repo.set_applications_enabled(owner_id, &od, team, true)
@@ -295,12 +297,11 @@ async fn s027_applications_owner_review_and_invitation_race() {
     assert_eq!(history.len(), 2);
     assert_eq!(history[0].status, "declined");
     assert_eq!(history[1].status, "withdrawn");
-    assert!(
-        repo.outgoing_applications(other_id, &xd, None)
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert!(repo
+        .outgoing_applications(other_id, &xd, None)
+        .await
+        .unwrap()
+        .is_empty());
 
     repo.set_applications_enabled(owner_id, &od, team, true)
         .await
