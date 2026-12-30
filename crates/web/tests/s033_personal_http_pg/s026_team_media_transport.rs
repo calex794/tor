@@ -137,9 +137,19 @@ async fn s026_team_media_upload_and_verified_delivery() {
         .id;
     let repo = PgTeamMedia::new(pool.clone());
     let publication = PgTeamPublication::new(pool.clone());
-    let page = send(&app, "GET", "/me/teams", &a, "").await;
+    let slug = PgTranslationTeams::new(pool.clone())
+        .current_slug(owner, id)
+        .await
+        .unwrap();
+    let storefront = format!("/teams/{slug}");
+    let page = send(&app, "GET", &storefront, &a, "").await;
+    assert_eq!(page.status(), StatusCode::OK);
     let csrf_cookie = cookie(&page, "tor-dev-csrf=");
-    let csrf = csrf_from_page(&body(page).await);
+    let html = body(page).await;
+    assert!(html.contains(&format!(r#"action="/me/teams/{id}/media/cover""#)));
+    assert!(html.contains(&format!(r#"action="/me/teams/{id}/media/banner""#)));
+    assert!(html.contains(r#"for="team-art-cover""#));
+    let csrf = csrf_from_page(&html);
     let cookies = format!("{a}; {csrf_cookie}");
     let path = format!("/me/teams/{id}/media/cover");
     let public = format!("/covers/teams/{id}/cover.webp");
@@ -183,6 +193,10 @@ async fn s026_team_media_upload_and_verified_delivery() {
     let candidate = repo.owner_current(owner, &da, id).await.unwrap().remove(0);
     assert_eq!(candidate.status, "pending");
     let preview = format!("/me/teams/{id}/media/preview/{}", candidate.id);
+    let pending = body(send(&app, "GET", &storefront, &a, "").await).await;
+    assert!(pending.contains("На проверке"));
+    assert!(pending.contains(&format!(r#"href="{preview}""#)));
+    assert!(!pending.contains(&format!(r#"action="{path}""#)));
     assert_eq!(
         send(&app, "GET", &preview, &b, "").await.status(),
         StatusCode::NOT_FOUND
@@ -213,7 +227,15 @@ async fn s026_team_media_upload_and_verified_delivery() {
              RETURNING user_id"
         ),
     );
+    let guest = body(send(&app, "GET", &storefront, "", "").await).await;
+    assert!(!guest.contains(&public));
+    assert!(!guest.contains(&preview));
+    assert!(!guest.contains("team-storefront__art-form"));
     repo.review(&db, candidate.id, true, "").await.unwrap();
+    let guest = body(send(&app, "GET", &storefront, "", "").await).await;
+    assert!(guest.contains(&format!(r#"src="{public}""#)));
+    assert!(!guest.contains("team-storefront__art-form"));
+    assert!(!guest.contains(&preview));
     let published = send(&app, "GET", &public, "", "").await;
     assert_eq!(published.status(), StatusCode::OK);
     assert_eq!(published.headers()[header::CACHE_CONTROL], "no-store");
@@ -234,6 +256,10 @@ async fn s026_team_media_upload_and_verified_delivery() {
         send(&app, "GET", &public, "", "").await.status(),
         StatusCode::OK
     );
+    let failed = body(send(&app, "GET", &storefront, &a, "").await).await;
+    assert!(failed.contains("Загрузка не удалась"));
+    assert!(failed.contains(&format!(r#"src="{preview}""#)));
+    assert!(failed.contains(&format!(r#"action="{path}""#)));
     objects.fail.store(false, Ordering::SeqCst);
     objects
         .objects

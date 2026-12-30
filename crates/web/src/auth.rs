@@ -179,7 +179,11 @@ fn router_inner(
     );
     let layer_pages_enabled = crate::product_defaults::enabled("TOR_LAYER_PAGES_ENABLED");
     let social_routes = personal_books::router(accounts.clone(), cookies.clone())
-        .merge(teams::router(accounts.clone(), cookies.clone()))
+        .merge(teams::router(
+            accounts.clone(),
+            cookies.clone(),
+            storage.is_some(),
+        ))
         .merge(collections::router(accounts.clone(), cookies.clone()))
         .merge(book_shares::router(
             accounts.clone(),
