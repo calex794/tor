@@ -555,3 +555,36 @@ document.addEventListener("DOMContentLoaded", function () {
   mode.form.addEventListener("reset", () => window.requestAnimationFrame(sync));
   if (mode.value === "login_preview") preview.open = true;
 });
+
+// One native submission; do not simulate transactions with sequential requests.
+document.addEventListener("DOMContentLoaded", function () {
+  const form = document.querySelector("[data-access-form]");
+  if (!form) return;
+  const save = form.querySelector("[data-access-save]");
+  if (!save) return;
+  const age = form.querySelector("#book-age-tier");
+  const expected = form.querySelector('[name="expected_level"]');
+  const confirm = form.querySelector('[name="age_confirm"]');
+  const confirmation = form.querySelector("[data-age-confirm]");
+  const snapshot = () => JSON.stringify([...new FormData(form)].filter(([name]) =>
+    name !== "age_confirm"));
+  const initial = snapshot();
+  const refresh = () => {
+    if (age && expected && confirm && confirmation) {
+      const changed = age.value !== expected.value;
+      confirmation.hidden = !changed;
+      confirm.required = changed;
+      if (!changed) confirm.checked = false;
+    }
+    save.disabled = snapshot() === initial;
+  };
+  form.addEventListener("input", refresh);
+  form.addEventListener("change", refresh);
+  form.addEventListener("reset", () => requestAnimationFrame(refresh));
+  form.addEventListener("invalid", event => {
+    const preview = event.target.closest("details");
+    if (preview) preview.open = true;
+  }, true);
+  window.addEventListener("pageshow", refresh);
+  refresh();
+});

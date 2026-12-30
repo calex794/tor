@@ -236,3 +236,19 @@ html:has(.bp-layout) { scrollbar-gutter: stable; overflow-anchor: none; }
 }
 .guest-preview-details[open] > .author-editor__fields { padding-block-start: 8px; }
 .guest-preview-details p { margin: 4px 0 0; font-size: 12px; }
+
+/* Atomic access settings: groups remain flat within one form. */
+.bp #bp-access .bp-access-group {
+  display: grid; gap: 8px; min-width: 0;
+}
+.bp #bp-access .bp-access-group + .bp-access-group {
+  padding-top: 16px; border-top: 1px solid var(--border-color);
+}
+.bp #bp-access .bp-access-group > label { font-size: 14px; font-weight: 650; }
+.bp #bp-access .bp-access-group > p {
+  margin: 0; font-size: 13px; color: var(--text-muted);
+}
+.bp #bp-access .bp-age-confirm { display: flex; align-items: flex-start; gap: 8px; }
+.bp #bp-access .bp-age-confirm[hidden] { display: none; }
+.bp #bp-access [data-access-save]:disabled { opacity: .5; cursor: default; }
+.bp #bp-access .ui-form-actions { margin-top: 6px; flex-wrap: wrap; }

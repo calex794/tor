@@ -807,13 +807,13 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await bookPriceForm.locator('[name="price_pc"]').inputValue() === '1,75',
         viewport + ': creation override missing');
       await bookPriceForm.locator('[name="price_pc"]').fill('');
-      await bookPriceForm.getByRole('button', { name: 'Сохранить цену книги' }).click();
-      await page.waitForURL(bookSettings + '#bp-access');
+      await bookPriceForm.locator('[data-access-save]').click();
+      await page.waitForURL(bookSettings + '?tab=access');
       assert((await bookPriceForm.innerText()).includes('Действующее значение: 1,25 PC'),
         viewport + ': book did not return to account inheritance');
       await bookPriceForm.locator('[name="price_pc"]').fill('0');
-      await bookPriceForm.getByRole('button', { name: 'Сохранить цену книги' }).click();
-      await page.waitForURL(bookSettings + '#bp-access');
+      await bookPriceForm.locator('[data-access-save]').click();
+      await page.waitForURL(bookSettings + '?tab=access');
       assert((await bookPriceForm.innerText()).includes('Действующее значение: 0 PC'),
         viewport + ': explicit opt-out was treated as inheritance');
       await propertyTabs.locator('[data-bp-tab="promo"]').click();

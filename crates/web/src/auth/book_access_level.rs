@@ -20,72 +20,85 @@ pub(super) struct AccessForm {
     requested_level: String,
     csrf_token: Option<String>,
     return_to_properties: Option<bool>,
+    age_confirm: Option<bool>,
 }
 
 pub(super) fn router() -> Router<AuthState> {
     Router::new().route("/me/books/{id}/settings/access-level", get(edit).post(save))
 }
 
-/// Reuse the same authorized monotonic editor in the unified access pane.
+fn tier_fields(book: &ManagedBookAccessLevel, inline: bool) -> Option<String> {
+    let current = book.level.as_deref()?;
+    let tiers = [
+        ("basic", "Без возрастных ограничений"),
+        ("adult", "18+"),
+        ("pro_adult", "21+"),
+    ];
+    let index = tiers.iter().position(|(tier, _)| *tier == current)?;
+    let mut choices = String::new();
+    for (value, label) in tiers.iter().skip(index) {
+        let selected = if *value == current { " selected" } else { "" };
+        write!(
+            choices,
+            "<option value=\"{value}\"{selected}>{label}</option>"
+        )
+        .expect("String");
+    }
+    let (label, note) = if inline {
+        (
+            "Возрастное ограничение",
+            r#"<p>Уровень можно только повысить. Для перехода на 21+ нужен личный допуск.</p>
+<label class="bp-age-confirm" data-age-confirm><input type="checkbox" name="age_confirm" value="true"> Подтверждаю необратимое повышение возрастного ограничения</label>"#,
+        )
+    } else {
+        ("Возрастной уровень книги", "")
+    };
+    Some(format!(
+        r#"<input type="hidden" name="expected_level" value="{current}">
+<label for="book-age-tier">{label}</label>
+<select class="ui-select" id="book-age-tier" name="requested_level">{choices}</select>{note}"#,
+    ))
+}
+
+fn unavailable_level() -> String {
+    "<p>Возрастное ограничение не определено. Изменение недоступно.</p>".to_owned()
+}
+
+pub(super) fn access_fields(book: &ManagedBookAccessLevel) -> String {
+    let fields = tier_fields(book, true).unwrap_or_else(unavailable_level);
+    format!(r#"<div class="bp-access-group">{fields}</div>"#)
+}
+
+/// Reuse the guarded age form for members without owner-only price settings.
 pub(super) fn form(
     book_id: i64,
     book: &ManagedBookAccessLevel,
     csrf: &str,
     inline: bool,
 ) -> String {
-    if let Some(current) = book.level.as_deref() {
-        let tiers = [
-            ("basic", "Без возрастных ограничений"),
-            ("adult", "18+"),
-            ("pro_adult", "21+"),
-        ];
-        let index = tiers.iter().position(|(tier, _)| *tier == current);
-        if let Some(index) = index {
-            let mut choices = String::new();
-            for (value, label) in tiers.iter().skip(index) {
-                let selected = if *value == current { " selected" } else { "" };
-                write!(
-                    choices,
-                    "<option value=\"{value}\"{selected}>{label}</option>"
-                )
-                .expect("String");
-            }
-            let (class, label, extra, note, button) = if inline {
-                (
-                    "auth-form bp-access-form",
-                    "Возрастное ограничение",
-                    r#"<input type="hidden" name="return_to_properties" value="true">"#,
-                    "<p>Уровень можно только повысить. Для перехода на 21+ нужен личный допуск.</p>",
-                    r#"<button class="ui-button" type="submit" aria-label="Сохранить возрастное ограничение">Сохранить</button>"#,
-                )
-            } else {
-                (
-                    "auth-form",
-                    "Возрастной уровень книги",
-                    "",
-                    "",
-                    r#"<button class="button" type="submit">Повысить уровень</button>"#,
-                )
-            };
-            format!(
-                r#"<form class="{class}" method="post"
-                       action="/me/books/{book_id}/settings/access-level">
-                    <input type="hidden" name="csrf_token" value="{}">
-                    <input type="hidden" name="expected_level" value="{current}">
-                    {extra}<label for="book-age-tier">{label}</label>
-                    <select class="ui-select" id="book-age-tier" name="requested_level">{choices}</select>
-                    {note}{button}
-                    </form>"#,
-                pages::escape_html(csrf),
-            )
-        } else {
-            String::from("<p>Неизвестный уровень: изменение заблокировано.</p>")
-        }
-    } else {
-        String::from(
-            "<p>Неаттестованный уровень старой книги. Назначать basic автоматически запрещено.</p>",
+    let Some(fields) = tier_fields(book, inline) else {
+        return unavailable_level();
+    };
+    let (class, marker, extra, button) = if inline {
+        (
+            "auth-form bp-access-form",
+            " data-access-form",
+            r#"<input type="hidden" name="return_to_properties" value="true">"#,
+            r#"<div class="ui-form-actions"><button class="ui-button" type="submit" data-access-save>Сохранить</button><button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button></div>"#,
         )
-    }
+    } else {
+        (
+            "auth-form",
+            "",
+            "",
+            r#"<button class="button" type="submit">Повысить уровень</button>"#,
+        )
+    };
+    format!(
+        r#"<form class="{class}"{marker} method="post" action="/me/books/{book_id}/settings/access-level">
+<input type="hidden" name="csrf_token" value="{}">{extra}{fields}{button}</form>"#,
+        pages::escape_html(csrf),
+    )
 }
 
 fn render(book_id: i64, book: &ManagedBookAccessLevel, csrf: &str) -> Html<String> {
@@ -156,6 +169,12 @@ pub(super) async fn save(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
+    if form.return_to_properties == Some(true)
+        && form.expected_level != form.requested_level
+        && form.age_confirm != Some(true)
+    {
+        return deny(StatusCode::BAD_REQUEST);
+    }
     match state
         .authoring
         .verified_upgrade_book_access_level(actor, id, &form.expected_level, &form.requested_level)

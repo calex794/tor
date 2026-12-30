@@ -36,6 +36,7 @@ pub(super) fn pilot_enabled(
     state.free_content.is_some() && pilot.is_some_and(|pilot| pilot.0.allows(book_id))
 }
 
+#[cfg(test)]
 pub(super) fn render_form(
     id: i64,
     current: ManagedGuestReading,
@@ -45,6 +46,14 @@ pub(super) fn render_form(
     editor(id, current, csrf, pilot_enabled, false)
 }
 
+pub(super) fn access_fields(current: ManagedGuestReading, pilot: bool) -> String {
+    let fields = author_pages::guest_reading_fields_for_policy(current.policy, pilot, false);
+    format!(
+        r#"<div class="bp-access-group">{fields}<input type="hidden" name="guest_revision" value="{}"></div>"#,
+        current.revision
+    )
+}
+
 fn editor(
     id: i64,
     current: ManagedGuestReading,
@@ -52,7 +61,8 @@ fn editor(
     pilot_enabled: bool,
     review: bool,
 ) -> String {
-    let fields = author_pages::guest_reading_fields_for_policy(current.policy, pilot_enabled, review);
+    let fields =
+        author_pages::guest_reading_fields_for_policy(current.policy, pilot_enabled, review);
     let confirmation = if review {
         r#"<label class="author-editor__field is-wide author-editor__check">
 <input type="checkbox" required> Я сравнил настройки и хочу сохранить свой вариант</label>"#

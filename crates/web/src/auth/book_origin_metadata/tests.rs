@@ -45,11 +45,9 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
     )
     .0;
     assert!(html.contains("Свойства книги"));
-    assert!(
-        html.contains(
-            r#"<a class="bp-book-title" href="/me/books/42">&lt;script&gt;unsafe&lt;/script&gt;</a>"#
-        )
-    );
+    assert!(html.contains(
+        r#"<a class="bp-book-title" href="/me/books/42">&lt;script&gt;unsafe&lt;/script&gt;</a>"#
+    ));
     let header = properties_header(42, "Книга & название");
     assert!(header.contains(r#"href="/me/books/42">Книга &amp; название</a>"#));
     assert!(!header.contains("Свойства книги"));
@@ -90,14 +88,15 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
                 None,
                 false,
             ),
-            age: super::super::book_access_level::form(
-                42,
+            age: super::super::book_access_level::access_fields(
                 &tor_books::repositories::postgres::ManagedBookAccessLevel {
                     title: "Safe title".into(),
                     level: Some("basic".into()),
                 },
-                "csrf",
-                true,
+            ),
+            price: super::super::author_price_defaults::book_fields(
+                tor_books::services::chapter_price_defaults::BookChapterPrice::default(),
+                None,
             ),
             ..Properties::default()
         },
@@ -136,8 +135,20 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
     assert!(enabled.find("id=\"bp-main\"").unwrap() < enabled.find("id=\"bp-cover\"").unwrap());
     assert!(enabled.find("id=\"bp-cover\"").unwrap() < enabled.find("id=\"bp-origin\"").unwrap());
     assert!(enabled.contains("/me/books/42/settings/delete"));
-    assert!(enabled.contains(r#"action="/me/books/42/settings/access-level""#));
-    assert!(enabled.contains(r#"name="return_to_properties" value="true""#));
+    let access = enabled
+        .split("id=\"bp-access\"")
+        .nth(1)
+        .unwrap()
+        .split("</section>")
+        .next()
+        .unwrap();
+    assert_eq!(access.matches("<form ").count(), 1);
+    assert_eq!(access.matches("type=\"submit\"").count(), 1);
+    assert!(access.contains(r#"action="/me/books/42/settings/chapter-price""#));
+    assert!(access.contains(r#"name="access_save" value="true""#));
+    assert!(access.contains(r#"name="age_confirm" value="true""#));
+    assert!(access.contains(r#"name="requested_level""#));
+    assert!(access.contains(r#"name="price_pc""#));
     assert!(!enabled.contains("<h2>Доступ и цены</h2>"));
     assert!(!enabled.contains(r#"href="/me/books/42/settings/access-level""#));
 }

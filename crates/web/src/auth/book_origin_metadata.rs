@@ -328,6 +328,18 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
     } else {
         "<p>Цены и гостевое чтение настраивает владелец.</p>"
     };
+    let access = if owner && !price.is_empty() {
+        format!(
+            r#"<form class="auth-form bp-access-form" data-access-form method="post" action="/me/books/{id}/settings/chapter-price">
+<input type="hidden" name="csrf_token" value="{}">
+<input type="hidden" name="access_save" value="true">
+{age}{guest}{price}
+<div class="ui-form-actions"><button class="ui-button" type="submit" data-access-save>Сохранить</button><button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button></div></form>"#,
+            pages::escape_html(csrf)
+        )
+    } else {
+        format!("{age}{guest}")
+    };
     let content = format!(
         r##"<section class="me-page author-workspace author-editor bp author-covers-page"><div class="container account-layout">{navigation}
         <div class="account-main">{header}
@@ -338,7 +350,7 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
         <section id="bp-cover">{cover}</section>
         <section id="bp-origin" class="book-section-card"><h2>Оригинал и источники</h2>
         {origin}<div class="bp-source-fields"><h3>Ссылки на источники</h3>{sources}</div></section>
-        <section id="bp-access" class="book-section-card" aria-label="Доступ и цены">{restricted}{age}{guest}{price}</section>
+        <section id="bp-access" class="book-section-card" aria-label="Доступ и цены">{restricted}{access}</section>
         <section id="bp-release" class="book-section-card"><h2>Публикация</h2>
         <div class="bp-links"><a href="/me/books/{id}/settings/project-status">Состояние работы</a>
         <a href="/me/books/{id}/settings/delayed-publication">Отложенная публикация</a>{schedule}</div>{opening}</section>
@@ -426,7 +438,7 @@ pub(super) async fn index(
         None
     };
     let price_form = price.map_or_else(String::new, |value| {
-        super::author_price_defaults::book_form(id, value, volume, &csrf)
+        super::author_price_defaults::book_fields(value, volume)
     });
     let mut opening = String::new();
     if owner {
@@ -453,7 +465,7 @@ pub(super) async fn index(
         }
     }
     let guest_section = guest.map_or_else(String::new, |policy| {
-        guest_reading::render_form(id, policy, &csrf, pilot_enabled)
+        guest_reading::access_fields(policy, pilot_enabled)
     });
     let description = match state.authoring.manageable_book_description(actor, id).await {
         Ok(Some(value)) => super::book_description::form(id, &value, &csrf),
@@ -490,6 +502,7 @@ pub(super) async fn index(
     };
     let age = if state.age_editor_enabled {
         match state.authoring.manageable_access_level(actor, id).await {
+            Ok(Some(level)) if owner => super::book_access_level::access_fields(&level),
             Ok(Some(level)) => super::book_access_level::form(id, &level, &csrf, true),
             Ok(None) => String::new(),
             Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),

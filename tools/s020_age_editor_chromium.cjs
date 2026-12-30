@@ -54,8 +54,14 @@ async function submitTier(page, expected, next, inline = false) {
   await page.goto(base + destination);
   assert.equal(await page.locator('input[name=expected_level]').inputValue(), expected);
   await page.locator('select[name=requested_level]').selectOption(next);
-  const response = page.waitForResponse(r=>r.url() === base + settings && r.request().method() === 'POST');
-  await page.getByRole('button',{name:inline?'Сохранить возрастное ограничение':'Повысить уровень'}).click();
+  const action = inline ? settings.replace('/access-level', '/chapter-price') : settings;
+  const response = page.waitForResponse(r=>r.url() === base + action && r.request().method() === 'POST');
+  if (inline) {
+    await page.locator('[name=age_confirm]').check();
+    await page.locator('#bp-access [data-access-save]').click();
+  } else {
+    await page.getByRole('button',{name:'Повысить уровень'}).click();
+  }
   assert.equal((await response).status(), 303);
   await page.waitForURL(base + destination);
   await page.waitForLoadState('networkidle');
