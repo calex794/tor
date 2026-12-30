@@ -28,7 +28,10 @@ async fn s026_team_media_reservation_review_and_replacement() {
         false,
         ORIGIN.to_owned(),
     );
-    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
     let a = signup(&app, &format!("team-art-owner-{stamp}@example.invalid")).await;
     let b = signup(&app, &format!("team-art-reviewer-{stamp}@example.invalid")).await;
     let digest = |cookie: &str| session_token_digest(cookie.split_once('=').unwrap().1);
@@ -51,27 +54,46 @@ async fn s026_team_media_reservation_review_and_replacement() {
         sha256: [7; 32],
         size_bytes: 4096,
     };
-    assert_eq!(repo.check_upload(reviewer, &db, team).await, Err(TeamError::Missing));
+    assert_eq!(
+        repo.check_upload(reviewer, &db, team).await,
+        Err(TeamError::Missing)
+    );
     assert_eq!(
         repo.reserve(reviewer, &db, team, cover, &upload).await,
         Err(TeamError::Missing)
     );
-    let first = repo.reserve(owner, &da, team, cover, &upload).await.unwrap();
+    let first = repo
+        .reserve(owner, &da, team, cover, &upload)
+        .await
+        .unwrap();
     assert_eq!(
         repo.reserve(owner, &da, team, cover, &upload).await,
         Err(TeamError::Conflict)
     );
-    let wide = repo.reserve(owner, &da, team, banner, &upload).await.unwrap();
+    let wide = repo
+        .reserve(owner, &da, team, banner, &upload)
+        .await
+        .unwrap();
     assert_ne!(first.storage_key, wide.storage_key);
     assert!(repo.public_current(team).await.unwrap().is_empty());
-    assert_eq!(repo.owner_current(owner, &da, team).await.unwrap().len(), 2);
+    assert_eq!(
+        repo.owner_current(owner, &da, team).await.unwrap().len(),
+        2
+    );
     assert_eq!(
         repo.owner_current(reviewer, &db, team).await,
         Err(TeamError::Missing)
     );
-    repo.finish_upload(owner, &da, team, first.id, true).await.unwrap();
-    repo.finish_upload(owner, &da, team, wide.id, false).await.unwrap();
-    assert_eq!(repo.review(&db, first.id, true, "").await, Err(TeamError::Missing));
+    repo.finish_upload(owner, &da, team, first.id, true)
+        .await
+        .unwrap();
+    repo.finish_upload(owner, &da, team, wide.id, false)
+        .await
+        .unwrap();
+    assert_eq!(
+        repo.review(&db, first.id, true, "").await,
+        Err(TeamError::Missing)
+    );
     // Both accounts are moderators: even a privileged owner cannot self-review.
     book_creation_fixture::sql(
         &url,
@@ -82,11 +104,20 @@ async fn s026_team_media_reservation_review_and_replacement() {
              RETURNING user_id"
         ),
     );
-    assert_eq!(repo.review(&da, first.id, true, "").await, Err(TeamError::Missing));
-    assert_eq!(repo.review(&db, wide.id, true, "").await, Err(TeamError::Conflict));
+    assert_eq!(
+        repo.review(&da, first.id, true, "").await,
+        Err(TeamError::Missing)
+    );
+    assert_eq!(
+        repo.review(&db, wide.id, true, "").await,
+        Err(TeamError::Conflict)
+    );
     repo.review(&db, first.id, true, "").await.unwrap();
     assert!(repo.public_current(team).await.unwrap().is_empty());
-    publication.set_team_public(owner, &da, team, true).await.unwrap();
+    publication
+        .set_team_public(owner, &da, team, true)
+        .await
+        .unwrap();
     assert_eq!(repo.public_current(team).await.unwrap()[0].id, first.id);
 
     let second_nonce = generate_session_token();
@@ -94,11 +125,21 @@ async fn s026_team_media_reservation_review_and_replacement() {
         nonce: &second_nonce,
         ..upload
     };
-    let second = repo.reserve(owner, &da, team, cover, &replacement).await.unwrap();
-    repo.finish_upload(owner, &da, team, second.id, true).await.unwrap();
+    let second = repo
+        .reserve(owner, &da, team, cover, &replacement)
+        .await
+        .unwrap();
+    repo.finish_upload(owner, &da, team, second.id, true)
+        .await
+        .unwrap();
     assert_eq!(repo.public_current(team).await.unwrap()[0].id, first.id);
-    assert_eq!(repo.review(&db, second.id, false, "").await, Err(TeamError::Invalid));
-    repo.review(&db, second.id, false, "Rejected test image").await.unwrap();
+    assert_eq!(
+        repo.review(&db, second.id, false, "").await,
+        Err(TeamError::Invalid)
+    );
+    repo.review(&db, second.id, false, "Rejected test image")
+        .await
+        .unwrap();
     assert_eq!(repo.public_current(team).await.unwrap()[0].id, first.id);
 
     let third_nonce = generate_session_token();
@@ -106,8 +147,13 @@ async fn s026_team_media_reservation_review_and_replacement() {
         nonce: &third_nonce,
         ..replacement
     };
-    let third = repo.reserve(owner, &da, team, cover, &third_upload).await.unwrap();
-    repo.finish_upload(owner, &da, team, third.id, true).await.unwrap();
+    let third = repo
+        .reserve(owner, &da, team, cover, &third_upload)
+        .await
+        .unwrap();
+    repo.finish_upload(owner, &da, team, third.id, true)
+        .await
+        .unwrap();
     repo.review(&db, third.id, true, "").await.unwrap();
     assert_eq!(repo.public_current(team).await.unwrap()[0].id, third.id);
     assert_eq!(
@@ -117,8 +163,14 @@ async fn s026_team_media_reservation_review_and_replacement() {
         ),
         "superseded"
     );
-    publication.set_team_public(owner, &da, team, false).await.unwrap();
+    publication
+        .set_team_public(owner, &da, team, false)
+        .await
+        .unwrap();
     assert!(repo.public_current(team).await.unwrap().is_empty());
     accounts.revoke_session(&da).await.unwrap();
-    assert_eq!(repo.check_upload(owner, &da, team).await, Err(TeamError::Missing));
+    assert_eq!(
+        repo.check_upload(owner, &da, team).await,
+        Err(TeamError::Missing)
+    );
 }

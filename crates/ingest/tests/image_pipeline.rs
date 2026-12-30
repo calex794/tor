@@ -339,7 +339,10 @@ fn team_art_has_independent_fixed_recipes_and_rejects_bad_sources() {
         (TeamImageKind::Banner, "banner", 1200, 300),
     ] {
         let output = process_team_image(&source, "image/png", kind).unwrap();
-        assert_eq!((output.name, output.width, output.height), (name, width, height));
+        assert_eq!(
+            (output.name, output.width, output.height),
+            (name, width, height)
+        );
         assert_eq!(output.content_type, "image/webp");
         assert_eq!(output.encoding, "webp-lossy-q85");
         let decoded = image::load_from_memory_with_format(&output.bytes, ImageFormat::WebP)
@@ -368,8 +371,12 @@ fn team_art_has_independent_fixed_recipes_and_rejects_bad_sources() {
         .to_rgba8();
     assert_eq!(rgba.get_pixel(600, 150).0[3], 78);
     assert_eq!(
-        process_team_image(&vec![0; MAX_SOURCE_BYTES + 1], "image/png", TeamImageKind::Cover)
-            .unwrap_err(),
+        process_team_image(
+            &vec![0; MAX_SOURCE_BYTES + 1],
+            "image/png",
+            TeamImageKind::Cover,
+        )
+        .unwrap_err(),
         Error::SourceTooLarge
     );
     // The existing Book recipe is not changed by introducing Team art.

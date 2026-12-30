@@ -55,7 +55,9 @@ pub fn process_team_image(
         (encode_webp_lossy(&resized)?, "webp-lossy-q85")
     };
     if bytes.is_empty() || bytes.len() > MAX_SOURCE_BYTES {
-        return Err(ImagePipelineError::Encode("Team art output exceeds limit".into()));
+        return Err(ImagePipelineError::Encode(
+            "Team art output exceeds limit".into(),
+        ));
     }
     Ok(ImageVariant {
         name,

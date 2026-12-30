@@ -217,10 +217,7 @@ impl PgTeamMedia {
 
     /// Public delivery may read only the current approved artwork of an
     /// active, published Team. This method does not itself serve storage bytes.
-    pub async fn public_current(
-        &self,
-        team: i64,
-    ) -> Result<Vec<TeamMediaCandidate>, TeamError> {
+    pub async fn public_current(&self, team: i64) -> Result<Vec<TeamMediaCandidate>, TeamError> {
         if team <= 0 {
             return Err(TeamError::Invalid);
         }
@@ -375,7 +372,10 @@ mod tests {
         );
         assert_ne!(cover, object_key(7, TeamMediaKind::Banner, &nonce).unwrap());
         for invalid in ["", "../package", "/private/file", "a.b"] {
-            assert_eq!(object_key(7, TeamMediaKind::Cover, invalid), Err(TeamError::Invalid));
+            assert_eq!(
+                object_key(7, TeamMediaKind::Cover, invalid),
+                Err(TeamError::Invalid)
+            );
         }
     }
 }
