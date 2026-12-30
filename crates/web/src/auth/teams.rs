@@ -26,6 +26,7 @@ use tor_books::{
 };
 
 mod analytics;
+mod canonical;
 mod publication;
 mod views;
 
@@ -74,6 +75,7 @@ pub(super) fn router(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
         cookies,
     };
     Router::new()
+        .route("/teams/{slug}", get(canonical::show))
         .route("/me/teams", get(index).post(create))
         .route("/me/teams/{id}", get(detail))
         .route("/me/teams/{id}/analytics", get(analytics::page))
@@ -197,6 +199,13 @@ async fn detail(
         Ok(owner) => owner,
         Err(error) => return team_error(error),
     };
+    let slug = match PgTranslationTeams::new(s.accounts.pool().clone())
+        .current_slug(actor, team_id)
+        .await
+    {
+        Ok(slug) => slug,
+        Err(error) => return team_error(error),
+    };
     match owner.get(team_id).await {
         Ok(team) => {
             let members = match s.books.members(actor, team_id).await {
@@ -206,7 +215,7 @@ async fn detail(
             let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
             page(
                 "Команда",
-                &views::owner_detail(&team, &members, &csrf),
+                &views::owner_detail(&team, &members, &csrf, &slug),
                 &cookies,
             )
         }
@@ -215,7 +224,7 @@ async fn detail(
                 let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
                 page(
                     "Команда",
-                    &views::member_detail(&name, team_id, &csrf),
+                    &views::member_detail(&name, team_id, &csrf, &slug),
                     &cookies,
                 )
             }
