@@ -51,10 +51,12 @@ pub(super) fn render(
 ) -> String {
     let slug = escape_html(&address.canonical_slug);
     let name = public.map_or(address.name.as_str(), |view| view.name.as_str());
-    let description = public.map_or(address.description.as_str(), |view| view.description.as_str());
+    let description = public.map_or(address.description.as_str(), |view| {
+        view.description.as_str()
+    });
     let mut html = String::from(
         r#"<section class="tor-public-page team-storefront"><div class="container">
-<nav class="team-storefront__tabs" aria-label="Разделы команды">"#
+<nav class="team-storefront__tabs" aria-label="Разделы команды">"#,
     );
     for (tab, query, label) in [
         (StorefrontTab::Books, "", "Книги"),
@@ -115,7 +117,9 @@ pub(super) fn render(
         }
         html.push_str("</div>");
     }
-    html.push_str(r#"</header><section class="tor-public-panel" aria-label="Команда" data-team-storefront>"#);
+    html.push_str(
+        r#"</header><section class="tor-public-panel" aria-label="Команда" data-team-storefront>"#,
+    );
     if let Some(view) = public {
         match options.tab {
             StorefrontTab::Books => render_books(&mut html, &slug, view, covers, options),
@@ -153,10 +157,17 @@ fn render_books(
 <label>Сортировка<select class="ui-select" name="sort">"#
     )
     .expect("String");
-    for (value, label) in [("recent", "Новые"), ("title", "Название"), ("likes", "Лайки")] {
+    for (value, label) in [
+        ("recent", "Новые"),
+        ("title", "Название"),
+        ("likes", "Лайки"),
+    ] {
         let selected = if value == sort { " selected" } else { "" };
-        write!(html, r#"<option value="{value}"{selected}>{label}</option>"#)
-            .expect("String");
+        write!(
+            html,
+            r#"<option value="{value}"{selected}>{label}</option>"#
+        )
+        .expect("String");
     }
     html.push_str(r#"</select></label><label>Вид<select class="ui-select" name="view">"#);
     for (value, label) in [
@@ -166,12 +177,19 @@ fn render_books(
         ("list", "Список"),
     ] {
         let selected = if value == mode { " selected" } else { "" };
-        write!(html, r#"<option value="{value}"{selected}>{label}</option>"#)
-            .expect("String");
+        write!(
+            html,
+            r#"<option value="{value}"{selected}>{label}</option>"#
+        )
+        .expect("String");
     }
-    html.push_str(r#"</select></label><button class="ui-button" type="submit">Найти</button></form>"#);
+    html.push_str(
+        r#"</select></label><button class="ui-button" type="submit">Найти</button></form>"#,
+    );
     if view.books.is_empty() {
-        html.push_str(r#"<div class="ui-empty-state"><p>Нет доступных книг по этому запросу.</p></div>"#);
+        html.push_str(
+            r#"<div class="ui-empty-state"><p>Нет доступных книг по этому запросу.</p></div>"#,
+        );
     } else {
         write!(
             html,
@@ -235,7 +253,11 @@ fn render_members(
     } else {
         html.push_str(r#"<ul class="team-storefront__members">"#);
         for member in members.iter().take(limit) {
-            let role = if member.is_owner { "Владелец" } else { "Участник" };
+            let role = if member.is_owner {
+                "Владелец"
+            } else {
+                "Участник"
+            };
             write!(
                 html,
                 r#"<li data-team-member="{}"><span>{}</span><small>{role}</small></li>"#,
@@ -254,7 +276,9 @@ fn render_members(
         )
         .expect("String");
     }
-    if members.len() > limit && let Some(last) = members.get(limit - 1) {
+    if members.len() > limit
+        && let Some(last) = members.get(limit - 1)
+    {
         write!(
             html,
             r#"<a class="ui-button ui-button--ghost" href="/teams/{slug}?tab=members&amp;after={}">Дальше</a>"#,

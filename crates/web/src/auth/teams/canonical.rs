@@ -119,8 +119,16 @@ pub(super) async fn show(
                 TeamStorefrontQuery {
                     search,
                     sort,
-                    offset: if tab == StorefrontTab::Books { offset } else { 0 },
-                    limit: if tab == StorefrontTab::Books { PAGE_SIZE } else { 1 },
+                    offset: if tab == StorefrontTab::Books {
+                        offset
+                    } else {
+                        0
+                    },
+                    limit: if tab == StorefrontTab::Books {
+                        PAGE_SIZE
+                    } else {
+                        1
+                    },
                 },
             )
             .await
