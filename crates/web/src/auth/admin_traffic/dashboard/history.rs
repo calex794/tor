@@ -73,9 +73,7 @@ fn render(history: History, days: u64, now: u64) -> Option<String> {
     if history.version != 1
         || history.days.len() > RETENTION as usize
         || history.days.iter().any(|(start, day)| {
-            start % DAY != 0
-                || start.checked_add(DAY).is_none_or(|last| last > end)
-                || !day.valid()
+            start % DAY != 0 || start.checked_add(DAY).is_none_or(|last| last > end) || !day.valid()
         })
         || !RANGES.contains(&days)
     {

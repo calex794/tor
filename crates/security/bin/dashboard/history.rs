@@ -58,9 +58,7 @@ impl Day {
             .as_object()?
             .iter()
             .filter(|(key, _)| key.starts_with('5'))
-            .try_fold(0u64, |total, (_, count)| {
-                total.checked_add(count.as_u64()?)
-            })?;
+            .try_fold(0u64, |total, (_, count)| total.checked_add(count.as_u64()?))?;
         let day = Self {
             requests: n(report, "requests")?,
             external: n(report, "external")?,
@@ -125,9 +123,8 @@ fn recent(path: &Path) -> io::Result<Vec<std::path::PathBuf>> {
 }
 
 fn collect(end: u64, now: u64) -> io::Result<Day> {
-    let boundary =
-        OffsetDateTime::from_unix_timestamp(end.try_into().map_err(|_| invalid())?)
-            .map_err(|_| invalid())?;
+    let boundary = OffsetDateTime::from_unix_timestamp(end.try_into().map_err(|_| invalid())?)
+        .map_err(|_| invalid())?;
     let security = recent(Path::new("/var/log/nginx/tor-security.log"))?;
     let edge = recent(Path::new("/var/log/nginx/tor-edge.log"))?;
     let window = |count| {

@@ -188,9 +188,7 @@ fn historical_windows_share_no_midnight_record() {
     let next = timestamp("2026-12-22T00:00:00Z").unwrap();
     let event = "ts=2026-12-21T00:00:00Z ip=192.0.2.1 method=GET status=200 route=reading limiter=- rt=0.07";
     let mut before = Security::new(
-        Window::new(boundary, 1440, 1)
-            .unwrap()
-            .with_exclusive_end(),
+        Window::new(boundary, 1440, 1).unwrap().with_exclusive_end(),
         false,
     );
     let mut after = Security::new(
