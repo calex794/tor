@@ -1,9 +1,9 @@
 //! A-04: owner-scoped Team commands; membership never grants Book access.
 #![forbid(unsafe_code)]
+pub use crate::repositories::translation_team_books::ManagedTeamMember;
 pub use crate::repositories::translation_team_books::{
     OwnedBookTeamOptions, TeamAssignmentChange, TeamBookChoice, TeamBookEdit,
 };
-pub use crate::repositories::translation_team_books::ManagedTeamMember;
 pub use crate::repositories::translation_teams::{TeamError, TranslationTeam};
 use crate::repositories::{
     translation_team_books::PgTeamBooks,
