@@ -85,7 +85,11 @@ pub(super) async fn script() -> Response {
             ("cache-control", "public, max-age=300"),
             ("x-content-type-options", "nosniff"),
         ],
-        include_str!("../../assets/book_title_suggestions.js"),
+        concat!(
+            include_str!("../../assets/book_title_suggestions.js"),
+            "\n",
+            include_str!("../../assets/new_book_cover.js"),
+        ),
     )
         .into_response()
 }
@@ -102,13 +106,14 @@ pub(super) fn registration_page(
         Option<&AuthorDelayedTemplate>,
         Option<(i64, tor_books::repositories::postgres::PaidOpeningCadence)>,
         bool,
+        bool,
     ),
 ) -> Response {
-    let (template, opening, guest_reading) = templates;
+    let (template, opening, guest_reading, cover_enabled) = templates;
     let mut html = author_pages::new_book_with_guest_reading(csrf, key, teams, guest_reading);
     html.0 = html.0.replace(
         "<!--BOOK_METADATA_IMPORT-->",
-        super::book_metadata_import::panel(),
+        &super::book_metadata_import::panel(cover_enabled),
     );
     html.0 = html.0.replace(
         "<!--AUTHOR_DEFAULT_CHAPTER_PRICE-->",
@@ -145,9 +150,11 @@ pub(super) fn registration_page(
     let mut response = private_response(html, cookies);
     response.headers_mut().insert(
         "content-security-policy",
-        HeaderValue::from_static(
-            "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-        ),
+        HeaderValue::from_static(if cover_enabled {
+            "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self' blob:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+        } else {
+            "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+        }),
     );
     response
 }
