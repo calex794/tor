@@ -50,10 +50,7 @@ pub(super) fn index(
         } else {
             "Нет команд на этой странице"
         };
-        list.push_str(&empty(
-            title,
-            "Создайте команду или примите приглашение.",
-        ));
+        list.push_str(&empty(title, "Создайте команду или примите приглашение."));
     } else {
         list.push_str(r#"<table class="team-account-table"><thead><tr><th scope="col">Команда</th><th scope="col">Адрес</th><th scope="col">Роль</th><th scope="col">Дата вступления</th><th scope="col">Действия</th></tr></thead><tbody>"#);
         for team in teams.iter().take(WORKSPACE_TEAM_PAGE_SIZE) {
