@@ -59,13 +59,14 @@ if os.environ.get('TEST_EMPTY_WARNING') == a[0]:
     sys.exit(1)
 unit = '--hours' if '--hours' in a else '--minutes'
 end = a[a.index('--at') + 1]
-start = datetime.fromisoformat(end.replace('Z', '+00:00')) - timedelta(days=1)
+length = int(a[a.index(unit) + 1]) * (60 if unit == '--hours' else 1)
+start = datetime.fromisoformat(end.replace('Z', '+00:00')) - timedelta(minutes=length)
 minute = (start + timedelta(minutes=1)).replace(second=0)
 count = int(os.environ.get('TEST_EDGE_COUNT', '10')) if a[0] == 'edge' else 10
 print(json.dumps({'command': a[0], 'unit': unit, 'length': a[a.index(unit) + 1],
                   'end': end, 'args': a,
                   'schema': 'tor.edge_report.v2' if a[0] == 'edge' else 'tor.security_intelligence.v1',
-                  'minutes': 1440, 'requests': count, 'invalid_lines': 0,
+                  'minutes': length, 'requests': count, 'invalid_lines': 0,
                   'coverage': {'from_utc': start.isoformat(), 'to_utc': end,
                                'input_files': 2, 'observed_before_start': True,
                                'input_truncated_by_report': False, 'empty_full_minutes_utc': []},
@@ -197,12 +198,13 @@ Path(a[a.index('--output') + 1]).write_bytes(Path(os.environ['TEST_CANDIDATE']).
         self.assertNotIn("total", pair)
 
     def test_scheduled_windows_are_independent(self):
-        # A fixed UTC time avoids depending on crossing an hour boundary.
+        # Fixed UTC time: rolling 15m/hour refresh every run; day and week
+        # retain a matched pair within their refresh bucket.
         self.executable("date", """#!/bin/sh
-if [ "$1" = "+%s" ]; then echo 1800000001; else exec /bin/date "$@"; fi
+if [ "$1" = "+%s" ]; then echo "$TEST_NOW"; else exec /bin/date "$@"; fi
 """)
         args = ("report.sh", self.binary, self.logs, self.output, self.active, "--scheduled")
-        result = self.run_script(*args)
+        result = self.run_script(*args, TEST_NOW="1800000001")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(list(self.output.glob("*.json"))), 9)
         for path in self.output.glob("*.json"):
@@ -210,19 +212,24 @@ if [ "$1" = "+%s" ]; then echo 1800000001; else exec /bin/date "$@"; fi
                 continue
             report = json.loads(path.read_text())
             self.assertEqual(report["args"].count("--previous"), 2 if "weekly" in path.name else 1)
-            path.write_text("prior")
-            os.utime(path, (1800000000, 1800000000))
+        prior = {p.name: p.read_bytes() for p in self.output.glob("*.json")}
         (self.output / "hourly-edge.json").unlink()
-        result = self.run_script(*args)
+        result = self.run_script(*args, TEST_NOW="1800000901")
         self.assertEqual(result.returncode, 0, result.stderr)
         for path in self.output.glob("*.json"):
             if path.name == "daily-pair.json":
-                self.assertEqual(json.loads(path.read_text())["state"], "unavailable")
+                self.assertEqual(json.loads(path.read_text())["inputs"], "cached")
                 continue
-            updated = path.name.startswith("15min") or path.name == "hourly-edge.json"
-            self.assertEqual(path.read_text() != "prior", updated)
+            updated = path.name.startswith(("15min", "hourly"))
+            self.assertEqual(path.read_bytes() != prior[path.name], updated)
+        (self.output / "weekly-edge.json").unlink()
+        result = self.run_script(*args, TEST_NOW="1800001801")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for kind in ("report", "edge"):
+            self.assertNotEqual((self.output / f"weekly-{kind}.json").read_bytes(),
+                                prior[f"weekly-{kind}.json"])
         before = (self.output / "15min-report.json").read_bytes()
-        result = self.run_script(*args, TEST_EMPTY_WARNING="report")
+        result = self.run_script(*args, TEST_NOW="1800002701", TEST_EMPTY_WARNING="report")
         self.assertEqual(result.returncode, 2)
         self.assertEqual((self.output / "15min-report.json").read_bytes(), before)
 
@@ -288,10 +295,10 @@ if [ "$1" = "+%s" ]; then echo "$TEST_NOW"; else exec /bin/date "$@"; fi
         self.assertEqual(cached["security"], recovered["security"])
         self.assertEqual(cached["inputs"], "cached")
         self.assertNotEqual(cached["generated_at"], recovered["generated_at"])
-        # Even copied files with a new mtime must not count as today's data.
+        # Even copied files with a new mtime must not count as this hour's data.
         for path in self.output.glob("daily-*.json"):
-            os.utime(path, (1800086400, 1800086400))
-        fresh = run(1800086400, 0)
+            os.utime(path, (1800003600, 1800003600))
+        fresh = run(1800003600, 0)
         self.assertEqual(fresh["inputs"], "refreshed")
         self.assertEqual(fresh["edge_minus_security"], 0)
 

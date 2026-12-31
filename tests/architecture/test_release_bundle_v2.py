@@ -92,7 +92,7 @@ class ReleaseBundleTests(unittest.TestCase):
         source = self.repo / bundle.SCRIPTS["go-live-postgres-vps.sh"]
         source.write_bytes((ROOT / "ops/go-live-postgres-vps.sh").read_bytes())
         for name in ("provision-receiver.py", "install-release.py",
-                     "prepare-rust-metrics.py", "rust-metrics.py",
+                     "prepare-rust-metrics.py", "rust-metrics.py", "dashboard-ops.py",
                      "tor-rust-metrics.service", "tor-rust-metrics.timer"):
             target = self.repo / "ops/security" / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -122,6 +122,12 @@ class ReleaseBundleTests(unittest.TestCase):
                         script.index(b"\nsystemctl restart tor-web.service\n"))
         self.assertLess(script.index(b"\nsystemctl restart tor-web.service\n"),
                         script.index(b"# TOR_RUST_METRICS_AUTO_START_BEGIN"))
+        self.assertNotIn(bundle.SECURITY_DASHBOARD_MARKER, script)
+        self.assertIn(base64.b64encode((ROOT / "ops/security/dashboard-ops.py").read_bytes()), script)
+        self.assertLess(script.index(b"# TOR_SECURITY_DASHBOARD_PREPARE_BEGIN"),
+                        script.index(b"\nsystemctl restart tor-web.service\n"))
+        self.assertLess(script.index(b"\nsystemctl restart tor-web.service\n"),
+                        script.index(b"# TOR_SECURITY_DASHBOARD_START_BEGIN"))
         self.assertNotIn(bundle.MANAGED_BACKUP_MARKER, script)
         for source in (*bundle.MANAGED_BACKUP_SOURCES.values(), "ops/backup/provision.py"):
             self.assertIn(base64.b64encode((ROOT / source).read_bytes()), script)

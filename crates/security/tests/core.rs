@@ -181,3 +181,25 @@ fn wrong_and_boundary_times() {
         (2, 2)
     );
 }
+
+#[test]
+fn historical_windows_share_no_midnight_record() {
+    let boundary = timestamp("2026-12-21T00:00:00Z").unwrap();
+    let next = timestamp("2026-12-22T00:00:00Z").unwrap();
+    let event = "ts=2026-12-21T00:00:00Z ip=192.0.2.1 method=GET status=200 route=reading limiter=- rt=0.07";
+    let mut before = Security::new(
+        Window::new(boundary, 1440, 1).unwrap().with_exclusive_end(),
+        false,
+    );
+    let mut after = Security::new(
+        Window::new(next, 1440, 1).unwrap().with_exclusive_end(),
+        false,
+    );
+    before.ingest(event);
+    after.ingest(event);
+    assert_eq!(before.finish().summary.requests, 0);
+    assert_eq!(after.finish().summary.requests, 1);
+    let mut rolling = Security::new(Window::new(boundary, 1440, 1).unwrap(), false);
+    rolling.ingest(event);
+    assert_eq!(rolling.finish().summary.requests, 1);
+}

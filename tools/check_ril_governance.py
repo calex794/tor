@@ -1008,10 +1008,11 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             "Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE)",
             "if !verified.administrator",
             "return deny(StatusCode::NOT_FOUND)",
-            "let mut response = private_response(body(counts), &[])",
+            "let mut response = private_response(body(counts, security.ok().as_deref()), &[])",
             "covers.pending_count(&digest)",
             ".moderation_registration_pending_count(&digest)",
             ".moderation_pending_deletion_count(&digest)",
+            "tokio::time::timeout(budget, super::admin_traffic::overview())",
             "Ok(Some(actor)) if actor.administrator => {}",
             '"x-robots-tag"',
             "noindex, nofollow",
@@ -1021,14 +1022,16 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             "covers.pending_count(&digest)",
             ".moderation_registration_pending_count(&digest)",
             ".moderation_pending_deletion_count(&digest)",
+            "tokio::time::timeout(budget, super::admin_traffic::overview())",
         ))
         and max(body.index(token) for token in (
             "covers.pending_count(&digest)",
             ".moderation_registration_pending_count(&digest)",
             ".moderation_pending_deletion_count(&digest)",
+            "tokio::time::timeout(budget, super::admin_traffic::overview())",
         )) < body.rindex("session_actor(&digest)")
         < body.index("Ok(Some(actor)) if actor.administrator => {}")
-        < body.index("private_response(body(counts), &[])")
+        < body.index("private_response(body(counts, security.ok().as_deref()), &[])")
     )
     contextual = (entry["source"] == "crates/web/src/recommendation_http/mod.rs"
                   and entry["handler"] in {"admin::contextual::page", "admin::contextual::status",

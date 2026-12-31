@@ -207,6 +207,11 @@ fn count_markup(value: Option<i64>) -> String {
 }
 
 pub(crate) fn landing(counts: AttentionCounts) -> String {
+    landing_with_security(counts, "<p>Нет доступной сводки безопасности VPS.</p>")
+}
+
+/// Security is fixed server-rendered markup from the authorized handler.
+pub(crate) fn landing_with_security(counts: AttentionCounts, security: &str) -> String {
     let version = version_markup(crate::release_version::git_sha());
     let build_time = build_time_markup(
         crate::release_version::build_started_at(),
@@ -231,8 +236,9 @@ pub(crate) fn landing(counts: AttentionCounts) -> String {
         </div></section>
         <section class="admin-dashboard-attention" aria-label="Диагностика">
         <h2>Диагностика и безопасность</h2>
+        {security}
         <div class="admin-dashboard-shortcuts">
-        <a href="/odmen/security/traffic">Активность запросов <span>Счётчики процесса</span></a>
+        <a href="/odmen/security/traffic">Активность запросов <span>VPS, история и счётчики процесса</span></a>
         <a href="/odmen/system-mail">Системная почта <span>Доставка и настройки</span></a>
         <a href="/odmen/security/sessions">Сеансы пользователей <span>Проверка и отзыв</span></a>
         </div></section>"#

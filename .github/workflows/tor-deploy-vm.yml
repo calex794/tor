@@ -107,6 +107,8 @@ jobs:
           grep -Fxq 'TOR_SECURITY_VM_ACCEPTANCE_OK' "$RUNNER_TEMP/deploy-vm.log"
           grep -Fxq 'TOR_RUST_METRICS_VM_AUTO_START_OK' "$RUNNER_TEMP/deploy-vm.log"
           grep -Fxq 'TOR_RUST_METRICS_VM_OK' "$RUNNER_TEMP/deploy-vm.log"
+          grep -Fxq 'TOR_SECURITY_DASHBOARD_VM_PREPARED' "$RUNNER_TEMP/deploy-vm.log"
+          grep -Fxq 'TOR_SECURITY_DASHBOARD_VM_EXPORT_OK' "$RUNNER_TEMP/deploy-vm.log"
           grep -Fxq 'TOR_RELEASE_RETENTION_VM_OK' "$RUNNER_TEMP/deploy-vm.log"
       - name: Retain sanitized fixture evidence
         if: always()

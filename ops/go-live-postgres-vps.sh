@@ -977,6 +977,23 @@ TOR_RUST_METRICS_PY
 fi
 # TOR_RUST_METRICS_AUTO_PREPARE_END
 
+# TOR_SECURITY_DASHBOARD_PREPARE_BEGIN
+# Normal signed activation only, before the existing web restart.
+# A failure must not change the app environment or stop a healthy site.
+security_dashboard_prepared=0
+if [[ ${TOR_RELEASE_SIGNED_V2:-0} == 1 && $forward_release == 1 && $recovery == 0 ]]; then
+  if /usr/bin/python3 -I - "$release/go-live-postgres-vps.sh" <<'TOR_SECURITY_DASHBOARD_PY'
+# TOR_SECURITY_DASHBOARD_PAYLOAD
+raise SystemExit("TOR_SECURITY_DASHBOARD_NOT_EMBEDDED")
+TOR_SECURITY_DASHBOARD_PY
+  then
+    security_dashboard_prepared=1
+  else
+    echo "TOR_SECURITY_DASHBOARD_SETUP_INCOMPLETE stage=prepare" >&2
+  fi
+fi
+# TOR_SECURITY_DASHBOARD_PREPARE_END
+
 tmp="/opt/tor/.go-live-$$"
 ln -s "$release" "$tmp"
 mv -Tf "$tmp" /opt/tor/current
@@ -1042,6 +1059,19 @@ if [[ $rust_metrics_prepared == 1 ]]; then
   fi
 fi
 # TOR_RUST_METRICS_AUTO_START_END
+
+# TOR_SECURITY_DASHBOARD_START_BEGIN
+# Only start the observer after web/HTTPS acceptance. Missing Fail2ban is
+# not a deployment failure; the unit's condition leaves the report absent.
+if [[ $security_dashboard_prepared == 1 ]]; then
+  if timeout 25s systemctl enable --now tor-security-dashboard-fail2ban.timer >/dev/null 2>&1 &&
+     timeout 15s systemctl start --no-block tor-security-dashboard-fail2ban.service >/dev/null 2>&1; then
+    echo "TOR_SECURITY_DASHBOARD_OBSERVER_QUEUED"
+  else
+    echo "TOR_SECURITY_DASHBOARD_SETUP_INCOMPLETE stage=start" >&2
+  fi
+fi
+# TOR_SECURITY_DASHBOARD_START_END
 
 # TOR_SECURITY_LOG_ACCESS_BEGIN
 # Signed v2 has already activated the managed Nginx includes. Restrict only
