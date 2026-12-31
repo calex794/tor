@@ -8,16 +8,11 @@ const source = fs.readFileSync(
   path.join(__dirname, "../crates/web/assets/tor-appearance.js"), "utf8"
 );
 
-function boot(value, storageBroken = false, buildAgeSeconds) {
+function boot(value, storageBroken = false) {
   const attributes = {};
   const handlers = {};
   const events = {};
   let stored = value;
-  let elapsed = 0;
-  let interval;
-  const age = buildAgeSeconds === undefined ? null : {
-    dataset: { buildAgeSeconds }, textContent: 'SSR fallback'
-  };
   const panel = {
     hidden: true,
     querySelectorAll() { return []; },
@@ -38,70 +33,18 @@ function boot(value, storageBroken = false, buildAgeSeconds) {
     },
     getElementById() { return null; },
     querySelectorAll() { return []; },
-    querySelector(selector) {
-      if (selector === "[data-testid='admin-build-age'][data-build-age-seconds]") return age;
-      return panel;
-    }
+    querySelector() { return panel; }
   };
   const window = {
     localStorage: {
       getItem() { if (storageBroken) throw Error("blocked"); return stored; },
       setItem(_, next) { if (storageBroken) throw Error("blocked"); stored = next; }
     },
-    addEventListener(kind, handler) { handlers["window:" + kind] = handler; },
-    setInterval(handler, delay) {
-      assert.equal(delay, 60000);
-      assert.equal(interval, undefined, "only one build-age timer");
-      interval = handler;
-    }
+    addEventListener(kind, handler) { handlers["window:" + kind] = handler; }
   };
-  vm.runInNewContext(source, { window, document, performance: { now: () => elapsed } });
-  return { attributes, handlers, events, panel, age, getStored: () => stored,
-    hasTimer: () => interval !== undefined,
-    advance(ms) { elapsed += ms; if (interval) interval(); }
-  };
+  vm.runInNewContext(source, { window, document });
+  return { attributes, handlers, events, panel, getStored: () => stored };
 }
-
-test("BUILD-AGE: absent or invalid metadata never schedules an interval", () => {
-  for (const raw of [undefined, "", " ", "12x", "Infinity", "9007199254740992"]) {
-    const run = boot(null, false, raw);
-    run.handlers.DOMContentLoaded();
-    assert.equal(run.hasTimer(), false);
-    if (run.age) assert.equal(run.age.textContent, "SSR fallback");
-  }
-});
-
-test("BUILD-AGE: Russian plurals, boundaries and future timestamp recovery", () => {
-  for (const [seconds, expected] of [
-    [-60, "Дата сборки в будущем"], [0, "С момента сборки: только что"],
-    [60, "С момента сборки: 1 минута"], [120, "С момента сборки: 2 минуты"],
-    [660, "С момента сборки: 11 минут"], [1260, "С момента сборки: 21 минута"],
-    [3599, "С момента сборки: 59 минут"], [3600, "С момента сборки: 1 час"],
-    [19200, "С момента сборки: 5 часов 20 минут"], [86400, "С момента сборки: 1 день"],
-    [97200, "С момента сборки: 1 день 3 часа"], [604800, "С момента сборки: 1 неделя"],
-    [691200, "С момента сборки: 1 неделя 1 день"], [1382400, "С момента сборки: 2 недели 2 дня"]
-  ]) {
-    const run = boot(null, false, String(seconds));
-    run.handlers.DOMContentLoaded();
-    assert.equal(run.age.textContent, expected);
-    assert.equal(run.hasTimer(), true);
-  }
-  const future = boot(null, false, "-60");
-  future.handlers.DOMContentLoaded();
-  future.advance(60000);
-  assert.equal(future.age.textContent, "С момента сборки: только что");
-});
-
-test("BUILD-AGE: timer and visibility restoration advance the displayed age", () => {
-  const run = boot(null, false, "3540");
-  run.handlers.DOMContentLoaded();
-  assert.equal(run.age.textContent, "С момента сборки: 59 минут");
-  run.advance(60000);
-  assert.equal(run.age.textContent, "С момента сборки: 1 час");
-  run.advance(60000);
-  run.handlers.visibilitychange();
-  assert.equal(run.age.textContent, "С момента сборки: 1 час 1 минута");
-});
 
 test("defaults preserve the real homepage and system theme", () => {
   const run = boot(null);
@@ -328,3 +271,6 @@ test("UI-MOB-01: one mobile account navigation keeps native groups, links and sa
     assert(nav.includes('href="' + link + '"'));
   assert(layout.includes("<!--HEADER_DESKTOP_AUTH-->"));
 });
+
+// BUILD-AGE is covered by the same mandatory test entrypoint.
+require('./admin_build_age.test.cjs');
