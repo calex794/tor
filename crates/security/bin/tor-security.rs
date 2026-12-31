@@ -86,7 +86,11 @@ fn run(o: Options) -> Result<bool> {
     }
 }
 fn main() -> ExitCode {
-    if env::args_os().len() == 2 && env::args_os().nth(1).is_some_and(|s| s == "dashboard-export") {
+    if env::args_os().len() == 2
+        && env::args_os()
+            .nth(1)
+            .is_some_and(|s| s == "dashboard-export")
+    {
         return match dashboard::run() {
             Ok(()) => ExitCode::SUCCESS,
             Err(_) => {
