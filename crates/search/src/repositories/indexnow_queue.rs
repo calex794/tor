@@ -83,7 +83,7 @@ impl PgSearch {
         let sql = format!(
             "WITH input AS (
                 SELECT $1::text AS path,$2::bytea AS fingerprint,
-                       to_timestamp($3::double precision) AS modified,
+                       to_timestamp($3::bigint::double precision) AS modified,
                        $4::bigint AS id,$5::bigint AS generation,
                        $6::text AS kind,$7::text AS name
              )
@@ -102,7 +102,7 @@ impl PgSearch {
         let result = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(path.as_str())
             .bind(fingerprint.as_slice())
-            .bind(modified_epoch.map(|epoch| epoch.to_string()))
+            .bind(modified_epoch)
             .bind(gate.id)
             .bind(generation)
             .bind(gate.kind)
