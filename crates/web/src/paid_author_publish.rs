@@ -235,8 +235,8 @@ impl<S: PrivateObjectStore> PgPaidAuthorPublisher<S> {
         request: &SaveChapter,
         bodyless: bool,
     ) -> Result<(), AuthorError> {
-        // Both prepare paths lock the public book and verify its owner.
-        // Only automatic release, not private staging, needs a live schedule.
+        // The S3-only path can preseal a pending registration. Private staging
+        // requires neither a public book nor an enabled schedule in that case.
         let pending = if bodyless {
             self.paid
                 .prepare_scheduled_paid_chapter_bodyless(actor, request)

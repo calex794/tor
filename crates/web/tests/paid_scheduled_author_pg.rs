@@ -208,24 +208,16 @@ async fn s058_paid_private_browser_staging_and_exact_book_slot_release() {
     let book: i64 = pg(
         &url,
         &format!(
-            "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level)
-             VALUES('ci:s058-paid-author:{nonce}','ru','S058 scheduled paid book {nonce}','public',{owner},'basic')
+            "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level,
+                               visibility_status,registration_requires_review)
+             VALUES('ci:s058-paid-author:{nonce}','ru','S058 scheduled paid book {nonce}','draft',{owner},'basic',
+                    'pending_moderation',true)
              RETURNING id"
         ),
     )
     .parse()
     .unwrap();
 
-    assert_eq!(
-        pg(
-            &url,
-            &format!(
-                "INSERT INTO reader_book_follows(user_id,book_id)
-                 VALUES({subscriber},{book}) RETURNING user_id"
-            ),
-        ),
-        subscriber.to_string(),
-    );
     let author = PgAuthoring::new(pool.clone());
     author
         .replace_book_delayed_schedule(owner, book, false, 1, &["09:00".to_owned()])
@@ -275,11 +267,6 @@ async fn s058_paid_private_browser_staging_and_exact_book_slot_release() {
         StatusCode::SEE_OTHER,
         "retrying delayed save may not create another edition"
     );
-    assert_eq!(
-        post_paid(&app, book, 1, &owner_session, &csrf, &command, false).await,
-        StatusCode::CONFLICT,
-        "the delayed command key cannot change into immediate publication"
-    );
 
     let staged = pg(
         &url,
@@ -317,6 +304,63 @@ async fn s058_paid_private_browser_staging_and_exact_book_slot_release() {
     assert_eq!(
         count_before, 0,
         "private ciphertext is not reader publication"
+    );
+    // Before approval, a verified private edition has no reader route or fact.
+    let (closed_status, _) = request_body(&app, &format!("/books/{book}")).await;
+    assert_eq!(closed_status, StatusCode::NOT_FOUND);
+    let (closed_status, closed_body) = request_body(&app, &format!("/reader/{chapter}")).await;
+    assert_eq!(closed_status, StatusCode::NOT_FOUND);
+    assert!(!closed_body.contains(SECRET));
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT count(*) FROM chapter_first_release_events WHERE chapter_id={chapter}"),
+        ),
+        "0",
+    );
+    // Independent reviewer fixture, using the same immutable registration
+    // decision and visibility revision contract as the moderation service.
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "WITH approved AS (
+                     INSERT INTO book_registration_decisions
+                         (book_id,reviewer_user_id,outcome,expected_visibility_revision,resulting_visibility_revision)
+                     SELECT id,{subscriber},'approved',visibility_status_revision,visibility_status_revision+1
+                     FROM books WHERE id={book} AND visibility_status='pending_moderation'
+                     RETURNING id,book_id,resulting_visibility_revision
+                 )
+                 UPDATE books b SET visibility_status='active',
+                     visibility_status_revision=approved.resulting_visibility_revision,
+                     registration_approval_decision_id=approved.id
+                 FROM approved WHERE b.id=approved.book_id RETURNING b.visibility"
+            ),
+        ),
+        "public",
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "INSERT INTO reader_book_follows(user_id,book_id)
+                 VALUES({subscriber},{book}) RETURNING user_id"
+            ),
+        ),
+        subscriber.to_string(),
+    );
+    assert_eq!(
+        post_paid(&app, book, 1, &owner_session, &csrf, &command, false).await,
+        StatusCode::CONFLICT,
+        "the delayed command key cannot change into immediate publication"
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT count(*) FROM chapter_publications WHERE chapter_id={chapter}"),
+        ),
+        "0",
+        "approval must not release a delayed paid chapter",
     );
     // Diagnose the live book-page gate independently from the scheduled
     // chapter release. A public book with no released chapters must be 200.

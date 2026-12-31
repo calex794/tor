@@ -17,6 +17,7 @@ mod opening_reservation;
 mod opening_source;
 mod owner;
 mod ports;
+mod registration;
 mod tariff_candidate;
 mod tariff_illustrated;
 mod tariff_manual;
@@ -127,24 +128,9 @@ impl PgPaidStorage {
         let payload_hash: [u8; 32] = hasher.finalize().into();
         let content_hash: [u8; 32] = Sha256::digest(request.body.as_bytes()).into();
         let mut tx = self.pool.begin().await.map_err(map_write)?;
-        // Lock owner book before chapter creation; a non-owner cannot infer
-        // whether the book ID exists, and a draft book cannot publish a paid
-        // chapter with a publicly routable chapter URL.
-        let visibility: Option<String> = sqlx::query_scalar(
-            "SELECT visibility FROM books
-             WHERE id=$1 AND owner_user_id=$2 AND NOT admin_hold AND NOT is_deleted
-             FOR UPDATE",
-        )
-        .bind(request.book_id)
-        .bind(actor)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(map_write)?;
-        match visibility.as_deref() {
-            None => return Err(AuthorError::Missing),
-            Some("public") => {}
-            Some(_) => return Err(AuthorError::Conflict),
-        }
+        // Only S3-only scheduled saves may prepare a private registration draft.
+        registration::lock_paid_author_book(&mut tx, actor, request.book_id, delayed && bodyless)
+            .await?;
         let claimed: Option<i64> = sqlx::query_scalar(
             "INSERT INTO chapter_save_commands(user_id,command_key,payload_hash)
              VALUES($1,$2,$3) ON CONFLICT(user_id,command_key) DO NOTHING
@@ -281,21 +267,13 @@ impl PgPaidStorage {
         }
 
         let mut tx = self.pool.begin().await.map_err(map_write)?;
-        let book_visibility: Option<String> = sqlx::query_scalar(
-            "SELECT visibility FROM books
-             WHERE id=$1 AND owner_user_id=$2
-               AND NOT admin_hold AND NOT is_deleted FOR UPDATE",
+        let registration_draft = registration::lock_paid_author_book(
+            &mut tx,
+            actor,
+            book_id,
+            bodyless_markdown.is_some() && publication == PaidPublication::KeepCurrent,
         )
-        .bind(book_id)
-        .bind(actor)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(map_write)?;
-        match book_visibility.as_deref() {
-            None => return Err(AuthorError::Missing),
-            Some("public") => {}
-            Some(_) => return Err(AuthorError::Conflict),
-        }
+        .await?;
 
         // Prevent a free chapter from being linked to paid-only ciphertext.
         let chapter_data: Option<(String, i64)> = sqlx::query_as(
@@ -359,6 +337,18 @@ impl PgPaidStorage {
         .fetch_optional(&mut *tx)
         .await
         .map_err(map_write)?;
+
+        if registration_draft {
+            registration::require_unreleased_registration_stage(
+                &mut tx,
+                chapter_id,
+                version_id,
+                &chapter_visibility,
+                chapter_revision,
+                current,
+            )
+            .await?;
+        }
 
         let expected_current = match publication {
             PaidPublication::KeepCurrent => None,
