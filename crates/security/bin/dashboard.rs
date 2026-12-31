@@ -12,11 +12,31 @@ use time::{format_description::well_known::Rfc3339, OffsetDateTime, UtcOffset};
 const PRIVATE: &str = "/var/lib/tor-security-reports";
 const PUBLIC: &str = "/var/lib/tor-security-dashboard/public";
 const LIMIT: u64 = 8 * 1024 * 1024;
-const PERIODS: [(&str, u64); 4] = [("15min", 15), ("hourly", 60), ("daily", 1440), ("weekly", 10080)];
-const CLASSES: &[&str] = &["monitoring", "local_peer", "crawler_claimed", "ai_crawler_claimed",
-    "scanner_candidate", "unmatched", "allowed_other"];
-const ACTIVITIES: &[&str] = &["READER", "CRAWLER", "SCANNER", "SCANNER_CANDIDATE",
-    "ERROR_HEAVY", "BURST", "AUTOMATION", "UNKNOWN"];
+const PERIODS: [(&str, u64); 4] = [
+    ("15min", 15),
+    ("hourly", 60),
+    ("daily", 1440),
+    ("weekly", 10080),
+];
+const CLASSES: &[&str] = &[
+    "monitoring",
+    "local_peer",
+    "crawler_claimed",
+    "ai_crawler_claimed",
+    "scanner_candidate",
+    "unmatched",
+    "allowed_other",
+];
+const ACTIVITIES: &[&str] = &[
+    "READER",
+    "CRAWLER",
+    "SCANNER",
+    "SCANNER_CANDIDATE",
+    "ERROR_HEAVY",
+    "BURST",
+    "AUTOMATION",
+    "UNKNOWN",
+];
 const NETWORKS: &[&str] = &["ISP", "HOSTING", "MIXED", "ORGANIZATION", "UNKNOWN"];
 
 fn invalid() -> io::Error {
@@ -66,8 +86,10 @@ fn statuses(v: &Value, requests: u64) -> Option<Map<String, Value>> {
     let raw = v.get("statuses")?.as_object()?;
     let mut result = Map::new();
     for (key, value) in raw {
-        if key.len() != 3 || !key.bytes().all(|b| b.is_ascii_digit())
-            || !(100..=599).contains(&key.parse::<u16>().ok()?) {
+        if key.len() != 3
+            || !key.bytes().all(|b| b.is_ascii_digit())
+            || !(100..=599).contains(&key.parse::<u16>().ok()?)
+        {
             return None;
         }
         result.insert(key.clone(), json!(value.as_u64()?));
@@ -86,8 +108,11 @@ fn minutes(v: &Value, start: u64, end: u64, total: u64) -> Option<Vec<(u64, u64)
     let mut result = Vec::new();
     for row in rows {
         let t = utc(row.get("minute_utc")?)?;
-        if t % 60 != 0 || t < start / 60 * 60 || t > end
-            || result.last().is_some_and(|(previous, _)| *previous >= t) {
+        if t % 60 != 0
+            || t < start / 60 * 60
+            || t > end
+            || result.last().is_some_and(|(previous, _)| *previous >= t)
+        {
             return None;
         }
         result.push((t, n(row, "requests")?));
@@ -128,9 +153,12 @@ fn country(key: &str) -> bool {
 }
 
 fn asn(key: &str) -> bool {
-    matches!(key, "UNKNOWN" | "OTHER") || key.strip_prefix("AS")
-        .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
-            && number.parse::<u32>().is_ok())
+    matches!(key, "UNKNOWN" | "OTHER")
+        || key.strip_prefix("AS").is_some_and(|number| {
+            !number.is_empty()
+                && number.bytes().all(|b| b.is_ascii_digit())
+                && number.parse::<u32>().is_ok()
+        })
 }
 
 fn coverage(v: &Value, length: u64, now: u64) -> Option<(u64, u64, bool, u64)> {
@@ -145,7 +173,8 @@ fn coverage(v: &Value, length: u64, now: u64) -> Option<(u64, u64, bool, u64)> {
     }
     let invalid = n(v, "invalid_lines")?;
     let partial = !c.get("observed_before_start")?.as_bool()?
-        || c.get("input_truncated_by_report")?.as_bool()? || invalid > 0;
+        || c.get("input_truncated_by_report")?.as_bool()?
+        || invalid > 0;
     let empty = c.get("empty_full_minutes_utc")?.as_array()?.len() as u64;
     if empty > length || !(1..=32).contains(&n(c, "input_files")?) {
         return None;
@@ -155,7 +184,8 @@ fn coverage(v: &Value, length: u64, now: u64) -> Option<(u64, u64, bool, u64)> {
 
 fn build(s: &Value, e: &Value, length: u64, now: u64) -> Option<Value> {
     if s.get("schema")?.as_str()? != "tor.security_intelligence.v1"
-        || e.get("schema")?.as_str()? != "tor.edge_report.v2" {
+        || e.get("schema")?.as_str()? != "tor.edge_report.v2"
+    {
         return None;
     }
     let (start, end, sp, empty) = coverage(s, length, now)?;
@@ -173,15 +203,24 @@ fn build(s: &Value, e: &Value, length: u64, now: u64) -> Option<Value> {
     let monitoring = n(s, "monitoring_requests")?;
     let local = n(s, "local_peer_requests")?;
     let external = total.checked_sub(monitoring)?.checked_sub(local)?;
-    if external != n(s, "profile_requests")? || total.checked_sub(monitoring)? != n(s, "non_monitoring_requests")? {
+    if external != n(s, "profile_requests")?
+        || total.checked_sub(monitoring)? != n(s, "non_monitoring_requests")?
+    {
         return None;
     }
     let classes = e.get("classes")?.as_object()?;
-    let class_count = |key: &str| classes.get(key).map_or(Some(0), |value| n(value, "requests"));
+    let class_count = |key: &str| {
+        classes
+            .get(key)
+            .map_or(Some(0), |value| n(value, "requests"))
+    };
     let edge_monitor = class_count("monitoring")?;
     let edge_local = class_count("local_peer")?;
-    let matched = total == edge_total && ss == es && sm == em
-        && monitoring == edge_monitor && local == edge_local;
+    let matched = total == edge_total
+        && ss == es
+        && sm == em
+        && monitoring == edge_monitor
+        && local == edge_local;
     let effect = e.get("effectiveness")?;
     let blocked = n(effect, "perimeter_denied_without_upstream")?;
     let upstream = n(effect, "with_upstream_evidence")?;
@@ -202,7 +241,9 @@ fn build(s: &Value, e: &Value, length: u64, now: u64) -> Option<Value> {
     }
     let latency = match s.get("request_time")? {
         Value::Null => Value::Null,
-        v => v.get("p95_ms").map_or(Some(Value::Null), |_| nullable(v, "p95_ms"))?,
+        v => v
+            .get("p95_ms")
+            .map_or(Some(Value::Null), |_| nullable(v, "p95_ms"))?,
     };
     Some(json!({
         "version": 1, "from": start, "to": end,
@@ -238,7 +279,11 @@ fn publish(dir: &Path, period: &str, value: &Value) -> io::Result<()> {
         return Err(invalid());
     }
     let temporary = dir.join(format!(".{period}.{}.tmp", std::process::id()));
-    let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temporary)?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&temporary)?;
     let result = (|| {
         file.write_all(&bytes)?;
         file.set_permissions(fs::Permissions::from_mode(0o640))?;
@@ -254,11 +299,16 @@ pub(super) fn run() -> io::Result<()> {
     let private = Path::new(PRIVATE);
     let public = Path::new(PUBLIC);
     // Optional until the operator admits the isolated export directory.
-    if public.canonicalize()? != public || !public.symlink_metadata()?.is_dir()
-        || public.metadata()?.permissions().mode() & 0o7777 != 0o2750 {
+    if public.canonicalize()? != public
+        || !public.symlink_metadata()?.is_dir()
+        || public.metadata()?.permissions().mode() & 0o7777 != 0o2750
+    {
         return Err(invalid());
     }
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| invalid())?.as_secs();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| invalid())?
+        .as_secs();
     let mut failed = false;
     for (period, length) in PERIODS {
         let result = (|| {
@@ -271,7 +321,11 @@ pub(super) fn run() -> io::Result<()> {
             failed = true;
         }
     }
-    if failed { Err(invalid()) } else { Ok(()) }
+    if failed {
+        Err(invalid())
+    } else {
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -282,7 +336,10 @@ mod tests {
     fn only_fixed_safe_group_keys_are_exported() {
         let v = json!({"RU":{"requests":4,"organization":"secret"}, "US":{"requests":1}});
         let out = groups(&v, country, 5, 1).unwrap();
-        assert_eq!(out, json!({"rows":[{"key":"RU","requests":4}],"omitted_requests":1}));
+        assert_eq!(
+            out,
+            json!({"rows":[{"key":"RU","requests":4}],"omitted_requests":1})
+        );
         assert!(groups(&json!({"192.0.2.1":{"requests":1}}), country, 1, 10).is_none());
         assert!(groups(&v, country, 6, 10).is_none());
         assert!(asn("AS123"));
@@ -295,7 +352,7 @@ mod tests {
         assert!(statuses(&json!({"statuses":{"xss":1}}), 1).is_none());
         let v = json!({"per_minute":[{"minute_utc":"2026-01-01T00:00:00+00:00","requests":1}]});
         let t = 1767225600;
-        assert_eq!(minutes(&v, t, t+60, 1), Some(vec![(t,1)]));
-        assert!(minutes(&v, t+60, t+120, 1).is_none());
+        assert_eq!(minutes(&v, t, t + 60, 1), Some(vec![(t, 1)]));
+        assert!(minutes(&v, t + 60, t + 120, 1).is_none());
     }
 }
