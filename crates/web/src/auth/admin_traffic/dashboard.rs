@@ -203,7 +203,7 @@ fn metrics(out: &mut String, title: &str, rows: &[(&str, String)]) -> Option<()>
     Some(())
 }
 
-fn render(r: Report, length: u64, stale: u64, now: u64) -> Option<String> {
+fn render(r: &Report, length: u64, stale: u64, now: u64) -> Option<String> {
     if r.version != 1
         || r.to > now
         || r.to.checked_sub(r.from)? != length
@@ -388,6 +388,66 @@ fn render(r: Report, length: u64, stale: u64, now: u64) -> Option<String> {
     Some(out)
 }
 
+fn compact(r: &Report, now: u64) -> Option<String> {
+    // Reuse the complete validation of the detailed report, including groups.
+    render(r, 86400, 5400, now)?;
+    let mut out = String::new();
+    let errors = r
+        .statuses
+        .iter()
+        .filter(|(key, _)| key.starts_with('5'))
+        .try_fold(0u64, |sum, (_, n)| sum.checked_add(*n))?;
+    metrics(
+        &mut out,
+        "Безопасность VPS за 24 часа",
+        &[
+            ("Внешний профильный трафик", r.external.to_string()),
+            ("Отсечено EDGE", r.blocked.to_string()),
+            ("Сигналы для проверки", r.signals.to_string()),
+            ("Ответы 5xx", errors.to_string()),
+        ],
+    )?;
+    write!(
+        out,
+        "<p>Последнее окно UTC: {} — {}. Возраст данных: {} мин.</p>",
+        date(r.from),
+        date(r.to),
+        (now - r.to) / 60
+    )
+    .ok()?;
+    if now - r.to > 5400 {
+        out.push_str("<p role=\"alert\">Суточный отчёт устарел.</p>");
+    }
+    if r.partial {
+        out.push_str("<p role=\"alert\">Неполное наблюдение или расхождение журналов.</p>");
+    }
+    if r.forwarded_denials > 0 {
+        write!(
+            out,
+            "<p role=\"alert\">Запреты EDGE со следами upstream: {}.</p>",
+            r.forwarded_denials
+        )
+        .ok()?;
+    }
+    Some(out)
+}
+
+pub(super) async fn overview() -> String {
+    let traffic = tokio::task::spawn_blocking(|| {
+        let now = OffsetDateTime::now_utc().unix_timestamp().try_into().ok()?;
+        let report = load(&Path::new(ROOT).join("daily.json"))?;
+        compact(&report, now)
+    });
+    let (traffic, bans) = tokio::join!(traffic, bans::landing());
+    let mut out = String::from("<section class=\"admin-dashboard-attention\" data-testid=\"admin-vps-overview\">");
+    out.push_str(traffic.ok().flatten().as_deref().unwrap_or(
+        "<p>Нет доступной суточной статистики VPS. Активность неизвестна.</p>",
+    ));
+    out.push_str(&bans);
+    out.push_str("<p><a href=\"/odmen/security/traffic?view=vps\">Подробнее о безопасности VPS</a></p></section>");
+    out
+}
+
 pub(super) fn selected(query: &str) -> usize {
     let period = query.split('&').find_map(|p| p.strip_prefix("period="));
     PERIODS
@@ -414,7 +474,7 @@ pub(super) async fn page(index: usize) -> String {
     let body = tokio::task::spawn_blocking(move || {
         let report = load(&Path::new(ROOT).join(format!("{period}.json")))?;
         let now = OffsetDateTime::now_utc().unix_timestamp().try_into().ok()?;
-        render(report, length, stale, now)
+        render(&report, length, stale, now)
     })
     .await
     .ok()

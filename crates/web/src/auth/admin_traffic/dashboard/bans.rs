@@ -182,6 +182,30 @@ pub(super) async fn summary() -> String {
     body(false).await
 }
 
+pub(super) async fn landing() -> String {
+    tokio::task::spawn_blocking(|| {
+        let r = load()?;
+        let now = OffsetDateTime::now_utc().unix_timestamp().try_into().ok()?;
+        if !r.valid(now) {
+            return None;
+        }
+        let freshness = if now - r.observed_at > STALE {
+            " — снимок устарел"
+        } else {
+            ""
+        };
+        Some(format!(
+            "<p><a href=\"/odmen/security/traffic?view=bans\">Активные баны Fail2ban</a>: {} ({} UTC{freshness}).</p>",
+            r.currently_banned,
+            date(r.observed_at)
+        ))
+    })
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or_else(|| "<p>Активные баны Fail2ban: нет данных.</p>".to_owned())
+}
+
 pub(in super::super) async fn page() -> String {
     format!(
         r#"<section class="section"><div class="container admin-traffic">

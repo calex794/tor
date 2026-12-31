@@ -25,8 +25,11 @@ pub(super) fn routes() -> Router<AuthState> {
         .merge(users::router())
 }
 
-fn body(counts: pages::admin_shell::AttentionCounts) -> Html<String> {
-    let mut content = pages::admin_shell::landing(counts);
+fn body(counts: pages::admin_shell::AttentionCounts, security: Option<&str>) -> Html<String> {
+    let mut content = match security {
+        Some(security) => pages::admin_shell::landing_with_security(counts, security),
+        None => pages::admin_shell::landing(counts),
+    };
     content.push_str("<script>");
     content.push_str(BUILD_AGE_SCRIPT);
     content.push_str("</script>");
@@ -80,7 +83,7 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
     let covers =
         tor_books::repositories::cover_review::PgCoverReview::new(state.accounts.pool().clone());
     let budget = std::time::Duration::from_millis(250);
-    let (covers, registrations, deletions) = tokio::join!(
+    let (covers, registrations, deletions, security) = tokio::join!(
         tokio::time::timeout(budget, covers.pending_count(&digest)),
         tokio::time::timeout(
             budget,
@@ -91,7 +94,8 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
         tokio::time::timeout(
             budget,
             state.accounts.moderation_pending_deletion_count(&digest)
-        )
+        ),
+        tokio::time::timeout(budget, super::admin_traffic::overview())
     );
     let counts = pages::admin_shell::AttentionCounts {
         covers: covers.ok().and_then(Result::ok),
@@ -105,7 +109,7 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
         Ok(_) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let mut response = private_response(body(counts), &[]);
+    let mut response = private_response(body(counts, security.ok().as_deref()), &[]);
     allow_build_age_script(&mut response);
     response.headers_mut().insert(
         "x-robots-tag",
@@ -122,7 +126,7 @@ mod tests {
 
     #[test]
     fn landing_contains_only_known_server_side_tools() {
-        let html = body(pages::admin_shell::AttentionCounts::default()).0;
+        let html = body(pages::admin_shell::AttentionCounts::default(), None).0;
         assert!(html.contains("Администрирование TOR"));
         assert!(html.contains(r#"class="admin-shell admin-shell--landing""#));
         assert!(html.contains(r#"href="/odmen/audience""#));
@@ -139,7 +143,7 @@ mod tests {
     #[test]
     fn only_dashboard_authorizes_the_exact_build_age_script() {
         let counts = pages::admin_shell::AttentionCounts::default();
-        let mut response = private_response(body(counts), &[]);
+        let mut response = private_response(body(counts, None), &[]);
         allow_build_age_script(&mut response);
         let ordinary = private_response(StatusCode::OK, &[]);
         let hash = STANDARD.encode(Sha256::digest(BUILD_AGE_SCRIPT.as_bytes()));
@@ -155,7 +159,7 @@ mod tests {
         );
         assert_eq!(response.headers()["cache-control"], "no-store");
         assert_eq!(response.headers()["x-frame-options"], "DENY");
-        assert!(body(pages::admin_shell::AttentionCounts::default())
+        assert!(body(pages::admin_shell::AttentionCounts::default(), None)
             .0
             .contains(&format!("<script>{BUILD_AGE_SCRIPT}</script>")));
         assert!(

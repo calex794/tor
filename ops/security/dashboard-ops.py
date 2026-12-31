@@ -217,7 +217,10 @@ def prepare_signed(source, candidate):
         directory(ROOT)
         directory(ROOT / "public", analyst.pw_uid, reader.gr_gid, 0o2750)
         directory(ROOT / "fail2ban", 0, reader.gr_gid, 0o750)
-        parent_chain(SCRIPT)
+        parent_chain(SCRIPT.parent)
+        if not os.path.lexists(SCRIPT.parent):
+            directory(SCRIPT.parent)
+        trusted(SCRIPT.parent, directory=True)
         parent_chain(UNITS)
         trusted(UNITS, directory=True)
         for target, data, mode in (

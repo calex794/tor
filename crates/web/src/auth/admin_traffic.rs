@@ -2,6 +2,10 @@
 //! No IP, UA, path, cookie, user identity or speculative unique-bot counts.
 mod dashboard;
 mod errors;
+
+pub(super) async fn overview() -> String {
+    dashboard::overview().await
+}
 use super::AuthState;
 use crate::{
     auth_cookies::{deny, private_response},
