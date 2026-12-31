@@ -421,7 +421,7 @@ async function draftBook(page, viewport) {
   await page.getByRole('tab', { name: 'Основное', exact: true }).click();
   await page.getByLabel('Язык', { exact: true }).fill('ru');
   await page.getByRole('button', { name: 'Создать книгу' }).click();
-  await page.waitForURL(/\/me\/books\/\d+$/);
+  await page.waitForURL(url => /^\/books\/\d+$/.test(url.pathname));
   const id = page.url().split('/').pop();
   assert(/^[1-9][0-9]*$/.test(id), 'author did not create canonical book ID');
 
@@ -432,9 +432,9 @@ async function draftBook(page, viewport) {
   await page.getByLabel('Название главы').fill('Открытая глава для поиска');
   await page.getByLabel('Текст главы').fill('Настоящая публикация через PostgreSQL.');
   await page.getByRole('button', { name: 'Сохранить главу' }).click();
-  await page.waitForURL(base + '/me/books/' + id);
-  assert(await page.getByRole('button', { name: 'Опубликовать книгу' }).isVisible(),
-    'explicit publication action missing');
+  await page.waitForURL(base + '/books/' + id);
+  assert(await page.getByRole('button', { name: 'Опубликовать книгу' }).count() === 0,
+    'unexpected manual publication action');
   return id;
 }
 
@@ -462,11 +462,9 @@ async function draftBook(page, viewport) {
         assert(await guest.locator('#book-tag option[value="f02tag-' + viewport + '"]').count() === 0,
           viewport + ': private tag leaked to public options');
 
-        await page.getByRole('button', { name: 'Опубликовать книгу' }).click();
-        await page.waitForURL(base + '/me/books/' + id + '/registration-status');
         assert(await page.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible(),
-          viewport + ': publication did not return review status');
-        const beforeApproval = await page.goto(base + '/books/' + id);
+          viewport + ': pending owner view lost review status');
+        const beforeApproval = await guest.request.get(base + '/books/' + id);
         assert(beforeApproval && beforeApproval.status() === 404,
           viewport + ': author release bypassed mandatory site review');
         await search(guest, filters);

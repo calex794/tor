@@ -208,11 +208,11 @@ function makeDocxXml(xml) {
         await page.getByLabel('Название книги').fill('Импортированный сборник ' + name);
         await page.getByLabel('Язык', { exact: true }).fill('ru');
         await page.getByRole('button', { name: 'Создать книгу' }).click();
-        await page.waitForURL(/\/me\/books\/\d+$/);
+        await page.waitForURL(url => /^\/books\/\d+$/.test(url.pathname));
         const id = page.url().split('/').pop();
         const importLink = page.getByRole('link', { name: 'Импорт глав из файла' });
         assert(await importLink.isVisible(), name + ': import action missing from draft');
-        assert(await page.locator('.author-book-workspace__toolbar').getByRole('link',
+        assert(await page.locator('#chapters .book-chapter-actions').getByRole('link',
           { name: 'Импорт глав из файла', exact: true }).count() === 1,
           name + ': import must be discoverable next to adding a chapter');
         await importLink.click();
@@ -243,18 +243,18 @@ function makeDocxXml(xml) {
           fullPage: true,
         });
         await page.getByRole('button', { name: 'Подтвердить и создать главы' }).click();
-        await page.waitForURL(base + '/me/books/' + id);
-        assert(await page.getByText(/Черновик/).isVisible(),
+        await page.waitForURL(base + '/books/' + id);
+        assert(await page.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible(),
           name + ': import published the book without consent');
-        assert(await page.locator('.author-chapter-row').filter({
-          has: page.getByText('№1', { exact: true }),
-        }).getByRole('heading', { name: 'Глава 1: Начало', exact: true }).isVisible(),
+        assert(await page.locator('#chapters .owner-toc-row').filter({
+          has: page.locator('.book-detail-v14__number').getByText('1', { exact: true }),
+        }).getByText('Глава 1: Начало', { exact: true }).isVisible(),
           name + ': chapter one missing after import');
-        assert(await page.locator('.author-chapter-row').filter({
-          has: page.getByText('№2', { exact: true }),
-        }).getByRole('heading', { name: 'Глава 2: <img src=x onerror=window.importX=1>', exact: true }).isVisible(),
+        assert(await page.locator('#chapters .owner-toc-row').filter({
+          has: page.locator('.book-detail-v14__number').getByText('2', { exact: true }),
+        }).getByText('Глава 2: <img src=x onerror=window.importX=1>', { exact: true }).isVisible(),
           name + ': chapter two missing after import');
-        assert(await page.getByRole('link', { name: 'Редактировать', exact: true }).count() === 2,
+        assert(await page.getByRole('link', { name: /^Редактировать главу [12]$/ }).count() === 2,
           name + ': imported draft chapters cannot be edited');
         await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'chapter-import-' + name + '-saved.png');
         if (manualVisualReviewEnabled()) await page.screenshot({
@@ -278,8 +278,8 @@ function makeDocxXml(xml) {
         assert((await page.locator('#chapter-import-results').innerText()).includes('Третья'),
           name + ': CP1251 title was decoded incorrectly');
         await page.getByRole('button', { name: 'Подтвердить и создать главы' }).click();
-        await page.waitForURL(base + '/me/books/' + id);
-        assert(await page.locator('.author-chapter-row__number').filter({ hasText: /^№3$/ }).isVisible(),
+        await page.waitForURL(base + '/books/' + id);
+        assert(await page.locator('#chapters .owner-toc-row .book-detail-v14__number').filter({ hasText: /^3$/ }).isVisible(),
           name + ': decoded chapter was not saved');
 
         // Original 350001-byte CP1251 can expand beyond 700000 UTF-8 bytes.
@@ -320,8 +320,8 @@ function makeDocxXml(xml) {
         await page.getByRole('button', { name: 'Проверить главы' }).click();
         await page.getByText(/Найдено глав: 1/).waitFor();
         await page.getByRole('button', { name: 'Подтвердить и создать главы' }).click();
-        await page.waitForURL(base + '/me/books/' + id);
-        assert(await page.locator('.author-chapter-row__number').filter({ hasText: /^№4$/ }).isVisible(),
+        await page.waitForURL(base + '/books/' + id);
+        assert(await page.locator('#chapters .owner-toc-row .book-detail-v14__number').filter({ hasText: /^4$/ }).isVisible(),
           name + ': extracted DOCX chapter not saved');
 
         // A ZIP with out-of-order member names must preview in natural order.
@@ -342,13 +342,13 @@ function makeDocxXml(xml) {
         assert(titles[0].includes('Глава 5') && titles[1].includes('Глава 10'),
           name + ': ZIP members not naturally sorted');
         await page.getByRole('button', { name: 'Подтвердить и создать главы' }).click();
-        await page.waitForURL(base + '/me/books/' + id);
-        assert(await page.locator('.author-chapter-row').filter({
-          has: page.getByText('№5', { exact: true }),
-        }).getByRole('heading', { name: 'Глава 5: Пятая', exact: true }).isVisible()
-          && await page.locator('.author-chapter-row').filter({
-            has: page.getByText('№10', { exact: true }),
-          }).getByRole('heading', { name: 'Глава 10: Десятая', exact: true }).isVisible(),
+        await page.waitForURL(base + '/books/' + id);
+        assert(await page.locator('#chapters .owner-toc-row').filter({
+          has: page.locator('.book-detail-v14__number').getByText('5', { exact: true }),
+        }).getByText('Глава 5: Пятая', { exact: true }).isVisible()
+          && await page.locator('#chapters .owner-toc-row').filter({
+            has: page.locator('.book-detail-v14__number').getByText('10', { exact: true }),
+          }).getByText('Глава 10: Десятая', { exact: true }).isVisible(),
           name + ': ZIP chapter batch not saved');
 
         await importLink.click();
@@ -379,15 +379,15 @@ function makeDocxXml(xml) {
         // not merely editable private drafts. Approval remains a separate
         // site-moderator action, simulated only in disposable tor_ci.
         await page.goto(base + '/me/books/' + id);
-        await page.getByRole('button', { name: 'Опубликовать книгу' }).click();
-        await page.waitForURL(base + '/me/books/' + id + '/registration-status');
+        await page.waitForURL(base + '/books/' + id);
+        assert(await page.getByRole('button', { name: 'Опубликовать книгу' }).count() === 0,
+          name + ': unexpected manual publication action');
         assert(await page.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible(),
-          'Publication must return the owner to the current review status');
-        assert(await page.getByRole('link', { name: 'Вернуться к книге', exact: true }).getAttribute('href') === '/me/books/' + id,
-          'Owner must be able to return to the book workspace');
-        const pending = await page.goto(base + '/books/' + id);
-        assert(pending && pending.status() === 404,
-          name + ': imported book bypassed site moderation');
+          name + ': moderation status missing after import');
+        assert(await page.locator('#chapters .owner-toc-row').count() === 6,
+          name + ': invalid imported chapter count before approval');
+        assert(await page.locator('#chapters .book-detail-v14__read').count() === 0,
+          name + ': pending import exposed reader links');
         approvePendingBookForIsolatedCi(id);
         const ownerPublic = await page.goto(base + '/books/' + id);
         assert(ownerPublic && ownerPublic.status() === 200, name + ': owner public page unavailable');
@@ -442,19 +442,20 @@ function makeDocxXml(xml) {
           assert(lost && !(await confirmAppend.isDisabled()),
             name + ': confirmation did not remain available for the same-form retry');
           await confirmAppend.click();
-          await page.waitForURL(base + '/me/books/' + id);
+          await page.waitForURL(base + '/books/' + id);
           assert(replayed, name + ': same-form confirmation did not replay');
           console.log('TOR_IMPORT_LOST_RESPONSE_REPLAY_OK', name,
             Object.hasOwn(lost.body, 'job_id') ? 'queue' : 'sync');
         } finally {
           await page.unroute(importPost, dropFirstImportResponse);
         }
-        const pendingAppend = page.locator('.author-chapter-row').filter({
-          has: page.getByText('№11', { exact: true }),
+        const pendingAppend = page.locator('#chapters .owner-toc-row').filter({
+          has: page.locator('.book-detail-v14__number').getByText('11', { exact: true }),
         });
         assert(await pendingAppend.count() === 1,
           name + ': lost-response replay must not create another chapter');
-        assert(await pendingAppend.getByText('Черновик (не виден читателям)', { exact: true }).isVisible(),
+        assert(await pendingAppend.locator('.owner-toc-status').filter({ hasText: /^(Черновик|В отложке)/ }).isVisible()
+          && await pendingAppend.locator('.book-detail-v14__read').count() === 0,
           name + ': delayed append must remain private');
 
         await page.goto(base + '/me/books/' + id + '/chapters/import');
@@ -467,7 +468,7 @@ function makeDocxXml(xml) {
         await page.getByRole('button', { name: 'Проверить главы' }).click();
         await page.getByText(/Найдено глав: 1/).waitFor();
         await page.getByRole('button', { name: 'Подтвердить и создать главы' }).click();
-        await page.waitForURL(base + '/me/books/' + id);
+        await page.waitForURL(base + '/books/' + id);
         const publicReader = await browser.newContext({ viewport: { width, height } });
         try {
           const publicPage = await publicReader.newPage();
