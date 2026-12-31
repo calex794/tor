@@ -33,9 +33,7 @@ const HOME_DEADLINE: Duration = Duration::from_millis(400);
 const HOME_COVER_LOOKUP: Duration = Duration::from_millis(75);
 
 fn home_cover_budget(elapsed: Duration) -> Duration {
-    HOME_DEADLINE
-        .saturating_sub(elapsed)
-        .min(HOME_COVER_LOOKUP)
+    HOME_DEADLINE.saturating_sub(elapsed).min(HOME_COVER_LOOKUP)
 }
 
 pub(crate) type Issuer = Option<axum::Extension<Arc<dyn ObservationIssuer>>>;

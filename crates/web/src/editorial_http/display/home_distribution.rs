@@ -1,7 +1,7 @@
 //! Request-local home promotion priority, selection and rendering.
 use super::{
-    render_cards_with_previews, DisplayRuntime, HOME_COVER_LOOKUP, HOME_DEADLINE, HOME_STRIP_MARKER,
-    MARKER,
+    render_cards_with_previews, DisplayRuntime, HOME_COVER_LOOKUP, HOME_DEADLINE,
+    HOME_STRIP_MARKER, MARKER,
 };
 use crate::ril::home_perf::{self, Outcome, Stage};
 use axum::{http::HeaderMap, response::Html};
