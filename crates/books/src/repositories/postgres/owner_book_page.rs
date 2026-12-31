@@ -24,6 +24,7 @@ pub struct OwnerBookView {
 impl OwnerBookView {
     pub fn can_manage(&self) -> bool {
         !self.held
+            && self.visibility_status != "blocked"
             && !matches!(
                 self.lifecycle.as_str(),
                 "pending_deletion" | "ordinary_deleted"
@@ -46,7 +47,7 @@ impl PgAuthoring {
         }
         let row = sqlx::query(
             "SELECT b.title,
-                    CASE WHEN b.admin_hold OR b.lifecycle_status IN
+                    CASE WHEN b.admin_hold OR b.visibility_status='blocked' OR b.lifecycle_status IN
                         ('pending_deletion','ordinary_deleted') THEN ''
                         ELSE b.description END AS description,
                     b.author_name,b.original_title,b.target_language,b.genres,

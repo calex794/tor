@@ -303,6 +303,7 @@ impl PgAuthoring {
                AND s.version_id=d.version_id
              WHERE b.id=$1 AND b.owner_user_id=$2 AND u.account_state='active'
                AND NOT b.is_deleted AND NOT b.admin_hold
+               AND b.visibility_status<>'blocked'
                AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
                AND ($8::boolean OR (
                     b.visibility='public' AND b.visibility_status='active'

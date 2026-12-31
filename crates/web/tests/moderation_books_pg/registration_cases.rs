@@ -655,7 +655,9 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     .await;
     assert_eq!(accepted_status.status(), StatusCode::SEE_OTHER);
     assert_eq!(
-        accepted_status.headers()[header::LOCATION].to_str().unwrap(),
+        accepted_status.headers()[header::LOCATION]
+            .to_str()
+            .unwrap(),
         format!("/books/{book}#book-state")
     );
     // Operational visibility changes do not rewrite immutable registration

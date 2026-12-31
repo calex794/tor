@@ -275,10 +275,7 @@ impl PgAccounts {
         .map_err(|_| ModerationBooksError::Unavailable)?;
         sqlx::query(
             "UPDATE books SET visibility_status=$2,visibility_status_revision=$3,
-                registration_approval_decision_id=$4,
-                visibility=CASE WHEN $2='active'
-                    AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-                    THEN 'public' ELSE visibility END
+                registration_approval_decision_id=$4
              WHERE id=$1 AND visibility_status='pending_moderation'
                AND visibility_status_revision=$5",
         )

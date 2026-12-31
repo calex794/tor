@@ -803,8 +803,8 @@ class RilGovernanceTests(unittest.TestCase):
     def test_owner_guard_removal_fails(self):
         self.mutate(
             "crates/web/src/author_chapter_http.rs",
-            "release_book(actor, id)",
-            "release_global(id)",
+            "owned_book(actor, id)",
+            "book_global(id)",
             start="async fn publish_book(",
         )
         self.assert_detected("missing actor-bound owner repository call")

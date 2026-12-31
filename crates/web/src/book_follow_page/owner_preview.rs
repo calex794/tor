@@ -178,7 +178,7 @@ pub(crate) async fn private_book_response(
             limit,
             cursor.is_some(),
             control.paid_author_available,
-            view.visibility == "public",
+            false,
             &BookReadState::default(),
         )
     } else {
