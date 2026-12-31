@@ -579,17 +579,11 @@ async fn publish_book(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
-    match state.authoring.release_book(actor, id).await {
-        // The release and independent site review are different gates.
-        // A successful owner operation must not land on a public 404.
-        Ok(()) => private_response(
-            Redirect::to(&format!("/me/books/{id}/registration-status")),
-            &[],
-        ),
-        Err(AuthorError::Missing) => deny(StatusCode::NOT_FOUND),
-        Err(AuthorError::Conflict) => deny(StatusCode::CONFLICT),
-        Err(AuthorError::Invalid) => deny(StatusCode::BAD_REQUEST),
-        Err(AuthorError::Forbidden) => deny(StatusCode::FORBIDDEN),
-        Err(AuthorError::Unavailable) => deny(StatusCode::SERVICE_UNAVAILABLE),
+    // Compatibility for submitted forms from old pages. Registration approval
+    // alone opens a book; this endpoint never changes visibility or releases a chapter.
+    match state.authoring.owned_book(actor, id).await {
+        Ok(Some(_)) => private_response(Redirect::to(&format!("/books/{id}#book-state")), &[]),
+        Ok(None) => deny(StatusCode::NOT_FOUND),
+        Err(_) => deny(StatusCode::SERVICE_UNAVAILABLE),
     }
 }

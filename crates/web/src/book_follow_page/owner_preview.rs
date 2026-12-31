@@ -73,14 +73,14 @@ fn notice(book: i64, view: &OwnerBookView, retry: Option<i64>, csrf: &str) -> St
         ("Закрытый просмотр", "Страница доступна только владельцу.")
     };
     let mut html = format!(
-        r#"<section id="book-state" class="book-section-card" aria-label="Состояние книги"><strong>{label}</strong><p>{explanation}</p>"#
+        r#"<section id="book-state" class="book-section-card" aria-label="Состояние книги"><h2 class="book-section-card__title">{label}</h2><p>{explanation}</p>"#
     );
     if view.registration == "rejected"
         && let Some(reason) = view.rejection_reason.as_deref()
     {
         write!(
             html,
-            "<p><strong>Причина отказа:</strong> {}</p>",
+            "<p><strong>Причина отказа:</strong></p><p>{}</p>",
             escape_html(reason)
         )
         .expect("String");

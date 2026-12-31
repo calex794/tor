@@ -127,7 +127,7 @@ pub(super) async fn approve_pending_book_ci(app: &Router, book_id: i64) {
          DECLARE previous_rev bigint; owner bigint; reviewer bigint; decision bigint;
          BEGIN
            SELECT visibility_status_revision,owner_user_id INTO previous_rev,owner
-             FROM books WHERE id={book_id} AND visibility='public'
+             FROM books WHERE id={book_id} AND visibility IN ('draft','public')
                AND visibility_status='pending_moderation'
                AND registration_approval_decision_id IS NULL FOR UPDATE;
            IF previous_rev IS NULL THEN
@@ -162,7 +162,7 @@ pub(super) async fn approve_pending_book_ci(app: &Router, book_id: i64) {
          $ci$;
          SELECT id FROM books WHERE id={book_id}
            AND registration_approval_decision_id IS NOT NULL
-           AND visibility_status='active';"
+           AND visibility_status='active' AND visibility='public';"
     );
     let output = std::process::Command::new("psql")
         .args([

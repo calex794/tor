@@ -66,8 +66,8 @@ pub(super) async fn owner_index(app: &Router, session: &str, book_path: &str) {
     assert!(reused.headers().get(header::SET_COOKIE).is_none());
 }
 
-/// A successful release returns to a current, owner-only review result;
-/// the public route remains closed until site moderation approves the book.
+/// The retired publication command is an authorized, non-mutating redirect.
+/// The canonical page remains private until site moderation approves the book.
 pub(super) async fn publication_result(
     app: &Router,
     session: &str,
@@ -75,21 +75,24 @@ pub(super) async fn publication_result(
     released: Response,
 ) {
     assert_eq!(released.status(), StatusCode::SEE_OTHER);
+    let public_path = book_path.strip_prefix("/me").expect("owner book path");
     let registration_path = format!("{book_path}/registration-status");
-    assert_eq!(released.headers()[header::LOCATION], registration_path);
-    let status = send(app, request("GET", &registration_path, "", session, ORIGIN)).await;
+    assert_eq!(
+        released.headers()[header::LOCATION].to_str().unwrap(),
+        format!("{public_path}#book-state")
+    );
+    let status = send(app, request("GET", public_path, "", session, ORIGIN)).await;
     assert_eq!(status.status(), StatusCode::OK);
     assert_eq!(status.headers()[header::CACHE_CONTROL], "no-store");
     let status_html = body_of(status).await;
     assert!(status_html.contains("Ожидает модерации"));
-    assert!(status_html.contains("Вернуться к книге"));
+    assert!(!status_html.contains("Опубликовать книгу"));
     assert_eq!(
         send(app, request("GET", &registration_path, "", "", ORIGIN))
             .await
             .status(),
         StatusCode::UNAUTHORIZED
     );
-    let public_path = book_path.strip_prefix("/me").expect("owner book path");
     assert_eq!(
         send(app, request("GET", public_path, "", "", ORIGIN))
             .await

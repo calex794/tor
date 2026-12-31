@@ -375,7 +375,7 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
     .await;
     assert_eq!(private_book.status(), StatusCode::OK);
     let author_book_html = body_of(private_book).await;
-    assert!(author_book_html.contains("Опубликовать книгу"));
+    assert!(!author_book_html.contains("Опубликовать книгу"));
     assert!(author_book_html.contains("Глава"));
     let edit_path = b04_cases::draft_edit_case(
         &app,

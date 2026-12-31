@@ -636,15 +636,19 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.getByLabel('Текст главы').fill('Опубликованный текст с обложкой.');
         await page.getByRole('button', { name: 'Сохранить главу' }).click();
         await page.waitForURL(base + '/me/books/' + bookId);
-        await page.getByRole('button', { name: 'Опубликовать книгу' }).click();
-        await page.waitForURL(base + '/me/books/' + bookId + '/registration-status');
-        assert(await page.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible(),
-          'Publication must return the owner to the current review status');
-        assert(await page.getByRole('link', { name: 'Вернуться к книге', exact: true }).getAttribute('href') === '/me/books/' + bookId,
-          'Owner must be able to return to the book workspace');
+        assert(await page.getByRole('button', { name: 'Опубликовать книгу' }).count() === 0,
+          'Manual book publication must be absent');
         const awaitingApproval = await page.goto(base + '/books/' + bookId);
-        assert(awaitingApproval && awaitingApproval.status() === 404,
-          'Unapproved Book unexpectedly has a public cover page');
+        assert(awaitingApproval && awaitingApproval.status() === 200,
+          'Owner must see the closed book on the canonical page');
+        assert(await page.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible());
+        const guestCheck = await browser.newContext();
+        try {
+          assert((await guestCheck.request.get(base + '/books/' + bookId)).status() === 404,
+            'Guest must not see the pending book');
+        } finally {
+          await guestCheck.close();
+        }
         approvePendingBookForIsolatedCi(bookId);
         const approved = await page.goto(base + '/books/' + bookId);
         assert(approved && approved.status() === 200,
@@ -845,8 +849,9 @@ async function readyCover(page, bookId, viewport, scheme) {
           await page.getByLabel('Текст главы').fill('Текст для проверки регистрации.');
           await page.getByRole('button', { name: 'Сохранить главу' }).click();
           await page.waitForURL(base + '/me/books/' + draftId);
-          await page.getByRole('button', { name: 'Опубликовать книгу' }).click();
-          await page.waitForURL(base + '/me/books/' + draftId + '/registration-status');
+          assert(await page.getByRole('button', { name: 'Опубликовать книгу' }).count() === 0);
+          assert((await page.goto(base + '/books/' + draftId)).status() === 200);
+          assert(await page.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible());
           await moderator.goto(base + '/moderation/books/registrations?q=' + draftId);
           const registrationArt = moderator.locator('img[src="' + reviewPath + '"]');
           assert(await registrationArt.count() === 1, 'registration queue missing private cover');

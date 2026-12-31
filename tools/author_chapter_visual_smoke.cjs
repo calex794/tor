@@ -974,8 +974,8 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         viewport + ': saved chapter absent from author list');
       assert(await page.getByText(/Черновик/).isVisible(),
         viewport + ': saving chapter must not publish the book');
-      assert(await page.getByRole('button', { name: 'Опубликовать книгу' }).isVisible(),
-        viewport + ': missing explicit publishing control');
+      assert(await page.getByRole('button', { name: 'Опубликовать книгу' }).count() === 0,
+        viewport + ': obsolete manual publication returned');
       await inspectBookWorkspace(page,viewport,width,height,'draft',1);
       await inspect(page, viewport, 'chapter-saved');
       await page.getByRole('link', { name: 'Редактировать', exact: true }).click();
@@ -994,19 +994,17 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await page.getByText(/Черновик/).isVisible(),
         viewport + ': draft edit must not publish book');
 
-      const hidden = await page.goto(base + '/books/' + bookId);
-      assert(hidden && hidden.status() === 404,
-        viewport + ': saved chapter exposed before explicit publication');
-      await page.goto(base + '/me/books/' + bookId);
-      await page.getByRole('button', { name: 'Опубликовать книгу' }).click();
-      await page.waitForURL(base + '/me/books/' + bookId + '/registration-status');
-      assert(await page.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible(),
-        'Publication must return the owner to the current review status');
-      assert(await page.getByRole('link', { name: 'Вернуться к книге', exact: true }).getAttribute('href') === '/me/books/' + bookId,
-        'Owner must be able to return to the book workspace');
       const awaitingApproval = await page.goto(base + '/books/' + bookId);
-      assert(awaitingApproval && awaitingApproval.status() === 404,
-        viewport + ': new book bypassed pending site review');
+      assert(awaitingApproval && awaitingApproval.status() === 200,
+        viewport + ': owner must see the canonical closed book');
+      assert(await page.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible());
+      const guestCheck = await browser.newContext();
+      try {
+        assert((await guestCheck.request.get(base + '/books/' + bookId)).status() === 404,
+          viewport + ': new book bypassed pending site review');
+      } finally {
+        await guestCheck.close();
+      }
       const staff = await reviewWithSupport(browser, page, bookId, viewport);
       const newlyApproved = await page.goto(base + '/books/' + bookId);
       assert(newlyApproved && newlyApproved.status() === 200,

@@ -33,7 +33,7 @@ DECLARE
 BEGIN
   SELECT visibility_status_revision,owner_user_id
     INTO old_rev,owner_id
-    FROM books WHERE id=${id} AND visibility='public'
+    FROM books WHERE id=${id} AND visibility IN ('draft','public')
       AND visibility_status='pending_moderation'
       AND registration_requires_review
       AND registration_approval_decision_id IS NULL FOR UPDATE;
@@ -70,7 +70,7 @@ BEGIN
     VALUES(reviewer_id,${id},'pending_moderation','active',old_rev,old_rev+1);
 END
 $ci$;
-SELECT id FROM books WHERE id=${id} AND visibility_status='active'
+SELECT id FROM books WHERE id=${id} AND visibility='public' AND visibility_status='active'
   AND registration_approval_decision_id IS NOT NULL;`;
   const out = execFileSync('psql', [
     '-X', '-A', '-t', '-q', '-v', 'ON_ERROR_STOP=1',
