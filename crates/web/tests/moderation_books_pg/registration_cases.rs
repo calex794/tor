@@ -1,6 +1,7 @@
 //! Site registration moderation has a separate review, not visibility bypass.
 use super::*;
 
+#[path = "registration_cases/activation.rs"]
 mod activation;
 
 #[tokio::test]

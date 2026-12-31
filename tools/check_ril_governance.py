@@ -2402,6 +2402,20 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             and "WHERE b.owner_user_id=$1 AND NOT b.is_deleted AND NOT b.admin_hold" in picker_repo
             and "m.is_active AND m.role='owner'" in picker_repo
         )
+        membership_http = _strip_comments(_production(
+            (root / "crates/web/src/auth/teams/members.rs").read_text(encoding="utf-8")))
+        membership_repo = _strip_comments(_production(
+            (root / "crates/books/src/repositories/translation_team_books/membership.rs")
+            .read_text(encoding="utf-8")))
+        team_storefront_guarded = team_storefront_guarded and bool(
+            "if address.can_manage && tab == StorefrontTab::Members" in body
+            and "membership::panel(&s, actor, digest, &address, after, &csrf).await" in body
+            and "if !address.is_owner" in membership_http
+            and ".managed_roster(" in membership_http
+            and "require_live(&mut tx, actor, digest).await?" in membership_repo
+            and "WHERE id=$2 AND owner_user_id=$1 FOR SHARE" in membership_repo
+            and "WHERE team_id=$1" in membership_repo
+        )
         if not team_storefront_guarded:
             errors.append(f"{label}: Team address lacks reviewed public/member gate")
         else:
@@ -2756,6 +2770,53 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 bool(re.search(rf"\b{operation}\s*\(\s*&digest\s*(?:,|\))", evidence))
                 and "session_token_digest(&token)" in evidence
                 and "session_actor(&digest)" in evidence
+            )
+        elif (entry["source"] == "crates/web/src/auth/teams.rs"
+              and entry["handler"] == "members::leave"
+              and entry["template"] == "/me/teams/{id}/leave"):
+            # TEAM-06: actor alone may withdraw their own non-owner membership.
+            membership_repo = _strip_comments(_production(
+                (root / "crates/books/src/repositories/translation_team_books/membership.rs")
+                .read_text(encoding="utf-8")))
+            assignment_repo = _strip_comments(_production(
+                (root / "crates/books/src/repositories/translation_team_books/assignment.rs")
+                .read_text(encoding="utf-8")))
+            service = _strip_comments(_production(
+                (root / "crates/books/src/services/translation_teams.rs")
+                .read_text(encoding="utf-8")))
+            compact_body = re.sub(r"\s+", "", body)
+            compact_repo = re.sub(r"\s+", "", membership_repo)
+            compact_service = re.sub(r"\s+", "", service)
+            scoped = (
+                policy == "scoped" and entry["method"] == "POST"
+                and all(marker in compact_body for marker in (
+                    "state.cookies.same_origin(&headers)",
+                    "state.cookies.valid_csrf(&headers,&form.csrf_token)",
+                    "if!form.confirm",
+                    "state.cookies.session_token(&headers)",
+                    "session_token_digest(&token)",
+                    "state.accounts.active_session_user(&digest).await",
+                    "Ok(None)=>returnsession_failure(StatusCode::UNAUTHORIZED)",
+                    "TeamMembershipService::new(state.books.clone())",
+                    ".leave_team(actor,&digest,team_id).await",
+                ))
+                and ".leave_team(actor,digest,team).await" in compact_service
+                and all(marker in compact_repo for marker in (
+                    "require_live(&muttx,actor,digest).await?",
+                    "lock_teams(&muttx,&[team]).await?",
+                    "ifowner==actor{returnErr(TeamError::Missing);}",
+                    "unlink_member(&muttx,team,actor).await?",
+                    "removed.ok_or(TeamError::Missing)?",
+                    "tx.commit().await.map_err(db_error)",
+                ))
+                and all(marker in membership_repo for marker in (
+                    "DELETE FROM translation_team_members",
+                    "WHERE team_id=$1 AND user_id=$2 RETURNING user_id",
+                    "UPDATE translation_team_books tb SET is_active=FALSE",
+                    "AND b.owner_user_id=$2 AND tb.is_active",
+                ))
+                and "s.revoked_at IS NULL AND s.expires_at>now() FOR SHARE OF u,s" in assignment_repo
+                and "ORDER BY id FOR UPDATE" in assignment_repo
             )
         elif (entry["source"] == "crates/web/src/auth/teams.rs"
               and entry["handler"] == "picker::save"

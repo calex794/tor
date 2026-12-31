@@ -68,3 +68,17 @@
 .team-book-picker__row:has(input:checked) { border-color:var(--primary-color); }
 .team-book-picker__row:has(input:disabled) { cursor:default; opacity:.7; }
 .team-book-picker__row input[type="checkbox"] { width:20px; height:20px; margin:0; }
+
+/* TEAM-06: compact native roster and explicit destructive actions. */
+.team-roster__actions { display:flex; flex-wrap:wrap; align-items:start; gap:8px; }
+.team-roster__list { list-style:none; padding:0; margin:12px 0; }
+.team-roster__row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-bottom:1px solid var(--border-color); }
+.team-roster__name { flex:1 1 160px; min-width:0; display:grid; gap:4px; overflow-wrap:anywhere; }
+.team-roster__name small { color:var(--text-muted); }
+.team-roster__actions details { min-width:0; max-width:100%; }
+.team-roster__actions details[open] { flex-basis:100%; }
+.team-roster__actions button[role="switch"][aria-checked="true"] { border-color:var(--primary-color); }
+.team-roster__leave { margin-block:12px; }
+@media(max-width:700px) {
+  .team-roster__row > .team-roster__actions { flex-basis:100%; }
+}

@@ -49,6 +49,7 @@ pub(super) fn render(
     covers: &HashSet<u64>,
     members: &[PublicTeamMember],
     artwork: &Artwork,
+    member_panel: Option<&str>,
     options: ViewOptions<'_>,
 ) -> String {
     let slug = escape_html(&address.canonical_slug);
@@ -124,13 +125,23 @@ pub(super) fn render(
     html.push_str(
         r#"</header><section class="tor-public-panel" aria-label="Команда" data-team-storefront>"#,
     );
-    if let Some(view) = public {
-        match options.tab {
-            StorefrontTab::Books => render_books(&mut html, &slug, view, covers, options),
-            StorefrontTab::Members => render_members(&mut html, &slug, members, options),
-        }
+    if options.tab == StorefrontTab::Members
+        && address.is_owner
+        && let Some(panel) = member_panel
+    {
+        html.push_str(panel);
     } else {
-        html.push_str("<p>Команда пока не опубликована. Этот предварительный просмотр доступен её участникам.</p>");
+        if let Some(view) = public {
+            match options.tab {
+                StorefrontTab::Books => render_books(&mut html, &slug, view, covers, options),
+                StorefrontTab::Members => render_members(&mut html, &slug, members, options),
+            }
+        } else {
+            html.push_str("<p>Команда пока не опубликована. Этот предварительный просмотр доступен её участникам.</p>");
+        }
+        if options.tab == StorefrontTab::Members {
+            html.push_str(member_panel.unwrap_or_default());
+        }
     }
     html.push_str("</section></div></section>");
     html
@@ -338,6 +349,7 @@ mod tests {
             &HashSet::from([8]),
             &[],
             &Artwork::default(),
+            None,
             options,
         );
         assert!(html.contains("&lt;script&gt;"));
@@ -359,6 +371,7 @@ mod tests {
             &HashSet::new(),
             &roster,
             &Artwork::default(),
+            None,
             ViewOptions {
                 tab: StorefrontTab::Members,
                 ..options

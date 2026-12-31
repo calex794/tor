@@ -1,5 +1,6 @@
 //! A-04: owner-scoped Team commands; membership never grants Book access.
 #![forbid(unsafe_code)]
+pub use crate::repositories::translation_team_books::ManagedTeamMember;
 pub use crate::repositories::translation_team_books::{
     OwnedBookTeamOptions, TeamAssignmentChange, TeamBookChoice, TeamBookEdit,
 };
@@ -62,6 +63,41 @@ impl OwnedTeamService<'_> {
 
     pub async fn get(&self, id: i64) -> Result<TranslationTeam, TeamError> {
         self.repository.owned(self.actor, id).await
+    }
+}
+
+/// Team membership commands are independent of Book ownership.
+pub struct TeamMembershipService {
+    repository: PgTeamBooks,
+}
+
+impl TeamMembershipService {
+    pub fn new(repository: PgTeamBooks) -> Self {
+        Self { repository }
+    }
+
+    pub async fn managed_roster(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        team: i64,
+        after: i64,
+        limit: i64,
+    ) -> Result<Vec<ManagedTeamMember>, TeamError> {
+        check_actor(actor)?;
+        self.repository
+            .managed_roster(actor, digest, team, after, limit)
+            .await
+    }
+
+    pub async fn leave_team(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        team: i64,
+    ) -> Result<(), TeamError> {
+        check_actor(actor)?;
+        self.repository.leave_team(actor, digest, team).await
     }
 }
 
