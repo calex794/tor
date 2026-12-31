@@ -285,7 +285,9 @@ impl PgTeamInvites {
         let team_id: i64 = row.try_get("team_id").map_err(|_| TeamError::Unavailable)?;
         let status: String = row.try_get("status").map_err(|_| TeamError::Unavailable)?;
         let live: bool = row.try_get("live").map_err(|_| TeamError::Unavailable)?;
-        let owner: i64 = row.try_get("owner_user_id").map_err(|_| TeamError::Unavailable)?;
+        let owner: i64 = row
+            .try_get("owner_user_id")
+            .map_err(|_| TeamError::Unavailable)?;
         if status == if accept { "accepted" } else { "declined" } {
             tx.commit().await.map_err(db_error)?;
             return Ok(team_id);

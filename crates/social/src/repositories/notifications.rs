@@ -20,10 +20,10 @@ mod external_candidates;
 pub use external_candidates::ExternalReleasePreview;
 #[path = "notification_read_policy.rs"]
 mod read_policy;
-#[path = "notification_team_source.rs"]
-mod team_source;
 #[path = "notification_revision_counts.rs"]
 mod revision_counts;
+#[path = "notification_team_source.rs"]
+mod team_source;
 pub use daily_chapter_digest::DailyChapterDigestEntry;
 #[path = "notification_privacy_audit.rs"]
 mod privacy_audit;

@@ -16,7 +16,9 @@ fn parse_reference(reference: &str) -> Result<(i64, &str), TeamError> {
     let team = team.parse::<i64>().map_err(|_| TeamError::Missing)?;
     if team <= 0
         || hash.len() != 64
-        || !hash.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        || !hash
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
     {
         return Err(TeamError::Missing);
     }

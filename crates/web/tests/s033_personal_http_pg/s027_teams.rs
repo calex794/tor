@@ -59,10 +59,22 @@ async fn s027_recipient_only_invites_idempotence_and_no_book_permissions() {
     let recipient = signup(&app, &recipient_email).await;
     let stranger = signup(&app, &format!("s027-stranger-{stamp}@example.invalid")).await;
     let user_id = |session: &str| session_token_digest(session.split_once('=').unwrap().1);
-    let owner_id = verified_accounts.active_session_user(&user_id(&owner)).await.unwrap().unwrap();
+    let owner_id = verified_accounts
+        .active_session_user(&user_id(&owner))
+        .await
+        .unwrap()
+        .unwrap();
     let recipient_digest = user_id(&recipient);
-    let recipient_id = verified_accounts.active_session_user(&recipient_digest).await.unwrap().unwrap();
-    let stranger_id = verified_accounts.active_session_user(&user_id(&stranger)).await.unwrap().unwrap();
+    let recipient_id = verified_accounts
+        .active_session_user(&recipient_digest)
+        .await
+        .unwrap()
+        .unwrap();
+    let stranger_id = verified_accounts
+        .active_session_user(&user_id(&stranger))
+        .await
+        .unwrap()
+        .unwrap();
     let notifications = PgNotifications::new(pool.clone());
     let owner_page = send(&app, "GET", "/me/teams", &owner, "").await;
     let csrf_cookie = cookie(&owner_page, "tor-dev-csrf=");
@@ -109,7 +121,10 @@ async fn s027_recipient_only_invites_idempotence_and_no_book_permissions() {
     let inbox = body(send(&app, "GET", "/me/teams", &recipient, "").await).await;
     assert!(inbox.contains("Входящие приглашения"));
     assert!(inbox.contains(&format!("InvitationTest{stamp}")));
-    assert!(!inbox.contains(&token), "raw token must not appear in the inbox");
+    assert!(
+        !inbox.contains(&token),
+        "raw token must not appear in the inbox"
+    );
     let inbox_reference = inbox
         .split("/me/teams/invites/inbox-")
         .nth(1)
@@ -120,20 +135,40 @@ async fn s027_recipient_only_invites_idempotence_and_no_book_permissions() {
     let inbox_accept = format!("/me/teams/invites/inbox-{inbox_reference}/accept");
     let invitations = PgTeamInvites::new(pool.clone());
     assert_eq!(
-        invitations.incoming_invites(recipient_id, &[0; 32], None).await.unwrap_err(),
+        invitations
+            .incoming_invites(recipient_id, &[0; 32], None)
+            .await
+            .unwrap_err(),
         TeamError::Missing
     );
     deliver_notices(&notifications).await;
     let recipient_bells = notifications.list(recipient_id, None, 100).await.unwrap();
-    assert_eq!(recipient_bells.iter().filter(|n| n.kind == "team_invite" && n.url == "/me/teams#team-invites").count(), 1);
-    assert!(notifications.list(stranger_id, None, 100).await.unwrap().iter().all(|n| n.kind != "team_invite"));
+    assert_eq!(
+        recipient_bells
+            .iter()
+            .filter(|n| n.kind == "team_invite" && n.url == "/me/teams#team-invites")
+            .count(),
+        1
+    );
+    assert!(notifications
+        .list(stranger_id, None, 100)
+        .await
+        .unwrap()
+        .iter()
+        .all(|n| n.kind != "team_invite"));
     let other_inbox = body(send(&app, "GET", "/me/teams", &stranger, "").await).await;
     assert!(!other_inbox.contains(&format!("InvitationTest{stamp}")));
     assert!(!other_inbox.contains(&inbox_accept));
     assert_eq!(
-        send(&app, "POST", &inbox_accept, &owner_cookies, &format!("csrf_token={csrf}"))
-            .await
-            .status(),
+        send(
+            &app,
+            "POST",
+            &inbox_accept,
+            &owner_cookies,
+            &format!("csrf_token={csrf}")
+        )
+        .await
+        .status(),
         StatusCode::NOT_FOUND
     );
     assert_eq!(
@@ -166,9 +201,15 @@ async fn s027_recipient_only_invites_idempotence_and_no_book_permissions() {
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        send(&app, "POST", &inbox_accept, &recipient_cookies, &accept_form)
-            .await
-            .status(),
+        send(
+            &app,
+            "POST",
+            &inbox_accept,
+            &recipient_cookies,
+            &accept_form
+        )
+        .await
+        .status(),
         StatusCode::SEE_OTHER
     );
     let after_inbox = body(send(&app, "GET", "/me/teams", &recipient, "").await).await;
@@ -190,11 +231,21 @@ async fn s027_recipient_only_invites_idempotence_and_no_book_permissions() {
     let list = body(send(&app, "GET", "/me/teams", &recipient, "").await).await;
     assert!(list.contains(&team_path));
     assert!(list.contains("Участник</p>"));
-    assert!(notifications.list(recipient_id, None, 100).await.unwrap().iter().all(|n| n.url != "/me/teams#team-invites"));
+    assert!(notifications
+        .list(recipient_id, None, 100)
+        .await
+        .unwrap()
+        .iter()
+        .all(|n| n.url != "/me/teams#team-invites"));
     deliver_notices(&notifications).await;
     assert_eq!(
-        notifications.list(owner_id, None, 100).await.unwrap().iter()
-            .filter(|n| n.title == "Приглашение принято" && n.url == team_path).count(),
+        notifications
+            .list(owner_id, None, 100)
+            .await
+            .unwrap()
+            .iter()
+            .filter(|n| n.title == "Приглашение принято" && n.url == team_path)
+            .count(),
         1
     );
     let joined = PgTeamInvites::new(pool.clone())
@@ -337,8 +388,13 @@ async fn s027_applications_owner_review_and_invitation_race() {
     let notifications = PgNotifications::new(pool.clone());
     deliver_notices(&notifications).await;
     assert_eq!(
-        notifications.list(owner_id, None, 100).await.unwrap().iter()
-            .filter(|n| n.title == "Новая заявка в команду").count(),
+        notifications
+            .list(owner_id, None, 100)
+            .await
+            .unwrap()
+            .iter()
+            .filter(|n| n.title == "Новая заявка в команду")
+            .count(),
         1
     );
     let pending = body(send(&app, "GET", &storefront, &applicant, "").await).await;
@@ -368,8 +424,13 @@ async fn s027_applications_owner_review_and_invitation_race() {
     assert_eq!(repo.apply(applicant_id, &ad, team).await.unwrap(), first);
     deliver_notices(&notifications).await;
     assert_eq!(
-        notifications.list(owner_id, None, 100).await.unwrap().iter()
-            .filter(|n| n.title == "Новая заявка в команду").count(),
+        notifications
+            .list(owner_id, None, 100)
+            .await
+            .unwrap()
+            .iter()
+            .filter(|n| n.title == "Новая заявка в команду")
+            .count(),
         1
     );
     assert!(repo.joined(applicant_id).await.unwrap().is_empty());
@@ -406,7 +467,11 @@ async fn s027_applications_owner_review_and_invitation_race() {
         Err(TeamError::Conflict)
     );
 
-    assert!(notifications.list(owner_id, None, 100).await.unwrap().iter()
+    assert!(notifications
+        .list(owner_id, None, 100)
+        .await
+        .unwrap()
+        .iter()
         .all(|n| n.title != "Новая заявка в команду"));
     let second = repo.apply(applicant_id, &ad, team).await.unwrap();
     assert_ne!(first, second);
@@ -436,7 +501,11 @@ async fn s027_applications_owner_review_and_invitation_race() {
     assert_eq!(history[0].status, "declined");
     assert_eq!(history[1].status, "withdrawn");
     deliver_notices(&notifications).await;
-    assert!(notifications.list(applicant_id, None, 100).await.unwrap().iter()
+    assert!(notifications
+        .list(applicant_id, None, 100)
+        .await
+        .unwrap()
+        .iter()
         .any(|n| n.title == "Заявка на вступление отклонена"));
     assert!(repo
         .outgoing_applications(other_id, &xd, None)

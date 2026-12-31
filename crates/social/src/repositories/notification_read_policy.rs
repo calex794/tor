@@ -1,7 +1,8 @@
 //! S015: re-check release visibility when reading or acknowledging the bell.
 //! Notification ownership is necessary, but a stored delivery is not an access grant.
 //! The outer query uses alias `n`; all SQL here is static, never user input.
-pub(super) const VISIBLE: &str = concat!(r#"
+pub(super) const VISIBLE: &str = concat!(
+    r#"
 (n.kind NOT IN ('chapter_created','chapter_updated') OR EXISTS (
     SELECT 1 FROM outbox_events e
     JOIN chapters c ON c.id=e.aggregate_id

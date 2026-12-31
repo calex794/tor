@@ -74,17 +74,15 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
         if kind == "reader.continuation.requested" {
             member = owner_demand.is_some();
         } else if kind.starts_with("team.") {
-            member = sqlx::query_scalar(
-                concat!(
-                    "SELECT EXISTS(SELECT 1 FROM outbox_events e
+            member = sqlx::query_scalar(concat!(
+                "SELECT EXISTS(SELECT 1 FROM outbox_events e
                      JOIN translation_teams t ON t.id=e.aggregate_id
                      JOIN users sender ON sender.id=$2 AND sender.account_state='active'
                      JOIN users receiver ON receiver.id=$3 AND receiver.account_state='active'
                      WHERE e.id=$1::uuid AND ",
-                    super::team_source::team_notice_source!(),
-                    ")"
-                ),
-            )
+                super::team_source::team_notice_source!(),
+                ")"
+            ))
             .bind(&event_id)
             .bind(actor)
             .bind(recipient)
