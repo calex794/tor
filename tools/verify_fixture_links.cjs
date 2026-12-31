@@ -23,11 +23,15 @@ async function verify(page, privileged = false) {
   assert(targets.size > 0, "empty internal-link sample");
   assert(targets.size <= 64, "fixture link budget exceeded");
   for (const path of targets) {
-    const reply = await page.request.get(source.origin + path, { maxRedirects: 0, timeout: 5000 });
+    const ext = assets.exec(path.split("?")[0])?.[1];
+    const reply = await page.request.get(source.origin + path, {
+      maxRedirects: 0, timeout: 5000,
+      headers: { Accept: ext ? "*/*" : "text/html" },
+    });
     const trace = [source.pathname, path.split("?")[0], reply.status(), process.env.GITHUB_SHA || "local"].join(" ");
     try {
       assert.equal(reply.status(), 200, trace);
-      const ext = assets.exec(path.split("?")[0])?.[1];
+
       const mime = reply.headers()["content-type"]?.split(";")[0];
       if (!ext) {
         assert.equal(mime, "text/html", trace);
@@ -37,6 +41,18 @@ async function verify(page, privileged = false) {
           svg: ["image/svg+xml"], png: ["image/png"], webp: ["image/webp"] };
         assert(types[ext].includes(mime), trace);
       }
+    } catch (error) {
+      // Only public synthetic numeric identities and fixed route names.
+      // No response text, session, arbitrary profile slug, query or headers.
+      if (!privileged && /^\/books\/[1-9]\d*$/.test(source.pathname)) {
+        const name = path.split("?")[0];
+        const safe = /^\/(?:catalog|teams|(?:books|reader)\/[1-9]\d*)?$/.test(name)
+          ? name : (ext ? "/assets/" + ext : "/profile");
+        const sha = process.env.GITHUB_SHA || "";
+        const revision = /^[0-9a-f]{40}$/.test(sha) ? sha : "local";
+        console.error("TOR_LINK_FAILURE", source.pathname, safe, reply.status(), revision);
+      }
+      throw error;
     } finally { await reply.dispose(); }
   }
 }

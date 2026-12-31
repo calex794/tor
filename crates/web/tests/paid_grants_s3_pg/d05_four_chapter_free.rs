@@ -21,9 +21,16 @@ pub(super) async fn create_store(client: Client) -> S3FreeChapterStore {
 }
 
 pub(super) fn isolated_ready() -> bool {
-    isolated_env::child_ready(
+    // UI-10B follows the real public FREE S3 links. Their CSP needs the
+    // same isolated MinIO origin as the delivery router, even for an
+    // anonymous GET. Do not change the runner or the parent process.
+    isolated_env::configured_child_ready(
         "s034_paid_minio_actual_signed_get_from_postgres_purchase",
-        &["TOR_LAYER_FREE_ARCHIVE_ENABLED"],
+        &[
+            ("TOR_LAYER_FREE_ARCHIVE_ENABLED", "1"),
+            ("TOR_FREE_S3_PUBLIC_ORIGIN", ENDPOINT),
+        ],
+        &[],
     )
 }
 
