@@ -332,7 +332,11 @@ async fn scenario(pool: PgPool, tag: &str, seed: u64) {
     draft.reclaim_fixture(&f).await;
     draft.reject_payload(&f).await;
     draft.finish(&mut f).await;
-    f.author.release_book(f.owner, f.book).await.unwrap();
+    assert_eq!(
+        f.author.release_book(f.owner, f.book).await,
+        Err(AuthorError::Conflict)
+    );
+    super::slot_fixture::approve_book(&f.pool, f.book).await;
     f.verify_book().await;
 
     // Public append must not replace an old number or partially write the

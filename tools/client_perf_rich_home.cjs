@@ -262,9 +262,23 @@ async function loadVisible(actor,approved,ordinary,network,device,scheme){
   const expected=ordinary.filter(n=>approved.has(n));
   if(ids.length<16){
     const missing=expected.filter(n=>!ids.includes(n));
+    const placement=await page.evaluate(books=>[...document.querySelectorAll('.book-mini-card a[data-flow-link]')]
+      .map(a=>({book:Number(a.getAttribute('href')?.match(/^\/books\/(\d+)$/)?.[1]),
+        shelf:a.closest('[data-tor-home-block]')?.dataset.torHomeBlock||'unknown',
+        image:a.querySelector('img')?.getAttribute('src')||null}))
+      .filter(row=>books.includes(row.book)),expected);
+    const verified=pg("SELECT count(DISTINCT b.id) FROM books b "+
+      "JOIN book_cover_slots s ON s.book_id=b.id AND NOT s.is_withdrawn "+
+      "JOIN cover_variant_jobs j ON j.id=s.job_id AND j.book_id=b.id "+
+      "JOIN cover_variants v ON v.job_id=j.id AND v.variant_name='card' "+
+      "WHERE b.id IN("+expected.map(id).join(',')+") "+
+      "AND b.visibility='public' AND b.visibility_status='active' "+
+      "AND b.lifecycle_status<>'pending_deletion' AND b.access_level='basic' "+
+      "AND NOT b.admin_hold AND NOT b.is_deleted AND b.owner_user_id=j.actor_user_id AND j.status='done'");
     console.log('TOR_CLIENT_PERF_RICH_HOME_TAG_FAILURE '+JSON.stringify({
       device,scheme,approvedOrdinary:expected.length,renderedApproved:ids.length,
-      missing,states:initial.filter(x=>expected.includes(x.book)),...network.forBooks(expected)}));
+      verifiedInDatabase:Number(verified),placement,missing,
+      states:initial.filter(x=>expected.includes(x.book)),...network.forBooks(expected)}));
   }
   assert(ids.length>=16,'fewer than sixteen approved real cover tags on measured HOME');
   // Natural horizontal and vertical scrolling, including clipped shelf cards.
