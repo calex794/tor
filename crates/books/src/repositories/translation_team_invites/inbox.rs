@@ -89,7 +89,11 @@ impl PgTeamInvites {
         accept: bool,
     ) -> Result<i64, TeamError> {
         let mut tx = self.application_transaction(actor, session_digest).await?;
-        let hash: Vec<u8> = if reference.starts_with("inbox-") {
+        let hash: Vec<u8> = if reference.len() == 43 {
+            // Every valid legacy token remains supported, even if its random
+            // prefix happens to match the inbox reference namespace.
+            digest(reference)?
+        } else {
             let (team, hash) = parse_reference(reference)?;
             sqlx::query_scalar(
                 "SELECT token_digest FROM translation_team_invites
@@ -103,8 +107,6 @@ impl PgTeamInvites {
             .await
             .map_err(db_error)?
             .ok_or(TeamError::Missing)?
-        } else {
-            digest(reference)?
         };
         self.decide_in_transaction(tx, actor, hash, accept).await
     }
