@@ -141,7 +141,7 @@ fn groups(out: &mut String, title: &str, data: &Groups, limit: usize, total: u64
             return None;
         }
         count = count.checked_add(row.requests)?;
-        let label = fixed(&row.key).unwrap_or(&row.key);
+        let label = fixed(&row.key).map_or(row.key.as_str(), |label| label);
         let share = if total == 0 { "—".into() } else {
             format!("{:.1}%", row.requests as f64 * 100.0 / total as f64)
         };
