@@ -1,7 +1,7 @@
 //! F-08/S060. Durable URL dedupe, lease fencing and live SEO eligibility.
 //! No request session, text, provider token or remote call is stored here.
 use super::{
-    seo_chapter_candidates::live_guest_chapter_from, seo_chapter_evidence::verified_from,
+    seo_chapter_candidates::live_guest_chapter_from, seo_chapter_evidence::active_verified_from,
     seo_public_from, PgSearch, SearchError,
 };
 use crate::domain::{
@@ -17,6 +17,17 @@ pub struct IndexNowClaim {
     pub attempts: i64,
     pub public: bool,
 }
+
+// Common atomic observation semantics for trusted producers. Baseline
+// inserts never overwrite a pending change; identical fingerprints do not
+// enqueue on refresh, nor clear an in-flight notification.
+pub(super) const UPSERT_PUBLIC: &str = "ON CONFLICT(path) DO UPDATE SET
+    public_fingerprint=EXCLUDED.public_fingerprint,
+    last_modified_at=EXCLUDED.last_modified_at,
+    revision=seo_indexnow_urls.revision+1,
+    pending=true,next_attempt_at=clock_timestamp(),attempts=0,lease_until=NULL
+    WHERE EXCLUDED.pending AND seo_indexnow_urls.public_fingerprint
+                              IS DISTINCT FROM EXCLUDED.public_fingerprint";
 
 struct Gate {
     sql: String,
@@ -36,20 +47,12 @@ fn gate(path: &IndexNowPath, require_evidence: bool) -> Result<Gate, SearchError
         })
     } else if let Some(chapter) = ChapterUrl::from_exact_path(path) {
         let from = if require_evidence {
-            verified_from("input.generation")
+            active_verified_from("input.generation")
         } else {
             live_guest_chapter_from("")
         };
         Ok(Gate {
-            sql: if require_evidence {
-                format!(
-                    "EXISTS(SELECT 1 {from} AND c.id=input.id)
-                     AND NOT EXISTS(SELECT 1 FROM seo_chapter_rollout
-                         WHERE singleton AND active_generation<>input.generation)"
-                )
-            } else {
-                format!("EXISTS(SELECT 1 {from} AND c.id=input.id)")
-            },
+            sql: format!("EXISTS(SELECT 1 {from} AND c.id=input.id)"),
             id: i64::try_from(chapter.id()).map_err(|_| SearchError::Invalid)?,
             kind: String::new(),
             name: String::new(),
@@ -97,13 +100,7 @@ impl PgSearch {
              INSERT INTO seo_indexnow_urls(path,public_fingerprint,last_modified_at,pending)
              SELECT input.path,input.fingerprint,input.modified,$8
              FROM input WHERE ({}) AND (input.modified IS NULL OR input.modified<=now())
-             ON CONFLICT(path) DO UPDATE SET
-                public_fingerprint=EXCLUDED.public_fingerprint,
-                last_modified_at=EXCLUDED.last_modified_at,
-                revision=seo_indexnow_urls.revision+1,
-                pending=true,next_attempt_at=clock_timestamp(),attempts=0,lease_until=NULL
-             WHERE $8 AND seo_indexnow_urls.public_fingerprint
-                          IS DISTINCT FROM EXCLUDED.public_fingerprint",
+             {UPSERT_PUBLIC}",
             gate.sql
         );
         let result = sqlx::query(sqlx::AssertSqlSafe(sql))

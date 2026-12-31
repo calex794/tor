@@ -3,6 +3,7 @@ pub mod catalog_age;
 mod catalog_card;
 pub mod catalog_window;
 mod discovery_match;
+mod indexnow_chapter_projection;
 pub mod indexnow_client;
 pub mod indexnow_queue;
 mod indexnow_sender;

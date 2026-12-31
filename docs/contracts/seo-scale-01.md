@@ -24,8 +24,13 @@ claims at most 32 paths, checks runtime scope and live eligibility again,
 sends at most one request, and settles only the exact claimed revision.
 HTTP-date and delta-second Retry-After are supported, with bounded exponential
 retry; 202 remains pending. The cycle and PG mock-provider fixture are not
-yet runtime registration or production activation. Publication producers,
-key route, managed startup and end-to-end acceptance still need wiring.
+yet runtime registration or production activation. The chapter projection
+now derives the semantic fingerprint and lastmod in one SQL statement from
+the active live verified edition (body SHA and reader-visible metadata).
+The rollout PG fixture exercises silent baseline, generation fencing and
+actual title change. It is not yet attached to the committed publication
+event/reconciliation scheduler. Book/topic producers, key route, managed
+startup and end-to-end acceptance still need wiring.
 
 Before runtime activation:
 - Attach producers to committed ChapterPublished and all actual public metadata,

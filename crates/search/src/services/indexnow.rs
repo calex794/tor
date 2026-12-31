@@ -131,7 +131,10 @@ mod tests {
     fn response_backoff_is_bounded_and_pending_key_is_not_success() {
         assert_eq!(retry_seconds(IndexNowResponse::Accepted, 1), None);
         assert_eq!(retry_seconds(IndexNowResponse::KeyPending, 1), Some(900));
-        assert_eq!(retry_seconds(IndexNowResponse::Rejected(403), 1), Some(86_400));
+        assert_eq!(
+            retry_seconds(IndexNowResponse::Rejected(403), 1),
+            Some(86_400)
+        );
         let retry = IndexNowResponse::RetryAfter {
             seconds: 120,
             status: Some(429),

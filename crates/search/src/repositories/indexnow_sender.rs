@@ -58,7 +58,7 @@ impl PgSearch {
         };
         let result = sqlx::query(
             "UPDATE seo_indexnow_sender
-             SET lease_until=NULL,next_attempt_at=clock_timestamp()+$2*interval '1 second',
+             SET lease_until=NULL,next_attempt_at=clock_timestamp()+$2::bigint*interval '1 second',
                  last_attempt_at=CASE WHEN $3::text IS NULL THEN last_attempt_at
                                       ELSE clock_timestamp() END,
                  last_outcome=COALESCE($3,last_outcome),

@@ -75,7 +75,11 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
         .indexnow_observe_public(&path, 1, [1; 32], None, false)
         .await
         .unwrap());
-    assert!(search.indexnow_claim(scope, epoch, 1).await.unwrap().is_empty());
+    assert!(search
+        .indexnow_claim(scope, epoch, 1)
+        .await
+        .unwrap()
+        .is_empty());
     assert!(search
         .indexnow_observe_public(&path, 1, [2; 32], None, true)
         .await
@@ -84,30 +88,60 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
         .indexnow_observe_public(&path, 1, [2; 32], None, true)
         .await
         .unwrap());
-    let claim = search.indexnow_claim(scope, epoch, 1).await.unwrap().pop().unwrap();
+    let claim = search
+        .indexnow_claim(scope, epoch, 1)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
     assert_eq!(claim.path, path);
-    assert!(search.indexnow_claim_current(&claim, scope, epoch).await.unwrap());
-    assert!(search.indexnow_claim(scope, epoch, 1).await.unwrap().is_empty());
+    assert!(search
+        .indexnow_claim_current(&claim, scope, epoch)
+        .await
+        .unwrap());
+    assert!(search
+        .indexnow_claim(scope, epoch, 1)
+        .await
+        .unwrap()
+        .is_empty());
 
     sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1")
         .bind(book)
         .execute(&pool)
         .await
         .unwrap();
-    assert!(!search.indexnow_claim_current(&claim, scope, epoch).await.unwrap());
+    assert!(!search
+        .indexnow_claim_current(&claim, scope, epoch)
+        .await
+        .unwrap());
     assert!(search.indexnow_withdraw(&path, 1).await.unwrap());
     assert!(!search.indexnow_finish(&claim, None).await.unwrap());
-    let withdrawal = search.indexnow_claim(scope, epoch, 1).await.unwrap().pop().unwrap();
+    let withdrawal = search
+        .indexnow_claim(scope, epoch, 1)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
     assert_eq!(withdrawal.path, path);
     assert!(!withdrawal.public);
-    assert!(search.indexnow_claim_current(&withdrawal, scope, epoch).await.unwrap());
+    assert!(search
+        .indexnow_claim_current(&withdrawal, scope, epoch)
+        .await
+        .unwrap());
     assert!(search
         .indexnow_finish(&withdrawal, Some(120))
         .await
         .unwrap());
-    assert!(search.indexnow_claim(scope, epoch, 1).await.unwrap().is_empty());
+    assert!(search
+        .indexnow_claim(scope, epoch, 1)
+        .await
+        .unwrap()
+        .is_empty());
     assert!(!search.indexnow_finish(&withdrawal, None).await.unwrap());
-    assert!(search.indexnow_release_sender(epoch, 30, None).await.unwrap());
+    assert!(search
+        .indexnow_release_sender(epoch, 30, None)
+        .await
+        .unwrap());
 
     // Restore the book through an authoritative state transition. The queue
     // has a new revision; a provider retry must pause every due batch.
@@ -141,7 +175,10 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
     let report = dispatch_one(&search, &provider, scope).await.unwrap();
     assert_eq!(report.submitted, 1);
     assert_eq!(report.settled, 1);
-    assert_eq!(provider.calls.lock().unwrap().as_slice(), &[vec![path.clone()]]);
+    assert_eq!(
+        provider.calls.lock().unwrap().as_slice(),
+        &[vec![path.clone()]]
+    );
     assert!(search.indexnow_acquire_sender().await.unwrap().is_none());
     let status: i32 =
         sqlx::query_scalar("SELECT last_http_status FROM seo_indexnow_sender WHERE singleton")
@@ -150,7 +187,10 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
             .unwrap();
     assert_eq!(status, 429);
     assert_eq!(
-        dispatch_one(&search, &provider, scope).await.unwrap().submitted,
+        dispatch_one(&search, &provider, scope)
+            .await
+            .unwrap()
+            .submitted,
         0
     );
 
@@ -178,7 +218,10 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
         .await
         .unwrap();
     assert!(!pending);
-    assert!(!search.indexnow_release_sender(epoch, 30, None).await.unwrap());
+    assert!(!search
+        .indexnow_release_sender(epoch, 30, None)
+        .await
+        .unwrap());
 
     sqlx::query("DELETE FROM seo_indexnow_urls WHERE path=$1")
         .bind(path.as_str())
