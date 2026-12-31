@@ -197,8 +197,11 @@ async fn s058_author_schedule_http_is_private_and_first_release_is_visible() {
     })
     .unwrap();
     author.create_free_chapter(owner, &first).await.unwrap();
-    author.release_book(owner, book_id).await.unwrap();
-    // S020: Book publishing does not bypass the site's pending review.
+    assert_eq!(
+        author.release_book(owner, book_id).await,
+        Err(tor_books::services::authoring::AuthorError::Conflict)
+    );
+    // S020: the compatibility method cannot bypass the site's pending review.
     // This S058 fixture requires an approved public book to test scheduling.
     assert!(PgReader::new(pool.clone())
         .public_book_page(u64::try_from(book_id).unwrap(), 10, None)

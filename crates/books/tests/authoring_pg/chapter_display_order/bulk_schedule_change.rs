@@ -24,7 +24,7 @@ async fn b12_bulk_schedule_change_rejects_stale_and_claimed_members() {
     .unwrap();
     let book = repo.create_owned_book(owner, &request).await.unwrap();
     let _published = add(&repo, owner, book, 1, 'a').await;
-    repo.release_book(owner, book).await.unwrap();
+    super::slot_fixture::approve_book(&pool, book).await;
     let mut ids = Vec::new();
     for (number, key) in [(2, 'b'), (3, 'c')] {
         let title = format!("Schedule change fixture {number}");
