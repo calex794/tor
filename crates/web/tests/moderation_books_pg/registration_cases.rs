@@ -70,6 +70,24 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     let decision_path = format!("/moderation/books/{book}/registration");
     let body = format!("csrf_token={csrf}&expected_revision=1&action=approve");
     let canonical = format!("/books/{book}");
+    let legacy = format!("/me/books/{book}");
+    let redirect = request(&app, "GET", &legacy, &owner_cookie, ORIGIN, "").await;
+    assert_eq!(redirect.status(), StatusCode::SEE_OTHER);
+    assert_eq!(redirect.headers()[header::LOCATION], canonical.as_str());
+    assert_eq!(redirect.headers()[header::CACHE_CONTROL], "no-store");
+    let malformed = format!("{legacy}?after=bad");
+    assert_eq!(
+        request(&app, "GET", &malformed, &admin_cookie, ORIGIN, "")
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        request(&app, "GET", &malformed, &owner_cookie, ORIGIN, "")
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
     let closed = request(&app, "GET", &canonical, &owner_cookie, ORIGIN, "").await;
     assert_eq!(closed.status(), StatusCode::OK);
     assert_eq!(closed.headers()[header::CACHE_CONTROL], "no-store");

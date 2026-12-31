@@ -24,7 +24,6 @@ GET /mail/groups/{id}	mail-group-desktop.png	mail-group-mobile.png
 GET /mail/groups/{id}/invite	enot-reader-audit-desktop-mail-groups-id-invite.png	enot-reader-audit-mobile-mail-groups-id-invite.png
 GET /me	account-overview-1440.png	account-overview-390.png
 GET /me/books	author-desktop-1440-light-book-index-2.png	author-mobile-390-light-book-index-2.png
-GET /me/books/{id}	author-desktop-1440-light-book-workspace-draft.png	author-mobile-390-light-book-workspace-draft.png
 GET /me/books/{id}/buy-chapters	s035-desktop-select.png	s035-mobile-select.png
 GET /me/books/{id}/chapters/{chapter_id}/edit	author-desktop-1440-light-author-form-edit-draft.png	author-mobile-390-light-author-form-edit-draft.png
 GET /me/books/{id}/chapters/{chapter_id}/release	author-desktop-1440-light-release.png	author-mobile-390-light-release.png
@@ -36,7 +35,6 @@ GET /me/books/{id}/issues	author-desktop-text-issue-author-queue.png	author-mobi
 GET /me/books/{id}/preview	enot-author-audit-desktop-me-books-id-preview.png	enot-author-audit-mobile-me-books-id-preview.png
 GET /me/books/{id}/rate	enot-reader-audit-desktop-me-books-id-rate.png	enot-reader-audit-mobile-me-books-id-rate.png
 GET /me/books/{id}/recommendations	enot-author-audit-desktop-me-books-id-recommendations.png	enot-author-audit-mobile-me-books-id-recommendations.png
-GET /me/books/{id}/registration-status	enot-author-audit-desktop-me-books-id-registration-status.png	enot-author-audit-mobile-me-books-id-registration-status.png
 GET /me/books/{id}/settings	enot-author-audit-desktop-me-books-id-settings.png	enot-author-audit-mobile-me-books-id-settings.png
 GET /me/books/{id}/settings/access-level	enot-author-audit-desktop-me-books-id-settings-access-level.png	enot-author-audit-mobile-me-books-id-settings-access-level.png
 GET /me/books/{id}/settings/covers	cover-owner-desktop-light-selected.png	cover-owner-mobile-light-selected.png

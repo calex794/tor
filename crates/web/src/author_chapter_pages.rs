@@ -2,14 +2,18 @@
 use axum::response::Html;
 use tor_books::schemas::ScheduledChapter;
 use tor_books::services::authoring::{
-    ChapterAccess, OwnedBook, OwnedChapter, OwnedChapterCursor, OwnedChapterSummary, PendingChapter,
+    ChapterAccess, OwnedChapter, PendingChapter,
 };
+#[cfg(test)]
+use tor_books::services::authoring::{OwnedBook, OwnedChapterCursor, OwnedChapterSummary};
 
 use crate::pages::{escape_html, private_account_layout as layout};
 
 mod book_properties;
+#[cfg(test)]
 mod book_workspace;
 pub(crate) use book_properties::cover_form;
+#[cfg(test)]
 pub use book_workspace::detail_with_covers_with_demand_page;
 
 /// The form exists only when a signed source store and cover worker are enabled.
@@ -60,6 +64,7 @@ pub fn detail_with_covers_with_demand(
     )
 }
 
+#[cfg(test)]
 pub struct OwnerChapterPageOptions {
     pub uploads_enabled: bool,
     pub current_public_cover: bool,

@@ -111,7 +111,7 @@ GET	/me/books/new	crates/web/src/auth.rs	book_registration_http::new_page	screen
 GET	/me/books/title-suggestions	crates/web/src/auth.rs	book_title_suggestions::find	data	
 GET	/me/books/{book_id}/chapters/import-jobs/latest	crates/web/src/chapter_import_queue_http.rs	latest	data	
 GET	/me/books/{book_id}/chapters/import-jobs/{job_id}	crates/web/src/chapter_import_queue_http.rs	status	data	
-GET	/me/books/{id}	crates/web/src/auth.rs	author_book_page::page	screen	GET /me/books/{id}
+GET	/me/books/{id}	crates/web/src/auth.rs	author_book_page::page	redirect	
 GET	/me/books/{id}/buy-chapters	crates/web/src/auth.rs	batch_checkout_browser::page	screen	GET /me/books/{id}/buy-chapters
 GET	/me/books/{id}/chapters/illustrated	crates/web/src/author_chapter_images.rs	show	screen	GET /me/books/{id}/chapters/illustrated
 GET	/me/books/{id}/chapters/import	crates/web/src/author_chapter_http.rs	chapter_import::page	screen	GET /me/books/{id}/chapters/import
@@ -124,7 +124,7 @@ GET	/me/books/{id}/issues	crates/web/src/auth.rs	text_issues::author_page	screen
 GET	/me/books/{id}/preview	crates/web/src/auth.rs	mail_book_previews::page	screen	GET /me/books/{id}/preview
 GET	/me/books/{id}/rate	crates/web/src/auth.rs	book_stars::page	screen	GET /me/books/{id}/rate
 GET	/me/books/{id}/recommendations	crates/web/src/recommendation_http/mod.rs	author::page	screen	GET /me/books/{id}/recommendations
-GET	/me/books/{id}/registration-status	crates/web/src/auth.rs	author_book_page::registration_status	screen	GET /me/books/{id}/registration-status
+GET	/me/books/{id}/registration-status	crates/web/src/auth.rs	author_book_page::registration_status	redirect	
 GET	/me/books/{id}/settings	crates/web/src/auth/book_origin_metadata.rs	index	screen	GET /me/books/{id}/settings
 GET	/me/books/{id}/settings/access-level	crates/web/src/auth/book_access_level.rs	edit	screen	GET /me/books/{id}/settings/access-level
 GET	/me/books/{id}/settings/covers	crates/web/src/auth.rs	book_origin_metadata::index	screen	GET /me/books/{id}/settings/covers

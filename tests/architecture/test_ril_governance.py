@@ -800,6 +800,15 @@ class RilGovernanceTests(unittest.TestCase):
         )
         self.assert_detected("session failure does not explicitly deny/redirect")
 
+    def test_legacy_workspace_redirect_requires_live_owner(self):
+        self.mutate(
+            "crates/web/src/auth/author_book_page.rs",
+            "owner_book_view(actor, id, &digest)",
+            "book_global(id, &digest)",
+            start="pub(super) async fn page(",
+        )
+        self.assert_detected("missing actor-bound owner repository call")
+
     def test_owner_guard_removal_fails(self):
         self.mutate(
             "crates/web/src/author_chapter_http.rs",

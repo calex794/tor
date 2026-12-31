@@ -1,9 +1,6 @@
-//! Owner-only book management: keyset-paged chapters without giant pages.
+//! Owner-only compatibility routes for the canonical book page.
 use super::{deny, session_user, AuthState};
-use crate::{
-    auth_cookies::private_response,
-    author_chapter_pages::{self, OwnerChapterPageOptions},
-};
+use crate::auth_cookies::private_response;
 use axum::{
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
@@ -50,72 +47,31 @@ pub(super) async fn page(
         Ok(None) => return private_response(Redirect::to("/login"), &[]),
         Err(status) => return deny(status),
     };
-    let book = match state.authoring.owned_book(actor, id).await {
-        Ok(Some(book)) => book,
+    let Some(token) = state.cookies.session_token(&headers) else {
+        return deny(StatusCode::UNAUTHORIZED);
+    };
+    let digest = tor_accounts::services::security::session_token_digest(&token);
+    let view = match state.authoring.owner_book_view(actor, id, &digest).await {
+        Ok(Some(view)) => view,
         Ok(None) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     let Ok(cursor) = chapter_cursor(query.after.as_deref()) else {
         return deny(StatusCode::BAD_REQUEST);
     };
-    let published = match state.authoring.owned_book_is_public(actor, id).await {
-        Ok(published) => published,
-        Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    };
-    let demand_count = match state.demand.current_count(id).await {
-        Ok(count) => count,
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    };
-    let page = match state
-        .authoring
-        .list_owned_chapters_page(actor, id, cursor)
-        .await
-    {
-        Ok(page) => page,
-        Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    };
-    let current_public_cover = if state.cover_upload_enabled || published {
-        use tor_books::repositories::cover_slots::{PgCoverSlots, PublicCoverKind};
-        let slots = PgCoverSlots::new(state.accounts.pool().clone());
-        let present = if state.cover_upload_enabled {
-            slots
-                .owner_view(actor, id, PublicCoverKind::Main)
-                .await
-                .map(|row| row.is_some())
-        } else {
-            slots
-                .public_variant(id, PublicCoverKind::Main)
-                .await
-                .map(|row| row.is_some())
-        };
-        match present {
-            Ok(current) => current,
-            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-        }
+    let destination = if !view.can_manage() {
+        format!("/books/{id}#book-state")
+    } else if let Some(cursor) = cursor {
+        let token = tor_reading::services::toc::TocCursor::encode_at_revision(
+            cursor.number,
+            cursor.id as u64,
+            view.order_revision,
+        );
+        format!("/books/{id}?after={token}#chapters")
     } else {
-        false
+        format!("/books/{id}")
     };
-    let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    private_response(
-        author_chapter_pages::detail_with_covers_with_demand_page(
-            &book,
-            published,
-            &page.chapters,
-            &csrf,
-            OwnerChapterPageOptions {
-                uploads_enabled: state.cover_upload_enabled,
-                current_public_cover,
-                demand_count,
-                paid_editor_enabled: state.paid_author_available,
-                age_editor_enabled: state.age_editor_enabled,
-                next: page.next,
-                has_previous_page: cursor.is_some(),
-            },
-        ),
-        &cookies,
-    )
+    private_response(Redirect::to(&destination), &[])
 }
 
 /// The author sees the review result independently from any later
