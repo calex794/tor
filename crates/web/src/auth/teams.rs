@@ -28,6 +28,7 @@ use tor_books::{
 mod analytics;
 mod assignment;
 mod canonical;
+mod picker;
 mod publication;
 mod views;
 
@@ -38,6 +39,7 @@ struct TeamState {
     invites: PgTeamInvites,
     books: PgTeamBooks,
     cookies: CookiePolicy,
+    media_enabled: bool,
 }
 
 #[derive(Deserialize)]
@@ -67,13 +69,14 @@ struct TeamBookForm {
     csrf_token: Option<String>,
 }
 
-pub(super) fn router(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
+pub(super) fn router(accounts: PgAccounts, cookies: CookiePolicy, media_enabled: bool) -> Router {
     let state = TeamState {
         teams: TeamService::new(PgTranslationTeams::new(accounts.pool().clone())),
         invites: PgTeamInvites::new(accounts.pool().clone()),
         books: PgTeamBooks::new(accounts.pool().clone()),
         accounts,
         cookies,
+        media_enabled,
     };
     Router::new()
         .route("/teams/{slug}", get(canonical::show))
@@ -83,6 +86,7 @@ pub(super) fn router(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
         .route("/me/teams/{id}/analytics", get(analytics::page))
         .route("/me/teams/{id}/analytics.csv", get(analytics::export))
         .route("/me/teams/{id}/books", get(books_page).post(add_book))
+        .route("/me/teams/{id}/books/selection", post(picker::save))
         .route("/me/teams/{id}/publication", post(publication::save))
         .route("/me/teams/{id}/books/{book_id}/remove", post(remove_book))
         .route(

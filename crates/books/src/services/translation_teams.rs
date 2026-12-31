@@ -1,6 +1,8 @@
 //! A-04: owner-scoped Team commands; membership never grants Book access.
 #![forbid(unsafe_code)]
-pub use crate::repositories::translation_team_books::TeamAssignmentChange;
+pub use crate::repositories::translation_team_books::{
+    OwnedBookTeamOptions, TeamAssignmentChange, TeamBookChoice, TeamBookEdit,
+};
 pub use crate::repositories::translation_teams::{TeamError, TranslationTeam};
 use crate::repositories::{
     translation_team_books::PgTeamBooks,
@@ -72,6 +74,46 @@ pub struct TeamAssignmentService {
 impl TeamAssignmentService {
     pub fn new(repository: PgTeamBooks) -> Self {
         Self { repository }
+    }
+
+    pub async fn owned_picker(
+        &self,
+        actor: i64,
+        session_digest: &[u8; 32],
+        team: i64,
+        search: &str,
+        before: Option<i64>,
+        limit: i64,
+    ) -> Result<Vec<TeamBookChoice>, TeamError> {
+        check_actor(actor)?;
+        self.repository
+            .owned_picker(actor, session_digest, team, search, before, limit)
+            .await
+    }
+
+    pub async fn owned_team_options(
+        &self,
+        actor: i64,
+        session_digest: &[u8; 32],
+        book: i64,
+    ) -> Result<OwnedBookTeamOptions, TeamError> {
+        check_actor(actor)?;
+        self.repository
+            .owned_team_options(actor, session_digest, book)
+            .await
+    }
+
+    pub async fn save_owned_picker(
+        &self,
+        actor: i64,
+        session_digest: &[u8; 32],
+        team: i64,
+        edits: &[TeamBookEdit],
+    ) -> Result<(), TeamError> {
+        check_actor(actor)?;
+        self.repository
+            .save_owned_picker(actor, session_digest, team, edits)
+            .await
     }
 
     pub async fn assign_owned(

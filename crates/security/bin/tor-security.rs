@@ -18,6 +18,7 @@ use tor_security::{
 };
 
 mod display;
+mod errors;
 mod options;
 use options::{parse, Options, HELP};
 use tor_security::{
@@ -84,6 +85,15 @@ fn run(o: Options) -> Result<bool> {
     }
 }
 fn main() -> ExitCode {
+    if env::args_os().len() == 2 && env::args_os().nth(1).is_some_and(|s| s == "page-errors") {
+        return match errors::run() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => {
+                eprintln!("TOR_PAGE_ERRORS_UNAVAILABLE");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if env::args_os().skip(1).any(|s| s == "--help" || s == "-h") {
         println!("{HELP}");
         return ExitCode::SUCCESS;

@@ -1,16 +1,10 @@
 'use strict';
+const { privateResponse } = require('./browser_private_response.cjs');
 // Actual server, native no-JS reports, real C progress; synthetic historical placement only.
 const { registerFixture } = require('./browser_auth_fixture.cjs');
 const {chromium} = require('playwright');
 const assert = require('node:assert/strict');
 const {Fixture, sql, scalar, owner, base} = require('./catalog_interest_pg_fixture.cjs');
-async function privateResponse(response, expected = 200) {
-  assert.equal(response.status(), expected);
-  const headers = await response.allHeaders();
-  assert.equal(headers['cache-control'], 'no-store');
-  assert.match(headers['x-robots-tag'], /noindex/);
-  assert.match(headers['x-robots-tag'], /nofollow/);
-}
 async function register(page, email) {
   await registerFixture(page, base, email, 'CatalogueBrowserPassword2026');
   return scalar("SELECT id FROM users WHERE email_normalized='" + email + "'");

@@ -31,7 +31,7 @@ use crate::auth::book_metadata_import::cover::{self, DownloadError};
 use crate::auth_cookies::{private_response, CookiePolicy};
 
 mod package_cover;
-mod team_media;
+pub(crate) mod team_media;
 
 const MAX_MULTIPART_BYTES: usize = MAX_SOURCE_BYTES + 64 * 1024;
 

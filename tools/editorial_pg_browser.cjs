@@ -1,4 +1,5 @@
 "use strict";
+const { noIndexResponse: privateResponse } = require('./browser_private_response.cjs');
 const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
 // Native administration, four live editorial slots, and shared observation integration.
@@ -20,7 +21,6 @@ function id(query){const result=Number(sql(query));assert.ok(Number.isSafeIntege
 function sums(campaign){return sql(`SELECT coalesce(sum(opportunities),0)||'|'||coalesce(sum(rendered),0)||'|'||coalesce(sum(views),0)||'|'||coalesce(sum(clicks),0) FROM flow_observation_hourly WHERE campaign_id=${campaign}`).split('|').map(Number);}
 async function poll(assertion){let last;for(let n=0;n<40;n++){try{return assertion();}catch(error){last=error;await new Promise(r=>setTimeout(r,150));}}throw last;}
 const PAGE='/odmen/promotion/editorial';
-async function privateResponse(response,status=200){assert.equal(response.status(),status);assert.equal((await response.allHeaders())['cache-control'],'no-store');assert.match((await response.allHeaders())['x-robots-tag'],/noindex/);}
 async function submit(page,form){const [response]=await Promise.all([page.waitForResponse(r=>r.url()===base+PAGE&&r.request().method()==='POST'),form.getByRole('button').click()]);await privateResponse(response,303);await page.waitForURL(url=>url.pathname===PAGE&&url.searchParams.has('changed'));}
 async function action(page,campaign,value){await page.goto(base+PAGE);const form=page.locator(`[data-editorial-state="${campaign}"]`);await form.locator('select[name="action"]').selectOption(value);await submit(page,form);}
 

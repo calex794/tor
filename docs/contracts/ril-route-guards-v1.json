@@ -3585,6 +3585,34 @@
       "source": "crates/web/src/author_cover_http.rs",
       "handler": "team_media::owner_preview",
       "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/moderation/teams/media",
+      "source": "crates/web/src/auth/team_media_moderation.rs",
+      "handler": "queue",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/moderation/teams/media/{id}/preview",
+      "source": "crates/web/src/auth/team_media_moderation.rs",
+      "handler": "preview",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/moderation/teams/media/{id}/decision",
+      "source": "crates/web/src/auth/team_media_moderation.rs",
+      "handler": "decide",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/teams/{id}/books/selection",
+      "source": "crates/web/src/auth/teams.rs",
+      "handler": "picker::save",
+      "policy": "scoped"
     }
   ]
 }

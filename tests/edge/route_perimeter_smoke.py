@@ -41,6 +41,7 @@ class Backend(http.server.BaseHTTPRequestHandler):
     def forward(self):
         self.server.calls.append((self.command, self.path))
         seo = {
+            "/books/42?missing=" + SECRET: (404, "noindex,nofollow"),
             "/books/42?seo_fixture=public": (200, "index,follow"),
             "/me?seo_fixture=private": (401, "noindex,nofollow"),
         }.get(self.path) if self.command == "GET" else None
@@ -95,6 +96,10 @@ def main():
             # Exercise the unchanged release config on a different local IP.
             shutil.copyfile(EDGE / "nginx-http.conf", path / "edge-http.conf")
             proxy = (EDGE / "nginx-proxy.conf").read_text(encoding="utf-8")
+            error_log = path / "errors.jsonl"
+            collector = (ROOT / "ops/error-track/collect.conf").read_text()
+            proxy = proxy.replace("include /etc/nginx/tor-error-track-enabled/collect.con[f];",
+                                  collector.replace("/var/log/tor-errors/pages.log", str(error_log)))
             assert proxy.count("/var/log/nginx/tor-edge.log") == 1
             (path / "proxy.conf").write_text(
                 proxy.replace("/var/log/nginx/tor-edge.log", str(log))
@@ -364,6 +369,33 @@ http {{
                 assert status == 404 and len(upstream.calls) == before
                 assert (b'class="panel edge-error-card"' in body) == branded, extra
 
+            # Exercise collection after the normal traffic sequence. Requests
+            # from the real diagnostic peer itself must have produced no rows.
+            assert not error_log.read_bytes()
+            for uri, ref in [
+                ("/books/42?missing=" + SECRET, "https://pandaolate.ru/reader/7?" + SECRET),
+                ("/books/42?missing=" + SECRET, "https://pandaolate.ru.evil.org/" + SECRET),
+                ("/unknown-" + SECRET, "https://pandaolate.ru/login?" + SECRET),
+            ]:
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=6,
+                                                  source_address=("127.0.0.2", 0))
+                try:
+                    conn.request("GET", uri, headers={"Referer": ref, "Cookie": SECRET,
+                                                      "X-Real-IP": "127.0.0.1"})
+                    response = conn.getresponse()
+                    assert response.status == 404
+                    response.read()
+                finally:
+                    conn.close()
+                logged += 1
+            safe = error_log.read_text()
+            assert SECRET not in safe and "127.0." not in safe and "evil.org" not in safe
+            assert [(r["origin"], r["path"], r["from"]) for r in
+                    map(json.loads, safe.splitlines())] == [
+                        ("upstream", "/books/42", "/reader/7"),
+                        ("upstream", "/books/42", ""),
+                        ("edge", "", ""),
+                    ]
             # The dedicated log is unbuffered and carries no request data.
             wordpress_rows = wordpress_log.read_text(encoding="utf-8").splitlines()
             assert len(wordpress_rows) == len(wordpress_denied), wordpress_rows
@@ -409,7 +441,7 @@ http {{
             } for row in records)
             assert all(row["upstream_status"] in ("-", "") for row in records
                        if row["allowed"] == "0")
-            assert sum(row["allowed"] == "0" for row in records) == len(denied)
+            assert sum(row["allowed"] == "0" for row in records) == len(denied) + 1
             assert any(row["class"] == "scanner_candidate" for row in records)
             assert any(row["class"] == "unmatched" for row in records)
             assert any(row["class"] == "crawler_claimed" for row in records)

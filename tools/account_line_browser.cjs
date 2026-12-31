@@ -359,7 +359,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     for (const width of [1440,390]) {
       await inspectTeamWorkspace(alice.page,bob.context,width,`Browser team ${nonce}`);
     }
-    await require('./enot_team_invite_audit.cjs')(alice.context,bob.context,base,shots,new URL(alice.page.url()).pathname,`b-browser-${nonce}@example.invalid`);
+    const memberInvite=await require('./enot_team_invite_audit.cjs')(alice.context,bob.context,base,shots,new URL(alice.page.url()).pathname,`b-browser-${nonce}@example.invalid`);
     const guest=await browser.newContext();
     assert.equal((await guest.request.get(`${base}/api/v1/me`)).status(),401);
     const teamPath=new URL(alice.page.url()).pathname;
@@ -391,6 +391,16 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     const unpublish=alice.page.locator('form[action="'+teamPath+'/publication"]').filter({has:alice.page.locator('[name=action][value=team_private]')});
     await Promise.all([alice.page.waitForNavigation(),unpublish.locator('button').click()]);
     assert.equal((await guest.request.get(base+canonical)).status(),404);
+    // A pending invitation is not membership. Exercise the actual native
+    // acceptance after the independent pending-invitation audit has finished.
+    assert.equal((await bob.context.request.get(base+canonical+'?pick=true')).status(),404,'pending invite must not grant picker access');
+    assert.equal((await bob.page.goto(base+memberInvite)).status(),200,'recipient can open own invitation');
+    await Promise.all([
+      bob.page.waitForURL(base+'/me/teams'),
+      bob.page.getByRole('button',{name:'Принять',exact:true}).click(),
+    ]);
+    assert.equal((await bob.context.request.get(base+canonical+'?pick=true')).status(),200,'joined member can open own picker');
+    await require('./team_book_picker_browser.cjs')(alice.page,bob.context,guest,base,canonical,teamPath,nonce);
     await alice.page.goto(`${base}/me/settings`);
     await alice.page.locator('[name=display_name]').fill('Updated A reader');
     await alice.page.locator('[name=adult_enabled]').selectOption('true');
