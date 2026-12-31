@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# S060 / #2159. Isolated manual sample; never a ci-required or release receipt.
+# S060 / #2159. Isolated scheduled/manual sample; never a ci-required or release receipt.
 set -Eeuo pipefail
 
 refuse() {
-  echo 'REFUSE: SEO capacity requires an exact manual main SHA and isolated CI resources' >&2
+  echo 'REFUSE: SEO capacity requires an exact main SHA and isolated CI resources' >&2
   exit 2
 }
 
 admit() {
   [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted &&
-     ${RUNNER_OS:-} == Linux && ${GITHUB_EVENT_NAME:-} == workflow_dispatch &&
+     ${RUNNER_OS:-} == Linux && ${GITHUB_REPOSITORY:-} == calex794/tor &&
+     ${GITHUB_WORKFLOW_REF:-} == calex794/tor/.github/workflows/tor-seo-capacity.yml@refs/heads/main &&
      ${GITHUB_REF:-} == refs/heads/main &&
      ${EXPECTED_SHA:-} =~ ^[0-9a-f]{40}$ && ${GITHUB_SHA:-} == "$EXPECTED_SHA" &&
      ${RUNNER_TEMP:-} =~ ^/[a-zA-Z0-9_./-]+$ && -d "$RUNNER_TEMP" &&
@@ -23,8 +24,8 @@ admit() {
      ${TOR_TEST_S3_SECRET_KEY:-} == tor-chapter-ci-secret-only &&
      ${TOR_INDEXNOW_ENABLED:-} == 0 && ${TOR_INDEXNOW_SEND_ENABLED:-} == 0 &&
      -z ${TOR_INDEXNOW_KEY:-} ]] || refuse
-  case "${SEO_CAPACITY_CHAPTERS:-}" in
-    200000|1000000|5000000) ;;
+  case "${GITHUB_EVENT_NAME:-}:${SEO_CAPACITY_CHAPTERS:-}" in
+    schedule:200000|schedule:1000000|workflow_dispatch:200000|workflow_dispatch:1000000|workflow_dispatch:5000000) ;;
     *) refuse ;;
   esac
   [[ "$(git rev-parse HEAD)" == "$EXPECTED_SHA" ]] || refuse

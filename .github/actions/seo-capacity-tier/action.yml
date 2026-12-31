@@ -1,0 +1,53 @@
+name: Isolated SEO capacity tier
+description: Shared hosted PG18 and loopback MinIO exercise for one exact-SHA tier
+runs:
+  using: composite
+  steps:
+    - name: Admit exact main SHA and fresh runner
+      id: admit
+      shell: bash -e {0}
+      run: |
+        bash tools/seo_capacity_ci.sh admit
+        test ! -e "$RUNNER_TEMP/tor-paid-minio"
+        test ! -e "$RUNNER_TEMP/tor-paid-minio.pid"
+        test ! -e "$RUNNER_TEMP/tor-ci-pg18-native"
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        toolchain: '1.100.1'
+    - uses: Swatinem/rust-cache@v2
+      with:
+        key: paid-e2e-no-debug-v1-ubuntu26-pg18-import
+    - name: Start clean native PostgreSQL 18
+      shell: bash -e {0}
+      run: bash tools/ci_native_pg18.sh start
+    - name: Create disposable roles and apply canonical migrations
+      shell: bash -e {0}
+      run: bash tools/ci_paid_e2e_prepare_pg.sh
+    - name: Start checksum-verified MinIO on loopback
+      shell: bash -e {0}
+      run: bash tools/ci_paid_e2e_start_minio.sh
+    - name: Measure one PACK and SEO tier
+      shell: bash -e {0}
+      run: bash tools/seo_capacity_ci.sh run
+    - name: Preserve exact-SHA capacity evidence
+      if: always() && !cancelled() && steps.admit.outcome == 'success'
+      uses: actions/upload-artifact@v4
+      with:
+        name: tor-seo-capacity-${{ env.SEO_CAPACITY_CHAPTERS }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/tor-seo-capacity/
+        if-no-files-found: warn
+        retention-days: 90
+    - name: Stop disposable PostgreSQL
+      if: always() && steps.admit.outcome == 'success'
+      shell: bash -e {0}
+      run: bash tools/ci_native_pg18.sh stop
+    - name: Stop disposable MinIO
+      if: always() && steps.admit.outcome == 'success'
+      shell: bash -e {0}
+      run: |
+        if test -f "$RUNNER_TEMP/tor-paid-minio.pid"; then
+          pid=$(cat "$RUNNER_TEMP/tor-paid-minio.pid")
+          if [[ "$pid" =~ ^[0-9]+$ && "$pid" -gt 1 ]]; then
+            kill "$pid" 2>/dev/null || true
+          fi
+        fi

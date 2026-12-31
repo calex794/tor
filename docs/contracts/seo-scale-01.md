@@ -268,13 +268,25 @@ mandatory. Record exact combined SHA, evidence and coverage/limitations.
 Follow [#2159](https://github.com/calex794/tor/issues/2159). Use the existing
 ignored drop_04d_100k_bounded_worker_import test in the existing
 drop_04d_worker_pg_minio target. The optional **TOR isolated SEO capacity**
-workflow is manual-only, one hosted runner and one chosen tier. Select main
-and supply its exact 40-character SHA as expected_sha; stale refs, dirty
-tracked code and non-isolated credentials refuse admission. Start with
-200000; review the measured results and resources before choosing 1000000
-and then 5000000. Each run uses fresh disposable PG18 and private loopback
-MinIO; both IndexNow flags are off. No external delivery, production access,
-automatic PR job, or release receipt. The regular guard remains 25k on
+workflow runs every Sunday at 00:23 UTC (03:23 Moscow). The first Sunday
+of each UTC month also attempts the million tier, only after the 200000
+tier passes on the same immutable main SHA. The original GitHub run creation
+time anchors the calendar across reruns and short delays. Manual dispatch
+selects a maximum tier and optionally supplies the exact 40-character
+dispatch SHA (defaults to github.sha); 5000000 is manual-only and follows
+successful 200000 and 1000000 on that same SHA. Each tier uses a new
+GitHub-hosted runner, disposable PG18 and private loopback MinIO; a failed
+or resource-refused smaller tier blocks the next. Shared concurrency
+prevents overlapping capacity workflows.
+
+The lightweight planner reuses the existing read-only exact-main CI
+verification (including all mandatory jobs and branch policy), with a
+bounded 1200-second wait. Missing/failed evidence blocks the exercise,
+never changes the required CI or starts a duplicate full suite. Scheduled
+and manual runs pin the event SHA; dirty tracked code, unexpected refs,
+workflow identity or non-isolated credentials refuse admission. Both
+IndexNow flags are off. No external delivery, production access, automatic
+PR job, write token, or release receipt. The regular guard remains 25k on
 ordinary PRs and 100k on main/manual full acceptance.
 
 The dedicated harness sets TOR_SEO_SCALE_DISPOSABLE=1 and
@@ -283,7 +295,8 @@ are full PACK imports; the preliminary free-disk admission floors of
 6/16/48 GiB are conservative operational limits, not measured footprint
 predictions. A larger tier may need a larger isolated runner. Exact SHA,
 runner resources, PostgreSQL service accounting, test logs and sample
-receipt are retained. The receipt requires the actual import/cardinality
+receipt are retained for 90 days under tier/SHA/attempt-specific artifact
+names. The receipt requires the actual import/cardinality
 markers and 256 real mixed deliveries, with separately measured baseline
 and mixed TOC p95 and refresh p95. The dense receipts are synthetic
 metadata stress only; 265 actual delivery operations are expected in
