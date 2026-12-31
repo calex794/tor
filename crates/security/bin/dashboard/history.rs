@@ -125,7 +125,9 @@ impl History {
             && self.days.len() <= bucket.retention as usize
             && self.days.iter().all(|(start, day)| {
                 *start % bucket.seconds == 0
-                    && start.checked_add(bucket.seconds).is_some_and(|last| last <= end)
+                    && start
+                        .checked_add(bucket.seconds)
+                        .is_some_and(|last| last <= end)
                     && day.valid()
             })
     }
@@ -150,7 +152,10 @@ fn recent(path: &Path, rotations: usize) -> io::Result<Vec<std::path::PathBuf>> 
 fn collect(end: u64, now: u64, bucket: Bucket) -> io::Result<Day> {
     let boundary = OffsetDateTime::from_unix_timestamp(end.try_into().map_err(|_| invalid())?)
         .map_err(|_| invalid())?;
-    let security = recent(Path::new("/var/log/nginx/tor-security.log"), bucket.rotations)?;
+    let security = recent(
+        Path::new("/var/log/nginx/tor-security.log"),
+        bucket.rotations,
+    )?;
     let edge = recent(Path::new("/var/log/nginx/tor-edge.log"), bucket.rotations)?;
     let minutes = u32::try_from(bucket.seconds / 60).map_err(|_| invalid())?;
     let window = |count| {

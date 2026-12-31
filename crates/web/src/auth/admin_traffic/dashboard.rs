@@ -439,10 +439,16 @@ pub(super) async fn overview() -> String {
         compact(&report, now)
     });
     let (traffic, bans) = tokio::join!(traffic, bans::landing());
-    let mut out = String::from("<section class=\"admin-dashboard-attention\" data-testid=\"admin-vps-overview\">");
-    out.push_str(traffic.ok().flatten().as_deref().unwrap_or(
-        "<p>Нет доступной суточной статистики VPS. Активность неизвестна.</p>",
-    ));
+    let mut out = String::from(
+        "<section class=\"admin-dashboard-attention\" data-testid=\"admin-vps-overview\">",
+    );
+    out.push_str(
+        traffic
+            .ok()
+            .flatten()
+            .as_deref()
+            .unwrap_or("<p>Нет доступной суточной статистики VPS. Активность неизвестна.</p>"),
+    );
     out.push_str(&bans);
     out.push_str("<p><a href=\"/odmen/security/traffic?view=vps\">Подробнее о безопасности VPS</a></p></section>");
     out

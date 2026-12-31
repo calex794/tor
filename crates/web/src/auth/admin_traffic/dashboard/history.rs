@@ -375,16 +375,24 @@ mod tests {
         assert_eq!(selected("grain=hour&offset=90").offset, 0);
         let now = 100 * DAY + 900;
         assert_eq!(
-            render(h(), hour, now).unwrap().matches("Нет сохранённых данных").count(),
+            render(h(), hour, now)
+                .unwrap()
+                .matches("Нет сохранённых данных")
+                .count(),
             24
         );
         let q = selected("grain=quarter&offset=29");
         assert_eq!(q.offset, 29);
         assert_eq!(
-            render(h(), q, now).unwrap().matches("Нет сохранённых данных").count(),
+            render(h(), q, now)
+                .unwrap()
+                .matches("Нет сохранённых данных")
+                .count(),
             96
         );
-        assert!(render(h(), selected("grain=month"), now).unwrap().contains("Нет сохранённых данных"));
+        assert!(render(h(), selected("grain=month"), now)
+            .unwrap()
+            .contains("Нет сохранённых данных"));
     }
 
     #[test]
