@@ -41,10 +41,19 @@ Before runtime activation:
 
 The queue accepts a nullable authoritative content-change timestamp, never
 the SSR receipt timestamp. It is not yet a complete public lastmod projection.
-Before adding the tag to XML, wire the actual current published revision and
-significant book/topic metadata changes; omit dates whose provenance is
-unknown. Same content, a receipt refresh, placement change or a new renderer
-generation must not advance lastmod. Check delayed release and retraction.
+Chapter XML candidate: the additive migration records actual publication
+pointer/content changes, reader title/access/release changes and the book
+title/completion header in the owning transaction. The verified shard reads
+these timestamps in its existing metadata query. Old rows with no reliable
+publication timestamp omit lastmod; a future or unrepresentable timestamp is
+omitted. Same-body pointer changes preserve the timestamp (unknown hashes
+omit it); no-op title writes, receipt refresh, placement change and renderer
+generation changes do not advance it. The release time participates only in
+the already-live gate. The fixture checks known, unknown and stable dates.
+Book and topic lastmod, including significant TOC/taxonomy/cover changes,
+remain unwired; do not emit incomplete guessed dates for them. The notification
+projection must reuse authoritative dates, not the receipt clock. Prove the
+migration and HTTP fixture on CI before claiming acceptance.
 
 ## Capacity
 
