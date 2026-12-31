@@ -149,7 +149,10 @@ pub(super) async fn history(
     before: Option<i64>,
     csrf: &str,
 ) -> Result<String, TeamError> {
-    let token = state.cookies.session_token(headers).ok_or(TeamError::Missing)?;
+    let token = state
+        .cookies
+        .session_token(headers)
+        .ok_or(TeamError::Missing)?;
     let digest = session_token_digest(&token);
     let rows = TeamApplicationService::new(state.invites.clone())
         .outgoing(actor, &digest, before)
@@ -200,7 +203,8 @@ pub(super) async fn save(
     headers: HeaderMap,
     Form(form): Form<ApplicationForm>,
 ) -> Response {
-    if !state.cookies.same_origin(&headers) || !state.cookies.valid_csrf(&headers, &form.csrf_token) {
+    if !state.cookies.same_origin(&headers) || !state.cookies.valid_csrf(&headers, &form.csrf_token)
+    {
         return private_response(StatusCode::FORBIDDEN, &[]);
     }
     let Some(token) = state.cookies.session_token(&headers) else {
@@ -216,10 +220,14 @@ pub(super) async fn save(
     let result = match (form.action.as_str(), form.application_id) {
         ("apply", None) => service.apply(actor, &digest, team_id).await.map(|_| ()),
         (action @ ("enable" | "disable"), None) => {
-            service.set_enabled(actor, &digest, team_id, action == "enable").await
+            service
+                .set_enabled(actor, &digest, team_id, action == "enable")
+                .await
         }
         (action @ ("approve" | "decline"), Some(id)) => {
-            service.decide(actor, &digest, team_id, id, action == "approve").await
+            service
+                .decide(actor, &digest, team_id, id, action == "approve")
+                .await
         }
         ("withdraw", Some(id)) => service.withdraw(actor, &digest, team_id, id).await,
         _ => return team_error(TeamError::Invalid),

@@ -247,7 +247,67 @@ async fn s027_applications_owner_review_and_invitation_race() {
         Err(TeamError::Conflict)
     );
 
-    let first = repo.apply(applicant_id, &ad, team).await.unwrap();
+    // TEAM-07B: use native HTTP forms for the first admission attempt.
+    let slug = teams.current_slug(owner_id, team).await.unwrap();
+    let storefront = format!("/teams/{slug}");
+    let roster = format!("{storefront}?tab=members");
+    let path = format!("/me/teams/{team}/applications");
+    let owner_page = send(&app, "GET", &roster, &owner, "").await;
+    assert_eq!(owner_page.status(), StatusCode::OK);
+    let owner_cookie = cookie(&owner_page, "tor-dev-csrf=");
+    let owner_html = body(owner_page).await;
+    let owner_csrf = csrf_from_page(&owner_html);
+    let owner_cookies = format!("{owner}; {owner_cookie}");
+    assert!(owner_html.contains("Закрыть приём"));
+    assert!(owner_html.contains("Создать приглашение"));
+    let guest_html = body(send(&app, "GET", &storefront, "", "").await).await;
+    assert!(guest_html.contains("Войти, чтобы вступить"));
+    assert!(!guest_html.contains(&path));
+    let applicant_page = send(&app, "GET", &storefront, &applicant, "").await;
+    assert_eq!(applicant_page.status(), StatusCode::OK);
+    let applicant_cookie = cookie(&applicant_page, "tor-dev-csrf=");
+    let applicant_html = body(applicant_page).await;
+    let applicant_csrf = csrf_from_page(&applicant_html);
+    let applicant_cookies = format!("{applicant}; {applicant_cookie}");
+    assert!(applicant_html.contains("Подать заявку"));
+    let apply = format!("csrf_token={applicant_csrf}&action=apply");
+    assert_eq!(
+        send(&app, "POST", &path, &applicant, &apply).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    let applied = send(&app, "POST", &path, &applicant_cookies, &apply).await;
+    assert_eq!(applied.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        applied.headers()[header::LOCATION],
+        "/me/teams#team-applications"
+    );
+    let first = repo
+        .outgoing_applications(applicant_id, &ad, None)
+        .await
+        .unwrap()[0]
+        .id;
+    let pending = body(send(&app, "GET", &storefront, &applicant, "").await).await;
+    assert!(pending.contains("Заявка на рассмотрении"));
+    assert!(pending.contains("Отозвать заявку"));
+    let owner_queue = body(send(&app, "GET", &roster, &owner, "").await).await;
+    assert!(owner_queue.contains(&format!(r#"data-team-application="{first}""#)));
+    let outsider_queue = body(send(&app, "GET", &roster, &other, "").await).await;
+    assert!(!outsider_queue.contains("data-team-application"));
+    let history = body(send(&app, "GET", "/me/teams", &applicant, "").await).await;
+    assert!(history.contains(&format!(r#"data-own-application="{first}""#)));
+    let other_page = send(&app, "GET", "/me/teams", &other, "").await;
+    let other_cookie = cookie(&other_page, "tor-dev-csrf=");
+    let other_html = body(other_page).await;
+    let other_csrf = csrf_from_page(&other_html);
+    let other_cookies = format!("{other}; {other_cookie}");
+    assert!(!other_html.contains(&format!(r#"data-own-application="{first}""#)));
+    for action in ["approve", "withdraw"] {
+        let form = format!("csrf_token={other_csrf}&action={action}&application_id={first}");
+        assert_eq!(
+            send(&app, "POST", &path, &other_cookies, &form).await.status(),
+            StatusCode::NOT_FOUND
+        );
+    }
     assert_eq!(repo.apply(applicant_id, &ad, team).await.unwrap(), first);
     assert!(repo.joined(applicant_id).await.unwrap().is_empty());
     assert_eq!(
@@ -270,9 +330,13 @@ async fn s027_applications_owner_review_and_invitation_race() {
         repo.withdraw_application(other_id, &xd, team, first).await,
         Err(TeamError::Missing)
     );
-    repo.withdraw_application(applicant_id, &ad, team, first)
-        .await
-        .unwrap();
+    let withdraw = format!("csrf_token={applicant_csrf}&action=withdraw&application_id={first}");
+    assert_eq!(
+        send(&app, "POST", &path, &applicant_cookies, &withdraw)
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
     assert_eq!(
         repo.decide_application(owner_id, &od, team, first, true)
             .await,
@@ -281,12 +345,16 @@ async fn s027_applications_owner_review_and_invitation_race() {
 
     let second = repo.apply(applicant_id, &ad, team).await.unwrap();
     assert_ne!(first, second);
-    repo.set_applications_enabled(owner_id, &od, team, false)
-        .await
-        .unwrap();
-    repo.decide_application(owner_id, &od, team, second, false)
-        .await
-        .unwrap();
+    let disable = format!("csrf_token={owner_csrf}&action=disable");
+    assert_eq!(
+        send(&app, "POST", &path, &owner_cookies, &disable).await.status(),
+        StatusCode::SEE_OTHER
+    );
+    let decline = format!("csrf_token={owner_csrf}&action=decline&application_id={second}");
+    assert_eq!(
+        send(&app, "POST", &path, &owner_cookies, &decline).await.status(),
+        StatusCode::SEE_OTHER
+    );
     assert_eq!(
         repo.apply(applicant_id, &ad, team).await,
         Err(TeamError::Missing)
@@ -312,9 +380,11 @@ async fn s027_applications_owner_review_and_invitation_race() {
     repo.invite(owner_id, team, &applicant_email, &token)
         .await
         .unwrap();
-    repo.decide_application(owner_id, &od, team, third, true)
-        .await
-        .unwrap();
+    let approve = format!("csrf_token={owner_csrf}&action=approve&application_id={third}");
+    assert_eq!(
+        send(&app, "POST", &path, &owner_cookies, &approve).await.status(),
+        StatusCode::SEE_OTHER
+    );
     repo.decide_application(owner_id, &od, team, third, true)
         .await
         .unwrap();

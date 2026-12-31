@@ -402,6 +402,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     assert.equal((await bob.context.request.get(base+canonical+'?pick=true')).status(),200,'joined member can open own picker');
     await require('./team_book_picker_browser.cjs')(alice.page,bob.context,guest,base,canonical,teamPath,nonce);
     await require('./team_members_browser.cjs')(alice.page,bob.page,guest,base,canonical,teamPath);
+    await require('./team_applications_browser.cjs')(alice.page,bob.page,guest,base,canonical,teamPath);
     await alice.page.goto(`${base}/me/settings`);
     await alice.page.locator('[name=display_name]').fill('Updated A reader');
     await alice.page.locator('[name=adult_enabled]').selectOption('true');

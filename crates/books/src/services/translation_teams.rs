@@ -93,7 +93,9 @@ impl TeamApplicationService {
         team: i64,
         before: Option<i64>,
     ) -> Result<Vec<TeamApplication>, TeamError> {
-        self.repository.incoming_applications(actor, digest, team, before).await
+        self.repository
+            .incoming_applications(actor, digest, team, before)
+            .await
     }
 
     pub async fn outgoing(
@@ -102,7 +104,9 @@ impl TeamApplicationService {
         digest: &[u8; 32],
         before: Option<i64>,
     ) -> Result<Vec<TeamApplication>, TeamError> {
-        self.repository.outgoing_applications(actor, digest, before).await
+        self.repository
+            .outgoing_applications(actor, digest, before)
+            .await
     }
 
     pub async fn apply(
@@ -121,7 +125,9 @@ impl TeamApplicationService {
         team: i64,
         enabled: bool,
     ) -> Result<(), TeamError> {
-        self.repository.set_applications_enabled(actor, digest, team, enabled).await
+        self.repository
+            .set_applications_enabled(actor, digest, team, enabled)
+            .await
     }
 
     pub async fn decide(
@@ -132,7 +138,9 @@ impl TeamApplicationService {
         id: i64,
         accept: bool,
     ) -> Result<(), TeamError> {
-        self.repository.decide_application(actor, digest, team, id, accept).await
+        self.repository
+            .decide_application(actor, digest, team, id, accept)
+            .await
     }
 
     pub async fn withdraw(
@@ -142,7 +150,9 @@ impl TeamApplicationService {
         team: i64,
         id: i64,
     ) -> Result<(), TeamError> {
-        self.repository.withdraw_application(actor, digest, team, id).await
+        self.repository
+            .withdraw_application(actor, digest, team, id)
+            .await
     }
 }
 

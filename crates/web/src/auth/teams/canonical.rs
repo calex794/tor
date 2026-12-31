@@ -236,8 +236,15 @@ pub(super) async fn show(
         };
         if address.is_owner {
             match applications::owner_panel(
-                &s, actor, digest, &address, query.applications_before, &csrf,
-            ).await {
+                &s,
+                actor,
+                digest,
+                &address,
+                query.applications_before,
+                &csrf,
+            )
+            .await
+            {
                 Ok(queue) => panel.push_str(&queue),
                 Err(error) => return team_error(error),
             }
