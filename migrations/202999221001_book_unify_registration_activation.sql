@@ -33,7 +33,7 @@ CREATE TRIGGER book_unify_open_approved_registration
 -- serializes review with chapter finalization. Only current, already
 -- materialized ordinary editions are candidates; queued drafts stay queued.
 CREATE FUNCTION book_unify_first_releases_on_activation()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     ready RECORD;
 BEGIN
