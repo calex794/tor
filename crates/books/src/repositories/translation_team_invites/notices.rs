@@ -1,5 +1,5 @@
 //! Durable recipient-scoped team notices, committed with the admission fact.
-use super::{TeamError, db_error};
+use super::{db_error, TeamError};
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 

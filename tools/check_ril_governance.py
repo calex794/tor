@@ -3081,7 +3081,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                     (root / "crates/books/src/repositories/translation_team_invites/inbox.rs")
                     .read_text(encoding="utf-8")))
                 scoped = scoped and bool(
-                    "inbox::panel(&s, actor, &headers, query.invite_before, &csrf).await" in body
+                    "inbox::panel(&s,actor,&headers,query.invite_before,&csrf).await" in re.sub(r"\s+", "", body)
                     and ".incoming_invites(actor,&digest,before).await" in re.sub(r"\s+", "", inbox_http)
                     and "self.application_transaction(actor, session_digest).await?" in inbox_repo
                     and "WHERE i.invitee_user_id=$1" in inbox_repo

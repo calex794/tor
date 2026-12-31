@@ -24,9 +24,22 @@ module.exports=async function teamInviteAudit(owner,recipient,base,out,teamPath,
     assert.equal(await a.locator('.site-header a[href="/login"]').count(),0);
     assert.equal(await a.locator('.site-header .site-account-menu__trigger').count(),1);
     assert.equal(await a.locator('main .book-section-card #team-invite-title').count(),1);
+    const optional=a.getByText('Дополнительная ссылка приглашения',{exact:true});
+    await optional.click();
     const link=a.getByRole('link',{name:'Ссылка приглашения',exact:true});
     const href=await link.getAttribute('href');
     assert.ok(/^\/me\/teams\/invites\/[A-Za-z0-9_-]{43}$/.test(href||''));
+    await optional.click();
+    assert.equal((await b.goto(base+'/me/teams')).status(),200);
+    const inbox=b.locator('#team-invites');
+    assert(await inbox.isVisible());
+    assert.equal(await inbox.locator('form[action^="/me/teams/invites/inbox-"][action$="/accept"]').count(),1);
+    assert.equal(await inbox.locator('form[action^="/me/teams/invites/inbox-"][action$="/decline"]').count(),1);
+    assert.equal(await inbox.locator('a[href="'+href+'"]').count(),0);
+    for(const width of [390,1440]){
+      await b.setViewportSize({width,height:900});
+      assert(await b.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    }
     const invite=await b.goto(base+href);
     assert.equal(invite.status(),200);
     if(capture) {
