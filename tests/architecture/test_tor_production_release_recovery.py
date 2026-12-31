@@ -30,7 +30,8 @@ class ProductionReleaseRecoveryTests(unittest.TestCase):
         self.assertIn("runuser -u tor-deploy -- env -i", GO_LIVE)
 
     def test_build_gate_uses_actual_binary_capabilities(self):
-        for mode in ("valid", "missing-capability", "wrong-sha", "unknown-sha"):
+        for mode in ("valid", "missing-capability", "wrong-sha", "unknown-sha",
+                     "wrong-build-time", "unknown-build-time"):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 subprocess.run(["git", "init", "-q", str(root)], check=True)
@@ -46,6 +47,20 @@ class ProductionReleaseRecoveryTests(unittest.TestCase):
                 bin_dir = root / "bin"
                 bin_dir.mkdir()
                 cargo = bin_dir / "cargo"
+                # Deterministic clock for this shell-contract fixture only.
+                started_at = "2026-12-31T21:59:00Z"
+                date = bin_dir / "date"
+                date.write_text(
+                    "#!/bin/bash\n"
+                    "[[ \"$#\" == 2 && \"$1\" == -u && "
+                    "\"$2\" == '+%Y-%m-%dT%H:%M:00Z' ]] || exit 2\n"
+                    f"echo '{started_at}'\n"
+                )
+                date.chmod(0o755)
+                compiled_time = {
+                    "wrong-build-time": "2026-12-31T22:00:00Z",
+                    "unknown-build-time": "unknown",
+                }.get(mode, "$TOR_BUILD_STARTED_AT")
                 compiled_sha = {
                     "wrong-sha": "0" * 40,
                     "unknown-sha": "unknown",
@@ -62,6 +77,7 @@ class ProductionReleaseRecoveryTests(unittest.TestCase):
                     "case \"\\$1\" in\n"
                     f"--release-capabilities) echo '{profile}' ;;\n"
                     f"--release-sha) echo '{compiled_sha}' ;;\n"
+                    f"--release-build-time) echo '{compiled_time}' ;;\n"
                     "*) exit 2 ;;\nesac\nEOF\n"
                     "chmod +x target/release/tor-web\n"
                 )
@@ -69,7 +85,8 @@ class ProductionReleaseRecoveryTests(unittest.TestCase):
                 result = subprocess.run(
                     ["bash", str(BUILD)], cwd=root,
                     env=dict(os.environ, PATH=str(bin_dir) + ":" + os.environ["PATH"],
-                             TOR_BUILD_SHA="f" * 40),
+                             TOR_BUILD_SHA="f" * 40,
+                             TOR_BUILD_STARTED_AT="2000-01-01T00:00:00Z"),
                     capture_output=True, text=True, timeout=5,
                 )
                 self.assertEqual(result.returncode, 0 if mode == "valid" else 1,
@@ -77,9 +94,13 @@ class ProductionReleaseRecoveryTests(unittest.TestCase):
                 if mode == "valid":
                     self.assertEqual(result.stdout.strip().splitlines(), [
                         PROFILE, f"TOR_RELEASE_VERSION_OK {sha}",
+                        f"TOR_RELEASE_BUILD_TIME_OK {started_at}",
                     ])
                 elif mode == "missing-capability":
                     self.assertIn("lacks required compiled capabilities", result.stderr)
+                elif mode in ("wrong-build-time", "unknown-build-time"):
+                    self.assertIn("compiled build time differs from build start", result.stderr)
+                    self.assertNotIn("TOR_RELEASE_BUILD_TIME_OK", result.stdout)
                 else:
                     self.assertIn("compiled release SHA differs from checkout", result.stderr)
                     self.assertNotIn("TOR_RELEASE_VERSION_OK", result.stdout)

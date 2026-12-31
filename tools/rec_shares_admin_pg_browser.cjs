@@ -66,6 +66,7 @@ async function submit(page, button) {
     assert.equal((await guestPage.goto(base + '/odmen')).status(), 404);
     assert.equal(await guestPage.locator('.admin-shell__nav').count(), 0);
     assert.equal(await guestPage.getByTestId('admin-release-version').count(), 0);
+    assert.equal(await guestPage.getByTestId('admin-build-time').count(), 0);
 
     const ctx = await browser.newContext({javaScriptEnabled: false, viewport: {width: 390, height: 900}});
     const page = await ctx.newPage();
@@ -76,6 +77,7 @@ async function submit(page, button) {
     assert.equal((await page.goto(base + '/odmen')).status(), 404);
     assert.equal(await page.locator('.admin-shell__nav').count(), 0);
     assert.equal(await page.getByTestId('admin-release-version').count(), 0);
+    assert.equal(await page.getByTestId('admin-build-time').count(), 0);
     assert.equal((await page.goto(base + '/me')).status(),200);
     assert.equal(await page.locator('#tor-account-menu a[href="/odmen"]').count(),0);
     sql("INSERT INTO account_roles(user_id,role) VALUES(" + actor + ",'administrator')");
@@ -112,6 +114,20 @@ async function submit(page, button) {
           assert.equal(await sha.innerText(), fullSha.slice(0, 8));
         } else {
           assert.match(await version.innerText(), /сборка не определена/);
+        }
+        const buildTime = page.getByTestId('admin-build-time');
+        assert.equal(await buildTime.count(), 1);
+        assert.ok(await buildTime.isVisible());
+        const stamp = buildTime.locator('time');
+        const expectedTime = process.env.TOR_TEST_BUILD_STARTED_AT;
+        if (expectedTime) {
+          assert.equal(await stamp.getAttribute('datetime'), expectedTime);
+          assert.equal(await buildTime.innerText(), 'Собрано: 01.01.2027 в 00:59 МСК');
+        } else if (await stamp.count()) {
+          assert.match(await stamp.getAttribute('datetime'), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
+          assert.match(await buildTime.innerText(), /^Собрано: \d{2}\.\d{2}\.\d{4} в \d{2}:\d{2} МСК$/);
+        } else {
+          assert.equal(await buildTime.innerText(), 'Время сборки не определено');
         }
         const attention = page.getByTestId('admin-attention-covers');
         const count = attention.locator('[data-attention-known]');
