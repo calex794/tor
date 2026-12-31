@@ -14,7 +14,12 @@ pub(super) fn editor_navigation(html: &str, target: &str, current: &str) {
 }
 
 pub(super) async fn owner_workspace(app: &Router, session: &str, book_path: &str) {
-    let page = send(app, request("GET", book_path, "", session, ORIGIN)).await;
+    let canonical = book_path.strip_prefix("/me").expect("owner book path");
+    let redirect = send(app, request("GET", book_path, "", session, ORIGIN)).await;
+    assert_eq!(redirect.status(), StatusCode::SEE_OTHER);
+    assert_eq!(redirect.headers()[header::LOCATION], canonical);
+    assert_eq!(redirect.headers()[header::CACHE_CONTROL], "no-store");
+    let page = send(app, request("GET", canonical, "", session, ORIGIN)).await;
     assert_eq!(page.status(), StatusCode::OK);
     assert_eq!(page.headers()[header::CACHE_CONTROL], "no-store");
     let csrf_cookie = cookie(&page, "tor-dev-csrf=");
@@ -22,12 +27,10 @@ pub(super) async fn owner_workspace(app: &Router, session: &str, book_path: &str
     let html = body_of(page).await;
     assert!(html.contains("&lt;script&gt;"));
     assert!(!html.contains("<script>"));
-    assert!(html.contains("href=\"/me/books\" aria-current=\"location\""));
-    assert!(!html.contains("aria-current=\"page\""));
-    assert!(
-        html.find("id=\"author-book-chapters\"").unwrap()
-            < html.find("id=\"author-book-settings\"").unwrap()
-    );
+    assert!(html.contains("book-detail-v14"));
+    assert!(html.contains("id=\"book-state\""));
+    assert!(html.contains("id=\"chapters\""));
+    assert!(!html.contains("author-book-workspace"));
     for field in html.split("name=\"csrf_token\" value=\"").skip(1) {
         assert_eq!(field.split('"').next().unwrap(), token);
     }
@@ -43,7 +46,8 @@ pub(super) async fn owner_index(app: &Router, session: &str, book_path: &str) {
     let csrf_cookie = cookie(&page, "tor-dev-csrf=");
     let expected = csrf_cookie.split_once('=').unwrap().1;
     let html = body_of(page).await;
-    assert!(html.contains(&format!("href=\"{book_path}\"")));
+    let canonical = book_path.strip_prefix("/me").expect("owner book path");
+    assert!(html.contains(&format!("href=\"{canonical}\"")));
     assert!(html.contains("account-sidebar"));
     assert!(html.contains("href=\"/me/books\" aria-current=\"page\""));
     assert!(html.contains("&lt;script&gt;"));

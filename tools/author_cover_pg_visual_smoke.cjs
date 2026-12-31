@@ -471,7 +471,7 @@ async function readyCover(page, bookId, viewport, scheme) {
           await page.locator('form[action="/me/books"] [name="extra_source_1"]').fill(rulateSource);
         }
         await page.getByRole('button', { name: 'Создать книгу' }).click();
-        await page.waitForURL(/\/me\/books\/\d+$/);
+        await page.waitForURL(url => /^\/books\/\d+$/.test(url.pathname));
         const bookId = page.url().split('/').pop();
         await verifyOwnerCoverShortcuts(page, bookId, false);
 
@@ -567,7 +567,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.getByLabel('Ссылка на первоисточник')
           .fill('http://www.example.org/work/' + providerId + '/');
         await page.getByRole('button', { name: 'Создать книгу' }).click();
-        await page.waitForURL(/\/me\/books\/\d+$/);
+        await page.waitForURL(url => /^\/books\/\d+$/.test(url.pathname));
         await page.goto(base + '/me/books/new');
         await page.getByLabel('Название книги').fill('Совсем другое название ' + providerId);
         assert(await page.locator('#book-original-title').isVisible(), 'metadata must be visible in the unified form');
@@ -594,9 +594,10 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.getByLabel('Ссылка на первоисточник').fill(chineseOriginal);
         await page.getByLabel('Дополнительная ссылка на это произведение').fill(mirrorLink);
         await page.getByRole('button', { name: 'Создать книгу' }).click();
-        await page.waitForURL(/\/me\/books\/\d+$/);
+        await page.waitForURL(url => /^\/books\/\d+$/.test(url.pathname));
         const sourceBookId = page.url().split('/').pop();
-        await page.getByRole('link', { name: 'Ссылки на произведение' }).click();
+        await page.getByRole('link', { name: 'Свойства книги', exact: true }).click();
+        await page.goto(base + '/me/books/' + sourceBookId + '/settings/sources');
         assert(await page.getByLabel('Ссылка на оригинал').inputValue() === chineseOriginal,
           'S019: source settings must show the existing original');
         assert(await page.getByLabel('Дополнительная ссылка на произведение')
@@ -635,7 +636,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.getByLabel('Название главы').fill('Проверочная глава');
         await page.getByLabel('Текст главы').fill('Опубликованный текст с обложкой.');
         await page.getByRole('button', { name: 'Сохранить главу' }).click();
-        await page.waitForURL(base + '/me/books/' + bookId);
+        await page.waitForURL(base + '/books/' + bookId);
         assert(await page.getByRole('button', { name: 'Опубликовать книгу' }).count() === 0,
           'Manual book publication must be absent');
         const awaitingApproval = await page.goto(base + '/books/' + bookId);
@@ -808,7 +809,7 @@ async function readyCover(page, bookId, viewport, scheme) {
           const draftTitle = 'Приватная обложка регистрации ' + process.env.GITHUB_RUN_ID;
           await page.getByLabel('Название книги').fill(draftTitle);
           await page.getByRole('button', { name: 'Создать книгу', exact: true }).click();
-          await page.waitForURL(/\/me\/books\/\d+$/);
+          await page.waitForURL(url => /^\/books\/\d+$/.test(url.pathname));
           const draftId = page.url().split('/').pop();
           await page.goto(base + '/me/books/' + draftId + '/settings/covers');
           await page.locator('[data-cover-picker-input]').setInputFiles({
@@ -848,7 +849,7 @@ async function readyCover(page, bookId, viewport, scheme) {
           await page.getByLabel('Название главы').fill('Глава');
           await page.getByLabel('Текст главы').fill('Текст для проверки регистрации.');
           await page.getByRole('button', { name: 'Сохранить главу' }).click();
-          await page.waitForURL(base + '/me/books/' + draftId);
+          await page.waitForURL(base + '/books/' + draftId);
           assert(await page.getByRole('button', { name: 'Опубликовать книгу' }).count() === 0);
           assert((await page.goto(base + '/books/' + draftId)).status() === 200);
           assert(await page.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible());

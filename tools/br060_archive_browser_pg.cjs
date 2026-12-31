@@ -166,7 +166,7 @@ async function createPublishedBook(owner, reviewer) {
   await owner.getByLabel('Название книги').fill('Архивная книга BR-060 ' + nonce);
   await owner.getByLabel('Язык', { exact: true }).fill('ru');
   await owner.getByRole('button', { name: 'Создать книгу' }).click();
-  await owner.waitForURL(/\/me\/books\/\d+$/);
+  await owner.waitForURL(url => /^\/books\/\d+$/.test(url.pathname));
   const book = id(owner.url().split('/').pop());
   await owner.getByRole('link', { name: 'Добавить главу' }).click();
   await owner.waitForURL('**/chapters/new');
@@ -179,7 +179,7 @@ async function createPublishedBook(owner, reviewer) {
   ).join('\n\n');
   await owner.getByLabel('Текст главы').fill(chapterBody);
   await owner.getByRole('button', { name: 'Сохранить главу' }).click();
-  await owner.waitForURL(base + '/me/books/' + book);
+  await owner.waitForURL(base + '/books/' + book);
   await submitPublication(owner, book);
   await rejectAndResubmitRegistration(owner, reviewer, book);
   const chapter = id(pg('SELECT id FROM chapters WHERE book_id=' + book +
@@ -194,7 +194,7 @@ async function createMultiBatchBook(owner, reviewer, reader) {
   await owner.goto(base + '/me/books/new');
   await owner.getByLabel('Название книги').fill('Енот: многоглавная книга ' + nonce);
   await owner.getByRole('button', { name: 'Создать книгу', exact: true }).click();
-  await owner.waitForURL(/\/me\/books\/\d+$/);
+  await owner.waitForURL(url => /^\/books\/\d+$/.test(url.pathname));
   const book = id(owner.url().split('/').pop());
   const expected = Array.from({ length: 84 }, (_, i) => {
     const number = i + 1;
@@ -210,7 +210,7 @@ async function createMultiBatchBook(owner, reviewer, reader) {
     const batch = expected.slice(offset, offset + 28);
     const text = batch.map(c => c.title + '\n' + c.body).join('\n\n');
     assert(Buffer.byteLength(text) <= 700000 && batch.length <= 500);
-    const link = owner.locator('.author-book-workspace__toolbar')
+    const link = owner.locator('.book-chapter-actions')
       .getByRole('link', { name: 'Импорт глав из файла', exact: true });
     await link.click();
     await owner.waitForURL(base + '/me/books/' + book + '/chapters/import');
@@ -223,7 +223,7 @@ async function createMultiBatchBook(owner, reviewer, reader) {
     assert.deepEqual(await owner.locator('#chapter-import-results li strong').allTextContents(),
       batch.map(c => c.title), 'preview changed chapter order or titles');
     await owner.getByRole('button', { name: 'Подтвердить и создать главы' }).click();
-    await owner.waitForURL(base + '/me/books/' + book);
+    await owner.waitForURL(base + '/books/' + book);
     assert.equal(pg('SELECT COUNT(*) FROM chapters WHERE book_id=' + book),
       String(offset + batch.length), 'batch lost or duplicated chapters');
     assert.equal((await reader.goto(base + '/books/' + book)).status(), 404);
@@ -257,7 +257,7 @@ async function createMultiBatchBook(owner, reviewer, reader) {
       owner.waitForRequest(req => req.method() === 'POST' && req.url() === saveUrl),
       owner.getByRole('button', { name: 'Сохранить главу' }).click(),
     ]);
-    await owner.waitForURL(base + '/me/books/' + book);
+    await owner.waitForURL(base + '/books/' + book);
     if (number === 85) {
       // Resend the committed command as a client could after losing its response.
       const payload = submission.postDataBuffer();
@@ -379,7 +379,9 @@ async function finalizeOrdinaryDelete(owner, reviewer, reader, book) {
   const url = base + '/me/books/' + book + '/settings/delete';
   const workspace = await owner.goto(base + '/me/books/' + book);
   assert.equal(workspace.status(), 200);
-  const settings = owner.getByRole('region', { name: 'Публикация и доступ', exact: true });
+  await owner.getByRole('link', { name: 'Свойства книги', exact: true }).click();
+  await owner.locator('.bp-tabs [data-bp-tab="release"]').click();
+  const settings = owner.locator('#bp-release');
   assert(await settings.getByRole('link', { name: 'Жизненный цикл книги', exact: true }).isVisible());
   const [request] = await Promise.all([
     owner.waitForResponse(response => response.url() === url && response.request().method() === 'GET'),

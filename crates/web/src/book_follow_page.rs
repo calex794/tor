@@ -150,7 +150,7 @@ fn personalize_book_detail(
         format!(
             "<nav class=\"book-chapter-actions\" aria-label=\"Действия с главами\">\
              <a class=\"ui-button ui-button--small\" href=\"/me/books/{book_id}/chapters/new\">Добавить главу</a>\
-             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/chapters/import\">Импорт глав</a>\
+             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/chapters/import\">Импорт глав из файла</a>\
              </nav>"
         )
     } else {

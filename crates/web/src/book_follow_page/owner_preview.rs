@@ -270,7 +270,7 @@ fn render(
             r#"<nav class="book-owner-actions" aria-label="Управление книгой"><a class="ui-button ui-button--ghost ui-button--small" href="/me/books/{book}/settings">Свойства книги</a><a class="ui-button ui-button--ghost ui-button--small" href="/books/{book}/stats">Статистика</a><a class="ui-button ui-button--ghost ui-button--small" href="/me/books/{book}/issues">Ошибки текста</a></nav>"#
         );
         let chapters = format!(
-            r#"<section class="book-section-card chapter-toc" id="chapters" aria-labelledby="toc-title"><h2 class="book-section-card__title" id="toc-title">Главы</h2><nav class="book-chapter-actions" aria-label="Действия с главами"><a class="ui-button ui-button--small" href="/me/books/{book}/chapters/new">Добавить главу</a><a class="ui-button ui-button--ghost ui-button--small" href="/me/books/{book}/chapters/import">Импорт глав</a></nav>{toc}</section>"#
+            r#"<section class="book-section-card chapter-toc" id="chapters" aria-labelledby="toc-title"><h2 class="book-section-card__title" id="toc-title">Главы</h2><nav class="book-chapter-actions" aria-label="Действия с главами"><a class="ui-button ui-button--small" href="/me/books/{book}/chapters/new">Добавить главу</a><a class="ui-button ui-button--ghost ui-button--small" href="/me/books/{book}/chapters/import">Импорт глав из файла</a></nav>{toc}</section>"#
         );
         (metadata, description, actions, chapters)
     } else {

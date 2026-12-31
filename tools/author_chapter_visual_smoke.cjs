@@ -479,37 +479,36 @@ async function inspectBookIndex(page, viewport, width, height, count) {
 }
 
 async function inspectBookWorkspace(page, viewport, width, height, state, count) {
-  assert(await page.locator('.account-sidebar').count() === 1, 'book workspace navigation missing');
-  assert(await page.locator('.author-book-workspace__hero .ui-page-header__kicker').count() === 0,
-    'duplicate author workspace heading must not return');
-  assert(await page.locator('.author-book-workspace__hero .author-book-state').count() === 1,
-    'compact workspace must preserve publication state');
-  assert(await page.locator('.dashboard-nav a[aria-current="page"]').count() === 0,
-    'book detail must not mark its parent list as the current page');
-  assert(await page.locator('.dashboard-nav a[href="/me/books"][aria-current="location"]').count() === 1,
-    'book detail must identify the author section');
-  assert(await page.locator('.author-chapter-row').count() === count, 'chapter list size changed');
-  const chapters = await page.locator('#author-book-chapters').boundingBox();
-  const settings = await page.locator('#author-book-settings').boundingBox();
-  assert(chapters.y < settings.y, 'settings must follow the chapter workspace');
+  const canonical = page.url();
+  assert(/^\/books\/\d+$/.test(new URL(canonical).pathname), 'not the canonical Book V14 URL');
+  assert(await page.locator('.book-detail-v14').count() === 1, 'one canonical book page required');
+  assert(await page.locator('.account-sidebar, .author-book-workspace').count() === 0,
+    'duplicate author workspace must not return');
+  assert(await page.locator('#book-state').count() === (['empty','draft'].includes(state) ? 1 : 0),
+    'book state notice does not match availability');
+  assert(await page.locator('#chapters .owner-toc-row').count() === count, 'chapter list size changed');
+  const settings = page.locator('.book-owner-actions').getByRole('link', {name:'Свойства книги',exact:true});
+  assert(await settings.count() === 1 && await settings.isVisible(), 'owner settings missing');
   for (const size of viewport === 'desktop' ? [1440,1024,768,390] : [390,320]) {
     await page.setViewportSize({width:size,height:844});
     for (const colorScheme of ['light','dark']) {
       await page.emulateMedia({colorScheme});
-      if (size === 390) {
-        await inspectCompactAuthorNav(page, 'author book workspace');
-        const add = await page.getByRole('link',{name:'Добавить главу',exact:true}).boundingBox();
-        assert(add.y + add.height <= 844, 'add-chapter action is below the first screen');
-      }
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1),
+        'canonical book has horizontal overflow at '+size+'/'+colorScheme);
+      const add = page.getByRole('link',{name:'Добавить главу',exact:true});
+      assert(await add.isVisible(), 'author add action unavailable');
+      const box = await add.boundingBox();
+      assert(box && box.width >= 32 && box.height >= 32, 'add action is too small');
       await inspect(page, viewport+'-'+size+'-'+colorScheme, 'book-workspace-'+state);
     }
   }
   await page.setViewportSize({width,height});
   await page.emulateMedia({colorScheme:'light'});
-  await page.getByRole('link',{name:'Настройки',exact:true}).focus();
-  await page.keyboard.press('Enter');
-  assert(await page.getByRole('link',{name:'Редактировать описание',exact:true}).isVisible(),
-    'keyboard must reach all book settings');
+  const target = new URL(await settings.getAttribute('href'), canonical).href;
+  await settings.focus();
+  await Promise.all([page.waitForURL(target), page.keyboard.press('Enter')]);
+  assert(await page.locator('#bp-main').isVisible(), 'keyboard cannot open the book properties');
+  await page.goto(canonical);
   await page.evaluate(()=>window.scrollTo({ top: 0, behavior: 'instant' }));
 }
 
@@ -630,7 +629,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await openingSettings.creation(page);
       await inspectAuthorEditor(page, viewport, width, height, 'book');
       await page.getByRole('button', { name: 'Создать книгу' }).click();
-      await page.waitForURL(/\/me\/books\/\d+$/);
+      await page.waitForURL(url => /^\/books\/\d+$/.test(url.pathname));
 
       const bookId = page.url().split('/').pop();
       const bookSettings = base + '/me/books/' + bookId + '/settings';
@@ -857,7 +856,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.waitForURL(bookSettings + '/related');
       assert(await linked().count() === 1, 'returning to Promo lost the saved link');
       await page.locator('.book-settings-header a.bp-book-title').click();
-      await page.waitForURL(base + '/me/books/' + bookId);
+      await page.waitForURL(base + '/books/' + bookId);
       const projectSettings = base + '/me/books/' + bookId + '/settings/project-status';
       await page.goto(projectSettings);
       assert(await page.getByLabel('Ссылка на проект ВК').inputValue() === 'https://vk.com/club123',
@@ -902,7 +901,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         page.getByRole('button', { name: 'Создать книгу' }).click(),
       ]);
       assert(createdLong.status() === 303, 'long-title creation returned ' + createdLong.status());
-      await page.waitForURL(/\/me\/books\/\d+$/);
+      await page.waitForURL(url => /^\/books\/\d+$/.test(url.pathname));
       assert(await page.getByRole('heading', { level: 1 }).textContent() === longTitle,
         'book workspace must preserve the complete escaped title');
       await inspect(page, viewport, 'book-workspace-long-title');
@@ -927,8 +926,8 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await inspectBookWorkspace(page,viewport,width,height,'empty',0);
       await inspect(page, viewport, 'draft');
       const description = 'Аннотация ' + viewport + ': <script>window.seoInjected=true</script> & текст';
-      await page.getByRole('link', { name: 'Редактировать описание', exact: true }).click();
-      await page.waitForURL(base + '/me/books/' + bookId + '/description');
+      assert(await page.getByRole('link', { name: 'Свойства книги', exact: true }).isVisible());
+      await page.goto(base + '/me/books/' + bookId + '/description');
       assert(await page.getByLabel('Описание', { exact: true }).inputValue() === initialDescription,
         viewport + ': metadata submitted from the unified form was lost');
       await page.waitForFunction(expected => document.getElementById('book-description-count')
@@ -941,9 +940,8 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await page.getByLabel('Описание', { exact: true }).inputValue() === description,
         viewport + ': unified description did not survive save and reload');
       await page.locator('.book-settings-header a.bp-book-title').click();
-      await page.waitForURL(base + '/me/books/' + bookId);
-      await page.getByRole('link', { name: 'Редактировать описание', exact: true }).click();
-      await page.waitForURL(base + '/me/books/' + bookId + '/description');
+      await page.waitForURL(base + '/books/' + bookId);
+      await page.goto(base + '/me/books/' + bookId + '/description');
       assert(await page.getByLabel('Описание', { exact: true }).inputValue() === description,
         viewport + ': description did not survive save and reload');
       const propertiesLink = page.getByRole('link', { name: 'Свойства книги', exact: true });
@@ -969,16 +967,16 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await inspectAuthorEditor(page, viewport, width, height, 'new-chapter');
       await inspect(page, viewport, 'editor');
       await page.getByRole('button', { name: 'Сохранить главу' }).click();
-      await page.waitForURL(base + '/me/books/' + bookId);
+      await page.waitForURL(base + '/books/' + bookId);
       assert(await page.getByText('Глава для проверки').isVisible(),
         viewport + ': saved chapter absent from author list');
-      assert(await page.getByText(/Черновик/).isVisible(),
+      assert(await page.locator('#book-state').getByText('Ожидает модерации', {exact:true}).isVisible(),
         viewport + ': saving chapter must not publish the book');
       assert(await page.getByRole('button', { name: 'Опубликовать книгу' }).count() === 0,
         viewport + ': obsolete manual publication returned');
       await inspectBookWorkspace(page,viewport,width,height,'draft',1);
       await inspect(page, viewport, 'chapter-saved');
-      await page.getByRole('link', { name: 'Редактировать', exact: true }).click();
+      await page.getByRole('link', { name: 'Редактировать главу 1', exact: true }).click();
       await page.waitForURL(/\/chapters\/\d+\/edit$/);
       assert(await page.getByRole('heading', { name: 'Глава для проверки', exact: true }).isVisible(),
         viewport + ': missing draft editor');
@@ -990,8 +988,8 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await inspectAuthorEditor(page, viewport, width, height, 'edit-draft');
       await inspect(page, viewport, 'edit-draft');
       await page.getByRole('button', { name: 'Сохранить изменения' }).click();
-      await page.waitForURL(base + '/me/books/' + bookId);
-      assert(await page.getByText(/Черновик/).isVisible(),
+      await page.waitForURL(base + '/books/' + bookId);
+      assert(await page.locator('#book-state').getByText('Ожидает модерации', {exact:true}).isVisible(),
         viewport + ': draft edit must not publish book');
 
       const awaitingApproval = await page.goto(base + '/books/' + bookId);
@@ -1048,7 +1046,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.getByLabel('Текст главы').fill('PUBLIC B06 new');
       await inspect(page, viewport, 'second-editor');
       await page.getByRole('button', { name: 'Сохранить главу' }).click();
-      await page.waitForURL(base + '/me/books/' + bookId);
+      await page.waitForURL(base + '/books/' + bookId);
       assert(await page.getByText('Вторая глава опубликована').isVisible(),
         viewport + ': second saved chapter missing in author list');
       assert(await page.locator('.owner-toc-status').filter({ hasText: 'Черновик' }).count() === 0,
@@ -1335,7 +1333,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         await page.getByLabel('Название главы').fill('Глава после подписки');
         await page.getByLabel('Текст главы').fill('Новая глава после подписки автора.');
         await page.getByRole('button', { name: 'Сохранить главу' }).click();
-        await page.waitForURL(base + '/me/books/' + bookId);
+        await page.waitForURL(base + '/books/' + bookId);
         await reader.goto(base + '/me/library?view=updates');
         const updates = reader.locator('#new-chapters');
         assert(await updates.getByRole('heading', { name: 'Новые главы подписок' }).isVisible(),
@@ -1516,7 +1514,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         await page.waitForURL(base + editIssueChapter);
         await page.getByLabel('Текст главы').fill('PUBLIC B06 corrected');
         await page.getByRole('button', { name: 'Сохранить изменения' }).click();
-        await page.waitForURL(base + '/me/books/' + bookId);
+        await page.waitForURL(base + '/books/' + bookId);
         const fixedReader = await reader.goto(base + '/read/' + chapterId);
         assert(fixedReader && fixedReader.status() === 200
           && await reader.getByText('PUBLIC B06 corrected').isVisible(),
@@ -1554,7 +1552,6 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           ['/me/books/{id}/settings/sources', '/me/books/' + bookId + '/settings/sources'],
           ['/me/books/{id}/settings/titles', '/me/books/' + bookId + '/settings/titles'],
           ['/me/books/{id}/preview', '/me/books/' + bookId + '/preview'],
-          ['/me/books/{id}/registration-status', '/me/books/' + bookId + '/registration-status'],
           ['/me/books/{id}/recommendations', '/me/books/' + bookId + '/recommendations'],
           ['/me/books/{id}/chapters/illustrated', '/me/books/' + bookId + '/chapters/illustrated'],
           ['/books/{id}/stats', '/books/' + bookId + '/stats'],
