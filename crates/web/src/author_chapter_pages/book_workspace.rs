@@ -27,21 +27,8 @@ pub fn detail_with_covers_with_demand_page(
             "<a class=\"ui-button ui-button--ghost\" href=\"/books/{}\">Открыть страницу книги</a>",
             book.id
         )
-    } else if chapters.is_empty() {
-        let hint = if has_previous_page {
-            "Вернитесь к первым главам, чтобы опубликовать книгу."
-        } else {
-            "Сначала добавьте бесплатную главу, затем опубликуйте книгу."
-        };
-        format!("<p class=\"author-book-workspace__hint\">{hint}</p>")
     } else {
-        format!(
-            r#"<form class="author-book-workspace__publish" method="post" action="/me/books/{}/publish">
-<input type="hidden" name="csrf_token" value="{}">
-<button class="ui-button ui-button--ghost" type="submit">Опубликовать книгу</button></form>"#,
-            book.id,
-            escape_html(csrf)
-        )
+        String::new()
     };
     let import = format!("<a class=\"ui-button ui-button--ghost\" href=\"/me/books/{}/chapters/import\">Импорт глав из файла</a>", book.id);
     let age_link = if age_editor_enabled {
@@ -76,7 +63,7 @@ pub fn detail_with_covers_with_demand_page(
     } else {
         (
             "Черновик",
-            "Книга ещё не открыта читателям. Сохранение глав и публикация — отдельные действия.",
+            "Книга доступна читателям после одобрения регистрации при отсутствии иных ограничений.",
         )
     };
     // The owner view may show a private pending candidate. Only public
@@ -108,37 +95,6 @@ pub fn detail_with_covers_with_demand_page(
         uploads_enabled,
         format!(r#"<div class="author-book-workspace__cover">{cover_preview}</div>"#),
     );
-    // This view only knows the chapters on the current page, not a global
-    // content checklist or registration/moderation readiness.
-    let preparation_panel = if published {
-        String::new()
-    } else {
-        let chapter_hint = if chapters.iter().any(|c| c.access == ChapterAccess::Free) {
-            "Бесплатная глава есть на этой странице"
-        } else if has_previous_page {
-            "Проверьте бесплатные главы на предыдущих страницах"
-        } else {
-            "Добавьте хотя бы одну бесплатную главу"
-        };
-        format!(
-            r#"<section class="author-book-workspace__panel author-book-workspace__preparation" aria-labelledby="author-book-preparation">
-<div class="author-book-workspace__panel-heading">
-<div><p class="author-book-workspace__kicker">Следующий шаг</p>
-<h2 id="author-book-preparation">Подготовка к публикации</h2></div>
-<span class="author-book-state is-draft">Только владелец</span>
-</div>
-<div class="author-book-workspace__steps">
-<div class="author-book-workspace__step"><strong>1. Название книги</strong><span>Указано</span></div>
-<div class="author-book-workspace__step"><strong>2. Бесплатная глава</strong>
-<span>{chapter_hint}</span><a href="/me/books/{}/chapters/new">Создать главу</a></div>
-<div class="author-book-workspace__step"><strong>3. Описание</strong>
-<span>Проверьте перед публикацией</span><a href="/me/books/{}/description">Проверить описание</a></div>
-</div>
-<p class="author-book-workspace__hint">Состояние регистрации и возможность публикации проверяются на сервере. Здесь показаны только доступные сведения.</p>
-</section>"#,
-            book.id, book.id
-        )
-    };
     let path = format!("/me/books/{}", book.id);
     let body = include_str!("../../templates/author_book_workspace.html")
         .replace(
@@ -148,7 +104,7 @@ pub fn detail_with_covers_with_demand_page(
         .replace("<!--BOOK_ID-->", &book.id.to_string())
         .replace("<!--BOOK_TITLE-->", &escape_html(&book.title))
         .replace("<!--COVER_PREVIEW-->", &cover_preview)
-        .replace("<!--PREPARATION_PANEL-->", &preparation_panel)
+        .replace("<!--PREPARATION_PANEL-->", "")
         .replace(
             "<!--STATE_CLASS-->",
             if published {

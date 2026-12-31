@@ -168,6 +168,32 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     )
     .parse()
     .unwrap();
+    let chapter = save_chapter(SaveChapterRequest {
+        book_id: own_book as u64,
+        chapter_id: None,
+        number: 1,
+        expected_revision: 0,
+        title: "До регистрации",
+        body: "Текст, сохранённый до одобрения.",
+        access: "free",
+        price_amount: 0,
+        command_key: &"k".repeat(43),
+    })
+    .unwrap();
+    let saved = PgAuthoring::new(pool.clone())
+        .create_free_chapter(admin, &chapter)
+        .await
+        .unwrap();
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT count(*) FROM chapter_first_release_events WHERE chapter_id={}",
+                saved.chapter_id
+            )
+        ),
+        "0"
+    );
     let own_path = format!("/moderation/books/{own_book}/registration");
     let own_page = html(
         request(
@@ -204,6 +230,26 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
             )
         ),
         format!("{admin}:approved")
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT count(*) FROM chapter_first_release_events WHERE chapter_id={}",
+                saved.chapter_id
+            )
+        ),
+        "1"
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT count(*) FROM outbox_events WHERE dedupe_key='chapter-published:{}:{}'",
+                saved.chapter_id, saved.version_id
+            )
+        ),
+        "1"
     );
     let queue = request(&app, "GET", queue_path, &admin_cookie, ORIGIN, "").await;
     assert_eq!(queue.status(), StatusCode::OK);
@@ -429,8 +475,8 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
             &url,
             &format!("SELECT visibility||':'||visibility_status FROM books WHERE id={book}")
         ),
-        "draft:active",
-        "registration review must never publish the author's draft"
+        "public:active",
+        "approved registration opens the book even with zero chapters"
     );
     assert_eq!(
         pg(
@@ -456,7 +502,7 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
         request(&app, "GET", &format!("/books/{book}"), "", ORIGIN, "")
             .await
             .status(),
-        StatusCode::NOT_FOUND
+        StatusCode::OK
     );
     let refused: i64 = pg(
         &url,
