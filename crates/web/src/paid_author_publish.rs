@@ -476,6 +476,10 @@ impl<S: PrivateObjectStore> PgPaidAuthorPublisher<S> {
 
 #[async_trait]
 impl<S: PrivateObjectStore + Clone> PaidChapterPublisher for PgPaidAuthorPublisher<S> {
+    fn supports_registration_drafts(&self) -> bool {
+        self.bodyless_http
+    }
+
     async fn owned_bodyless(
         &self,
         actor: i64,

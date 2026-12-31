@@ -156,7 +156,7 @@ pub fn new_chapter(
             <input type="hidden" name="price_amount" value="0">"#
         )
     };
-    let illustrated_link = if paid_enabled {
+    let illustrated_link = if paid_enabled && is_public {
         format!(
             "<p><a href=\"/me/books/{book_id}/chapters/illustrated\">Добавить платную главу с иллюстрацией</a></p>"
         )

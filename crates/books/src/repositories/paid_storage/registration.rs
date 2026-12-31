@@ -93,6 +93,29 @@ pub(super) async fn enqueue_late_first_release(
 }
 
 impl PgPaidStorage {
+    /// Form admission is not a write authorization: Save locks the Book again.
+    pub async fn can_prepare_registration_paid(
+        &self,
+        actor: i64,
+        book: i64,
+    ) -> Result<bool, AuthorError> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (
+                SELECT 1 FROM books WHERE id=$1 AND owner_user_id=$2
+                  AND visibility='draft' AND registration_requires_review
+                  AND registration_approval_decision_id IS NULL
+                  AND visibility_status IN ('pending_moderation','hidden')
+                  AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+                  AND NOT admin_hold AND NOT is_deleted
+            )",
+        )
+        .bind(book)
+        .bind(actor)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(map_write)
+    }
+
     /// Recognize a completed private ordinary save without allocating another object.
     pub async fn registration_paid_save_ready(
         &self,

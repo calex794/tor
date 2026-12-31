@@ -257,6 +257,24 @@ async fn s058_paid_private_browser_staging_and_exact_book_slot_release() {
     let csrf = generate_session_token();
     let command = generate_session_token();
 
+    let form = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/me/books/{book}/chapters/new"))
+                .header(header::COOKIE, format!("tor-dev-session={owner_session}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(form.status(), StatusCode::OK);
+    let form_body = to_bytes(form.into_body(), 2_000_000).await.unwrap();
+    let form_html = String::from_utf8_lossy(&form_body);
+    assert!(form_html.contains("type=\"checkbox\" name=\"access\" value=\"paid\""));
+    assert!(form_html.contains("name=\"is_delayed_publication\""));
+    assert!(!form_html.contains("/chapters/illustrated"));
+
     assert_eq!(
         post_paid(&app, book, 1, &owner_session, &csrf, &command, true).await,
         StatusCode::SEE_OTHER,

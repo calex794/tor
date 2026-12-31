@@ -164,6 +164,10 @@ fn paid_controls_explain_unavailability_and_require_enabled_author() {
     assert!(!enabled.contains("<!--CHAPTER_ACCESS-->"));
     assert!(enabled.contains("/me/books/42/chapters/illustrated"));
     assert!(!disabled.contains("/me/books/42/chapters/illustrated"));
+    let pending = new_chapter(42, "csrf", "command", true, false, 1).0;
+    assert!(pending.contains("type=\"checkbox\" name=\"access\" value=\"paid\""));
+    assert!(pending.contains("name=\"is_delayed_publication\""));
+    assert!(!pending.contains("/me/books/42/chapters/illustrated"));
     let illustrated = illustrated_chapter(42, "csrf", "command").0;
     assert!(illustrated.contains("ui-page-header--stackable"));
     assert!(illustrated.contains("до 49 500 символов"));

@@ -7,7 +7,10 @@ use axum::{
     response::Response,
 };
 use tor_accounts::services::security::generate_session_token;
-use tor_books::services::{authoring::AuthorError, chapter_price_defaults::BookChapterPrice};
+use tor_books::{
+    repositories::paid_storage::PgPaidStorage,
+    services::{authoring::AuthorError, chapter_price_defaults::BookChapterPrice},
+};
 
 pub(super) async fn render_authenticated(
     state: AuthorChapterState,
@@ -20,7 +23,19 @@ pub(super) async fn render_authenticated(
         Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    let paid_enabled = is_public && state.paid_author.is_some();
+    let paid_enabled = match state.paid_author.as_ref() {
+        Some(_) if is_public => true,
+        Some(publisher) if publisher.supports_registration_drafts() => {
+            match PgPaidStorage::new(state.accounts.pool().clone())
+                .can_prepare_registration_paid(actor, id)
+                .await
+            {
+                Ok(value) => value,
+                Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+            }
+        }
+        _ => false,
+    };
     let next_number = match state.authoring.next_owned_chapter_number(actor, id).await {
         Ok(number) => number,
         Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
