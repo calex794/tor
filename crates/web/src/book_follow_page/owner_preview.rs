@@ -1,7 +1,7 @@
 //! BOOK-UNIFY: use Book V14 at the canonical URL for a closed Book.
 //! Only a verified owner may enter this projection. No public SEO,
 //! recommendations, visits, purchase links, reader grants or S3 keys.
-use super::owner_toc;
+use super::{owner_toc, FollowBookControl};
 use crate::{
     auth_cookies::private_response,
     book_detail_toc::BookReadState,
@@ -21,7 +21,7 @@ use tor_books::{
     },
     services::authoring::{AuthorError, OwnedChapterCursor},
 };
-use tor_reading::services::toc::TocCursor;
+use tor_reading::{repositories::demand::PgContinuationDemand, services::toc::TocCursor};
 
 fn error(error: AuthorError) -> Response {
     private_response(
@@ -82,6 +82,22 @@ fn notice(book: i64, view: &OwnerBookView, retry: Option<i64>, csrf: &str) -> St
             html,
             "<p><strong>Причина отказа:</strong> {}</p>",
             escape_html(reason)
+        )
+        .expect("String");
+    }
+    if view.registration == "approved" {
+        html.push_str("<p>Регистрация одобрена.</p>");
+    }
+    if view.visibility_status == "hidden" {
+        html.push_str("<p>Текущая видимость книги: скрыта.</p>");
+    }
+    if view.held {
+        html.push_str("<p>Действует административное удержание.</p>");
+    }
+    if view.registration == "rejected" {
+        write!(
+            html,
+            r#"<p>Чтобы уточнить решение, <a href="/support">напишите в поддержку</a> и укажите номер книги {book}.</p>"#
         )
         .expect("String");
     }
@@ -284,8 +300,89 @@ fn render(
         .replace("<!--BOOK_DESCRIPTION-->", &description)
         .replace("<!--BOOK_OWNER_ACTIONS-->", &owner_actions)
         .replace("<!--BOOK_OWNER_CHAPTER_ACTIONS-->", "")
+        .replace("<!--BOOK_OWNER_EXTRA-->", "")
+        .replace("<!--BOOK_OWNER_COVER_START-->", "")
+        .replace("<!--BOOK_OWNER_COVER_END-->", "")
         .replace("<!--BATCH_PURCHASE_ACTION-->", "")
         .replace("<!--CHAPTERS-->", &chapters)
         .replace("<!--BOOK_RELATED-->", "")
         .replace("<!--BOOK_CREATOR_RANDOM-->", "")
+}
+
+const COVER_START: &str = "<!--BOOK_OWNER_COVER_START-->";
+const COVER_END: &str = "<!--BOOK_OWNER_COVER_END-->";
+const EXTRA: &str = "<!--BOOK_OWNER_EXTRA-->";
+
+pub(super) fn strip_owner_slots(html: String) -> String {
+    html.replace(COVER_START, "")
+        .replace(COVER_END, "")
+        .replace(EXTRA, "")
+}
+
+/// Enrich only the verified owner's public page, never the reader mode.
+/// The private candidate endpoint independently rechecks ownership on GET.
+pub(super) async fn public_owner_extras(
+    control: &FollowBookControl,
+    headers: &HeaderMap,
+    actor: i64,
+    book: u64,
+    mut html: String,
+) -> Result<String, StatusCode> {
+    let book = i64::try_from(book).map_err(|_| StatusCode::NOT_FOUND)?;
+    let token = control
+        .cookies
+        .session_token(headers)
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let digest = session_token_digest(&token);
+    let pool = control.accounts.pool().clone();
+    let authoring = PgAuthoring::new(pool.clone());
+    let view = authoring
+        .owner_book_view(actor, book, &digest)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        .filter(|v| v.can_manage() && v.visibility == "public" && v.visibility_status == "active")
+        .ok_or(StatusCode::NOT_FOUND)?;
+    if control.cover_upload_available
+        && let Some((before, rest)) = html.split_once(COVER_START)
+        && let Some((original, after)) = rest.split_once(COVER_END)
+    {
+        let private_cover = PgCoverSlots::new(pool.clone())
+            .owner_view(actor, book, PublicCoverKind::Main)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+            .is_some();
+        let preview = if private_cover {
+            format!(
+                r#"<img class="book-cover-xl" src="/me/books/{book}/cover/main.webp" alt="Обложка книги «{}»">"#,
+                escape_html(&view.title)
+            )
+        } else {
+            original.to_owned()
+        };
+        let cover = pages::book_card_parts::owner_cover_action(
+            book,
+            &view.title,
+            private_cover || original.contains("<img "),
+            true,
+            preview,
+        );
+        html = format!("{before}{cover}{after}");
+    }
+    let count = PgContinuationDemand::new(pool)
+        .current_count(book)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    if authoring
+        .owner_book_view(actor, book, &digest)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        .as_ref()
+        != Some(&view)
+    {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    let extra = format!(
+        r#"<p class="owner-toc-mode"><a href="/me/stats/continuations">Читатели ждут продолжения: {count}</a></p>"#
+    );
+    Ok(strip_owner_slots(html.replace(EXTRA, &extra)))
 }

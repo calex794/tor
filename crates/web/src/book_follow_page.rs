@@ -212,7 +212,7 @@ pub(super) async fn attach(
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
     let Some(control) = control else {
-        let body = owner_toc::strip_markers(html.0);
+        let body = owner_preview::strip_owner_slots(owner_toc::strip_markers(html.0));
         return axum::response::Html(personalize_book_detail(&body, book_id, "", false, false))
             .into_response();
     };
@@ -230,6 +230,17 @@ pub(super) async fn attach(
                     }
                 }
                 None => owner_toc::strip_markers(html.0),
+            };
+            let body = match owner {
+                Some(actor) if query.view.as_deref() != Some("reader") => {
+                    match owner_preview::public_owner_extras(control, headers, actor, book_id, body)
+                        .await
+                    {
+                        Ok(body) => body,
+                        Err(status) => return crate::auth_cookies::private_response(status, &[]),
+                    }
+                }
+                _ => owner_preview::strip_owner_slots(body),
             };
             crate::auth_cookies::private_response(
                 axum::response::Html(personalize_book_detail(

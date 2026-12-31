@@ -371,12 +371,12 @@ fn author_book_draft_guidance_does_not_invent_metadata_readiness() {
         },
     )
     .0;
-    assert!(html.contains("Подготовка к публикации"));
-    assert!(html.contains("Добавьте хотя бы одну бесплатную главу"));
-    assert!(html.contains("Проверьте перед публикацией"));
+    assert!(!html.contains("Подготовка к публикации"));
+    assert!(!html.contains("Добавьте хотя бы одну бесплатную главу"));
+    assert!(!html.contains("Проверьте перед публикацией"));
     assert_eq!(html.matches(">Редактировать описание</a>").count(), 1);
-    assert!(html.contains(">Проверить описание</a>"));
-    assert!(html.contains(">Создать главу</a>"));
+    assert!(!html.contains(">Проверить описание</a>"));
+    assert!(!html.contains("Опубликовать книгу"));
     let import = "href=\"/me/books/42/chapters/import\"";
     assert_eq!(html.matches(import).count(), 1);
     assert!(html.find(import).unwrap() < html.find("id=\"author-book-chapters\"").unwrap());
@@ -417,11 +417,11 @@ fn author_book_publishing_keeps_csrf_and_grouped_settings() {
         },
     )
     .0;
-    assert!(html.contains("method=\"post\" action=\"/me/books/42/publish\""));
+    assert!(!html.contains("action=\"/me/books/42/publish\""));
     assert!(html.contains("name=\"csrf_token\" value=\"&lt;csrf&gt;\""));
     assert!(html.contains("src=\"/me/books/42/cover/main.webp\""));
     assert!(!html.contains("src=\"/covers/42/main.webp\""));
-    assert!(html.contains("Бесплатная глава есть на этой странице"));
+    assert!(!html.contains("Бесплатная глава есть на этой странице"));
     assert!(html.contains("Описание и оформление"));
     assert!(html.contains("Публикация и доступ"));
     assert!(html.contains("Статистика и обратная связь"));

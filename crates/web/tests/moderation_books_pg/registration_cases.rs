@@ -622,9 +622,13 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     assert!(closed_html.contains("Incorrect book"));
     assert!(!closed_html.contains("Site Moderator"));
     let owner_status = request(&app, "GET", &refused_status_path, &owner_cookie, ORIGIN, "").await;
-    assert_eq!(owner_status.status(), StatusCode::OK);
+    assert_eq!(owner_status.status(), StatusCode::SEE_OTHER);
     assert_eq!(owner_status.headers()[header::CACHE_CONTROL], "no-store");
-    let owner_reason = html(owner_status).await;
+    assert_eq!(
+        owner_status.headers()[header::LOCATION].to_str().unwrap(),
+        format!("/books/{refused}#book-state")
+    );
+    let owner_reason = closed_html;
     assert!(owner_reason.contains("Причина отказа"));
     assert!(owner_reason.contains("Incorrect book"));
     assert!(owner_reason.contains("Регистрация отклонена"));
@@ -640,23 +644,23 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     );
     assert!(!owner_reason.contains("Site Moderator"));
     assert!(!owner_reason.contains(&format!("(#{admin})")));
-    let accepted_status = html(
-        request(
-            &app,
-            "GET",
-            &format!("/me/books/{book}/registration-status"),
-            &owner_cookie,
-            ORIGIN,
-            "",
-        )
-        .await,
+    let accepted_status = request(
+        &app,
+        "GET",
+        &format!("/me/books/{book}/registration-status"),
+        &owner_cookie,
+        ORIGIN,
+        "",
     )
     .await;
-    assert!(accepted_status.contains("Регистрация одобрена"));
-    assert!(!accepted_status.contains("Site Moderator"));
+    assert_eq!(accepted_status.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        accepted_status.headers()[header::LOCATION].to_str().unwrap(),
+        format!("/books/{book}#book-state")
+    );
     // Operational visibility changes do not rewrite immutable registration
     // approval, even if the Book is later hidden and held by site staff.
-    let status_path = format!("/me/books/{book}/registration-status");
+    let status_path = format!("/books/{book}");
     let visibility_path = format!("/moderation/books/{book}/visibility");
     assert_eq!(
         request(
@@ -678,7 +682,7 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     assert!(hidden_status.contains("Регистрация одобрена"));
     assert!(hidden_status.contains("Текущая видимость книги: скрыта"));
     assert!(!hidden_status.contains("Регистрация отклонена"));
-    assert!(!hidden_status.contains("Причина отказа</h2>"));
+    assert!(!hidden_status.contains("Причина отказа:"));
     assert!(!hidden_status.contains("Site Moderator"));
 
     let hold_path = format!("/moderation/books/{book}/hold");

@@ -130,37 +130,11 @@ pub(super) async fn registration_status(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
-    let (outcome, reason, visibility, held) =
-        match state.authoring.owner_registration_status(actor, id).await {
-            Ok(Some(review)) => review,
-            Ok(None) => return deny(StatusCode::NOT_FOUND),
-            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-        };
-    let revision = if outcome == "rejected" && !held {
-        match state
-            .authoring
-            .owner_registration_retry_revision(actor, id)
-            .await
-        {
-            Ok(revision) => revision,
-            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-        }
-    } else {
-        None
-    };
-    let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    private_response(
-        axum::response::Html(render_registration_result(
-            id,
-            &outcome,
-            reason.as_deref(),
-            &visibility,
-            held,
-            revision,
-            &csrf,
-        )),
-        &cookies,
-    )
+    match state.authoring.owner_registration_status(actor, id).await {
+        Ok(Some(_)) => private_response(Redirect::to(&format!("/books/{id}#book-state")), &[]),
+        Ok(None) => deny(StatusCode::NOT_FOUND),
+        Err(_) => deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -192,7 +166,7 @@ pub(super) async fn resubmit_registration(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = tor_accounts::services::security::session_token_digest(&token);
-    let status_path = format!("/me/books/{id}/registration-status");
+    let status_path = format!("/books/{id}#book-state");
     match state
         .authoring
         .resubmit_book_registration(actor, &digest, id, form.expected_revision)
@@ -221,6 +195,7 @@ pub(super) async fn resubmit_registration(
     }
 }
 
+#[cfg(test)]
 fn render_registration_result(
     book_id: i64,
     outcome: &str,
