@@ -41,7 +41,12 @@ fn empty(title: &str, description: &str) -> String {
     )
 }
 
-pub(super) fn index(owned: &[TranslationTeam], joined: &[(i64, String)], csrf: &str) -> String {
+pub(super) fn index(
+    owned: &[TranslationTeam],
+    joined: &[(i64, String)],
+    csrf: &str,
+    history: &str,
+) -> String {
     let owned_cards = if owned.is_empty() {
         empty(
             "У вас пока нет команд",
@@ -73,6 +78,7 @@ pub(super) fn index(owned: &[TranslationTeam], joined: &[(i64, String)], csrf: &
     );
     let content = format!(
         r#"{header}
+<p><a href="#team-applications">Мои заявки</a></p>
 <section aria-labelledby="owned-teams-heading">
 <div class="author-workspace__list-heading"><h2 id="owned-teams-heading">Мои команды как владельца</h2>
 <span class="author-workspace__count">{}</span></div>
@@ -81,6 +87,7 @@ pub(super) fn index(owned: &[TranslationTeam], joined: &[(i64, String)], csrf: &
 <div class="author-workspace__list-heading"><h2 id="joined-teams-heading">Команды, в которых я участвую</h2>
 <span class="author-workspace__count">{}</span></div>
 <div class="me-block-grid">{joined_cards}</div></section>
+{history}
 <section class="me-section team-create-panel" id="create-team" aria-labelledby="create-team-heading">
 <form class="author-editor__form" method="post" action="/me/teams">
 <fieldset class="author-editor__panel"><legend id="create-team-heading">Создать переводческую команду</legend>

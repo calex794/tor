@@ -5,8 +5,10 @@ pub use crate::repositories::translation_team_books::{
 };
 pub use crate::repositories::translation_team_books::ManagedTeamMember;
 pub use crate::repositories::translation_teams::{TeamError, TranslationTeam};
+pub use crate::repositories::translation_team_invites::{TeamApplication, TeamRecruitment};
 use crate::repositories::{
     translation_team_books::PgTeamBooks,
+    translation_team_invites::PgTeamInvites,
     translation_teams::{validate_team, PgTranslationTeams},
 };
 
@@ -63,6 +65,84 @@ impl OwnedTeamService<'_> {
 
     pub async fn get(&self, id: i64) -> Result<TranslationTeam, TeamError> {
         self.repository.owned(self.actor, id).await
+    }
+}
+
+/// Team admissions never grant Book permissions.
+pub struct TeamApplicationService {
+    repository: PgTeamInvites,
+}
+
+impl TeamApplicationService {
+    pub fn new(repository: PgTeamInvites) -> Self {
+        Self { repository }
+    }
+
+    pub async fn recruitment(
+        &self,
+        identity: Option<(i64, &[u8; 32])>,
+        team: i64,
+    ) -> Result<TeamRecruitment, TeamError> {
+        self.repository.recruitment(identity, team).await
+    }
+
+    pub async fn incoming(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        team: i64,
+        before: Option<i64>,
+    ) -> Result<Vec<TeamApplication>, TeamError> {
+        self.repository.incoming_applications(actor, digest, team, before).await
+    }
+
+    pub async fn outgoing(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        before: Option<i64>,
+    ) -> Result<Vec<TeamApplication>, TeamError> {
+        self.repository.outgoing_applications(actor, digest, before).await
+    }
+
+    pub async fn apply(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        team: i64,
+    ) -> Result<i64, TeamError> {
+        self.repository.apply(actor, digest, team).await
+    }
+
+    pub async fn set_enabled(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        team: i64,
+        enabled: bool,
+    ) -> Result<(), TeamError> {
+        self.repository.set_applications_enabled(actor, digest, team, enabled).await
+    }
+
+    pub async fn decide(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        team: i64,
+        id: i64,
+        accept: bool,
+    ) -> Result<(), TeamError> {
+        self.repository.decide_application(actor, digest, team, id, accept).await
+    }
+
+    pub async fn withdraw(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        team: i64,
+        id: i64,
+    ) -> Result<(), TeamError> {
+        self.repository.withdraw_application(actor, digest, team, id).await
     }
 }
 

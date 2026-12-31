@@ -5,7 +5,7 @@ use crate::{
     pages::{escape_html, layout},
 };
 use axum::{
-    extract::{DefaultBodyLimit, Form, Path, State},
+    extract::{DefaultBodyLimit, Form, Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode},
     response::{Redirect, Response},
     routing::{get, post},
@@ -26,6 +26,7 @@ use tor_books::{
 };
 
 mod analytics;
+mod applications;
 mod assignment;
 mod canonical;
 mod members;
@@ -90,6 +91,7 @@ pub(super) fn router(accounts: PgAccounts, cookies: CookiePolicy, media_enabled:
         .route("/me/teams/{id}/books/selection", post(picker::save))
         .route("/me/teams/{id}/publication", post(publication::save))
         .route("/me/teams/{id}/leave", post(members::leave))
+        .route("/me/teams/{id}/applications", post(applications::save))
         .route("/me/teams/{id}/books/{book_id}/remove", post(remove_book))
         .route(
             "/me/teams/{id}/members/{member_id}/remove",
@@ -140,7 +142,11 @@ fn page(title: &str, inner: &str, cookies: &[String]) -> Response {
     );
     response
 }
-async fn index(State(s): State<TeamState>, headers: HeaderMap) -> Response {
+async fn index(
+    State(s): State<TeamState>,
+    Query(query): Query<applications::HistoryQuery>,
+    headers: HeaderMap,
+) -> Response {
     let actor = match actor(&s, &headers).await {
         Ok(id) => id,
         Err(status) => return session_failure(status),
@@ -158,9 +164,13 @@ async fn index(State(s): State<TeamState>, headers: HeaderMap) -> Response {
         Ok(teams) => teams,
         Err(error) => return team_error(error),
     };
+    let history = match applications::history(&s, actor, &headers, query.before, &csrf).await {
+        Ok(history) => history,
+        Err(error) => return team_error(error),
+    };
     page(
         "Мои команды",
-        &views::index(&teams, &joined, &csrf),
+        &views::index(&teams, &joined, &csrf, &history),
         &cookies,
     )
 }

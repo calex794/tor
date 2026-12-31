@@ -43,13 +43,19 @@ pub(super) struct ViewOptions<'a> {
     pub page_size: i64,
 }
 
+#[derive(Default)]
+pub(super) struct TeamPanels<'a> {
+    pub members: Option<&'a str>,
+    pub recruitment: &'a str,
+}
+
 pub(super) fn render(
     address: &VisibleTeamAddress,
     public: Option<&TeamStorefront>,
     covers: &HashSet<u64>,
     members: &[PublicTeamMember],
     artwork: &Artwork,
-    member_panel: Option<&str>,
+    panels: TeamPanels<'_>,
     options: ViewOptions<'_>,
 ) -> String {
     let slug = escape_html(&address.canonical_slug);
@@ -122,12 +128,13 @@ pub(super) fn render(
         }
         html.push_str("</div>");
     }
+    html.push_str(panels.recruitment);
     html.push_str(
         r#"</header><section class="tor-public-panel" aria-label="Команда" data-team-storefront>"#,
     );
     if options.tab == StorefrontTab::Members
         && address.is_owner
-        && let Some(panel) = member_panel
+        && let Some(panel) = panels.members
     {
         html.push_str(panel);
     } else {
@@ -140,7 +147,7 @@ pub(super) fn render(
             html.push_str("<p>Команда пока не опубликована. Этот предварительный просмотр доступен её участникам.</p>");
         }
         if options.tab == StorefrontTab::Members {
-            html.push_str(member_panel.unwrap_or_default());
+            html.push_str(panels.members.unwrap_or_default());
         }
     }
     html.push_str("</section></div></section>");
@@ -349,7 +356,7 @@ mod tests {
             &HashSet::from([8]),
             &[],
             &Artwork::default(),
-            None,
+            TeamPanels::default(),
             options,
         );
         assert!(html.contains("&lt;script&gt;"));
@@ -371,7 +378,7 @@ mod tests {
             &HashSet::new(),
             &roster,
             &Artwork::default(),
-            None,
+            TeamPanels::default(),
             ViewOptions {
                 tab: StorefrontTab::Members,
                 ..options
