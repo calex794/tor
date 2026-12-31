@@ -239,7 +239,11 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
     .execute(&pool)
     .await
     .unwrap();
-    let baseline = search.indexnow_reconcile_books(scope).await.unwrap().unwrap();
+    let baseline = search
+        .indexnow_reconcile_books(scope)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!((baseline.changed, baseline.withdrawn), (1, 0));
     let bucket = u32::try_from((book - 1) / 10_000).unwrap();
     let row = search
@@ -272,13 +276,11 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
     .await
     .unwrap();
     assert_eq!(before, after);
-    sqlx::query(
-        "UPDATE books SET description='Edited public annotation' WHERE id=$1",
-    )
-    .bind(book)
-    .execute(&pool)
-    .await
-    .unwrap();
+    sqlx::query("UPDATE books SET description='Edited public annotation' WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
     sqlx::query(
         "UPDATE seo_indexnow_checkpoint SET after_id=$1-1,through_id=$1
          WHERE family='book'",
@@ -287,7 +289,11 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
     .execute(&pool)
     .await
     .unwrap();
-    let changed = search.indexnow_reconcile_books(scope).await.unwrap().unwrap();
+    let changed = search
+        .indexnow_reconcile_books(scope)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!((changed.changed, changed.withdrawn), (1, 0));
     sqlx::query("UPDATE chapters SET admin_hold=true WHERE id=$1")
         .bind(chapter)
@@ -302,7 +308,11 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
     .execute(&pool)
     .await
     .unwrap();
-    let withdrawn = search.indexnow_reconcile_books(scope).await.unwrap().unwrap();
+    let withdrawn = search
+        .indexnow_reconcile_books(scope)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!((withdrawn.changed, withdrawn.withdrawn), (0, 1));
     assert!(!search
         .seo_public_books_with_lastmod_in_bucket(bucket)

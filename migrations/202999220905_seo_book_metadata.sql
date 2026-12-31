@@ -57,8 +57,8 @@ $$;
 CREATE FUNCTION public.seo_toc_visible(c public.chapters)
 RETURNS boolean LANGUAGE sql STABLE
 SET search_path = pg_catalog, public, pg_temp AS $$
-    SELECT c.visibility='public' AND NOT c.admin_hold AND NOT c.is_deleted
-       AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+    SELECT (c).visibility='public' AND NOT (c).admin_hold AND NOT (c).is_deleted
+       AND ((c).reader_released_at IS NULL OR (c).reader_released_at<=now())
 $$;
 
 CREATE FUNCTION public.seo_stamp_chapter_toc_change()
@@ -102,7 +102,7 @@ FOR EACH ROW EXECUTE FUNCTION public.seo_stamp_chapter_toc_change();
 
 CREATE FUNCTION public.seo_stamp_publication_toc_change()
 RETURNS trigger LANGUAGE plpgsql
-SET search_path = pg_catalog, public, pg_temp AS $
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     -- Both statement triggers give their transition table the same name.
     -- Aggregate a batch by book and lock clock rows in ascending ID order.
@@ -117,7 +117,7 @@ BEGIN
         toc_changed_at=GREATEST(seo_book_page_clock.toc_changed_at,EXCLUDED.toc_changed_at);
     RETURN NULL;
 END;
-$;
+$$;
 -- Pointer changes alone are not new book TOC items.
 CREATE TRIGGER seo_stamp_publication_toc_insert
 AFTER INSERT ON public.chapter_publications
