@@ -168,8 +168,10 @@ impl PgAuthoring {
             .await
             .map_err(|_| AuthorError::Unavailable)?;
         let visibility: Option<String> = sqlx::query_scalar(
-            "SELECT visibility FROM books
-             WHERE id=$1 AND NOT admin_hold AND NOT is_deleted
+            "SELECT CASE WHEN visibility_status='active'
+                             AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+                         THEN visibility ELSE 'draft' END
+             FROM books WHERE id=$1 AND NOT admin_hold AND NOT is_deleted
              FOR UPDATE",
         )
         .bind(claim.book_id)
@@ -177,6 +179,12 @@ impl PgAuthoring {
         .await
         .map_err(|_| AuthorError::Unavailable)?;
         let visibility = visibility.ok_or(AuthorError::Missing)?;
+        // The claim was made while the Book was public. A temporary closure
+        // must not consume a reserved gap or terminally block this cursor.
+        if visibility != "public" {
+            tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
+            return Err(AuthorError::Conflict);
+        }
         let schedule: Option<i64> = sqlx::query_scalar(
             "SELECT book_id FROM book_delayed_publication_settings
              WHERE book_id=$1 AND enabled AND schedule_revision=$2
@@ -229,22 +237,6 @@ impl PgAuthoring {
         if let Some(id) = bound {
             tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
             return Ok(BookSlotFrontier::Ready(id));
-        }
-        if visibility != "public" {
-            finish_terminal(
-                &mut tx,
-                claim,
-                token,
-                None,
-                "blocked",
-                Some("book_not_public"),
-            )
-            .await?;
-            tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
-            return Ok(BookSlotFrontier::Blocked {
-                chapter_id: None,
-                reason: "book_not_public",
-            });
         }
         let first = sqlx::query(concat!(
             "SELECT c.id,c.visibility,c.access_level,c.price_amount,c.admin_hold,

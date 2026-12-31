@@ -713,6 +713,32 @@ async fn s058_manual_release_pins_first_edition_and_preserves_next_slot() {
     let token = "y".repeat(43);
     let skipped = author.claim_due_book_slot(&token).await.unwrap().unwrap();
     assert_eq!(skipped.book_id, book);
+    // A closure between claim and binding cannot spend the reserved slot.
+    sqlx::query("UPDATE books SET visibility='draft' WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(!author
+        .book_slot_claim_is_current(&skipped, &token)
+        .await
+        .unwrap());
+    assert_eq!(
+        author.bind_book_slot_frontier(&skipped, &token).await,
+        Err(AuthorError::Conflict)
+    );
+    let remaining_gap: i32 =
+        sqlx::query_scalar("SELECT author_delayed_gap_slots FROM chapters WHERE id=$1")
+            .bind(three)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(remaining_gap, 1);
+    sqlx::query("UPDATE books SET visibility='public' WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
     assert_eq!(
         author.bind_book_slot_frontier(&skipped, &token).await,
         Ok(BookSlotFrontier::Empty)
@@ -733,6 +759,28 @@ async fn s058_manual_release_pins_first_edition_and_preserves_next_slot() {
         author.bind_book_slot_frontier(&claim, &token).await,
         Ok(BookSlotFrontier::Ready(three))
     );
+    // A closure after binding cannot publish or freeze the same occurrence.
+    sqlx::query("UPDATE books SET visibility='draft' WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        author.release_bound_book_slot(&claim, &token).await,
+        Err(AuthorError::Conflict)
+    );
+    let still_waiting: String =
+        sqlx::query_scalar("SELECT visibility FROM chapters WHERE id=$1")
+            .bind(three)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(still_waiting, "draft");
+    sqlx::query("UPDATE books SET visibility='public' WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
     assert_eq!(
         author.release_bound_book_slot(&claim, &token).await,
         Ok(BookSlotReleaseOutcome::Released {
