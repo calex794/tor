@@ -1,8 +1,12 @@
 //! S015: re-check release visibility when reading or acknowledging the bell.
 //! Notification ownership is necessary, but a stored delivery is not an access grant.
 //! The outer query uses alias `n`; all SQL here is static, never user input.
-pub(super) const VISIBLE: &str = concat!(
-    r#"
+// Keep chapter-only consumers independent of unrelated source tables. In the
+// historical REC lane those later Team tables do not exist; PostgreSQL still
+// resolves every relation at parse time even when an OR arm is never true.
+macro_rules! chapter_visible {
+    () => {
+        r#"
 (n.kind NOT IN ('chapter_created','chapter_updated') OR EXISTS (
     SELECT 1 FROM outbox_events e
     JOIN chapters c ON c.id=e.aggregate_id
@@ -86,7 +90,14 @@ pub(super) const VISIBLE: &str = concat!(
                 AND object.verified_at IS NOT NULL
           ))
       )
-)) AND
+))"#
+    };
+}
+pub(super) const VISIBLE_CHAPTER: &str = chapter_visible!();
+
+pub(super) const VISIBLE: &str = concat!(
+    chapter_visible!(),
+    r#" AND
 -- RET-R03 owner demand notices never reveal book demand after ownership
 -- transfer, completed publication, moderation hold or account suspension.
 (n.kind <> 'continuation_demand' OR EXISTS (
@@ -183,3 +194,18 @@ pub(super) const VISIBLE: &str = concat!(
     super::team_source::team_notice_source!(),
     "))"
 );
+
+#[cfg(test)]
+mod tests {
+    use super::{VISIBLE, VISIBLE_CHAPTER};
+
+    #[test]
+    fn chapter_consumers_do_not_resolve_unrelated_team_tables() {
+        assert!(VISIBLE.starts_with(VISIBLE_CHAPTER));
+        assert!(VISIBLE_CHAPTER.contains("reader.chapter.updated"));
+        assert!(VISIBLE_CHAPTER.contains("reader.chapter.released"));
+        assert!(!VISIBLE_CHAPTER.contains("translation_team"));
+        assert!(VISIBLE.contains("translation_team_applications"));
+        assert!(VISIBLE.contains("translation_team_invites"));
+    }
+}
