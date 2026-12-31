@@ -341,10 +341,21 @@ async function approveReadyCover(reviewer, owner, bookId, viewport, scheme, publ
   assert((await reviewer.context().request.get(
     base + '/moderation/books/reviews?kind=chapter')).status() === 400,
     'Unexpected moderation decision type was accepted');
-  const publicBook = await owner.context().request.get(base + '/books/' + bookId);
-  assert(publicBook.status() === (published ? 200 : 404) &&
-    !(await publicBook.text()).includes('Независимый модератор обложек'),
-    'Public Book page exposed the private reviewer identity');
+  const url = base + '/books/' + bookId;
+  const ownerBook = await owner.context().request.get(url);
+  assert(ownerBook.status() === 200, 'Owner cannot see the canonical Book page');
+  assert(!(await ownerBook.text()).includes('Независимый модератор обложек'),
+    'Owner Book page exposed the private reviewer identity');
+  const visitor = await owner.context().browser().newContext();
+  try {
+    const publicBook = await visitor.request.get(url);
+    assert(publicBook.status() === (published ? 200 : 404),
+      'Anonymous Book access does not match registration status');
+    assert(!(await publicBook.text()).includes('Независимый модератор обложек'),
+      'Public Book page exposed the private reviewer identity');
+  } finally {
+    await visitor.close();
+  }
 }
 
 async function verifyCoverReset(page, file) {

@@ -1,4 +1,7 @@
 //! H-09/S023: real PostgreSQL all-or-nothing owner-only chapter import.
+#[path = "authoring_pg/slot_fixture.rs"]
+mod slot_fixture;
+
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -148,7 +151,7 @@ async fn h_09_batch_import_is_atomic_private_and_idempotent() {
     .unwrap();
     assert_eq!(failed_batch, 0, "the failed command never commits");
 
-    repo.release_book(actor, book_id).await.unwrap();
+    slot_fixture::approve_book(&pool, book_id).await;
     let future = parse_text(
         "more.txt",
         "Глава 3: Новая\nТекст\nГлава 5: Ещё одна\nПродолжение",
@@ -375,7 +378,7 @@ async fn s023_append_racing_manual_save_commits_the_entire_winning_command() {
             .await,
         Ok(300)
     );
-    repo.release_book(actor, book).await.unwrap();
+    slot_fixture::approve_book(&pool, book).await;
     let continuation = (301..=320).map(chapter).collect::<Vec<_>>();
     let import_key = "c".repeat(43);
     let manual = save_chapter(SaveChapterRequest {

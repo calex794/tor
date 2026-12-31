@@ -271,3 +271,6 @@ test("UI-MOB-01: one mobile account navigation keeps native groups, links and sa
     assert(nav.includes('href="' + link + '"'));
   assert(layout.includes("<!--HEADER_DESKTOP_AUTH-->"));
 });
+
+// BUILD-AGE is covered by the same mandatory test entrypoint.
+require('./admin_build_age.test.cjs');

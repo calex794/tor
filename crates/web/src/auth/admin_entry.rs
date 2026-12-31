@@ -3,6 +3,10 @@ mod sessions;
 mod users;
 use super::*;
 use axum::{http::HeaderValue, response::Html};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use sha2::{Digest, Sha256};
+
+const BUILD_AGE_SCRIPT: &str = include_str!("../../assets/admin-build-age.js");
 
 /// Keep the feature-specific storage registration out of the shared auth router.
 #[cfg(feature = "s3-free")]
@@ -22,11 +26,37 @@ pub(super) fn routes() -> Router<AuthState> {
 }
 
 fn body(counts: pages::admin_shell::AttentionCounts) -> Html<String> {
+    let mut content = pages::admin_shell::landing(counts);
+    content.push_str("<script>");
+    content.push_str(BUILD_AGE_SCRIPT);
+    content.push_str("</script>");
     pages::layout(
         "Администрирование",
         "Доступ к административным разделам TOR.",
-        &pages::admin_shell::landing(counts),
+        &content,
     )
+}
+
+// Only the authorized dashboard may execute this exact, compiled script.
+// Keep every other directive from the standard private response unchanged.
+fn allow_build_age_script(response: &mut Response) {
+    let hash = STANDARD.encode(Sha256::digest(BUILD_AGE_SCRIPT.as_bytes()));
+    let policy = response
+        .headers()
+        .get("content-security-policy")
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| value.matches("script-src 'none'").count() == 1)
+        .and_then(|value| {
+            HeaderValue::from_str(
+                &value.replace("script-src 'none'", &format!("script-src 'sha256-{hash}'")),
+            )
+            .ok()
+        });
+    if let Some(policy) = policy {
+        response
+            .headers_mut()
+            .insert("content-security-policy", policy);
+    }
 }
 
 /// An unknown visitor and a logged-in non-admin get identical 404 responses.
@@ -76,6 +106,7 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     }
     let mut response = private_response(body(counts), &[]);
+    allow_build_age_script(&mut response);
     response.headers_mut().insert(
         "x-robots-tag",
         HeaderValue::from_static("noindex, nofollow"),
@@ -103,6 +134,36 @@ mod tests {
         );
         assert!(!html.contains("csrf_token"));
         assert!(html.contains(r#"href="/odmen/security/traffic""#));
+    }
+
+    #[test]
+    fn only_dashboard_authorizes_the_exact_build_age_script() {
+        let counts = pages::admin_shell::AttentionCounts::default();
+        let mut response = private_response(body(counts), &[]);
+        allow_build_age_script(&mut response);
+        let ordinary = private_response(StatusCode::OK, &[]);
+        let hash = STANDARD.encode(Sha256::digest(BUILD_AGE_SCRIPT.as_bytes()));
+        let policy = response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap();
+        let original = ordinary.headers()["content-security-policy"]
+            .to_str()
+            .unwrap();
+        assert_eq!(
+            policy,
+            original.replace("script-src 'none'", &format!("script-src 'sha256-{hash}'"))
+        );
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        assert_eq!(response.headers()["x-frame-options"], "DENY");
+        assert!(body(pages::admin_shell::AttentionCounts::default())
+            .0
+            .contains(&format!("<script>{BUILD_AGE_SCRIPT}</script>")));
+        assert!(
+            deny(StatusCode::NOT_FOUND).headers()["content-security-policy"]
+                .to_str()
+                .unwrap()
+                .contains("script-src 'none'")
+        );
     }
 
     #[tokio::test]

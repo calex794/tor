@@ -60,7 +60,7 @@ async function inspect(page, viewport, name) {
   const role=name.startsWith('book-index-')||name.startsWith('author-form-')?'page':
     name.startsWith('book-workspace-')?'book':null;
   if(role) await require('./enot_typography_roles.cjs').assertHeadingRole(
-    page.locator('h1'),[role],viewport+'/'+name);
+    page.locator('h1'),role === 'book' ? ['book','compact'] : [role],viewport+'/'+name);
   await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'author-' + viewport + '-' + name + '.png');
   if (manualVisualReviewEnabled()) await page.screenshot({
     path: path.join(out, 'author-' + viewport + '-' + name + '.png'),
@@ -373,8 +373,11 @@ async function inspectBookIndex(page, viewport, width, height, count) {
     'duplicate management buttons must not return');
   for (const row of await page.locator('.author-workspace__book').all()) {
     const href = await row.locator('.author-book-link').getAttribute('href');
-    assert(await row.locator('.author-book-state').count() === (href.startsWith('/books/') ? 0 : 1),
-      'only exceptional book states should be visible');
+    assert(/^\/books\/[1-9]\d*$/.test(href), 'owner title must use the canonical URL');
+    const pending = row.locator('.author-book-state');
+    assert(await pending.count() === 1 && await pending.innerText() === 'На модерации'
+      && await pending.getAttribute('href') === href + '#book-state',
+      'each pending fixture must link to its own review status');
     assert(!(await row.innerText()).includes('Черновик'), 'technical draft state leaked into owner list');
     for (const label of ['+ Глава', 'Импорт', 'Свойства', 'Статистика']) {
       assert(await row.getByRole('link', {name:label, exact:true}).isVisible(),

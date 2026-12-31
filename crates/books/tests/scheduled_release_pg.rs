@@ -1,4 +1,7 @@
 //! S058: real PostgreSQL lifecycle. Only disposable tor_ci.
+#[path = "authoring_pg/slot_fixture.rs"]
+mod slot_fixture;
+
 use sqlx::PgPool;
 
 #[path = "scheduled_release_pg/paid_opening_settings.rs"]
@@ -60,7 +63,7 @@ async fn scheduled_free_release_is_owner_only_cancelable_and_exactly_once() {
     })
     .unwrap();
     author.create_free_chapter(owner, &first).await.unwrap();
-    author.release_book(owner, book_id).await.unwrap();
+    slot_fixture::approve_book(&pool, book_id).await;
     let next = save_chapter(SaveChapterRequest {
         book_id: book_id as u64,
         chapter_id: None,
