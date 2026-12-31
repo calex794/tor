@@ -276,3 +276,4 @@ END
 $seo_rollout$;
 
 \ir direct-edition-upgrade.sql
+\ir wallet-entry-matrix.sql
