@@ -1,4 +1,5 @@
 //! Only the bounded dashboard export is readable here; no log or CLI access.
+pub(super) mod bans;
 pub(super) mod history;
 use serde::Deserialize;
 use std::{collections::BTreeMap, fmt::Write, fs::File, io::Read, path::Path};
@@ -397,7 +398,7 @@ pub(super) fn selected(query: &str) -> usize {
 
 pub(super) async fn page(index: usize) -> String {
     let (period, length, stale, _) = PERIODS[index];
-    let mut out = String::from("<section class=\"section\"><div class=\"container admin-traffic\"><h1>Безопасность: активность VPS</h1><p><a href=\"/odmen/security/traffic?view=process\">Счётчики процесса</a> · <a href=\"/odmen/security/traffic?view=history\">История</a> · <a href=\"/odmen/security/traffic?view=errors\">Ошибки страниц</a></p><nav aria-label=\"Период\">");
+    let mut out = String::from("<section class=\"section\"><div class=\"container admin-traffic\"><h1>Безопасность: активность VPS</h1><p><a href=\"/odmen/security/traffic?view=process\">Счётчики процесса</a> · <a href=\"/odmen/security/traffic?view=history\">История</a> · <a href=\"/odmen/security/traffic?view=bans\">Блокировки</a> · <a href=\"/odmen/security/traffic?view=errors\">Ошибки страниц</a></p><nav aria-label=\"Период\">");
     for (key, _, _, label) in PERIODS {
         let current = if key == period {
             " aria-current=\"page\""
@@ -421,6 +422,7 @@ pub(super) async fn page(index: usize) -> String {
     out.push_str(body.as_deref().unwrap_or(
         "<p>Нет доступного отчёта VPS. Это не означает отсутствие запросов или атак.</p>",
     ));
+    out.push_str(&bans::summary().await);
     out.push_str("</div></section>");
     out
 }

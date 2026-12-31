@@ -4,7 +4,13 @@ Existing administrator page /odmen/security/traffic?view=vps reads fixed, aggreg
 
 ## Deployment gate
 
-Do not grant tor-web adm membership, access to the private report directory, root privileges or the Fail2ban socket. The existing signed companion installation updates the binary and report unit. The export directory is intentionally not provisioned automatically in this slice. An operator must admit a dedicated read-only group and verify existing directory ownership, path safety and service identity before enabling it. Suggested layout: root-owned /var/lib/tor-security-dashboard (0755), public child owned by tor-security with dedicated reader group and mode 2750; tor-web belongs only to the dedicated reader group. Export files are 0640. No Nginx alias. Restart web only during an authorized deployment to apply group membership. The service runs the fixed dashboard-export command with its existing unprivileged identity; if the export directory is absent, export fails independently. Verify systemd sandbox and actual permissions on a disposable VM first.
+Do not grant the web identity adm membership, access to the private report directory, root privileges or the Fail2ban socket. The existing signed companion installation updates the binary and report unit. Normal signed V2 activation embeds the reviewed dashboard-ops.py source into the existing go-live script: before the ordinary web restart it prepares a dedicated tor-dashboard-read group, fixed directories and a narrow root-owned observer unit. The effective service user must be tor-web or legacy tor-deploy; any other account, unsafe ownership, symlink, conflicting group membership or unmanaged installation file is refused. No new sudo rule, receiver archive format or extra web restart. Recovery and staging do not provision. A failure is independently reported and does not roll back a healthy website.
+
+The root-owned /var/lib/tor-security-dashboard has a public child owned by tor-security with the dedicated reader group and mode 2750, and a separate fail2ban child owned by root with reader group and mode 0750. Exports are 0640. No Nginx alias. The unprivileged report service can write only its public child, and the isolated root collector never writes there.
+
+## Fail2ban
+
+After web and HTTPS acceptance the signed activation enables tor-security-dashboard-fail2ban.timer (15-minute cadence), without enabling Fail2ban, changing jail settings, or triggering bans. Fixed read-only commands inspect tor-wordpress status and actual duration tickets. Raw address lists remain in the collector; only counts are exported. Active duration distribution is unavailable if the two observed address sets differ. The database query is read-only and uses only the validated default Fail2ban database path, retaining counts of the last 24 hours' recorded bans and records with bancount > 1, plus configured purge age when available. This is not a complete firewall audit; actual unban events are not reconstructed. If the database is unavailable the live counters remain usable; if the jail is unavailable the old report ages or the UI shows absence. Do not confuse cumulative jail counters with daily activity or sum ban events with EDGE requests.
 
 ## Acceptance
 
@@ -20,4 +26,4 @@ After a 15-minute grace period, the collector independently analyzes the last co
 
 ## Remaining scope
 
-Sub-daily historical buckets, monthly rollups, backfill, disk quota verification, Fail2ban read-only aggregate collector, complete chart and tab UX, dashboard landing summary, anomaly baselines, automatic provisioning and full VM/browser evidence are not implemented in this slice. Do not close #1189 or claim completion on merge. Do not deploy from PR.
+Sub-daily historical buckets, monthly rollups, backfill, disk quota verification, actual unban event history, complete chart and tab UX, dashboard landing summary, anomaly baselines and full VM/browser evidence are not implemented in this slice. Do not close #1189 or claim completion on merge. Do not deploy from PR.

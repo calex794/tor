@@ -139,7 +139,11 @@ async fn request(
 }
 
 async fn traffic_page(app: &Router, session: Option<&str>) -> axum::response::Response {
-    let mut builder = Request::builder().uri("/odmen/security/traffic");
+    traffic_view(app, session, "/odmen/security/traffic").await
+}
+
+async fn traffic_view(app: &Router, session: Option<&str>, path: &str) -> axum::response::Response {
+    let mut builder = Request::builder().uri(path);
     if let Some(token) = session {
         builder = builder.header(header::COOKIE, format!("tor-dev-session={token}"));
     }
@@ -199,6 +203,16 @@ async fn g_07_admin_http_retry_is_authorized_fenced_audited_and_idempotent() {
     );
 
     eprintln!("G07_RETRY_STAGE identity and outbox fixture created");
+    for path in [
+        "/odmen/security/traffic?view=vps",
+        "/odmen/security/traffic?view=history",
+        "/odmen/security/traffic?view=bans",
+    ] {
+        assert_eq!(
+            traffic_view(&app, Some(&session), path).await.status(),
+            StatusCode::FORBIDDEN
+        );
+    }
     // No session and ordinary members never receive operator rights.
     assert_eq!(
         traffic_page(&app, None).await.status(),
@@ -241,6 +255,27 @@ async fn g_07_admin_http_retry_is_authorized_fenced_audited_and_idempotent() {
     assert!(markup.contains("Счётчики текущего процесса TOR."));
     assert!(markup.contains("Это не журнал Nginx"));
     assert!(!markup.contains(&session));
+    for (path, title) in [
+        ("/odmen/security/traffic?view=vps", "Безопасность: активность VPS"),
+        ("/odmen/security/traffic?view=history", "Безопасность: история VPS"),
+        (
+            "/odmen/security/traffic?view=bans",
+            "Безопасность: блокировки Fail2ban",
+        ),
+    ] {
+        assert_eq!(
+            traffic_view(&app, None, path).await.status(),
+            StatusCode::UNAUTHORIZED
+        );
+        let response = traffic_view(&app, Some(&session), path).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(response.headers()["x-robots-tag"], "noindex, nofollow");
+        let body = to_bytes(response.into_body(), 128 * 1024).await.unwrap();
+        let markup = String::from_utf8_lossy(&body);
+        assert!(markup.contains(title));
+        assert!(!markup.contains(&session));
+    }
     // Credential alone is insufficient: token and same-origin are mandatory.
     assert_eq!(
         request(&app, &event_id, Some(&session), &csrf, None, ORIGIN)

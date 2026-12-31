@@ -29,7 +29,7 @@ fn render(traps: (u64, u64, u64), logins: LoginSnapshot, http: HttpSummary) -> S
     format!(
         r#"<section class="section"><div class="container admin-traffic">
          <h1>Безопасность: активность запросов</h1>
-         <p><a href="/odmen/security/traffic?view=vps">Статистика VPS</a> · <a href="/odmen/security/traffic?view=history">История</a> · <a href="/odmen/security/traffic?view=errors">Ошибки страниц</a></p>
+         <p><a href="/odmen/security/traffic?view=vps">Статистика VPS</a> · <a href="/odmen/security/traffic?view=history">История</a> · <a href="/odmen/security/traffic?view=bans">Блокировки</a> · <a href="/odmen/security/traffic?view=errors">Ошибки страниц</a></p>
          <p class="admin-traffic__period">Счётчики текущего процесса TOR. Значения накоплены с момента запуска сервера.</p>
          <section aria-label="HTTP-запросы">
            <h2>HTTP-запросы</h2>
@@ -82,6 +82,13 @@ async fn page(
     }
     let body = if let Some(filter) = errors::filter(query.as_deref().unwrap_or_default()) {
         errors::page(filter).await
+    } else if query
+        .as_deref()
+        .unwrap_or_default()
+        .split('&')
+        .any(|p| p == "view=bans")
+    {
+        dashboard::bans::page().await
     } else if query
         .as_deref()
         .unwrap_or_default()

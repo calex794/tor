@@ -150,7 +150,7 @@ pub(in super::super) fn selected(query: &str) -> u64 {
 }
 
 pub(in super::super) async fn page(days: u64) -> String {
-    let mut out = String::from("<section class=\"section\"><div class=\"container admin-traffic\"><h1>Безопасность: история VPS</h1><p><a href=\"/odmen/security/traffic?view=vps\">Текущая статистика VPS</a> · <a href=\"/odmen/security/traffic?view=process\">Счётчики процесса</a> · <a href=\"/odmen/security/traffic?view=errors\">Ошибки страниц</a></p><nav aria-label=\"Период истории\">");
+    let mut out = String::from("<section class=\"section\"><div class=\"container admin-traffic\"><h1>Безопасность: история VPS</h1><p><a href=\"/odmen/security/traffic?view=vps\">Текущая статистика VPS</a> · <a href=\"/odmen/security/traffic?view=process\">Счётчики процесса</a> · <a href=\"/odmen/security/traffic?view=bans\">Блокировки</a> · <a href=\"/odmen/security/traffic?view=errors\">Ошибки страниц</a></p><nav aria-label=\"Период истории\">");
     for range in RANGES {
         let current = if range == days {
             " aria-current=\"page\""
