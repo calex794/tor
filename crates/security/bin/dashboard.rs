@@ -1,4 +1,5 @@
 //! Fixed, aggregate-only export for the administrator dashboard.
+mod history;
 use serde_json::{json, Map, Value};
 use std::{
     fs::{self, File, OpenOptions},
@@ -320,6 +321,10 @@ pub(super) fn run() -> io::Result<()> {
         if result.is_err() {
             failed = true;
         }
+    }
+    if history::archive(public, now).is_err() {
+        eprintln!("TOR_SECURITY_DASHBOARD_HISTORY_UNAVAILABLE");
+        failed = true;
     }
     if failed {
         Err(invalid())
