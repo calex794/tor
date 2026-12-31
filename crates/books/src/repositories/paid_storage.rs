@@ -269,7 +269,9 @@ impl PgPaidStorage {
         let mut tx = self.pool.begin().await.map_err(map_write)?;
         let initial = matches!(
             publication,
-            PaidPublication::Publish { expected_current: None }
+            PaidPublication::Publish {
+                expected_current: None
+            }
         );
         let registration_draft = registration::lock_paid_author_book(
             &mut tx,
@@ -295,7 +297,8 @@ impl PgPaidStorage {
         .fetch_optional(&mut *tx)
         .await
         .map_err(map_write)?;
-        let Some((chapter_visibility, chapter_revision, registration_pending)) = chapter_data else {
+        let Some((chapter_visibility, chapter_revision, registration_pending)) = chapter_data
+        else {
             return Err(AuthorError::Missing);
         };
 
