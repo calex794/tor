@@ -112,7 +112,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_export_upload_only_verified_flat_payload(self):
         block = WORKFLOW.split('name: "Сохранить полный автономный выпуск v2"', 1)[1].split("      - name:", 1)[0]
-        self.assertIn("if: inputs.export_v2 == true", block)
+        self.assertIn("if: steps.daily_current.outputs.skip != 'true' && (inputs.export_v2 == true)", block)
         self.assertIn("path: ${{ runner.temp }}/tor-offline-v2/*", block)
         self.assertIn("if-no-files-found: error", block)
         self.assertNotIn("tor_id_ed25519", block)

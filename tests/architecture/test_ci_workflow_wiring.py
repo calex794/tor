@@ -1102,6 +1102,11 @@ class WorkflowWiringTests(unittest.TestCase):
                 self.assertNotIn("  pull_request:\n", deploy)
                 self.assertNotIn("  workflow_run:\n", deploy)
                 self.assertIn("  workflow_dispatch:\n", deploy)
+                if filename == "tor-update-site.yml":
+                    self.assertIn("cron: '0 3 * * *'", deploy)
+                    self.assertIn("vars.TOR_AUTO_DEPLOY_ENABLED == 'true'", deploy)
+                else:
+                    self.assertNotIn("  schedule:", deploy)
         for filename in RELEASE_ENGINE_WORKFLOWS:
             with self.subTest(workflow=filename):
                 engine = (WORKFLOWS / filename).read_text()

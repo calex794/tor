@@ -148,13 +148,13 @@ stat() {
     def test_stage_only_does_not_activate(self):
         self.assertIn("stage_only:\n", WORKFLOW)
         self.assertIn("default: false", WORKFLOW)
-        guard = "if: inputs.prepare_v2 == false && inputs.export_v2 == false && inputs.stage_only == false"
+        guard = "if: steps.daily_current.outputs.skip != 'true' && (inputs.prepare_v2 == false && inputs.export_v2 == false && inputs.stage_only == false"
         self.assertEqual(WORKFLOW.count(guard), 4)
         for name in ("Резервная копия PostgreSQL", "Проверить установленный SHA",
                      "Собрать отдельный комплект TOR Security Intelligence",
                      "Обновить автономную аналитику и IPinfo Lite"):
             self.assertIn(guard, WORKFLOW.split(name, 1)[1].split("      - name:", 1)[0])
-        self.assertIn("if: inputs.stage_only == true", WORKFLOW)
+        self.assertIn("if: steps.daily_current.outputs.skip != 'true' && (inputs.stage_only == true)", WORKFLOW)
         self.assertIn("false:false:false|true:false:false|false:true:false|false:false:true", WORKFLOW)
         self.assertIn("TOR_STAGE_ONLY_OK", WORKFLOW)
         self.assertLess(WORKFLOW.index("TOR_RELEASE_STAGED"),
