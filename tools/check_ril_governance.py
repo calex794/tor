@@ -2416,6 +2416,29 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             and "WHERE id=$2 AND owner_user_id=$1 FOR SHARE" in membership_repo
             and "WHERE team_id=$1" in membership_repo
         )
+        application_http = _strip_comments(_production(
+            (root / "crates/web/src/auth/teams/applications.rs").read_text(encoding="utf-8")))
+        application_repo = _strip_comments(_production(
+            (root / "crates/books/src/repositories/translation_team_invites/applications.rs")
+            .read_text(encoding="utf-8")))
+        application_service = _strip_comments(_production(
+            (root / "crates/books/src/services/translation_teams.rs")
+            .read_text(encoding="utf-8")))
+        team_storefront_guarded = team_storefront_guarded and bool(
+            "if address.published && !address.can_manage" in body
+            and "applications::offer(&s, actor.zip(digest.as_ref()), &address, &csrf).await" in body
+            and "if address.is_owner" in body
+            and "applications::owner_panel(" in body
+            and "if !address.is_owner" in application_http
+            and ".recruitment(identity, address.team_id)" in application_http
+            and ".incoming(actor, digest, address.team_id, before)" in application_http
+            and ".recruitment(identity, team).await" in application_service
+            and ".incoming_applications(actor,digest,team,before).await" in re.sub(r"\s+", "", application_service)
+            and "Some((actor, digest)) => self.application_transaction(actor, digest).await?" in application_repo
+            and "a.applicant_user_id=$2" in application_repo
+            and "WHERE t.id=$1 AND (t.public_profile_enabled OR t.owner_user_id=$2)" in application_repo
+            and "WHERE a.team_id=$1 AND t.owner_user_id=$2 AND a.status='pending'" in application_repo
+        )
         if not team_storefront_guarded:
             errors.append(f"{label}: Team address lacks reviewed public/member gate")
         else:
@@ -2772,6 +2795,58 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "session_actor(&digest)" in evidence
             )
         elif (entry["source"] == "crates/web/src/auth/teams.rs"
+              and entry["handler"] == "applications::save"
+              and entry["template"] == "/me/teams/{id}/applications"):
+            # TEAM-07B: reviewed native actions dispatch to independent
+            # owner/applicant transactions, never a generic role write.
+            repo = _strip_comments(_production(
+                (root / "crates/books/src/repositories/translation_team_invites/applications.rs")
+                .read_text(encoding="utf-8")))
+            service = _strip_comments(_production(
+                (root / "crates/books/src/services/translation_teams.rs")
+                .read_text(encoding="utf-8")))
+            compact_body = re.sub(r"\s+", "", body)
+            compact_repo = re.sub(r"\s+", "", repo)
+            compact_service = re.sub(r"\s+", "", service)
+            scoped = (
+                policy == "scoped" and entry["method"] == "POST"
+                and all(marker in compact_body for marker in (
+                    "state.cookies.same_origin(&headers)",
+                    "state.cookies.valid_csrf(&headers,&form.csrf_token)",
+                    "state.cookies.session_token(&headers)",
+                    "session_token_digest(&token)",
+                    "state.accounts.active_session_user(&digest).await",
+                    "Ok(None)=>returnsession_failure(StatusCode::UNAUTHORIZED)",
+                    "TeamApplicationService::new(state.invites.clone())",
+                    '("apply",None)=>service.apply(actor,&digest,team_id)',
+                    'service.set_enabled(actor,&digest,team_id,action=="enable")',
+                    'service.decide(actor,&digest,team_id,id,action=="approve")',
+                    '("withdraw",Some(id))=>service.withdraw(actor,&digest,team_id,id)',
+                ))
+                and all(marker in compact_service for marker in (
+                    ".apply(actor,digest,team).await",
+                    ".set_applications_enabled(actor,digest,team,enabled).await",
+                    ".decide_application(actor,digest,team,id,accept).await",
+                    ".withdraw_application(actor,digest,team,id).await",
+                ))
+                and all(marker in compact_repo for marker in (
+                    "self.application_transaction(actor,digest).await?",
+                    "lock_team(&muttx,team).await?",
+                    "ifowner!=actor{returnErr(TeamError::Missing);}",
+                    "if!enabled||!published{returnErr(TeamError::Missing);}",
+                    "ifowner==actor||is_member(&muttx,team,actor).await?",
+                    'ifstatus!="pending"{returnErr(TeamError::Conflict);}',
+                    "tx.commit().await.map_err(db_error)",
+                ))
+                and all(marker in repo for marker in (
+                    "s.revoked_at IS NULL AND s.expires_at>now() FOR SHARE OF u,s",
+                    "WHERE t.id=$1 FOR UPDATE OF t",
+                    "WHERE id=$1 AND team_id=$2 AND applicant_user_id=$3 FOR UPDATE",
+                    "WHERE id=$1 AND team_id=$2 FOR UPDATE",
+                    "INSERT INTO translation_team_members(team_id,user_id,application_id)",
+                ))
+            )
+        elif (entry["source"] == "crates/web/src/auth/teams.rs"
               and entry["handler"] == "members::leave"
               and entry["template"] == "/me/teams/{id}/leave"):
             # TEAM-06: actor alone may withdraw their own non-owner membership.
@@ -2994,6 +3069,20 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and re.search(r"\.create\s*\(\s*self\.actor\s*,\s*&name\s*,\s*&description\s*\)", service)
                 and ".owned(self.actor, id)" in service
             )
+            if entry["handler"] == "index":
+                history_http = _strip_comments(_production(
+                    (root / "crates/web/src/auth/teams/applications.rs").read_text(encoding="utf-8")))
+                history_repo = _strip_comments(_production(
+                    (root / "crates/books/src/repositories/translation_team_invites/applications.rs")
+                    .read_text(encoding="utf-8")))
+                scoped = scoped and bool(
+                    "applications::history(&s, actor, &headers, query.before, &csrf).await" in body
+                    and "state.cookies.session_token(headers)" in re.sub(r"\s+", "", history_http)
+                    and ".outgoing(actor,&digest,before).await" in re.sub(r"\s+", "", history_http)
+                    and ".outgoing_applications(actor,digest,before).await" in re.sub(r"\s+", "", service)
+                    and "self.application_transaction(actor, digest).await?" in history_repo
+                    and "WHERE a.applicant_user_id=$1" in history_repo
+                )
         elif (entry["source"] == "crates/web/src/auth.rs"
               and (entry["method"], entry["template"], entry["handler"]) in {
                   ("GET", "/me/books/{id}/rate", "book_stars::page"),
