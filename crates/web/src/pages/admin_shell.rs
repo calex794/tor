@@ -176,9 +176,9 @@ fn version_markup(sha: Option<&str>) -> String {
 }
 
 fn build_time_markup(value: Option<&str>) -> String {
-    if let Some((utc, msk)) = value.and_then(|utc| {
-        crate::release_version::build_time_msk(utc).map(|msk| (utc, msk))
-    }) {
+    if let Some((utc, msk)) =
+        value.and_then(|utc| crate::release_version::build_time_msk(utc).map(|msk| (utc, msk)))
+    {
         format!(
             r#"<p class="ui-page-header__text" data-testid="admin-build-time">Собрано: <time datetime="{utc}">{msk}</time></p>"#
         )
@@ -413,9 +413,8 @@ mod tests {
     #[test]
     fn build_time_shows_moscow_minute_or_explicit_unknown() {
         let known = build_time_markup(Some("2026-12-31T21:59:00Z"));
-        assert!(known.contains(
-            r#"<time datetime="2026-12-31T21:59:00Z">01.01.2027 в 00:59 МСК</time>"#
-        ));
+        assert!(known
+            .contains(r#"<time datetime="2026-12-31T21:59:00Z">01.01.2027 в 00:59 МСК</time>"#));
         for value in [None, Some("<script>"), Some("2026-12-31T21:59:00+03:00")] {
             let unknown = build_time_markup(value);
             assert!(unknown.contains("Время сборки не определено"));
