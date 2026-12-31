@@ -1,4 +1,5 @@
 //! Non-overlapping historical aggregates; no cross-bucket unique counts.
+mod months;
 use super::{build, invalid, n, publish, read};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -198,22 +199,54 @@ fn archive_bucket(dir: &Path, now: u64, bucket: Bucket) -> io::Result<()> {
     if !history.valid(end, bucket) {
         return Err(invalid());
     }
-    if history.days.contains_key(&start) {
+    let mut changed = false;
+    if !history.days.contains_key(&start) {
+        // Never sum sliding reports. Coverage flags remain on the snapshot.
+        let day = collect(end, now, bucket)?;
+        history.days.insert(start, day);
+        changed = true;
+    }
+    if bucket.file == DAILY.file {
+        if let Some(candidate) = backfill_candidate(now, end) {
+            if !history.days.contains_key(&candidate) {
+                let longer = Bucket { rotations: 8, ..DAILY };
+                // Do not turn unavailable old logs into a zero-traffic day.
+                // Recover only nonempty, matched, not-explicitly-partial days.
+                if let Ok(day) = collect(candidate + DAY, now, longer) {
+                    if day.requests > 0 && day.matched && !day.partial {
+                        history.days.insert(candidate, day);
+                        changed = true;
+                    }
+                }
+            }
+        }
+    }
+    if !changed {
         return Ok(());
     }
-    // Never invent an empty bucket for downtime, nor sum rolling reports.
-    // An unavailable input leaves an explicit gap until a later retry.
-    let day = collect(end, now, bucket)?;
-    history.days.insert(start, day);
     history.retain(end, bucket);
     let value = serde_json::to_value(history).map_err(|_| invalid())?;
     publish(dir, bucket.file, &value)
+}
+
+// At most one missing older day per scheduled hour, rotating across the
+// previous six days. No unbounded rescanning or inferred zero buckets.
+fn backfill_candidate(now: u64, daily_end: u64) -> Option<u64> {
+    if now / 900 % 4 != 1 {
+        return None;
+    }
+    daily_end.checked_sub((2 + now / 3600 % 6) * DAY)
 }
 
 pub(super) fn archive(dir: &Path, now: u64) -> io::Result<()> {
     let mut failed = false;
     for bucket in [DAILY, HOURLY, QUARTER] {
         if archive_bucket(dir, now, bucket).is_err() {
+            failed = true;
+        }
+    }
+    if let Some((_, end)) = last_closed(now, DAILY) {
+        if months::archive(dir, end).is_err() {
             failed = true;
         }
     }
@@ -242,6 +275,17 @@ mod tests {
         assert_eq!(last_closed(now, QUARTER), Some((3 * DAY, 3 * DAY + 900)));
         assert_eq!(HOURLY.retention * HOURLY.seconds, 90 * DAY);
         assert_eq!(QUARTER.retention * QUARTER.seconds, 30 * DAY);
+    }
+
+    #[test]
+    fn backfill_is_bounded_to_six_older_days() {
+        let end = 20 * DAY;
+        let candidates = (0..24)
+            .filter_map(|quarter| backfill_candidate(end + quarter * 900, end))
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(candidates.len(), 6);
+        assert_eq!(candidates.first(), Some(&(end - 7 * DAY)));
+        assert_eq!(candidates.last(), Some(&(end - 2 * DAY)));
     }
 
     #[test]

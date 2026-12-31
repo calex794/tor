@@ -1,4 +1,6 @@
 //! Server-rendered history of completed UTC buckets.
+mod months;
+mod comparison;
 use super::{date, opt, ROOT};
 use serde::Deserialize;
 use std::{collections::BTreeMap, fmt::Write, fs::File, io::Read, path::Path};
@@ -6,7 +8,7 @@ use time::OffsetDateTime;
 
 const DAY: u64 = 86400;
 const LIMIT: u64 = 2 * 1024 * 1024;
-const RANGES: [u64; 5] = [7, 30, 90, 365, 730];
+const RANGES: [u64; 6] = [1, 7, 30, 90, 365, 730];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Grain {
@@ -140,7 +142,7 @@ fn render(history: History, filter: Filter, now: u64) -> Option<String> {
         return None;
     }
     if filter.grain == Grain::Month {
-        return render_months(&history, latest);
+        return months::render(&history, latest);
     }
     let end = latest.checked_sub(filter.offset * DAY)?;
     let first = end.checked_sub(filter.days * DAY)?;
@@ -206,53 +208,7 @@ fn render(history: History, filter: Filter, now: u64) -> Option<String> {
         "<p>Сохранено интервалов: {available} из {count}. Неполных: {partial}. Пропуски не считаются нулевой активностью. Уникальные источники и P95 не складываются между интервалами.</p>"
     );
     out.insert_str(0, &coverage);
-    Some(out)
-}
-
-// Monthly view is a sum of the retained non-overlapping UTC days only.
-// It intentionally omits unique-source and latency percentiles.
-#[derive(Default)]
-struct Month {
-    saved: u64,
-    partial: u64,
-    external: u64,
-    blocked: u64,
-    requests: u64,
-    errors: u64,
-    peak: u64,
-}
-
-fn render_months(history: &History, latest: u64) -> Option<String> {
-    let mut months: BTreeMap<String, Month> = BTreeMap::new();
-    let earliest = latest.saturating_sub(730 * DAY);
-    for (start, day) in history.days.range(earliest..latest) {
-        let stamp = date(*start);
-        let key = stamp.get(..7)?;
-        if key.len() != 7 || !key.bytes().all(|b| b.is_ascii_digit() || b == b'-') {
-            return None;
-        }
-        let m = months.entry(key.to_owned()).or_default();
-        m.saved += 1;
-        m.partial += u64::from(day.partial);
-        m.external = m.external.checked_add(day.external)?;
-        m.blocked = m.blocked.checked_add(day.blocked)?;
-        m.requests = m.requests.checked_add(day.requests)?;
-        m.errors = m.errors.checked_add(day.http_5xx)?;
-        m.peak = m.peak.max(day.peak_rpm);
-    }
-    let mut out = String::from("<p>Итоги только по сохранённым завершённым суткам. Пропущенные дни и месяцы не считаются нулевой активностью. Старые месяцы ограничены глубиной суточного архива (730 суток); текущий месяц неполный.</p><div class=\"admin-traffic__history\"><table><caption>Месяцы UTC</caption><thead><tr><th>Месяц</th><th>Сохранено суток</th><th>Неполных</th><th>Все запросы</th><th>Внешние</th><th>Отсечено EDGE</th><th>5xx</th><th>Пиковый RPM</th></tr></thead><tbody>");
-    for (key, m) in months.iter().rev() {
-        write!(
-            out,
-            "<tr><th scope=\"row\">{key}</th><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
-            m.saved, m.partial, m.requests, m.external, m.blocked, m.errors, m.peak
-        )
-        .ok()?;
-    }
-    if months.is_empty() {
-        out.push_str("<tr><td colspan=\"8\">Нет сохранённых данных</td></tr>");
-    }
-    out.push_str("</tbody></table></div>");
+    out.push_str(&comparison::render(&history, first, end, seconds));
     Some(out)
 }
 
