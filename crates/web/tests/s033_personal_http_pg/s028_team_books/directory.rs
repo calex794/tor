@@ -1,6 +1,8 @@
 //! TEAM-08 assertions against the real linked-book fixtures.
 use super::{body, send, StatusCode, TeamDirectoryQuery, TeamDirectorySort, TeamError};
-use tor_books::repositories::translation_team_publication::PgTeamPublication;
+use tor_books::repositories::{
+    translation_team_invites::PgTeamInvites, translation_team_publication::PgTeamPublication,
+};
 
 pub(super) async fn check(
     app: &axum::Router,
@@ -89,4 +91,54 @@ pub(super) async fn check(
             .status(),
         StatusCode::BAD_REQUEST
     );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn check_recruitment(
+    app: &axum::Router,
+    visibility: &PgTeamPublication,
+    invites: &PgTeamInvites,
+    query: TeamDirectoryQuery<'_>,
+    team: i64,
+    owner: (i64, &[u8; 32], &str),
+    member: (&[u8; 32], &str),
+    outsider: (i64, &[u8; 32], &str),
+) {
+    let path = format!("/teams?search={}", query.search);
+    let initial = visibility.public_directory(None, query).await.unwrap();
+    assert!(!initial[0].can_apply);
+    invites
+        .set_applications_enabled(owner.0, owner.1, team, true)
+        .await
+        .unwrap();
+    for session in ["", outsider.2] {
+        let html = body(send(app, "GET", &path, session, "").await).await;
+        assert!(html.contains("Вступить в команду"));
+        assert!(html.contains("#team-recruitment"));
+    }
+    for (digest, session) in [(owner.1, owner.2), member] {
+        let rows = visibility
+            .public_directory(Some(digest), query)
+            .await
+            .unwrap();
+        assert!(!rows[0].can_apply);
+        let html = body(send(app, "GET", &path, session, "").await).await;
+        assert!(!html.contains("Вступить в команду"));
+    }
+    let application = invites.apply(outsider.0, outsider.1, team).await.unwrap();
+    let pending = body(send(app, "GET", &path, outsider.2, "").await).await;
+    assert!(pending.contains("Заявка на рассмотрении"));
+    assert!(!pending.contains("Вступить в команду"));
+    invites
+        .set_applications_enabled(owner.0, owner.1, team, false)
+        .await
+        .unwrap();
+    let closed = body(send(app, "GET", &path, "", "").await).await;
+    assert!(!closed.contains("Вступить в команду"));
+    let pending = body(send(app, "GET", &path, outsider.2, "").await).await;
+    assert!(pending.contains("Заявка на рассмотрении"));
+    invites
+        .withdraw_application(outsider.0, outsider.1, team, application)
+        .await
+        .unwrap();
 }

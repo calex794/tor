@@ -69,6 +69,8 @@ pub struct TeamDirectoryEntry {
     pub public_likes: i64,
     pub public_members: i64,
     pub has_cover: bool,
+    pub can_apply: bool,
+    pub pending_application: bool,
     pub previews: Vec<(i64, String)>,
 }
 
@@ -82,6 +84,8 @@ struct DirectoryRow {
     public_likes: i64,
     public_members: i64,
     has_cover: bool,
+    can_apply: bool,
+    pending_application: bool,
     preview_ids: Vec<i64>,
     preview_titles: Vec<String>,
 }
@@ -106,7 +110,8 @@ impl PgTeamPublication {
              ), day_seed AS (
                  SELECT to_char(now() AT TIME ZONE 'Europe/Moscow','YYYY-MM-DD') AS day
              ), candidates AS MATERIALIZED (
-                 SELECT t.id,s.slug,t.name,left(t.description,240) AS description,t.created_at
+                 SELECT t.id,s.slug,t.name,left(t.description,240) AS description,t.created_at,
+                        t.owner_user_id,t.accepts_applications
                  FROM translation_teams t
                  JOIN users owner ON owner.id=t.owner_user_id AND owner.account_state='active'
                  JOIN translation_team_slugs s ON s.team_id=t.id AND s.is_current
@@ -146,8 +151,15 @@ impl PgTeamPublication {
              SELECT p.id,p.slug,p.name,p.description,p.public_books,p.public_likes,p.public_members,
                     EXISTS(SELECT 1 FROM translation_team_media_candidates c
                            WHERE c.team_id=p.id AND c.kind='cover' AND c.status='approved') AS has_cover,
+                    (p.accepts_applications AND p.owner_user_id IS DISTINCT FROM v.id
+                     AND NOT EXISTS(SELECT 1 FROM translation_team_members m
+                         WHERE m.team_id=p.id AND m.user_id=v.id)
+                     AND pending.id IS NULL) AS can_apply,
+                    (pending.id IS NOT NULL) AS pending_application,
                     previews.ids AS preview_ids,previews.titles AS preview_titles
-             FROM page p CROSS JOIN day_seed
+             FROM page p CROSS JOIN day_seed LEFT JOIN viewer v ON TRUE
+             LEFT JOIN translation_team_applications pending
+               ON pending.team_id=p.id AND pending.applicant_user_id=v.id AND pending.status='pending'
              CROSS JOIN LATERAL (
                  SELECT array_agg(b.book_id ORDER BY b.preview_key,b.book_id) AS ids,
                         array_agg(b.title ORDER BY b.preview_key,b.book_id) AS titles
@@ -180,6 +192,8 @@ impl PgTeamPublication {
                 public_likes: r.public_likes,
                 public_members: r.public_members,
                 has_cover: r.has_cover,
+                can_apply: r.can_apply,
+                pending_application: r.pending_application,
                 previews: r.preview_ids.into_iter().zip(r.preview_titles).collect(),
             })
             .collect())
