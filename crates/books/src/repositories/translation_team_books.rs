@@ -5,8 +5,10 @@ use super::translation_teams::TeamError;
 use sqlx::{PgPool, Row};
 
 mod assignment;
+mod membership;
 mod picker;
 pub use assignment::TeamAssignmentChange;
+pub use membership::ManagedTeamMember;
 pub use picker::{OwnedBookTeamOptions, TeamBookChoice, TeamBookEdit, TeamBookTeamOption};
 
 #[derive(Clone, Debug)]
@@ -218,26 +220,7 @@ impl PgTeamBooks {
         if owner.is_none() {
             return Err(TeamError::Missing);
         }
-        let removed: Option<i64> = sqlx::query_scalar(
-            "DELETE FROM translation_team_members
-             WHERE team_id=$1 AND user_id=$2 RETURNING user_id",
-        )
-        .bind(team_id)
-        .bind(member_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db_error)?;
-        removed.ok_or(TeamError::Missing)?;
-        sqlx::query(
-            "UPDATE translation_team_books tb SET is_active=FALSE,updated_at=now()
-             FROM books b WHERE tb.team_id=$1 AND b.id=tb.book_id
-               AND b.owner_user_id=$2 AND tb.is_active",
-        )
-        .bind(team_id)
-        .bind(member_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(db_error)?;
+        membership::unlink_member(&mut tx, team_id, member_id).await?;
         tx.commit().await.map_err(db_error)
     }
 }

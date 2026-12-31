@@ -1,4 +1,5 @@
 //! H-07 / S026–S028: present the existing Team read models in the account shell.
+use super::members;
 use crate::pages::{account_navigation, escape_html};
 use std::fmt::Write;
 use tor_books::{
@@ -60,7 +61,12 @@ pub(super) fn index(owned: &[TranslationTeam], joined: &[(i64, String)], csrf: &
     } else {
         joined
             .iter()
-            .map(|(id, name)| team_card(*id, name, "Участник"))
+            .map(|(id, name)| {
+                let mut card = team_card(*id, name, "Участник");
+                // The card has no enclosing form; append the native leave confirmation.
+                card.push_str(&members::leave_control(*id, csrf));
+                card
+            })
             .collect::<String>()
     };
     let header = heading(
@@ -158,7 +164,8 @@ pub(super) fn owner_detail(
         r#"{header}{storefront}<p class="author-editor__hint team-description">{description}</p>
 <div class="me-section">{links}</div>
 <section class="me-section" aria-labelledby="team-members-heading">
-<div class="author-workspace__list-heading"><h2 id="team-members-heading">Участники команды</h2></div>
+<div class="author-workspace__list-heading"><h2 id="team-members-heading">Участники команды</h2>
+<a class="ui-button ui-button--ghost" href="/teams/{}?tab=members">Управлять видимостью и участниками</a></div>
 <div class="me-block-grid">{roster}</div>
 <p class="author-editor__notice">Удаление участника из команды не изменяет книжные роли и покупки читателей.</p></section>
 <section class="me-section">
@@ -171,6 +178,7 @@ pub(super) fn owner_detail(
 <div class="author-editor__actions author-editor__field is-wide">
 <input type="hidden" name="csrf_token" value="{}">
 <button class="ui-button" type="submit">Создать приглашение</button></div></div></fieldset></form></section>"#,
+        escape_html(slug),
         escape_html(csrf)
     );
     shell(&format!("/me/teams/{team_id}"), csrf, &content)
@@ -192,6 +200,11 @@ pub(super) fn member_detail(name: &str, team_id: i64, csrf: &str, slug: &str) ->
     shell(
         &format!("/me/teams/{team_id}"),
         csrf,
-        &format!("{header}{}{}", storefront_link(slug), team_links(team_id)),
+        &format!(
+            "{header}{}{}{}",
+            storefront_link(slug),
+            team_links(team_id),
+            members::leave_control(team_id, csrf)
+        ),
     )
 }

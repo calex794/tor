@@ -28,6 +28,7 @@ use tor_books::{
 mod analytics;
 mod assignment;
 mod canonical;
+mod members;
 mod picker;
 mod publication;
 mod views;
@@ -88,6 +89,7 @@ pub(super) fn router(accounts: PgAccounts, cookies: CookiePolicy, media_enabled:
         .route("/me/teams/{id}/books", get(books_page).post(add_book))
         .route("/me/teams/{id}/books/selection", post(picker::save))
         .route("/me/teams/{id}/publication", post(publication::save))
+        .route("/me/teams/{id}/leave", post(members::leave))
         .route("/me/teams/{id}/books/{book_id}/remove", post(remove_book))
         .route(
             "/me/teams/{id}/members/{member_id}/remove",
@@ -509,7 +511,7 @@ async fn remove_member(
     State(s): State<TeamState>,
     Path((team_id, member_id)): Path<(i64, i64)>,
     headers: HeaderMap,
-    Form(form): Form<DecisionForm>,
+    Form(form): Form<members::RemoveForm>,
 ) -> Response {
     if !s.cookies.same_origin(&headers)
         || !s
@@ -522,8 +524,11 @@ async fn remove_member(
         Ok(id) => id,
         Err(status) => return session_failure(status),
     };
+    if form.roster_after.is_some_and(|after| after < 0) {
+        return team_error(TeamError::Invalid);
+    }
     match s.books.remove_member(actor, team_id, member_id).await {
-        Ok(()) => private_response(Redirect::to(&format!("/me/teams/{team_id}")), &[]),
+        Ok(()) => members::return_to_roster(&s, actor, team_id, form.roster_after).await,
         Err(error) => team_error(error),
     }
 }

@@ -1,5 +1,5 @@
 //! TEAM-02B / TEAM-04A: canonical public Team entry and member preview.
-use super::{page, picker, team_error, TeamState};
+use super::{members as membership, page, picker, team_error, TeamState};
 use crate::auth_cookies::private_response;
 use axum::{
     extract::{OriginalUri, Path, Query, State},
@@ -177,7 +177,10 @@ pub(super) async fn show(
         }
     }
     // Both native forms must share the same CSRF cookie on the first visit.
-    let (csrf, cookies) = if (s.media_enabled && address.is_owner) || query.pick.unwrap_or(false) {
+    let (csrf, cookies) = if (s.media_enabled && address.is_owner)
+        || query.pick.unwrap_or(false)
+        || (address.can_manage && tab == StorefrontTab::Members)
+    {
         s.cookies.csrf_for_page(&headers)
     } else {
         (String::new(), Vec::new())
@@ -212,12 +215,24 @@ pub(super) async fn show(
         after,
         page_size: PAGE_SIZE,
     };
+    let member_panel = if address.can_manage && tab == StorefrontTab::Members {
+        let (Some(actor), Some(digest)) = (actor, digest.as_ref()) else {
+            return team_error(TeamError::Missing);
+        };
+        match membership::panel(&s, actor, digest, &address, after, &csrf).await {
+            Ok(panel) => Some(panel),
+            Err(error) => return team_error(error),
+        }
+    } else {
+        None
+    };
     let mut html = presentation::render(
         &address,
         public.as_ref(),
         &covers,
         &members,
         &artwork,
+        member_panel.as_deref(),
         options,
     );
     if query.pick.unwrap_or(false) {
