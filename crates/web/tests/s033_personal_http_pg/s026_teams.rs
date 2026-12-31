@@ -54,7 +54,8 @@ async fn s026_team_creation_is_owner_only_and_never_grants_book_rights() {
     assert!(html.contains("class=\"account-main\""));
     assert!(html.contains("href=\"/me/teams\" aria-current=\"page\""));
     assert!(html.contains("У вас пока нет команд"));
-    assert!(html.contains("Вы пока не участвуете в других командах"));
+    assert!(html.contains("Создайте команду или примите приглашение."));
+    assert!(!html.contains("data-account-team="));
     assert!(html.contains("class=\"ui-input\" id=\"team-name\""));
     assert!(html.contains("class=\"ui-textarea\" id=\"team-description\""));
     let csrf = csrf_from_page(&html);
@@ -94,9 +95,13 @@ async fn s026_team_creation_is_owner_only_and_never_grants_book_rights() {
     );
     let other_list = body(send(&app, "GET", "/me/teams", &visitor, "").await).await;
     assert!(!other_list.contains("Team&lt;script&gt;"));
-    assert!(body(send(&app, "GET", "/me/teams", &cookies, "").await)
-        .await
-        .contains(&route));
+    assert!(other_list.contains("У вас пока нет команд"));
+    assert!(!other_list.contains("data-account-team="));
+    let owner_list = body(send(&app, "GET", "/me/teams", &cookies, "").await).await;
+    assert!(owner_list.contains(&route));
+    assert!(owner_list.contains("class=\"team-account-table\""));
+    assert_eq!(owner_list.matches("data-account-team=").count(), 1);
+    assert!(owner_list.contains("Владелец"));
 
     let duplicate = send(
         &app,

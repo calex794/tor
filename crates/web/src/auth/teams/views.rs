@@ -45,8 +45,13 @@ pub(super) fn index(
 ) -> String {
     let mut list = String::new();
     if teams.is_empty() {
+        let title = if before.is_none() {
+            "У вас пока нет команд"
+        } else {
+            "Нет команд на этой странице"
+        };
         list.push_str(&empty(
-            "Нет команд на этой странице",
+            title,
             "Создайте команду или примите приглашение.",
         ));
     } else {
