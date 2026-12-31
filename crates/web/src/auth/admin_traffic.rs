@@ -1,5 +1,6 @@
 //! SEC-TRAFFIC: privacy-safe process-local counters for administrators.
 //! No IP, UA, path, cookie, user identity or speculative unique-bot counts.
+mod errors;
 use super::AuthState;
 use crate::{
     auth_cookies::{deny, private_response},
@@ -27,6 +28,7 @@ fn render(traps: (u64, u64, u64), logins: LoginSnapshot, http: HttpSummary) -> S
     format!(
         r#"<section class="section"><div class="container admin-traffic">
          <h1>Безопасность: активность запросов</h1>
+         <p><a href="/odmen/security/traffic?view=errors">Ошибки страниц</a></p>
          <p class="admin-traffic__period">Счётчики текущего процесса TOR. Значения накоплены с момента запуска сервера.</p>
          <section aria-label="HTTP-запросы">
            <h2>HTTP-запросы</h2>
@@ -60,7 +62,11 @@ fn render(traps: (u64, u64, u64), logins: LoginSnapshot, http: HttpSummary) -> S
     )
 }
 
-async fn page(State(state): State<AuthState>, headers: HeaderMap) -> Response {
+async fn page(
+    State(state): State<AuthState>,
+    headers: HeaderMap,
+    axum::extract::RawQuery(query): axum::extract::RawQuery,
+) -> Response {
     let Some(token) = state.cookies.session_token(&headers) else {
         return deny(StatusCode::UNAUTHORIZED);
     };
@@ -73,11 +79,15 @@ async fn page(State(state): State<AuthState>, headers: HeaderMap) -> Response {
     if !actor.administrator {
         return deny(StatusCode::FORBIDDEN);
     }
-    let body = render(
-        super::honeypot::counts(),
-        crate::observability::login_summary(),
-        crate::observability::http_summary(),
-    );
+    let body = if let Some(filter) = errors::filter(query.as_deref().unwrap_or_default()) {
+        errors::page(filter).await
+    } else {
+        render(
+            super::honeypot::counts(),
+            crate::observability::login_summary(),
+            crate::observability::http_summary(),
+        )
+    };
     let mut response = private_response(
         pages::layout(
             "Активность запросов",

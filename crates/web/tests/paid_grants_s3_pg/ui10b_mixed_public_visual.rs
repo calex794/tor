@@ -106,6 +106,18 @@ pub(super) async fn verify(
     .expect("Node/timeout needed for Chromium");
     server.abort();
     let _ = server.await;
+    if !output.status.success() {
+        for line in String::from_utf8_lossy(&output.stderr).lines() {
+            if line.starts_with("TOR_LINK_FAILURE /books/")
+                && line.len() <= 160
+                && line
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b" _/".contains(&b))
+            {
+                eprintln!("{line}");
+            }
+        }
+    }
     assert!(
         output.status.success()
             && String::from_utf8_lossy(&output.stdout).contains("UI-10B MIXED PUBLIC PASS"),
