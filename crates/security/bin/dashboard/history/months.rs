@@ -34,8 +34,17 @@ fn bounds(timestamp: u64) -> Option<(u64, u64)> {
     };
     let end = Date::from_calendar_date(year, next, 1).ok()?;
     Some((
-        start.midnight().assume_utc().unix_timestamp().try_into().ok()?,
-        end.midnight().assume_utc().unix_timestamp().try_into().ok()?,
+        start
+            .midnight()
+            .assume_utc()
+            .unix_timestamp()
+            .try_into()
+            .ok()?,
+        end.midnight()
+            .assume_utc()
+            .unix_timestamp()
+            .try_into()
+            .ok()?,
     ))
 }
 
@@ -91,7 +100,10 @@ fn rollups(history: &History, latest: u64) -> Option<BTreeMap<u64, Rollup>> {
 fn merge(archive: &mut Archive, recent: BTreeMap<u64, Rollup>, latest: u64) -> Option<bool> {
     if archive.version != 1
         || archive.months.len() > MAX_MONTHS
-        || archive.months.iter().any(|(&start, month)| !month.valid(start, latest))
+        || archive
+            .months
+            .iter()
+            .any(|(&start, month)| !month.valid(start, latest))
     {
         return None;
     }
@@ -158,7 +170,10 @@ mod tests {
         let dec = stamp(2027, Month::December, 31);
         assert_eq!(
             bounds(dec),
-            Some((stamp(2027, Month::December, 1), stamp(2028, Month::January, 1)))
+            Some((
+                stamp(2027, Month::December, 1),
+                stamp(2028, Month::January, 1)
+            ))
         );
     }
 
@@ -169,12 +184,28 @@ mod tests {
         let latest = stamp(2027, Month::January, 1);
         let mut archive = Archive {
             version: 1,
-            months: BTreeMap::from([(start, Rollup {
-                end, saved: 31, requests: 310, external: 31, ..Rollup::default()
-            })]),
+            months: BTreeMap::from([(
+                start,
+                Rollup {
+                    end,
+                    saved: 31,
+                    requests: 310,
+                    external: 31,
+                    ..Rollup::default()
+                },
+            )]),
         };
-        let subset = Rollup { end, saved: 3, requests: 30, external: 3, ..Rollup::default() };
-        assert_eq!(merge(&mut archive, BTreeMap::from([(start, subset)]), latest), Some(false));
+        let subset = Rollup {
+            end,
+            saved: 3,
+            requests: 30,
+            external: 3,
+            ..Rollup::default()
+        };
+        assert_eq!(
+            merge(&mut archive, BTreeMap::from([(start, subset)]), latest),
+            Some(false)
+        );
         assert_eq!(archive.months[&start].saved, 31);
     }
 }

@@ -34,7 +34,11 @@ fn complete(history: &History, start: u64, end: u64, seconds: u64) -> Option<Tot
 
 fn change(current: u64, prior: u64) -> String {
     if prior == 0 {
-        if current == 0 { "0%".into() } else { "Рост с нуля".into() }
+        if current == 0 {
+            "0%".into()
+        } else {
+            "Рост с нуля".into()
+        }
     } else {
         format!("{:+.1}%", (current as f64 / prior as f64 - 1.0) * 100.0)
     }
@@ -69,7 +73,13 @@ pub(super) fn render(history: &History, start: u64, end: u64, seconds: u64) -> S
     }
     out.push_str("</tbody></table>");
     if seconds == DAY && end - start == DAY {
-        out.push_str(&baseline(history, start, current.external, current.blocked, current.errors));
+        out.push_str(&baseline(
+            history,
+            start,
+            current.external,
+            current.blocked,
+            current.errors,
+        ));
     }
     out.push_str("</section>");
     out
@@ -89,21 +99,42 @@ fn elevated(current: u64, median: u64, floor: u64) -> bool {
 }
 
 fn baseline(history: &History, start: u64, external: u64, blocked: u64, errors: u64) -> String {
-    let rows = history.days.range(start.saturating_sub(14 * DAY)..start)
+    let rows = history
+        .days
+        .range(start.saturating_sub(14 * DAY)..start)
         .filter(|(_, row)| row.matched && !row.partial)
         .map(|(_, row)| row)
         .collect::<Vec<_>>();
     if rows.len() < 7 {
-        return "<p>Для оценки отклонений требуется минимум семь полных предыдущих суток.</p>".into();
+        return "<p>Для оценки отклонений требуется минимум семь полных предыдущих суток.</p>"
+            .into();
     }
     let mut out = format!("<h3>Отклонения от медианы предыдущих суток ({}/14)</h3><p>Диагностические пороги: рост не менее 3 раз, с минимальным абсолютным приростом 50 внешних запросов, 20 отсечений или 5 ответов 5xx. Это не доказательство атаки и не основание для автоматического бана.</p>", rows.len());
     for (label, current, base, floor) in [
-        ("Внешние запросы", external, median(rows.iter().map(|r| r.external).collect()), 50),
-        ("Отсечения EDGE", blocked, median(rows.iter().map(|r| r.blocked).collect()), 20),
-        ("Ответы 5xx", errors, median(rows.iter().map(|r| r.http_5xx).collect()), 5),
+        (
+            "Внешние запросы",
+            external,
+            median(rows.iter().map(|r| r.external).collect()),
+            50,
+        ),
+        (
+            "Отсечения EDGE",
+            blocked,
+            median(rows.iter().map(|r| r.blocked).collect()),
+            20,
+        ),
+        (
+            "Ответы 5xx",
+            errors,
+            median(rows.iter().map(|r| r.http_5xx).collect()),
+            5,
+        ),
     ] {
         if elevated(current, base, floor) {
-            let _ = write!(out, "<p role=\"alert\">{label}: {current}, медиана {base}.</p>");
+            let _ = write!(
+                out,
+                "<p role=\"alert\">{label}: {current}, медиана {base}.</p>"
+            );
         }
     }
     out

@@ -1,6 +1,6 @@
 //! Server-rendered history of completed UTC buckets.
-mod months;
 mod comparison;
+mod months;
 use super::{date, opt, ROOT};
 use serde::Deserialize;
 use std::{collections::BTreeMap, fmt::Write, fs::File, io::Read, path::Path};

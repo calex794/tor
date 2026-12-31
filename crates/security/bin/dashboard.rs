@@ -276,7 +276,10 @@ fn build(s: &Value, e: &Value, length: u64, now: u64) -> Option<Value> {
 
 fn publish(dir: &Path, period: &str, value: &Value) -> io::Result<()> {
     let bytes = serde_json::to_vec(value).map_err(|_| invalid())?;
-    let limit = if matches!(period, "history" | "history-hours" | "history-quarters" | "history-months") {
+    let limit = if matches!(
+        period,
+        "history" | "history-hours" | "history-quarters" | "history-months"
+    ) {
         2 * 1024 * 1024
     } else {
         256 * 1024

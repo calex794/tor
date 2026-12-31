@@ -38,8 +38,17 @@ fn bounds(timestamp: u64) -> Option<(u64, u64)> {
     };
     let end = Date::from_calendar_date(year, next, 1).ok()?;
     Some((
-        start.midnight().assume_utc().unix_timestamp().try_into().ok()?,
-        end.midnight().assume_utc().unix_timestamp().try_into().ok()?,
+        start
+            .midnight()
+            .assume_utc()
+            .unix_timestamp()
+            .try_into()
+            .ok()?,
+        end.midnight()
+            .assume_utc()
+            .unix_timestamp()
+            .try_into()
+            .ok()?,
     ))
 }
 
@@ -85,7 +94,10 @@ fn load(path: &Path, latest: u64) -> Option<BTreeMap<u64, Rollup>> {
     let archive: Archive = serde_json::from_slice(&bytes).ok()?;
     if archive.version != 1
         || archive.months.len() > 4096
-        || archive.months.iter().any(|(&start, month)| !month.valid(start, latest))
+        || archive
+            .months
+            .iter()
+            .any(|(&start, month)| !month.valid(start, latest))
     {
         return None;
     }
@@ -108,12 +120,21 @@ fn render_with_archive(
     let earliest = latest.saturating_sub(730 * DAY);
     for (&start, day) in history.days.range(earliest..latest) {
         let (key, end) = bounds(start)?;
-        recent.entry(key).or_insert_with(|| Rollup { end, ..Rollup::default() }).add(day)?;
+        recent
+            .entry(key)
+            .or_insert_with(|| Rollup {
+                end,
+                ..Rollup::default()
+            })
+            .add(day)?;
     }
     for (key, month) in recent {
         // Do not add a closed month twice or replace its durable full total
         // with a subset still present in the rolling daily history.
-        if months.get(&key).is_none_or(|old| month.saved >= old.saved && key >= earliest) {
+        if months
+            .get(&key)
+            .is_none_or(|old| month.saved >= old.saved && key >= earliest)
+        {
             months.insert(key, month);
         }
     }

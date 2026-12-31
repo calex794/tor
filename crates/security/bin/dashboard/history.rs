@@ -209,7 +209,10 @@ fn archive_bucket(dir: &Path, now: u64, bucket: Bucket) -> io::Result<()> {
     if bucket.file == DAILY.file {
         if let Some(candidate) = backfill_candidate(now, end) {
             if !history.days.contains_key(&candidate) {
-                let longer = Bucket { rotations: 8, ..DAILY };
+                let longer = Bucket {
+                    rotations: 8,
+                    ..DAILY
+                };
                 // Do not turn unavailable old logs into a zero-traffic day.
                 // Recover only nonempty, matched, not-explicitly-partial days.
                 if let Ok(day) = collect(candidate + DAY, now, longer) {
