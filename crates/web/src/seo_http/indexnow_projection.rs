@@ -1,7 +1,8 @@
 //! One managed, opt-in metadata repair loop plus existing publication hints.
 //! This task is not a source-proof worker, crawler or external sender.
 use super::{
-    catalog_topic_origin, reader_activity::READERS, runtime_policy::SeoRuntimePolicy, trusted_origin,
+    catalog_topic_origin, reader_activity::READERS, runtime_policy::SeoRuntimePolicy,
+    trusted_origin,
 };
 use crate::worker_runtime::{self, Outcome, Worker};
 use std::time::Duration;

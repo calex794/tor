@@ -57,7 +57,8 @@ mod tests {
             last_outcome: Some("retry".to_owned()),
         };
         let report = summary(Some(&value));
-        for expected in ["1001+", "360 с", "120 с", "429", "не означает индексацию"] {
+        for expected in ["1001+", "360 с", "120 с", "429", "не означает индексацию"]
+        {
             assert!(report.contains(expected));
         }
     }
