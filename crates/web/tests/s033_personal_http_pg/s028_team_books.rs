@@ -743,11 +743,16 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
 
     // TEAM-06: withdrawal and owner exclusion share the unlink transaction.
     let books = tor_books::repositories::translation_team_books::PgTeamBooks::new(pool.clone());
-    books.attach(member_id, team_id, member_book_id).await.unwrap();
+    books
+        .attach(member_id, team_id, member_book_id)
+        .await
+        .unwrap();
     let leave = format!("{team_path}/leave");
     let leave_form = format!("csrf_token={member_token}&confirm=true");
     assert_eq!(
-        send(&app, "POST", &leave, &member, &leave_form).await.status(),
+        send(&app, "POST", &leave, &member, &leave_form)
+            .await
+            .status(),
         StatusCode::FORBIDDEN
     );
     assert_eq!(
@@ -778,7 +783,9 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     assert_eq!(left.status(), StatusCode::SEE_OTHER);
     assert_eq!(left.headers()[header::LOCATION], "/me/teams");
     assert_eq!(
-        send(&app, "POST", &leave, &member_cookies, &leave_form).await.status(),
+        send(&app, "POST", &leave, &member_cookies, &leave_form)
+            .await
+            .status(),
         StatusCode::NOT_FOUND
     );
     assert_eq!(
@@ -811,7 +818,10 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
         .await
         .unwrap();
     invites.decide(member_id, &rejoin, true).await.unwrap();
-    books.attach(member_id, team_id, member_book_id).await.unwrap();
+    books
+        .attach(member_id, team_id, member_book_id)
+        .await
+        .unwrap();
 
     assert_eq!(
         send(

@@ -66,9 +66,7 @@ pub(super) fn index(
     } else {
         joined
             .iter()
-            .map(|(id, name)| {
-                team_card(*id, name, "Участник", &members::leave_control(*id, csrf))
-            })
+            .map(|(id, name)| team_card(*id, name, "Участник", &members::leave_control(*id, csrf)))
             .collect::<String>()
     };
     let header = heading(

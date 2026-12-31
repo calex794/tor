@@ -45,24 +45,12 @@ pub(super) async fn panel(
         return Ok(leave_control(address.team_id, csrf));
     }
     let rows = TeamMembershipService::new(state.books.clone())
-        .managed_roster(
-            actor,
-            digest,
-            address.team_id,
-            after,
-            PAGE_SIZE as i64 + 1,
-        )
+        .managed_roster(actor, digest, address.team_id, after, PAGE_SIZE as i64 + 1)
         .await?;
     Ok(render(address, &rows, after, csrf))
 }
 
-fn visibility_form(
-    team: i64,
-    member: Option<i64>,
-    public: bool,
-    after: i64,
-    csrf: &str,
-) -> String {
+fn visibility_form(team: i64, member: Option<i64>, public: bool, after: i64, csrf: &str) -> String {
     let (action, label) = match (member.is_some(), public) {
         (true, true) => ("member_private", "Скрыть"),
         (true, false) => ("member_public", "Показывать"),
@@ -73,7 +61,9 @@ fn visibility_form(
         format!(r#"<input type="hidden" name="member_id" value="{id}">"#)
     });
     let toggle = if member.is_some() {
-        format!(r#" role="switch" aria-label="Публичная видимость участника" aria-checked="{public}""#)
+        format!(
+            r#" role="switch" aria-label="Публичная видимость участника" aria-checked="{public}""#
+        )
     } else {
         String::new()
     };
@@ -106,9 +96,21 @@ fn render(
     );
     for row in rows.iter().take(PAGE_SIZE) {
         let id = row.user_id;
-        let role = if row.is_owner { "Владелец" } else { "Участник" };
-        let visibility = if row.is_public { "Виден" } else { "Скрыт" };
-        let inactive = if row.is_active { "" } else { " · Аккаунт неактивен" };
+        let role = if row.is_owner {
+            "Владелец"
+        } else {
+            "Участник"
+        };
+        let visibility = if row.is_public {
+            "Виден"
+        } else {
+            "Скрыт"
+        };
+        let inactive = if row.is_active {
+            ""
+        } else {
+            " · Аккаунт неактивен"
+        };
         write!(
             html,
             r#"<li class="team-roster__row" data-managed-member="{id}"><div class="team-roster__name"><strong>{}</strong><small>{role} · {visibility}{inactive}</small></div><div class="team-roster__actions">{}"#,

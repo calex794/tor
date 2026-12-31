@@ -87,13 +87,12 @@ impl PgTeamBooks {
         let mut tx = self.pool.begin().await.map_err(db_error)?;
         require_live(&mut tx, actor, digest).await?;
         lock_teams(&mut tx, &[team]).await?;
-        let owner: i64 = sqlx::query_scalar(
-            "SELECT owner_user_id FROM translation_teams WHERE id=$1",
-        )
-        .bind(team)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db_error)?;
+        let owner: i64 =
+            sqlx::query_scalar("SELECT owner_user_id FROM translation_teams WHERE id=$1")
+                .bind(team)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db_error)?;
         if owner == actor {
             return Err(TeamError::Missing);
         }
