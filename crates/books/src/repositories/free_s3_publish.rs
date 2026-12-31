@@ -121,8 +121,7 @@ impl PgFreeS3Publication {
         .map_err(write_error)?;
         match visibility.as_deref() {
             None => return Err(AuthorError::Missing),
-            Some("public") => (),
-            Some("draft") if !staged => (),
+            Some("draft" | "public") => (),
             _ => return Err(AuthorError::Conflict),
         }
 
@@ -357,10 +356,8 @@ impl PgFreeS3Publication {
         .await
         .map_err(write_error)?;
         if staged {
-            // Staging is private even if the schedule was disabled during upload.
-            if book_visibility != "public" {
-                return Err(AuthorError::Conflict);
-            }
+            // Staging remains private before registration approval and
+            // even if the schedule was disabled during upload.
             sqlx::query("INSERT INTO chapter_working_drafts(chapter_id,version_id) VALUES($1,$2)")
                 .bind(chapter_id)
                 .bind(version_id)

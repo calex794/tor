@@ -439,3 +439,13 @@ pub(super) async fn owner_index_pagination(app: &Router, session: &str, book_id:
     assert!(first.contains(r#"name="before""#));
     println!("H_OWNER_BOOK_INDEX_105_KEYSET_SEARCH_SCOPE_OK");
 }
+
+pub(super) async fn approved_book_view(app: &Router, book_id: i64, session: &str) {
+    let path = format!("/books/{book_id}");
+    let page = send(app, request("GET", &path, "", session, ORIGIN)).await;
+    assert_eq!(page.status(), StatusCode::OK);
+    let html = body_of(page).await;
+    assert!(!html.contains("Опубликовать книгу"));
+    assert!(html.contains("book-owner-actions"));
+    assert!(html.contains("owner-toc-selection"));
+}

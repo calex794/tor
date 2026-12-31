@@ -271,9 +271,6 @@ async fn create_chapter(
         Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    if delayed_publication && !is_public {
-        return deny(StatusCode::BAD_REQUEST);
-    }
     // New fresh-install path: no free chapter Markdown is written to PG.
     // G must verify the actual S3 GET before B publishes an edition.
     if let Some(publisher) = state.free_author.as_ref() {
@@ -310,7 +307,7 @@ async fn create_chapter(
             state.authoring.create_free_chapter(actor, &request).await
         };
         match outcome {
-            Ok(saved) if delayed_publication => private_response(
+            Ok(saved) if delayed_publication && is_public => private_response(
                 Redirect::to(&format!(
                     "/me/books/{id}/chapters/{}/release",
                     saved.chapter_id

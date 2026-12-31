@@ -504,16 +504,7 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
         body_of(new_reader).await.contains("Updated chapter"),
         "Published Markdown is readable through real PostgreSQL"
     );
-    let published_detail = send(
-        &app,
-        request("GET", &format!("/books/{book_id}"), "", &session, ORIGIN),
-    )
-    .await;
-    assert_eq!(published_detail.status(), StatusCode::OK);
-    let published_html = body_of(published_detail).await;
-    assert!(!published_html.contains("Опубликовать книгу"));
-    assert!(published_html.contains("book-owner-actions"));
-    assert!(published_html.contains("owner-toc-selection"));
+    h_author_index_cases::approved_book_view(&app, book_id, &session).await;
     assert_eq!(
         send(
             &app,

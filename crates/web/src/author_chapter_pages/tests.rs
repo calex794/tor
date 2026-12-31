@@ -137,8 +137,8 @@ fn b12_owner_pages_keep_navigation_for_long_books() {
 #[test]
 fn paid_controls_explain_unavailability_and_require_enabled_author() {
     let disabled = new_chapter(42, "csrf", "command", false, false, 1).0;
-    assert!(!disabled.contains("name=\"is_delayed_publication\""));
-    assert!(disabled.contains("Платные главы доступны после публикации книги."));
+    assert!(disabled.contains("name=\"is_delayed_publication\""));
+    assert!(disabled.contains("Платные главы доступны после одобрения регистрации книги."));
     assert!(disabled.contains("id=\"chapter-paid\" type=\"checkbox\" disabled"));
     assert!(disabled.contains("name=\"access\" value=\"free\""));
     assert!(disabled.contains("value=\"1\" readonly required"));
@@ -506,7 +506,7 @@ fn chapter_import_preserves_owner_shell_preview_and_explicit_confirmation() {
     assert!(page.contains("Исправить текст и ошибочные границы глав перед импортом"));
     assert!(page.contains("Новые главы добавятся в конец черновика после подтверждения."));
     assert!(page.contains("Существующие главы сохранятся."));
-    assert!(page.contains("Книга и главы публикуются отдельно."));
+    assert!(page.contains("Обычные главы станут доступны после одобрения регистрации книги."));
     assert!(!page.contains("action=\"/me/books/42/publish\""));
     let public = import_chapters_for_book(42, "<csrf>", "<command>", true).0;
     assert!(public.contains("id=\"chapter-import-delayed\" type=\"checkbox\""));

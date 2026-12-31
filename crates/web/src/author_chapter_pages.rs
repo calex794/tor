@@ -98,7 +98,7 @@ pub fn import_chapters_for_book(
     let confirmation_hint = if published {
         "Проверьте выбранный режим публикации перед подтверждением."
     } else {
-        "Книга и главы публикуются отдельно."
+        "Обычные главы станут доступны после одобрения регистрации книги."
     };
     let html = include_str!("../templates/author_import_chapters.html")
         .replace("<!--ACCOUNT_NAVIGATION-->", &navigation)
@@ -141,7 +141,7 @@ pub fn new_chapter(
         let reason = if is_public {
             "Платная публикация временно недоступна."
         } else {
-            "Платные главы доступны после публикации книги."
+            "Платные главы доступны после одобрения регистрации книги."
         };
         format!(
             r#"<div class="author-editor__paid-controls is-wide">
@@ -175,15 +175,12 @@ pub fn new_chapter(
         .replace("<!--CHAPTER_ACCESS-->", &access_fields)
         .replace(
             "<!--SCHEDULE_OPTION-->",
-            if is_public {
-                r#"<div class="author-editor__field is-wide"><label class="author-editor__check"><input type="checkbox" name="is_delayed_publication" value="1">
+            r#"<div class="author-editor__field is-wide"><label class="author-editor__check"><input type="checkbox" name="is_delayed_publication" value="1">
                    <strong>Отложенная публикация</strong></label>
                    <details class="author-workspace__more"><summary>Условия отложенной публикации</summary>
                    <p class="account-profile__hint">Бесплатные и платные главы попадают в общую очередь.
-                   Если расписание выключено, глава останется в отложке до ручного выпуска или включения расписания.</p></details></div>"#
-            } else {
-                ""
-            },
+                   До одобрения регистрации выпуск недоступен.
+                   Если расписание выключено, глава останется в отложке до ручного выпуска или включения расписания.</p></details></div>"#,
         )
         .replace("<!--CHAPTER_HEADING-->", "Новая глава")
         .replace(
@@ -191,7 +188,7 @@ pub fn new_chapter(
             if is_public {
                 "Без отложенного выпуска глава публикуется сразу после сохранения."
             } else {
-                "Глава сохранится в черновике книги."
+                "Обычная глава станет доступна после одобрения регистрации книги."
             },
         )
         .replace("<!--SAVE_LABEL-->", "Сохранить главу")
