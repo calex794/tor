@@ -1,4 +1,5 @@
 'use strict';
+const { csrf } = require('./browser_private_response.cjs');
 // Shared acceptance helpers for an explicitly historical audience report.
 // These fixture aggregates do not claim that the current runtime captured them.
 const assert = require('node:assert/strict');
@@ -17,11 +18,6 @@ module.exports = function retiredAudience({sql, scalar, base}) {
     assert.ok(values.length > 0);
     return values.map(positive).join(',');
   };
-  async function csrf(page) {
-    const token = (await page.context().cookies()).find(cookie => cookie.name === 'tor-dev-csrf')?.value;
-    assert.ok(token, 'ordinary account forms issue a CSRF cookie');
-    return token;
-  }
   function oldScopes(users) {
     sql(`INSERT INTO rec_subjects(user_id,enabled,enabled_at,flow_epoch,flow_enabled_at)
       SELECT id,true,now()-interval '1 day',gen_random_uuid(),now()-interval '1 day'

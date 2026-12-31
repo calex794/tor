@@ -82,7 +82,7 @@ pub(super) async fn admin_reader(
                  <p class="reader-page__meta">Чтение без покупки — по действующей роли администратора</p>
                  <h1 class="reader-page__title" id="admin-reader-title">Глава {chapter}</h1>
                  <p class="reader-page__subtitle" data-admin-status role="status">
-                   Проверка полномочий…
+                   {script_hint}
                  </p>
                </div>
                <article class="chapter-content reader-markdown reader-paid__content"
@@ -90,6 +90,7 @@ pub(super) async fn admin_reader(
              </div>
              <script type="module" src="/assets/odmen-reader.mjs"></script>
            </section>"#,
+        script_hint = crate::pages::reader_shell::SCRIPT_HINT,
         chapter = chapter_id.get(),
         unsealed = unsealed,
         csrf = crate::pages::escape_html(&csrf),

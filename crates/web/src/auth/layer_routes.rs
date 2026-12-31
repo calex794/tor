@@ -78,7 +78,7 @@ async fn author_index(
             .filter_map(|book| u64::try_from(book.id).ok())
             .collect();
         PgCoverSlots::new(state.accounts.pool().clone())
-            .public_card_ids(&ids)
+            .owner_cover_ids(actor, &ids)
             .await
             .unwrap_or_default()
     } else {

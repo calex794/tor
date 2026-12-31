@@ -25,9 +25,11 @@ export function setup() {
     const csrf=String(page.body || '').match(/name="csrf_token" value="([^"]+)"/)?.[1];
     if(page.status!==200||!csrf)throw new Error('registration form missing');
     const before=value(page,'tor-dev-csrf');
+    // Real native registration requires the same password in both fields.
+    const password='LocalFlowOnlyBuild2026';
     const reply=http.post(origin+'/register',{
-      email:'flow-scale-reader-'+i+'@example.invalid',display_name:'Disposal Reader '+i,
-      password:'LocalFlowOnlyBuild2026',csrf_token:csrf
+      email:'flow-scale-reader-'+i+'@example.invalid',
+      password,confirm_password:password,csrf_token:csrf
     },{jar,headers:{Origin:origin},redirects:0});
     if(reply.status!==303)throw new Error('fixture registration refused: '+reply.status);
     users.push({session:value(reply,'tor-dev-session'),csrfCookie:before,csrf});

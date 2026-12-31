@@ -1,9 +1,10 @@
 'use strict';
+const { privateResponse } = require('./browser_private_response.cjs');
+const { registerFixture, loginFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
 // FLOW-02 retirement: native navigation stays usable, historical reports stay labeled.
 // Current migration-193 HTML creates no visits or behavioral identities.
 const {chromium} = require('playwright');
-const {execFileSync} = require('node:child_process');
 const {randomBytes} = require('node:crypto');
 const assert = require('node:assert/strict');
 
@@ -16,46 +17,20 @@ if (parsed.protocol !== 'postgresql:' || parsed.hostname !== '127.0.0.1'
   throw new Error('FLOW visit acceptance requires disposable loopback tor_ci');
 }
 const ordinaryUA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36';
+const { sql, scalar, userId, publicBook, publishFreeChapter } = require('./browser_pg_fixture.cjs')(db);
 const {assertCurrentSchema,optionalSnapshot,assertNoControls,retiredConsent} =
   require('./collection_retirement_fixtures.cjs')(sql);
 
-function sql(statement) {
-  return execFileSync('psql', ['-X','-A','-t','-q','-v','ON_ERROR_STOP=1',
-    '--dbname',db,'--command',statement], {
-    encoding:'utf8', env:{...process.env, PGOPTIONS:'-c statement_timeout=5000 -c lock_timeout=2000'},
-  }).trim();
-}
-function scalar(statement) {
-  const value = sql(statement);
-  assert.match(value, /^\d+$/);
-  return Number(value);
-}
 function ownPages(user) {
   return scalar(`SELECT COALESCE(sum(v.pageviews),0) FROM flow_visits v
     JOIN rec_subjects s ON s.subject_id=v.subject_id WHERE s.user_id=${user}`);
 }
 async function register(page, email) {
-  await page.goto(base+'/register');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (8–128 символов)').fill('FlowVisitsBrowserPassword2026');
-  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await page.getByRole('button', {name:'Создать учётную запись'}).click();
-  await page.waitForURL('**/me');
-  return scalar(`SELECT id FROM users WHERE email_normalized='${email}'`);
+  await registerFixture(page, base, email, 'FlowVisitsBrowserPassword2026');
+  return userId(email);
 }
 async function login(page, email) {
-  await page.goto(base+'/login');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль').fill('FlowVisitsBrowserPassword2026');
-  await page.getByRole('button', {name:'Войти', exact:true}).click();
-  await page.waitForURL('**/me');
-}
-async function privateResponse(response, status=200) {
-  assert.equal(response.status(), status);
-  const headers = await response.allHeaders();
-  assert.equal(headers['cache-control'], 'no-store');
-  assert.match(headers['x-robots-tag'], /noindex/);
-  assert.match(headers['x-robots-tag'], /nofollow/);
+  await loginFixture(page, base, email, 'FlowVisitsBrowserPassword2026');
 }
 async function assertReport(page, days) {
   const day = sql("SELECT (now() AT TIME ZONE 'UTC')::date::text");
@@ -100,13 +75,8 @@ async function assertReport(page, days) {
   let browser, book, chapter;
   try {
     assertCurrentSchema();
-    book = scalar(`INSERT INTO books(source_identity,target_language,title,visibility,access_level)
-      VALUES('ci:flow:visits:browser:${run}','ru','FLOW-VISITS-PRIVATE-${run}','public','basic') RETURNING id`);
-    chapter = scalar(`INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
-      VALUES(${book},1,'Visit fixture','public','free',0) RETURNING id`);
-    const version = scalar(`INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
-      VALUES(${chapter},1,'FLOW readable fixture') RETURNING id`);
-    sql(`INSERT INTO chapter_publications(chapter_id,version_id) VALUES(${chapter},${version})`);
+    book = publicBook(`ci:flow:visits:browser:${run}`, `FLOW-VISITS-PRIVATE-${run}`);
+    chapter = publishFreeChapter(book, 'Visit fixture', 'FLOW readable fixture').chapter;
     browser = await chromium.launch({headless:true});
     const errors = [],unexpectedAnalytics = [];
     const adminContext = await browser.newContext({viewport:{width:1440,height:900},userAgent:ordinaryUA});

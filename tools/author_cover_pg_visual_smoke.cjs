@@ -1,3 +1,4 @@
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // H-web-11: actual Chromium owner journey. No HTML fixture, bypassCSP or fake S3.
 const { randomBytes } = require('node:crypto');
@@ -260,7 +261,7 @@ async function verifyModeratorWorkbench(reviewer, owner, viewport, scheme, width
   }
 }
 
-async function approveReadyCover(reviewer, owner, bookId, viewport, scheme) {
+async function approveReadyCover(reviewer, owner, bookId, viewport, scheme, published = true) {
   const prefix = '/covers/' + bookId + '/main.webp';
   assert((await owner.context().request.get(base + prefix)).status() === 404,
     'unapproved processed cover leaked through public URL');
@@ -313,8 +314,8 @@ async function approveReadyCover(reviewer, owner, bookId, viewport, scheme) {
   // The queue URL is unchanged by the redirect. Wait for a new navigation,
   // armed before submission, rather than matching the already-loaded URL.
   assert(redirected && redirected.status() === 200, 'cover queue redirect did not complete');
-  assert((await owner.context().request.get(base + prefix)).status() === 200,
-    'approved cover was not published through its B-owned slot');
+  assert((await owner.context().request.get(base + prefix)).status() === (published ? 200 : 404),
+    'cover approval must respect book publication independently');
 
   // MOD-UI-01: historical decisions and reviewer identities are site-private.
   const bookHistory = '/moderation/books/' + bookId + '/history';
@@ -341,7 +342,7 @@ async function approveReadyCover(reviewer, owner, bookId, viewport, scheme) {
     base + '/moderation/books/reviews?kind=chapter')).status() === 400,
     'Unexpected moderation decision type was accepted');
   const publicBook = await owner.context().request.get(base + '/books/' + bookId);
-  assert(publicBook.status() === 200 &&
+  assert(publicBook.status() === (published ? 200 : 404) &&
     !(await publicBook.text()).includes('Независимый модератор обложек'),
     'Public Book page exposed the private reviewer identity');
 }
@@ -388,7 +389,7 @@ async function verifyOwnerCoverShortcuts(page, bookId, hasCover) {
     assert(await link.count() === 1 && await link.isVisible(), 'Missing owner cover target: ' + source);
     assert((await link.getAttribute('aria-label')).startsWith(action), 'Wrong cover action label');
     assert(await link.locator('.owner-cover-action__icon svg').count() === 1, 'No visible edit cue');
-    assert(await link.locator('img[src="/covers/' + bookId + '/' + kind + '.webp"]').count() ===
+    assert(await link.locator('img[src="/me/books/' + bookId + '/cover/' + kind + '.webp"]').count() ===
       (hasCover ? 1 : 0), 'Cover slot no longer reflects public visibility');
     const box = await link.boundingBox();
     assert(box && box.width >= 43.9 && box.height >= 43.9, 'Cover action too small for touch');
@@ -409,7 +410,7 @@ async function readyCover(page, bookId, viewport, scheme) {
       viewport + '/' + scheme + ': owner settings lost authorization while processing');
     if (await page.getByText('Обложка одобрена модератором.').isVisible()) {
       assert(await page.locator('img[data-cover-picker-image]').getAttribute('src')
-        === '/covers/' + bookId + '/main.webp',
+        === '/me/books/' + bookId + '/cover/main.webp',
       'Ready cover must use the B-owned published WebP');
       return;
     }
@@ -426,12 +427,7 @@ async function readyCover(page, bookId, viewport, scheme) {
     const moderatorContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const moderator = await moderatorContext.newPage();
     const moderatorMail = 'cover.site.reviewer.' + process.env.GITHUB_RUN_ID + '@example.invalid';
-    await moderator.goto(base + '/register');
-    await moderator.getByLabel('Электронная почта').fill(moderatorMail);
-    await moderator.getByLabel('Пароль (8–128 символов)').fill(randomBytes(24).toString('hex'));
-    await moderator.getByLabel('Повторите пароль', { exact: true }).fill(await moderator.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-    await moderator.getByRole('button', { name: 'Создать учётную запись' }).click();
-    await moderator.waitForURL('**/me');
+    await registerFixture(moderator, base, moderatorMail, randomBytes(24).toString('hex'));
     await setFixtureDisplayName(moderator, 'Независимый модератор обложек');
     const reviewerId = pg("SELECT id FROM users WHERE email_normalized='" + moderatorMail + "'");
     assert(/^[1-9]\d*$/.test(reviewerId), 'moderator fixture must be newly registered');
@@ -443,13 +439,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         });
         const page = await context.newPage();
         const title = 'Обложка из браузера ' + viewport + ' ' + scheme;
-        await page.goto(base + '/register');
-        await page.getByLabel('Электронная почта')
-          .fill('cover.browser.' + viewport + '.' + scheme + '@example.test');
-        await page.getByLabel('Пароль (8–128 символов)').fill(randomBytes(24).toString('hex'));
-        await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-        await page.getByRole('button', { name: 'Создать учётную запись' }).click();
-        await page.waitForURL('**/me');
+        await registerFixture(page, base, 'cover.browser.' + viewport + '.' + scheme + '@example.test', randomBytes(24).toString('hex'));
         await setFixtureDisplayName(page, 'Автор обложки ' + viewport + scheme);
         require('./book_creation_permission_ci.cjs').grantBookCreationForIsolatedCi('cover.browser.' + viewport + '.' + scheme + '@example.test');
 
@@ -736,12 +726,16 @@ async function readyCover(page, bookId, viewport, scheme) {
         await verifyOwnerCoverShortcuts(page, bookId, true);
         await verifyCoverReset(page, file);
         await shot(page, viewport, scheme, 'ready');
+        if (viewport === 'desktop' && scheme === 'light') {
+          await require('./team_artwork_browser.cjs')(page, moderator, browser, base, file);
+        }
         if (scheme === 'light') {
           await require('./enot_reader_audit.cjs')(moderatorContext, base, output, viewport, width, height, [
             ['/moderation/books/alerts', '/moderation/books/alerts'],
             ['/moderation/books/control', '/moderation/books/control'],
             ['/moderation/books/reviews', '/moderation/books/reviews'],
             ['/moderation/layers/covers', '/moderation/layers/covers'],
+            ['/moderation/teams/media', '/moderation/teams/media'],
             ['/moderation/books/{id}/cover-history', '/moderation/books/' + bookId + '/cover-history'],
             ['/moderation/books/{id}/history', '/moderation/books/' + bookId + '/history'],
             ['/moderation/books/{id}/registration-history', '/moderation/books/' + bookId + '/registration-history'],
@@ -805,6 +799,74 @@ async function readyCover(page, bookId, viewport, scheme) {
         });
         assert(denied.status() === 303,
           'Anonymous browser must not open owner cover settings');
+        if (viewport === 'desktop' && scheme === 'light') {
+          await page.goto(base + '/me/books/new');
+          const draftTitle = 'Приватная обложка регистрации ' + process.env.GITHUB_RUN_ID;
+          await page.getByLabel('Название книги').fill(draftTitle);
+          await page.getByRole('button', { name: 'Создать книгу', exact: true }).click();
+          await page.waitForURL(/\/me\/books\/\d+$/);
+          const draftId = page.url().split('/').pop();
+          await page.goto(base + '/me/books/' + draftId + '/settings/covers');
+          await page.locator('[data-cover-picker-input]').setInputFiles({
+            name: 'draft.png', mimeType: 'image/png', buffer: await actualPng(page),
+          });
+          await page.locator('.book-covers-form').getByRole('button', { name: 'Сохранить', exact: true }).click();
+          await page.waitForURL(base + '/me/books/' + draftId + '/settings#bp-cover');
+          const privatePath = '/me/books/' + draftId + '/cover/card.webp';
+          const reviewPath = '/moderation/books/' + draftId + '/cover/card.webp';
+          for (let i = 0; i < 50; i++) {
+            if ((await context.request.get(base + privatePath)).status() === 200) break;
+            await page.waitForTimeout(1000);
+          }
+          assert((await context.request.get(base + privatePath)).status() === 200,
+            'processed private draft cover missing');
+          assert((await anon.request.get(base + privatePath)).status() === 401,
+            'anonymous visitor can read private cover');
+          assert((await moderatorContext.request.get(base + privatePath)).status() === 404,
+            'nonowner can read private owner endpoint');
+          assert((await context.request.get(base + reviewPath)).status() === 403,
+            'ordinary owner can read moderator endpoint');
+          assert((await anon.request.get(base + '/covers/' + draftId + '/card.webp')).status() === 404,
+            'private draft cover became public');
+          await page.goto(base + '/me/books');
+          const privateCard = page.locator('img[src="' + privatePath + '"]');
+          assert(await privateCard.count() === 1, 'draft cover missing from owner list');
+          await privateCard.scrollIntoViewIfNeeded();
+          await page.waitForFunction(path => {
+            const img = document.querySelector('img[src="' + path + '"]');
+            return img?.complete && img.naturalWidth > 0;
+          }, privatePath);
+          await page.goto(base + '/me/books/' + draftId + '/settings/covers');
+          assert(await page.locator('img[data-cover-picker-image]').getAttribute('src') ===
+            '/me/books/' + draftId + '/cover/main.webp', 'draft properties lost cover');
+          await page.goto(base + '/me/books/' + draftId);
+          await page.getByRole('link', { name: 'Добавить главу' }).click();
+          await page.getByLabel('Название главы').fill('Глава');
+          await page.getByLabel('Текст главы').fill('Текст для проверки регистрации.');
+          await page.getByRole('button', { name: 'Сохранить главу' }).click();
+          await page.waitForURL(base + '/me/books/' + draftId);
+          await page.getByRole('button', { name: 'Опубликовать книгу' }).click();
+          await page.waitForURL(base + '/me/books/' + draftId + '/registration-status');
+          await moderator.goto(base + '/moderation/books/registrations?q=' + draftId);
+          const registrationArt = moderator.locator('img[src="' + reviewPath + '"]');
+          assert(await registrationArt.count() === 1, 'registration queue missing private cover');
+          await registrationArt.scrollIntoViewIfNeeded();
+          await moderator.waitForFunction(path => {
+            const img = document.querySelector('img[src="' + path + '"]');
+            return img?.complete && img.naturalWidth > 0;
+          }, reviewPath);
+          await approveReadyCover(moderator, page, draftId, viewport, scheme, false);
+          assert((await context.request.get(base + privatePath)).status() === 200,
+            'approved cover of still-private book disappeared');
+          await moderator.goto(base + '/moderation/books/registrations?q=' + draftId);
+          assert(await moderator.locator('img[src="' + reviewPath + '"]').count() === 1,
+            'approved cover disappeared from registration queue');
+          assert((await moderatorContext.request.get(base + reviewPath)).status() === 200,
+            'registration reviewer cannot read approved private cover');
+          assert((await anon.request.get(base + '/covers/' + draftId + '/card.webp')).status() === 404,
+            'cover approval accidentally exposed a book pending registration');
+          console.log('S025_PRIVATE_COVER_PREVIEW_OK');
+        }
         await anon.close();
         await context.close();
         console.log('H-web-11 PASS: ' + viewport + ' ' + scheme +

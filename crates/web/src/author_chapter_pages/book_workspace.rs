@@ -79,12 +79,16 @@ pub fn detail_with_covers_with_demand_page(
             "Книга ещё не открыта читателям. Сохранение глав и публикация — отдельные действия.",
         )
     };
-    // Use the existing public-slot authority, not the latest upload job.
-    // Never insert a private/pending source into the public <img> element.
+    // The owner view may show a private pending candidate. Only public
+    // book pages use the public slot; no private key enters HTML.
     let cover_preview = if current_public_cover {
+        let src = if uploads_enabled {
+            format!("/me/books/{}/cover/main.webp", book.id)
+        } else {
+            format!("/covers/{}/main.webp", book.id)
+        };
         format!(
-            r#"<img src="/covers/{}/main.webp" alt="Обложка книги «{}»" loading="lazy">"#,
-            book.id,
+            r#"<img src="{src}" alt="Обложка книги «{}»" loading="lazy">"#,
             escape_html(&book.title)
         )
     } else {

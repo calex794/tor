@@ -1,6 +1,8 @@
 'use strict';
+const { privateResponse: checkPrivateHeaders } = require('./browser_private_response.cjs');
 // Real Chromium, native account/report forms, and a fresh disposable PostgreSQL.
 // Synthetic historical aggregates/ACKs exercise presentation, not past traffic.
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const {chromium} = require('playwright');
 const {execFileSync} = require('node:child_process');
 const {randomBytes} = require('node:crypto');
@@ -21,13 +23,9 @@ function sql(statement) {
 function integer(statement) {
   const raw=sql(statement);assert.match(raw,/^\d+$/);return Number(raw);
 }
-async function privateResponse(response,status=200) {
-  assert.equal(response.status(),status);
-  const headers=await response.allHeaders();
-  assert.equal(headers['cache-control'],'no-store');
-  assert.match(headers['x-robots-tag'],/noindex/);
-  assert.match(headers['x-robots-tag'],/nofollow/);
-  assert.match(headers['content-security-policy'],/script-src 'none'/);
+async function privateResponse(response, status = 200) {
+  const headers = await checkPrivateHeaders(response, status);
+  assert.match(headers['content-security-policy'], /script-src 'none'/);
 }
 async function total(page,period) {
   return (await page.getByTestId('audience-observed-'+period)
@@ -89,12 +87,7 @@ async function checkLayout(page) {
     const anonymous=await guest.newPage();
     await privateResponse(await anonymous.goto(base+'/odmen/audience'),401);
     assert.equal(await anonymous.locator('[data-metric]').count(),0);
-    await page.goto(base+'/register');
-    await page.getByLabel('Электронная почта').fill(email);
-    await page.getByLabel('Пароль (8–128 символов)').fill('HtmlHealthBrowserPassword2026');
-    await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-    await page.getByRole('button',{name:'Создать учётную запись'}).click();
-    await page.waitForURL('**/me');
+    await registerFixture(page, base, email, 'HtmlHealthBrowserPassword2026');
     administrator=integer("SELECT id FROM users WHERE email_normalized='"+email+"'");
     await privateResponse(await page.goto(base+'/odmen/audience'),403);
     sql("INSERT INTO account_roles(user_id,role) VALUES("+administrator+",'administrator')");

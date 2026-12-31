@@ -1,4 +1,6 @@
 'use strict';
+const { privateResponse } = require('./browser_private_response.cjs');
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
 const intents = require('./audience_intent_pg_helpers.cjs');
 const canonical = require('./audience_canonical_pg_helpers.cjs');
@@ -32,19 +34,7 @@ function scalar(statement) {
   return Number(raw);
 }
 async function register(page, email) {
-  await page.goto(base+'/register');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (8–128 символов)').fill(randomBytes(24).toString('hex'));
-  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await page.getByRole('button', {name:'Создать учётную запись'}).click();
-  await page.waitForURL('**/me');
-}
-async function privateResponse(response, status, label='private response') {
-  assert.equal(response.status(), status, label);
-  const headers = await response.allHeaders();
-  assert.equal(headers['cache-control'], 'no-store');
-  assert.match(headers['x-robots-tag'], /noindex/);
-  assert.match(headers['x-robots-tag'], /nofollow/);
+  await registerFixture(page, base, email, randomBytes(24).toString('hex'));
 }
 async function numbers(page, period='current') {
   return page.getByTestId('audience-'+period).evaluate(section => {

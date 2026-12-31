@@ -116,6 +116,13 @@ class OneClickReleaseTests(unittest.TestCase):
                       "systemctl is-active --quiet tor-web.service",
                       'echo "skip=true"', "TOR_AUTO_DEPLOY_UNCHANGED"):
             self.assertIn(token, probe)
+        for token in ("set -euo pipefail", "timeout 45 ssh -T -n",
+                      "test \"$(cat /var/lib/tor-release/release-format)\" = 2",
+                      "http://127.0.0.1:3000/readyz",
+                      "https://pandaolate.ru/readyz",
+                      '[[ "$active" == "/opt/tor/releases/$TARGET_SHA" ]]',
+                      'echo "skip=false"', "TOR_AUTO_DEPLOY_UPDATE"):
+            self.assertIn(token, probe)
         self.assertNotIn("sudo ", probe)
         self.assertNotIn("scp ", probe)
         tail = WORKFLOW[end:]

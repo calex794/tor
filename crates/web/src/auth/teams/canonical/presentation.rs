@@ -1,4 +1,5 @@
 //! TEAM-04B: native server-rendered Team storefront; no new ACL or write path.
+use super::artwork::Artwork;
 use crate::pages::{book_card_parts::mini_cover, escape_html};
 use std::{collections::HashSet, fmt::Write};
 use tor_books::repositories::{
@@ -47,6 +48,7 @@ pub(super) fn render(
     public: Option<&TeamStorefront>,
     covers: &HashSet<u64>,
     members: &[PublicTeamMember],
+    artwork: &Artwork,
     options: ViewOptions<'_>,
 ) -> String {
     let slug = escape_html(&address.canonical_slug);
@@ -80,11 +82,13 @@ pub(super) fn render(
         r#"<header class="team-storefront__header">
 <h1>{}</h1>
 <div class="team-storefront__hero">
-<div class="team-storefront__cover" aria-label="Обложка команды не задана"><span>Нет обложки</span></div>
+{}
 <div class="team-storefront__about">
-<div class="team-storefront__banner" aria-label="Баннер команды не задан"></div>
+{}
 <p class="team-storefront__description">{}</p>"#,
         escape_html(name),
+        artwork.cover(address.team_id),
+        artwork.banner(address.team_id),
         escape_html(description)
     )
     .expect("String");
@@ -103,7 +107,7 @@ pub(super) fn render(
     if address.can_manage {
         write!(
             html,
-            r#"<div class="team-storefront__actions"><a class="ui-button ui-button--ghost" href="/me/teams/{}">Управление командой</a><a class="ui-button" href="/me/teams/{}/books">Управление книгами</a>"#,
+            r#"<div class="team-storefront__actions"><a class="ui-button ui-button--ghost" href="/me/teams/{}">Управление командой</a><a class="ui-button" href="/me/teams/{}/books">Управление книгами</a><a class="ui-button" href="/teams/{slug}?pick=true">Выбрать свои книги</a>"#,
             address.team_id, address.team_id
         )
         .expect("String");
@@ -328,7 +332,14 @@ mod tests {
             after: 0,
             page_size: 1,
         };
-        let html = render(&address, Some(&view), &HashSet::from([8]), &[], options);
+        let html = render(
+            &address,
+            Some(&view),
+            &HashSet::from([8]),
+            &[],
+            &Artwork::default(),
+            options,
+        );
         assert!(html.contains("&lt;script&gt;"));
         assert!(html.contains("&lt;book&gt;"));
         assert!(html.contains("&quot;&lt;"));
@@ -347,6 +358,7 @@ mod tests {
             Some(&view),
             &HashSet::new(),
             &roster,
+            &Artwork::default(),
             ViewOptions {
                 tab: StorefrontTab::Members,
                 ..options

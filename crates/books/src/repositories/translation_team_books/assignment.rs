@@ -26,7 +26,10 @@ impl TeamAssignmentChange {
 
 /// All Team mutations lock Team rows before a Book row. For a transfer,
 /// acquire both Team locks in ID order, never in the direction of the move.
-async fn lock_teams(tx: &mut Transaction<'_, Postgres>, ids: &[i64]) -> Result<(), TeamError> {
+pub(super) async fn lock_teams(
+    tx: &mut Transaction<'_, Postgres>,
+    ids: &[i64],
+) -> Result<(), TeamError> {
     if ids.is_empty() {
         return Ok(());
     }
@@ -46,7 +49,7 @@ async fn lock_teams(tx: &mut Transaction<'_, Postgres>, ids: &[i64]) -> Result<(
 
 /// Read membership after the Team lock is acquired, rather than evaluating
 /// a membership predicate in the locking statement's potentially old snapshot.
-async fn require_team_member(
+pub(super) async fn require_team_member(
     tx: &mut Transaction<'_, Postgres>,
     actor: i64,
     team_id: i64,
@@ -72,7 +75,7 @@ async fn require_team_member(
     Ok(())
 }
 
-async fn lock_owned_book(
+pub(super) async fn lock_owned_book(
     tx: &mut Transaction<'_, Postgres>,
     actor: i64,
     book_id: i64,
@@ -130,6 +133,69 @@ async fn activate_link(
     Ok(())
 }
 
+pub(super) async fn require_live(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: i64,
+    session_digest: &[u8; 32],
+) -> Result<(), TeamError> {
+    let live: Option<i64> = sqlx::query_scalar(
+        "SELECT u.id FROM users u JOIN sessions s ON s.user_id=u.id
+         WHERE u.id=$1 AND u.account_state='active' AND s.token_hash=$2::bytea
+           AND s.revoked_at IS NULL AND s.expires_at>now() FOR SHARE OF u,s",
+    )
+    .bind(actor)
+    .bind(session_digest.as_slice())
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(db_error)?;
+    if live.is_none() {
+        return Err(TeamError::Missing);
+    }
+    Ok(())
+}
+
+pub(super) async fn apply_owned_change(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: i64,
+    book_id: i64,
+    change: TeamAssignmentChange,
+) -> Result<(), TeamError> {
+    let actual: Option<i64> = sqlx::query_scalar(
+        "SELECT team_id FROM translation_team_books WHERE book_id=$1 AND is_active",
+    )
+    .bind(book_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(db_error)?;
+    if actual != change.expected_team_id {
+        return Err(TeamError::Conflict);
+    }
+    if let Some(target) = change.target_team_id {
+        require_team_member(tx, actor, target).await?;
+    }
+    if actual == change.target_team_id {
+        return Ok(());
+    }
+    if let Some(previous) = actual {
+        let removed = sqlx::query(
+            "UPDATE translation_team_books SET is_active=FALSE,updated_at=now()
+             WHERE team_id=$1 AND book_id=$2 AND is_active",
+        )
+        .bind(previous)
+        .bind(book_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(db_error)?;
+        if removed.rows_affected() != 1 {
+            return Err(TeamError::Conflict);
+        }
+    }
+    if let Some(target) = change.target_team_id {
+        activate_link(tx, actor, target, book_id).await?;
+    }
+    Ok(())
+}
+
 impl PgTeamBooks {
     /// Existing explicit attach (including legacy HTML). A second active
     /// association fails with Conflict, enforced independently by PostgreSQL.
@@ -173,19 +239,7 @@ impl PgTeamBooks {
         }
         change.validate()?;
         let mut tx = self.pool.begin().await.map_err(db_error)?;
-        let live: Option<i64> = sqlx::query_scalar(
-            "SELECT u.id FROM users u JOIN sessions s ON s.user_id=u.id
-             WHERE u.id=$1 AND u.account_state='active' AND s.token_hash=$2::bytea
-               AND s.revoked_at IS NULL AND s.expires_at>now() FOR SHARE OF u,s",
-        )
-        .bind(actor)
-        .bind(session_digest.as_slice())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db_error)?;
-        if live.is_none() {
-            return Err(TeamError::Missing);
-        }
+        require_live(&mut tx, actor, session_digest).await?;
 
         let mut team_ids: Vec<i64> = [change.expected_team_id, change.target_team_id]
             .into_iter()
@@ -196,39 +250,7 @@ impl PgTeamBooks {
         lock_teams(&mut tx, &team_ids).await?;
         lock_owned_book(&mut tx, actor, book_id).await?;
 
-        let actual: Option<i64> = sqlx::query_scalar(
-            "SELECT team_id FROM translation_team_books WHERE book_id=$1 AND is_active",
-        )
-        .bind(book_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db_error)?;
-        if actual != change.expected_team_id {
-            return Err(TeamError::Conflict);
-        }
-        if let Some(target) = change.target_team_id {
-            require_team_member(&mut tx, actor, target).await?;
-        }
-        if actual == change.target_team_id {
-            return tx.commit().await.map_err(db_error);
-        }
-        if let Some(previous) = actual {
-            let removed = sqlx::query(
-                "UPDATE translation_team_books SET is_active=FALSE,updated_at=now()
-                 WHERE team_id=$1 AND book_id=$2 AND is_active",
-            )
-            .bind(previous)
-            .bind(book_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(db_error)?;
-            if removed.rows_affected() != 1 {
-                return Err(TeamError::Conflict);
-            }
-        }
-        if let Some(target) = change.target_team_id {
-            activate_link(&mut tx, actor, target, book_id).await?;
-        }
+        apply_owned_change(&mut tx, actor, book_id, change).await?;
         tx.commit().await.map_err(db_error)
     }
 }

@@ -49,6 +49,7 @@ mod batch_checkout_browser;
 pub(crate) mod behavior_consent;
 mod book_access_level;
 mod book_comments;
+mod book_cover_preview;
 mod book_description;
 mod book_follow_actions;
 mod book_lifecycle;
@@ -130,6 +131,7 @@ mod support_bundle;
 mod surprise_admin;
 pub(crate) mod surprise_http;
 mod sync_actions;
+mod team_media_moderation;
 mod teams;
 mod text_issues;
 mod types;
@@ -179,7 +181,11 @@ fn router_inner(
     );
     let layer_pages_enabled = crate::product_defaults::enabled("TOR_LAYER_PAGES_ENABLED");
     let social_routes = personal_books::router(accounts.clone(), cookies.clone())
-        .merge(teams::router(accounts.clone(), cookies.clone()))
+        .merge(teams::router(
+            accounts.clone(),
+            cookies.clone(),
+            storage.is_some(),
+        ))
         .merge(collections::router(accounts.clone(), cookies.clone()))
         .merge(book_shares::router(
             accounts.clone(),
@@ -265,6 +271,8 @@ fn router_inner(
         .merge(surprise_admin::router())
         .merge(layer_routes::routes())
         .merge(package_covers::routes())
+        .merge(team_media_moderation::routes())
+        .merge(book_cover_preview::routes())
         .merge(layer_storefront::router())
         .merge(support_bundle::router())
         .merge(referral_routes::router())
