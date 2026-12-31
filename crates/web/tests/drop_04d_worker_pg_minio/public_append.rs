@@ -16,6 +16,19 @@ pub(super) async fn verify(packed: bool) {
         "Public SINGLE append"
     })
     .await;
+    // This fixture represents a newly registered Book, not a legacy draft.
+    assert_eq!(
+        pg(
+            &f.url,
+            &format!(
+                "UPDATE books SET registration_requires_review=true,
+                    visibility_status='pending_moderation' WHERE id={}
+                 RETURNING visibility",
+                f.book
+            ),
+        ),
+        "draft"
+    );
     f.enqueue("Глава 1: Original\nOriginal text").await;
     let worker = f.worker(packed);
     assert_eq!(
@@ -23,7 +36,35 @@ pub(super) async fn verify(packed: bool) {
         ChapterImportWorkerResult::Completed
     );
     let authoring = PgAuthoring::new(f.catalog.pool());
-    authoring.release_book(f.actor, f.book).await.unwrap();
+    assert_eq!(
+        authoring.release_book(f.actor, f.book).await,
+        Err(tor_books::services::authoring::AuthorError::Conflict)
+    );
+    assert_eq!(
+        pg(
+            &f.url,
+            &format!(
+                "WITH reviewer AS (
+                     INSERT INTO users(email_normalized,display_name,password_hash)
+                     VALUES('drop-append-review-{}@tor.example','Independent reviewer','$argon2id$test')
+                     RETURNING id
+                 ), approval AS (
+                     INSERT INTO book_registration_decisions
+                         (book_id,reviewer_user_id,outcome,expected_visibility_revision,resulting_visibility_revision)
+                     SELECT b.id,r.id,'approved',b.visibility_status_revision,b.visibility_status_revision+1
+                     FROM books b CROSS JOIN reviewer r
+                     WHERE b.id={} AND b.visibility_status='pending_moderation'
+                     RETURNING id,book_id,resulting_visibility_revision
+                 )
+                 UPDATE books b SET visibility_status='active',
+                     visibility_status_revision=approval.resulting_visibility_revision,
+                     registration_approval_decision_id=approval.id
+                 FROM approval WHERE b.id=approval.book_id RETURNING b.visibility",
+                f.book, f.book
+            ),
+        ),
+        "public"
+    );
     let before = pg(
         &f.url,
         &format!(

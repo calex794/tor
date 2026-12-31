@@ -4,10 +4,7 @@ mod bulk_archive;
 mod bulk_publish;
 #[path = "chapter_display_order/bulk_schedule_change.rs"]
 mod bulk_schedule_change;
-#[path = "slot_fixture.rs"]
-mod slot_fixture;
-
-use super::user_session;
+use super::{slot_fixture, user_session};
 use sqlx::PgPool;
 use tor_books::{
     repositories::postgres::{
