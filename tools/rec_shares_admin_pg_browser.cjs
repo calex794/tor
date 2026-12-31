@@ -8,6 +8,9 @@ const { assertShellGeometry } = require('./shared_shell_geometry.cjs');
 const {chromium} = require('playwright');
 const {execFileSync} = require('node:child_process');
 const assert = require('node:assert/strict');
+const {createHash} = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const db = process.env.APP_URL || '';
 const base = process.env.TOR_REC_BASE || 'http://127.0.0.1:3108';
 const parsed = new URL(db);
@@ -146,7 +149,14 @@ async function submit(page, button) {
           try {
             const livePage = await live.newPage();
             await livePage.clock.install();
-            await privateResponse(await livePage.goto(base + '/odmen'));
+            const headers = await privateResponse(await livePage.goto(base + '/odmen'));
+            const script = fs.readFileSync(path.join(__dirname, '../crates/web/assets/admin-build-age.js'), 'utf8');
+            const hash = createHash('sha256').update(script).digest('base64');
+            const directive = headers['content-security-policy'].split(';')
+              .map(value => value.trim()).find(value => value.startsWith('script-src '));
+            assert.equal(directive, "script-src 'sha256-" + hash + "'");
+            assert.equal(await livePage.locator('script:not([src])').allTextContents()
+              .then(values => values.filter(value => value === script).length), 1);
             const liveAge = livePage.getByTestId('admin-build-age');
             const initial = Number(await liveAge.getAttribute('data-build-age-seconds'));
             assert.ok(Number.isSafeInteger(initial));
@@ -154,6 +164,7 @@ async function submit(page, button) {
             const step = initial < 0 ? -initial + 61 :
               initial < 86400 ? 61 : initial < 604800 ? 3601 : 86401;
             await livePage.clock.fastForward(step * 1000);
+            await livePage.clock.runFor(60000);
             const after = await liveAge.innerText();
             assert.notEqual(after, before, 'build age must progress without reloading');
             assert.match(after, /^С момента сборки: /);
