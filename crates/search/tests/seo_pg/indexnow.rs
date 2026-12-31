@@ -41,6 +41,10 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
     let path = IndexNowPath::parse(&format!("/books/{book}")).unwrap();
     let search = PgSearch::new(pool.clone());
     let scope = IndexNowScope::new(true, None, false).unwrap();
+    let empty = search.indexnow_diagnostics().await.unwrap();
+    assert_eq!(empty.pending_capped, 0);
+    assert_eq!(empty.due_capped, 0);
+    assert!(empty.oldest_due_seconds.is_none());
     let epoch = search.indexnow_acquire_sender().await.unwrap().unwrap();
     assert!(search.indexnow_acquire_sender().await.unwrap().is_none());
     assert!(!search
@@ -186,6 +190,12 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
             .await
             .unwrap();
     assert_eq!(status, 429);
+    let diagnostics = search.indexnow_diagnostics().await.unwrap();
+    assert_eq!(diagnostics.pending_capped, 1);
+    assert_eq!(diagnostics.due_capped, 0);
+    assert_eq!(diagnostics.last_http_status, Some(429));
+    assert_eq!(diagnostics.last_outcome.as_deref(), Some("retry"));
+    assert!(diagnostics.sender_pause_seconds > 0);
     assert_eq!(
         dispatch_one(&search, &provider, scope)
             .await

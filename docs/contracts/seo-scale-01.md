@@ -35,13 +35,21 @@ with the queue. Known physically removed IDs are covered by the history
 index. Historical first observations are silent unless authoritative
 lastmod is after the persisted start; changes/restoration of previously
 observed pages are eligible. Missing proof alone never withdraws a page.
-The existing chapter SEO runtime calls the repair at most every five
-seconds with pool/reader priority and a four-second deadline, only for
-explicit TOR_INDEXNOW_ENABLED=1 and actual public chapter scope. Hints
-share the original event budget; failures are repaired by the sweep.
+One managed metadata repair task now rotates enabled chapter/book/topic
+lanes at a five-second pause with pool/reader priority and a four-second
+deadline, using the existing shared PostgreSQL pool and Backgrounds shutdown
+owner. It replaces the periodic repair block in the chapter source-proof
+worker; the existing ChapterPublished hints retain their event budget.
+Explicit TOR_INDEXNOW_ENABLED=1 and trusted public book scope are required.
+Book-only mode needs no S3 or render generation. Chapter scope requires
+successful existing chapter-source bootstrap and the reviewed active
+generation. A missing dependency or readiness check is not an empty queue.
 There is no network egress in this producer path. Initial baseline is not
 proof that a never-observed, already-removed historical URL was public.
-Book/topic producers, key route, managed sender startup and end-to-end
+The AVAIL operator registry now reports local IndexNow readiness and cycles,
+with bounded PostgreSQL queue counts, overdue age, sender cooldown and the
+last closed provider outcome/code. Counts include inactive families and are
+not index counts. Key route, managed external sender and end-to-end
 acceptance still need wiring; no operational activation until complete.
 
 Before runtime activation:
@@ -77,16 +85,16 @@ generation changes do not advance it. The release time participates only in
 the already-live gate. The fixture checks known, unknown and stable dates.
 Book XML now reads a separate metadata/TOC/cover clock and time-driven
 published releases through the same live book gate. Book history is repaired
-in 64-ID pages by the existing chapter runtime, alternating with chapter
-repair; no new HTTP crawler or writer of chapter bodies. Genre/tag/fandom notification projection now uses the existing bounded
+in 64-ID pages by the single managed metadata runtime, alternating with
+eligible chapter and topic repair; no HTTP crawler or writer of chapter bodies. Genre/tag/fandom notification projection now uses the existing bounded
 sitemap discovery and the live first-page topic predicate. It hashes the
 first twenty visible cards, not chapter bodies or counters of visits. A
 persistent textual cursor visits at most 32 topics per cycle, rotating kinds;
 previously observed topics remain candidates even if they fall out of the
 top-1000 map. Only a genuine negative live gate withdraws them. The existing
 runtime rotates chapter/book/topic repair within one budget, and requires
-the separate taxonomy opt-in for topics. Book-only runtime startup and
-authoritative topic lastmod remain unwired. Topic dates are omitted rather
+the separate taxonomy opt-in for topics. Book-only startup is independent
+of chapter preparation. Authoritative topic lastmod remains unwired. Topic dates are omitted rather
 than guessed from the time of a catalog scan. Validate new clock writes,
 concurrency, coverage and shard-query cost before operational activation. The notification
 projection must reuse authoritative dates, not the receipt clock. Prove the
