@@ -370,7 +370,10 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     const detailUrl=new URL(alice.page.url());
     await alice.page.goto(base+detailUrl.pathname+'/analytics');
     assert(await alice.page.locator('.team-report__totals').isVisible());
-    await captureAccountState(alice.page,'teams-analytics');
+    for(const width of [390,1440]){
+      await alice.page.setViewportSize({width,height:900});
+      assert(await alice.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    }
     await alice.page.goto(base+detailUrl.pathname);
     const memberInvite=await require('./enot_team_invite_audit.cjs')(alice.context,bob.context,base,shots,new URL(alice.page.url()).pathname,`b-browser-${nonce}@example.invalid`);
     const guest=await browser.newContext();
