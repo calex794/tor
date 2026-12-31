@@ -263,6 +263,13 @@ pub(super) async fn catalog(
             },
             presentation.as_ref(),
         );
+        if state.team_directory_enabled {
+            html.0 = html.0.replacen(
+                r#"<div class="catalog-v5__layout">"#,
+                r#"<nav class="team-directory__catalog-link" aria-label="Каталоги"><a class="ui-button ui-button--ghost" href="/teams">Команды переводчиков</a></nav><div class="catalog-v5__layout">"#,
+                1,
+            );
+        }
         let correction_markup = correction
             .as_deref()
             .map(correction_link)

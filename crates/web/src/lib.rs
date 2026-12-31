@@ -137,6 +137,7 @@ struct AppState {
     postgres: Option<PgCatalog>,
     reader: Option<PgReader>,
     search: Option<tor_search::PgSearch>,
+    team_directory_enabled: bool,
     paid_batch_browser_enabled: bool,
     paid_reader_browser_enabled: bool,
     paid_checkout_browser: bool,
@@ -497,6 +498,7 @@ fn make_router_with_paid_checkout(
             postgres,
             reader,
             search,
+            team_directory_enabled: active_auth,
             paid_reader_browser_enabled: active_auth && modes.paid_browser,
             paid_checkout_browser: active_auth
                 && modes.paid_browser

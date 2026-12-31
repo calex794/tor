@@ -168,3 +168,4 @@ GET /odmen/audience/commerce	admin	/odmen	Authorized administrative workspace; s
 GET /odmen/users	admin	/odmen	Authorized account permission administration; separate from personal account.
 GET /teams/{slug}	public	-	Public Team storefront, optional verified membership preview; general site shell.
 GET /moderation/teams/media	moderation	-	Restricted moderator queue; administrators may use admin shell.
+GET /teams	public	-	Public age-scoped Team directory; general site shell.
