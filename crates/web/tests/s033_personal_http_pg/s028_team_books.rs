@@ -12,7 +12,9 @@ use tor_books::{
         book_members::PgBookMembers,
         postgres::PgAuthoring,
         translation_team_invites::PgTeamInvites,
-        translation_team_publication::{TeamBookSort, TeamStorefrontQuery},
+        translation_team_publication::{
+            TeamBookSort, TeamDirectoryQuery, TeamDirectorySort, TeamStorefrontQuery,
+        },
         translation_teams::TeamError,
         PgCatalog,
     },
@@ -396,6 +398,14 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
             .status(),
         StatusCode::SEE_OTHER
     );
+    // A published Team without named public projects remains directly
+    // accessible, but must not be discoverable in the global directory.
+    let directory_path = format!("/teams?search=TeamBooks{stamp}");
+    let directory_marker = format!(r#"data-directory-team="{team_id}""#);
+    let no_projects = send(&app, "GET", &directory_path, "", "").await;
+    assert_eq!(no_projects.status(), StatusCode::OK);
+    assert_eq!(no_projects.headers()[header::CACHE_CONTROL], "no-store");
+    assert!(!body(no_projects).await.contains(&directory_marker));
     let named = body(send(&app, "GET", &owner_profile, "", "").await).await;
     assert!(named.contains(&team_marker));
     assert!(!named.contains(&book_marker));
@@ -461,6 +471,65 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     assert_eq!(first.books.len(), 1);
     assert_eq!(first.books[0].id, owner_book_id);
     assert_eq!(first.books[0].likes, 2);
+    let directory_search = format!("TeamBooks{stamp}");
+    let directory_query = TeamDirectoryQuery {
+        search: &directory_search,
+        sort: TeamDirectorySort::Daily,
+        page: 1,
+    };
+    let daily = visibility
+        .public_directory(None, directory_query)
+        .await
+        .unwrap();
+    assert_eq!(daily.len(), 1);
+    assert_eq!(daily[0].id, team_id);
+    assert_eq!(daily[0].public_books, 2);
+    assert_eq!(daily[0].public_likes, 3);
+    assert_eq!(daily[0].public_members, 0);
+    assert_eq!(daily[0].previews.len(), 2);
+    assert_eq!(
+        visibility.public_directory(None, directory_query).await.unwrap(),
+        daily
+    );
+    for sort in [
+        TeamDirectorySort::Books,
+        TeamDirectorySort::Likes,
+        TeamDirectorySort::Members,
+        TeamDirectorySort::Recent,
+        TeamDirectorySort::Name,
+    ] {
+        assert_eq!(
+            visibility
+                .public_directory(None, TeamDirectoryQuery { sort, ..directory_query })
+                .await
+                .unwrap(),
+            daily
+        );
+    }
+    assert!(visibility
+        .public_directory(None, TeamDirectoryQuery { page: 2, ..directory_query })
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        visibility
+            .public_directory(None, TeamDirectoryQuery { page: 0, ..directory_query })
+            .await,
+        Err(TeamError::Invalid)
+    );
+    for view in ["grid", "table"] {
+        let path = format!("{directory_path}&view={view}");
+        let directory = body(send(&app, "GET", &path, "", "").await).await;
+        assert!(directory.contains(&directory_marker));
+        assert!(directory.contains(&format!(r#"data-team-directory-view="{view}""#)));
+        assert!(directory.contains(&format!(r#"data-team-preview-book="{owner_book_id}""#)));
+        assert!(directory.contains(&format!(r#"data-team-preview-book="{member_book_id}""#)));
+        assert!(!directory.contains(&format!("TeamDraft{stamp}")));
+    }
+    assert_eq!(
+        send(&app, "GET", "/teams?sort=unknown", "", "").await.status(),
+        StatusCode::BAD_REQUEST
+    );
     let second = storefront(TeamStorefrontQuery {
         sort: TeamBookSort::Likes,
         offset: 1,
@@ -664,6 +733,10 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     let restricted_page = storefront(query).await.unwrap();
     assert_eq!(restricted_page.public_books, 1);
     assert_eq!(restricted_page.public_likes, 2);
+    let guest_directory = visibility.public_directory(None, directory_query).await.unwrap();
+    assert_eq!(guest_directory[0].public_books, 1);
+    assert_eq!(guest_directory[0].public_likes, 2);
+    assert_eq!(guest_directory[0].previews[0].0, owner_book_id);
     fixture_sql(&format!(
         "UPDATE users SET adult_enabled=true WHERE id={member_id}"
     ));
@@ -673,6 +746,12 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
         .unwrap();
     assert_eq!(adult_page.public_books, 2);
     assert_eq!(adult_page.public_likes, 3);
+    let adult_directory = visibility
+        .public_directory(Some(&id(&member)), directory_query)
+        .await
+        .unwrap();
+    assert_eq!(adult_directory[0].public_books, 2);
+    assert_eq!(adult_directory[0].public_likes, 3);
     fixture_sql(&format!(
         "UPDATE books SET access_level='basic' WHERE id={member_book_id}"
     ));
@@ -688,6 +767,7 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
         .status(),
         StatusCode::SEE_OTHER
     );
+    assert!(visibility.public_directory(None, directory_query).await.unwrap().is_empty());
     let hidden = body(send(&app, "GET", &member_profile, "", "").await).await;
     assert!(!hidden.contains(&team_marker));
     assert_eq!(storefront(query).await, Err(TeamError::Missing));
