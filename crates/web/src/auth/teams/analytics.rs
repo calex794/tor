@@ -47,9 +47,10 @@ async fn load(
         .cookies
         .session_token(headers)
         .ok_or_else(|| Box::new(private_response(Redirect::to("/login"), &[])))?;
+    let digest = session_token_digest(&token);
     let actor = state
         .accounts
-        .active_session_user(&session_token_digest(&token))
+        .active_session_user(&digest)
         .await
         .map_err(|_| Box::new(private_response(StatusCode::SERVICE_UNAVAILABLE, &[])))?
         .ok_or_else(|| Box::new(private_response(Redirect::to("/login"), &[])))?;
@@ -58,6 +59,7 @@ async fn load(
     let report = PgTeamAnalytics::new(state.accounts.pool().clone())
         .report(
             actor,
+            &digest,
             team_id,
             selected_book_id(query).map_err(|error| Box::new(team_error(error)))?,
             period,
@@ -87,24 +89,37 @@ pub(super) async fn page(
     Query(query): Query<ReportQuery>,
     headers: HeaderMap,
 ) -> Response {
-    let (report, actor_id) = match load(&state, &headers, team_id, &query).await {
+    let (report, _) = match load(&state, &headers, team_id, &query).await {
         Ok(value) => value,
         Err(response) => return *response,
     };
     let mut body = format!(
-        "<h1>Аналитика команды: {}</h1>\
-         <p>Период UTC: {} — {} ({} дней)</p>\
-         <p>Открытия глав не доказывают прочтение. Новые зарегистрированные \
-         читатели учитываются при первом открытии книги, не все активные \
-         уникальные за период. Сумма по книгам может учитывать человека несколько раз. \
-         Покупки — исторические валовые суммы в минимальных единицах \
-         исходной валюты, без вычета возвратов; валюты никогда не складываются.</p>\
-         <form class=\"auth-form author-width\" method=\"get\" action=\"/me/teams/{team_id}/analytics\">\
-         <label>Период <select class=\"ui-select\" name=\"period\">",
+        r#"<header class="ui-page-header"><div class="ui-page-header__content">
+<h1 class="ui-page-header__title">Аналитика команды: {}</h1>
+<p class="ui-page-header__text">Период UTC: {} — {} ({} дней)</p></div>
+<a class="ui-button ui-button--ghost" href="/me/teams/{team_id}">К команде</a></header>
+<section class="book-section-card team-report">
+<dl class="team-storefront__stats team-report__totals">
+<div><dt>Книги в отчёте</dt><dd>{}</dd></div>
+<div><dt>Открытия глав</dt><dd>{}</dd></div>
+<div><dt>Новые читатели</dt><dd>{}</dd></div>
+<div><dt>Первые открытия</dt><dd>{}</dd></div>
+<div><dt>Анонимные открытия</dt><dd>{}</dd></div>
+<div><dt>Спасибо</dt><dd>{}</dd></div></dl>
+<details><summary>Как считаются показатели</summary>
+<p>Открытия глав не доказывают прочтение. Новые зарегистрированные читатели учитываются при первом открытии книги; сумма по книгам может учитывать человека несколько раз. Покупки — исторические валовые суммы в минимальных единицах исходной валюты, без вычета возвратов; валюты не складываются. Для книг, у которых сменился владелец, финансовые показатели не раскрываются; итог включает только прежний разрешённый финансовый состав.</p></details>
+<form class="team-report__filters" method="get" action="/me/teams/{team_id}/analytics">
+<label>Период <select class="ui-select" name="period">"#,
         escape_html(&report.team_name),
         report.date_from,
         report.date_to,
         report.period.days(),
+        report.rows.len(),
+        report.totals.opens,
+        report.totals.new_registered_readers,
+        report.totals.first_chapter_opens,
+        report.totals.anonymous_opens,
+        report.totals.thanks,
     );
     for (period, label) in [("7d", "7 дней"), ("30d", "30 дней"), ("90d", "90 дней")] {
         let selected = if period == report.period.code() {
@@ -117,29 +132,12 @@ pub(super) async fn page(
             "<option value=\"{period}\"{selected}>{label}</option>"
         );
     }
-    body.push_str(
-        "</select></label><label>Книга <select class=\"ui-select\" name=\"book_id\"><option value=\"\">Все</option>",
-    );
-    let view = match state.books.view(actor_id, team_id).await {
-        Ok(view) => view,
-        Err(error) => return team_error(error),
-    };
-    for book in &view.linked {
-        let selected = if selected_book_id(&query).ok().flatten() == Some(book.id) {
-            " selected"
-        } else {
-            ""
-        };
-        let _ = write!(
-            body,
-            "<option value=\"{}\"{}>{}</option>",
-            book.id,
-            selected,
-            escape_html(&book.title)
-        );
-    }
-    body.push_str(
-        "</select></label><button class=\"ui-button\" type=\"submit\">Показать</button></form>",
+    let selected_id = selected_book_id(&query).ok().flatten();
+    let _ = write!(
+        body,
+        r#"</select></label><label>ID книги (необязательно)<input class="ui-input" name="book_id" inputmode="numeric" pattern="[0-9]+" maxlength="19" value="{}"></label><button class="ui-button" type="submit">Показать</button><a class="ui-button ui-button--ghost" href="/me/teams/{team_id}/analytics?period={}">Все книги</a></form>"#,
+        selected_id.map_or_else(String::new, |id| id.to_string()),
+        report.period.code()
     );
     let mut csv_url = format!(
         "/me/teams/{team_id}/analytics.csv?period={}",
@@ -160,11 +158,26 @@ pub(super) async fn page(
          <th scope=\"col\">Первые открытия глав</th><th scope=\"col\">Новые зарегистрированные читатели</th>\
          <th scope=\"col\">Покупки</th><th scope=\"col\">Валовые суммы по валютам (мин. ед.)</th><th scope=\"col\">Спасибо</th></tr></thead><tbody>",
     );
-    write_row(&mut body, "Итого", &report.totals);
+    let any_finance = report.rows.iter().any(|book| book.financial_included);
+    write_row(&mut body, "Итого", None, &report.totals, any_finance);
     for book in &report.rows {
-        write_row(&mut body, &book.title, &book.numbers);
+        let filter = format!(
+            "/me/teams/{team_id}/analytics?period={}&book_id={}",
+            report.period.code(),
+            book.id
+        );
+        write_row(
+            &mut body,
+            &book.title,
+            Some(&filter),
+            &book.numbers,
+            book.financial_included,
+        );
     }
-    body.push_str("</tbody></table></div>");
+    if report.rows.is_empty() {
+        body.push_str(r#"<tr><td colspan="8">Нет книг в отчёте.</td></tr>"#);
+    }
+    body.push_str("</tbody></table></div></section>");
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     render_team_page(
         "Аналитика команды",
@@ -181,19 +194,28 @@ pub(super) async fn page(
 fn write_row(
     body: &mut String,
     title: &str,
+    filter: Option<&str>,
     numbers: &tor_books::repositories::translation_team_analytics::TeamNumbers,
+    financial_included: bool,
 ) {
+    let title = escape_html(title);
+    let title = filter.map_or_else(
+        || title.clone(),
+        |url| format!(r#"<a href="{}">{title}</a>"#, escape_html(url)),
+    );
+    let purchases = if financial_included { numbers.purchases.to_string() } else { "—".into() };
+    let gross = if financial_included { gross_by_currency(numbers) } else { "—".into() };
     let _ = write!(
         body,
         "<tr><th scope=\"row\">{}</th><td>{}</td><td>{}</td><td>{}</td><td>{}</td>\
          <td>{}</td><td>{}</td><td>{}</td></tr>",
-        escape_html(title),
+        title,
         numbers.opens,
         numbers.anonymous_opens,
         numbers.first_chapter_opens,
         numbers.new_registered_readers,
-        numbers.purchases,
-        escape_html(&gross_by_currency(numbers)),
+        purchases,
+        escape_html(&gross),
         numbers.thanks
     );
 }
@@ -218,7 +240,8 @@ fn csv(report: &TeamAnalyticsReport) -> String {
         |kind: &str,
          id: Option<i64>,
          name: &str,
-         values: &tor_books::repositories::translation_team_analytics::TeamNumbers| {
+         values: &tor_books::repositories::translation_team_analytics::TeamNumbers,
+         financial_included: bool| {
             let _ = write!(
                 content,
                 "{};{};{};{};{};{};{};{};{};{};{};{}\r\n",
@@ -231,14 +254,26 @@ fn csv(report: &TeamAnalyticsReport) -> String {
                 values.anonymous_opens,
                 values.first_chapter_opens,
                 values.new_registered_readers,
-                values.purchases,
-                csv_text(&gross_by_currency(values)),
+                if financial_included { values.purchases.to_string() } else { String::new() },
+                if financial_included { csv_text(&gross_by_currency(values)) } else { String::new() },
                 values.thanks
             );
         };
-    line("total", None, &report.team_name, &report.totals);
+    line(
+        "total",
+        None,
+        &report.team_name,
+        &report.totals,
+        report.rows.iter().any(|book| book.financial_included),
+    );
     for book in &report.rows {
-        line("book", Some(book.id), &book.title, &book.numbers);
+        line(
+            "book",
+            Some(book.id),
+            &book.title,
+            &book.numbers,
+            book.financial_included,
+        );
     }
     content
 }
