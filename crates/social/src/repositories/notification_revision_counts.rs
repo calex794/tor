@@ -16,9 +16,9 @@ impl PgNotifications {
                   AND n.read_at IS NULL AND {}
                 LIMIT 100
              ) visible",
-            read_policy::VISIBLE
+            read_policy::VISIBLE_CHAPTER
         );
-        // Only the static read_policy::VISIBLE predicate is interpolated; values are bound.
+        // Only the static read_policy::VISIBLE_CHAPTER predicate is interpolated; values are bound.
         let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
             .bind(actor)
             .fetch_one(&self.pool)
