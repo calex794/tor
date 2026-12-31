@@ -1310,6 +1310,14 @@ class RilGovernanceTests(unittest.TestCase):
         )
         self.assert_detected("missing independent administrator role guard")
 
+    def test_admin_security_overview_requires_bounded_read_before_revalidation(self):
+        self.mutate(
+            "crates/web/src/auth/admin_entry.rs",
+            "tokio::time::timeout(budget, super::admin_traffic::overview())",
+            "super::admin_traffic::overview()",
+        )
+        self.assert_detected("missing independent administrator role guard")
+
     def test_package_cover_queue_requires_live_moderator_role(self):
         self.mutate(
             "crates/web/src/auth/package_covers.rs",

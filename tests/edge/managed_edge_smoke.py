@@ -175,6 +175,7 @@ def signed_releases(root):
         for rel in (*bundle.SYSTEMD.values(), *bundle.SCRIPTS.values(), *bundle.INSTALL.values(),
                     "ops/security/provision-receiver.py", "ops/security/install-release.py",
                     "ops/security/prepare-rust-metrics.py", "ops/security/rust-metrics.py",
+                    "ops/security/dashboard-ops.py",
                     "ops/security/tor-rust-metrics.service", "ops/security/tor-rust-metrics.timer",
                     "ops/release-retention.py",
                     "ops/backup/provision.py",

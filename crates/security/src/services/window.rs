@@ -101,6 +101,7 @@ impl Summary {
 pub struct Window {
     start: OffsetDateTime,
     end: OffsetDateTime,
+    exclusive_end: bool,
     minutes: BTreeMap<i64, Minute>,
     summary: Summary,
 }
@@ -127,6 +128,7 @@ impl Window {
         Some(Self {
             start,
             end,
+            exclusive_end: false,
             minutes: BTreeMap::new(),
             summary: Summary {
                 minutes,
@@ -141,6 +143,13 @@ impl Window {
             },
         })
     }
+    /// Historical calendar buckets are half-open [start, end).
+    /// Legacy and rolling reports keep their inclusive end.
+    pub fn with_exclusive_end(mut self) -> Self {
+        self.exclusive_end = true;
+        self
+    }
+
     pub(crate) fn accept(&mut self, row: Option<&Row>) -> Option<&mut Minute> {
         let s = &mut self.summary;
         add(&mut s.coverage.examined_lines, 1);
@@ -148,7 +157,7 @@ impl Window {
             add(&mut s.invalid_lines, 1);
             return None;
         };
-        if row.ts < self.start || row.ts > self.end {
+        if row.ts < self.start || row.ts > self.end || (self.exclusive_end && row.ts == self.end) {
             add(&mut s.outside_window, 1);
             s.coverage.observed_before_start |= row.ts < self.start;
             return None;

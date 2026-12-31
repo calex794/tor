@@ -19,20 +19,14 @@ result=0
 daily_inputs=refreshed
 
 produce() {
-    local command=$1 stem=$2 period=$3 unit=$4 length=$5 interval=$6 depth=31
-    local i plain zipped modified status=0
+    local command=$1 stem=$2 period=$3 unit=$4 length=$5 depth=31
+    local i plain zipped status=0
     local target="$output/$period-$command.json"
     local -a args=( "$command" "$unit" "$length" --at "$end" --json )
     if [[ $schedule == --scheduled ]]; then
         # The supplied logrotate example rotates daily. Manual replay keeps
         # all 31 rotations. Avoid reading a week of archives every 15 min.
-        depth=$7
-        if [[ $interval != 0 && -s $target ]]; then
-            modified=$(stat -c %Y -- "$target")
-            if (( modified <= now && modified / interval == now / interval )); then
-                return
-            fi
-        fi
+        depth=$6
     fi
     if [[ $command == report ]]; then
         args+=( --db "$db" )
@@ -76,8 +70,8 @@ pair() {
     produce report tor-security.log "$@"
     produce edge tor-edge.log "$@"
 }
-pair 15min --minutes 15 0 1
-pair hourly --hours 1 3600 1
+pair 15min --minutes 15 1
+pair hourly --hours 1 1
 # Cache daily inputs together. After a partial failure, the next scheduled
 # run must refresh BOTH sides with one --at, even if one file already exists.
 daily_cached() {
@@ -96,7 +90,7 @@ try:
     valid = (pair["schema"] == "tor.security_log_pair.v1"
              and pair["state"] in ("matched_observed_aggregates", "partial_or_different")
              and pair["security"]["to_utc"] == pair["edge"]["to_utc"]
-             and end.date() == now.date() and end <= now)
+             and int(end.timestamp()) // 3600 == int(now.timestamp()) // 3600 and end <= now)
 except (OSError, ValueError, KeyError, TypeError):
     valid = False
 sys.exit(0 if valid else 1)
@@ -105,7 +99,7 @@ PYCACHE
 if daily_cached; then
     daily_inputs=cached
 else
-    pair daily --hours 24 0 1
+    pair daily --hours 24 1
 fi
 # Compare only the two daily summaries, never add their overlapping totals.
 # Keep the independent reports even when one side has failed or is stale.
@@ -149,7 +143,7 @@ def side(data):
     start = datetime.fromisoformat(c["from_utc"].replace("Z", "+00:00"))
     end = datetime.fromisoformat(c["to_utc"].replace("Z", "+00:00"))
     if (start.utcoffset() != timedelta(0) or end.utcoffset() != timedelta(0)
-            or end - start != timedelta(days=1) or end > now or end.date() != now.date()
+            or end - start != timedelta(days=1) or end > now or int(end.timestamp()) // 3600 != int(now.timestamp()) // 3600
             or (inputs == "refreshed" and end != now)):
         raise ValueError("invalid daily window")
     if (type(c["observed_before_start"]) is not bool
@@ -234,5 +228,43 @@ else
     printf '%s\n' "TOR_SECURITY_REPORT_PAIR_FAILED" >&2
     result=2
 fi
-pair weekly --hours 168 86400 7
+# Cache a weekly pair only when both sides describe the same six-hour
+# refresh bucket. One missing, unreadable or outdated side refreshes both.
+weekly_cached() {
+    [[ $schedule == --scheduled ]] || return 1
+    python3 -I - "$output" "$now" <<'PYWEEK'
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+import sys
+
+try:
+    root = Path(sys.argv[1])
+    now = datetime.fromtimestamp(int(sys.argv[2]), timezone.utc)
+    windows = []
+    for kind, schema in (("report", "tor.security_intelligence.v1"),
+                         ("edge", "tor.edge_report.v2")):
+        with (root / ("weekly-" + kind + ".json")).open("rb") as stream:
+            raw = stream.read(8 * 1024 * 1024 + 1)
+        if len(raw) > 8 * 1024 * 1024:
+            raise ValueError("report size")
+        value = json.loads(raw)
+        if value["schema"] != schema or value["minutes"] != 10080:
+            raise ValueError("report schema")
+        start = datetime.fromisoformat(value["coverage"]["from_utc"])
+        end = datetime.fromisoformat(value["coverage"]["to_utc"])
+        if (start.utcoffset() != timedelta(0) or end.utcoffset() != timedelta(0)
+                or end - start != timedelta(days=7) or end > now
+                or int(end.timestamp()) // 21600 != int(now.timestamp()) // 21600):
+            raise ValueError("weekly window")
+        windows.append((start, end))
+    valid = windows[0] == windows[1]
+except (OSError, ValueError, KeyError, TypeError):
+    valid = False
+sys.exit(0 if valid else 1)
+PYWEEK
+}
+if ! weekly_cached; then
+    pair weekly --hours 168 7
+fi
 exit "$result"
