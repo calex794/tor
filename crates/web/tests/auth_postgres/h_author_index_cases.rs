@@ -396,8 +396,12 @@ pub(super) async fn owner_index_pagination(app: &Router, session: &str, book_id:
     assert_eq!(found.status(), StatusCode::OK);
     let html = body_of(found).await;
     assert!(html.contains(&format!(
+        r#"class="author-book-link" href="/books/{oldest}""#
+    )));
+    assert!(!html.contains(&format!(
         r#"class="author-book-link" href="/me/books/{oldest}""#
     )));
+    assert!(html.contains(&format!("/books/{oldest}#book-state")));
     assert!(html.contains("На модерации"));
     assert!(!html.contains("Черновик"));
     assert_eq!(html.matches(r#"class="author-workspace__book""#).count(), 1);

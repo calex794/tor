@@ -736,6 +736,8 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
         StatusCode::BAD_REQUEST
     );
     assert!(owner_reason.contains("Отправить на модерацию повторно"));
+    assert!(owner_reason.contains(&format!(r#"name="csrf_token" value="{csrf}""#)));
+    assert!(owner_reason.contains(r#"name="expected_revision" value="2""#));
     let resubmit = format!("csrf_token={csrf}&expected_revision=2");
     assert_eq!(
         request(
@@ -763,21 +765,23 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
         .status(),
         StatusCode::FORBIDDEN
     );
-    assert_eq!(
-        request(
-            &app,
-            "POST",
-            &refused_status_path,
-            &owner_cookie,
-            ORIGIN,
-            &resubmit
-        )
-        .await
-        .status(),
-        StatusCode::SEE_OTHER
-    );
-    let pending =
-        html(request(&app, "GET", &refused_status_path, &owner_cookie, ORIGIN, "").await).await;
+    let resubmitted = request(
+        &app,
+        "POST",
+        &refused_status_path,
+        &owner_cookie,
+        ORIGIN,
+        &resubmit,
+    )
+    .await;
+    assert_eq!(resubmitted.status(), StatusCode::SEE_OTHER);
+    assert_eq!(resubmitted.headers()[header::CACHE_CONTROL], "no-store");
+    let location = resubmitted.headers()[header::LOCATION].to_str().unwrap();
+    assert_eq!(location, format!("{canonical_refused}#book-state"));
+    let pending = request(&app, "GET", &canonical_refused, &owner_cookie, ORIGIN, "").await;
+    assert_eq!(pending.status(), StatusCode::OK);
+    assert_eq!(pending.headers()[header::CACHE_CONTROL], "no-store");
+    let pending = html(pending).await;
     assert!(pending.contains("Ожидает модерации"));
     assert!(!pending.contains("Отправить на модерацию повторно"));
     assert!(!pending.contains("Регистрация отклонена"));
