@@ -1,0 +1,117 @@
+{
+  "schema": "tor_fuzz_smoke_scope_v1",
+  "reviewed_against": "8741afe8aaa9e102924688baa548c64bbbaf2156",
+  "roots": {
+    "delivery_contracts": [
+      "tor-contracts"
+    ],
+    "reader_manifest": [
+      "tor-contracts"
+    ],
+    "reader_preview": [
+      "tor-contracts"
+    ],
+    "encrypted_pack": [
+      "tor-contracts",
+      "tor-storage"
+    ],
+    "import_text": [
+      "tor-books"
+    ],
+    "import_zip": [
+      "tor-books"
+    ],
+    "import_docx": [
+      "tor-books"
+    ],
+    "crypto_envelope": [
+      "tor-contracts",
+      "tor-storage"
+    ],
+    "free_pack_proof": [
+      "tor-storage"
+    ],
+    "direct_entitlement": [
+      "tor-contracts",
+      "tor-commerce"
+    ],
+    "account_validation": [
+      "tor-accounts"
+    ],
+    "finance_commands": [
+      "tor-commerce",
+      "tor-contracts",
+      "tor-storage"
+    ],
+    "finance_allocation": [
+      "tor-commerce",
+      "tor-contracts"
+    ],
+    "media_decode": [
+      "tor-ingest"
+    ],
+    "reading_progress": [
+      "tor-reading",
+      "tor-commerce",
+      "tor-contracts"
+    ],
+    "recommendation_feedback": [
+      "tor-recommendations",
+      "tor-storage",
+      "tor-commerce",
+      "tor-contracts"
+    ],
+    "search_filters": [
+      "tor-search",
+      "tor-commerce",
+      "tor-contracts"
+    ],
+    "editorial_commands": [
+      "tor-ads",
+      "tor-commerce",
+      "tor-contracts"
+    ],
+    "mail_feedback": [
+      "tor-mail",
+      "tor-storage"
+    ]
+  },
+  "reviewed_blobs": {
+    "fuzz/Cargo.toml": "67484ca98b9fc5ec0db65d41897d4a42a5ebd56c",
+    "fuzz/fuzz_targets/account_validation.rs": "9e96049fabe05f425294726230bf37d21dc8dbfc",
+    "fuzz/fuzz_targets/crypto_envelope.rs": "6b93a044c9ab8c826d9603032d82cfa136a50b02",
+    "fuzz/fuzz_targets/delivery_contracts.rs": "d125b5af1caceb4007caf57c2e8bd5b479e71f3b",
+    "fuzz/fuzz_targets/direct_entitlement.rs": "626e05d480cefe8ce46b86fec4c677d695fe2509",
+    "fuzz/fuzz_targets/editorial_commands.rs": "52975eac187459e6dbe897b4d2e6ab75fd0e76db",
+    "fuzz/fuzz_targets/encrypted_pack.rs": "0a2db77fe74c21ba887fcd2fc7826fea3f5993a5",
+    "fuzz/fuzz_targets/finance_allocation.rs": "617e5755b7293855f6be340e10f815e8e03fa791",
+    "fuzz/fuzz_targets/finance_commands.rs": "4b984b285a23e3fe75888a8b1b74935b10143675",
+    "fuzz/fuzz_targets/free_pack_proof.rs": "a1509cc18425a6da4fa9a081a22880cabc657bca",
+    "fuzz/fuzz_targets/import_docx.rs": "aacb8c6317c7d2b99e6c41688dea34af569cc7f0",
+    "fuzz/fuzz_targets/import_text.rs": "7b876f2e154cc57e4db66e4bd1cf68af843ccb54",
+    "fuzz/fuzz_targets/import_zip.rs": "63e4792e535c51e4ca1e0b0824e748d4b2777afc",
+    "fuzz/fuzz_targets/mail_feedback.rs": "47c3abaf1d36daec89f86f2d506f96ca67af91e0",
+    "fuzz/fuzz_targets/media_decode.rs": "4c3bf61f594ba6bd5006e727667013d592ea52cb",
+    "fuzz/fuzz_targets/reader_manifest.rs": "f4f397a52c88fecf3ee8080ab731284823d3ceca",
+    "fuzz/fuzz_targets/reader_preview.rs": "1b8885b4569ae61060c365d45bc7e7d9e81ab208",
+    "fuzz/fuzz_targets/reading_progress.rs": "640f6715361394a4dde5a897a840da27ca498668",
+    "fuzz/fuzz_targets/recommendation_feedback.rs": "d6d20b8267d1ec2bbdf930aaab03eb746b389b64",
+    "fuzz/fuzz_targets/search_filters.rs": "d6f0e04465136999474fcfa266e0cbef666b1018",
+    "fuzz/manifests/targets-v1.json": "f3d26ecc5879a37b88993d48fb90fa6e502350fa",
+    "fuzz/src/account_validation.rs": "991fe32f081b65ab3244df3c7b04d8798610b177",
+    "fuzz/src/editorial_commands.rs": "8c0971d95cd807fa727deb802e781130aac18235",
+    "fuzz/src/entitlement.rs": "c79d30ed8f3bffde319bf10c79978a3a0019b855",
+    "fuzz/src/finance_allocation.rs": "46f66a6f55d623bf1f7934769ffcefb2e178dcc8",
+    "fuzz/src/finance_commands.rs": "1d6fa6ff54eded49e5d2d061a2804db38faf8e39",
+    "fuzz/src/finance_model.rs": "2be271dbc59d7689c5659e61121c7df7d3a8b2d0",
+    "fuzz/src/lib.rs": "3d1076a72bf9f740cee262cb9256285e68938875",
+    "fuzz/src/mail_feedback.rs": "bc44181339b89e12ff7a50c8e3e04c2809344cdf",
+    "fuzz/src/media_decode.rs": "dedd52dad8542a4236dd651d00be53e4402ad638",
+    "fuzz/src/quality_contracts.rs": "2e7009589579b470023ea2531d25b75b9e07a317",
+    "fuzz/src/quality_import.rs": "d9286831cbf2a5d622aa8620760320f9cfde8e55",
+    "fuzz/src/quality_storage.rs": "6ef3f8a4ba92fa68c4797327cdb2675c8eb9f636",
+    "fuzz/src/reading_progress.rs": "4ef27448e990c116c1bbb81a8a06f1009d8ba5a6",
+    "fuzz/src/recommendation_feedback.rs": "92ca04263ff3348cf13ea231134d96743858bd26",
+    "fuzz/src/search_filters.rs": "49f52c02dd025b545c78c742c210fe2cbdc5d8d9"
+  }
+}

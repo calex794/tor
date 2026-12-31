@@ -1,0 +1,14 @@
+/var/log/tor-errors/pages.log {
+    daily
+    maxsize 6M
+    rotate 7
+    maxage 7
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0640 root tor-security
+    postrotate
+        /usr/bin/systemctl kill --kill-whom=main --signal=USR1 nginx.service
+    endscript
+}

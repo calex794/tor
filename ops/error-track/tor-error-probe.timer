@@ -1,0 +1,10 @@
+[Unit]
+Description=TOR diagnostic sample (requires explicit staging approval)
+
+[Timer]
+OnBootSec=15min
+OnUnitInactiveSec=1h
+RandomizedDelaySec=2min
+
+[Install]
+WantedBy=timers.target

@@ -1,3 +1,4 @@
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // F-09/S052: Chromium proof of first-touch referral link, signup and private UI.
 const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
@@ -16,13 +17,7 @@ function assert(condition, message) {
 
 async function register(context, email, name) {
   const page = await context.newPage();
-  const response = await page.goto(base + '/register');
-  assert(response && response.status() === 200, 'registration form unavailable');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (8–128 символов)').fill('TestReferralPassword2026');
-  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await page.getByRole('button', { name: 'Создать учётную запись' }).click();
-  await page.waitForURL(base + '/me');
+  await registerFixture(page, base, email, 'TestReferralPassword2026');
   await setFixtureDisplayName(page, name);
   return page;
 }

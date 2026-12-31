@@ -1,9 +1,14 @@
 //! A-04: owner-scoped Team commands; membership never grants Book access.
 #![forbid(unsafe_code)]
-pub use crate::repositories::translation_team_books::TeamAssignmentChange;
+pub use crate::repositories::translation_team_books::ManagedTeamMember;
+pub use crate::repositories::translation_team_books::{
+    OwnedBookTeamOptions, TeamAssignmentChange, TeamBookChoice, TeamBookEdit,
+};
+pub use crate::repositories::translation_team_invites::{TeamApplication, TeamRecruitment};
 pub use crate::repositories::translation_teams::{TeamError, TranslationTeam};
 use crate::repositories::{
     translation_team_books::PgTeamBooks,
+    translation_team_invites::PgTeamInvites,
     translation_teams::{validate_team, PgTranslationTeams},
 };
 
@@ -63,6 +68,124 @@ impl OwnedTeamService<'_> {
     }
 }
 
+/// Team admissions never grant Book permissions.
+pub struct TeamApplicationService {
+    repository: PgTeamInvites,
+}
+
+impl TeamApplicationService {
+    pub fn new(repository: PgTeamInvites) -> Self {
+        Self { repository }
+    }
+
+    pub async fn recruitment(
+        &self,
+        identity: Option<(i64, &[u8; 32])>,
+        team: i64,
+    ) -> Result<TeamRecruitment, TeamError> {
+        self.repository.recruitment(identity, team).await
+    }
+
+    pub async fn incoming(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        team: i64,
+        before: Option<i64>,
+    ) -> Result<Vec<TeamApplication>, TeamError> {
+        self.repository
+            .incoming_applications(actor, digest, team, before)
+            .await
+    }
+
+    pub async fn outgoing(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        before: Option<i64>,
+    ) -> Result<Vec<TeamApplication>, TeamError> {
+        self.repository
+            .outgoing_applications(actor, digest, before)
+            .await
+    }
+
+    pub async fn apply(&self, actor: i64, digest: &[u8; 32], team: i64) -> Result<i64, TeamError> {
+        self.repository.apply(actor, digest, team).await
+    }
+
+    pub async fn set_enabled(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        team: i64,
+        enabled: bool,
+    ) -> Result<(), TeamError> {
+        self.repository
+            .set_applications_enabled(actor, digest, team, enabled)
+            .await
+    }
+
+    pub async fn decide(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        team: i64,
+        id: i64,
+        accept: bool,
+    ) -> Result<(), TeamError> {
+        self.repository
+            .decide_application(actor, digest, team, id, accept)
+            .await
+    }
+
+    pub async fn withdraw(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        team: i64,
+        id: i64,
+    ) -> Result<(), TeamError> {
+        self.repository
+            .withdraw_application(actor, digest, team, id)
+            .await
+    }
+}
+
+/// Team membership commands are independent of Book ownership.
+pub struct TeamMembershipService {
+    repository: PgTeamBooks,
+}
+
+impl TeamMembershipService {
+    pub fn new(repository: PgTeamBooks) -> Self {
+        Self { repository }
+    }
+
+    pub async fn managed_roster(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        team: i64,
+        after: i64,
+        limit: i64,
+    ) -> Result<Vec<ManagedTeamMember>, TeamError> {
+        check_actor(actor)?;
+        self.repository
+            .managed_roster(actor, digest, team, after, limit)
+            .await
+    }
+
+    pub async fn leave_team(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        team: i64,
+    ) -> Result<(), TeamError> {
+        check_actor(actor)?;
+        self.repository.leave_team(actor, digest, team).await
+    }
+}
+
 /// Shared Book-owner Team assignment use case for settings and bulk selection.
 #[derive(Clone)]
 pub struct TeamAssignmentService {
@@ -72,6 +195,46 @@ pub struct TeamAssignmentService {
 impl TeamAssignmentService {
     pub fn new(repository: PgTeamBooks) -> Self {
         Self { repository }
+    }
+
+    pub async fn owned_picker(
+        &self,
+        actor: i64,
+        session_digest: &[u8; 32],
+        team: i64,
+        search: &str,
+        before: Option<i64>,
+        limit: i64,
+    ) -> Result<Vec<TeamBookChoice>, TeamError> {
+        check_actor(actor)?;
+        self.repository
+            .owned_picker(actor, session_digest, team, search, before, limit)
+            .await
+    }
+
+    pub async fn owned_team_options(
+        &self,
+        actor: i64,
+        session_digest: &[u8; 32],
+        book: i64,
+    ) -> Result<OwnedBookTeamOptions, TeamError> {
+        check_actor(actor)?;
+        self.repository
+            .owned_team_options(actor, session_digest, book)
+            .await
+    }
+
+    pub async fn save_owned_picker(
+        &self,
+        actor: i64,
+        session_digest: &[u8; 32],
+        team: i64,
+        edits: &[TeamBookEdit],
+    ) -> Result<(), TeamError> {
+        check_actor(actor)?;
+        self.repository
+            .save_owned_picker(actor, session_digest, team, edits)
+            .await
     }
 
     pub async fn assign_owned(

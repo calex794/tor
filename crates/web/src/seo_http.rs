@@ -10,6 +10,9 @@ pub mod chapter_refresh;
 #[cfg(feature = "s3-free")]
 pub mod chapter_runtime;
 pub mod chapter_sitemap;
+pub(crate) mod indexnow_key;
+pub mod indexnow_projection;
+mod indexnow_sender;
 pub(crate) mod reader_activity;
 pub mod runtime_policy;
 mod topic_sitemap;
@@ -25,8 +28,13 @@ use std::fmt::Write as _;
 use tor_search::{
     domain::seo::{SeoBookFacts, SeoBookView, SeoMode, SeoPage, SeoSite, SeoVisibility},
     domain::seo_urls::{BookUrl, TrustedSeoOrigin},
+    repositories::indexnow_book_projection::SeoSitemapBook,
     services::seo::SeoPolicy,
 };
+
+pub(super) async fn indexnow_proof(state: State<AppState>, uri: axum::http::Uri) -> Response {
+    indexnow_key::serve(state, uri).await
+}
 
 fn trusted_origin() -> Option<TrustedSeoOrigin> {
     let value = std::env::var("TOR_PUBLIC_ORIGIN").ok()?;
@@ -95,17 +103,32 @@ fn xml_for_index(base: &str, book_parts: u64, chapter_parts: u64) -> String {
     xml
 }
 
-fn xml_for_books(base: &str, ids: &[u64]) -> String {
+fn xml_for_books(base: &str, rows: &[SeoSitemapBook]) -> String {
     let mut xml = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
     );
-    for &id in ids {
-        if let Some(book) = BookUrl::from_id(id) {
-            writeln!(xml, "  <url><loc>{base}{}</loc></url>", book.path()).expect("String");
+    for row in rows {
+        if let Some(book) = BookUrl::from_id(row.id) {
+            write!(xml, "  <url><loc>{base}{}</loc>", book.path()).expect("String");
+            append_lastmod(&mut xml, row.last_modified_epoch);
+            xml.push_str("</url>\n");
         }
     }
     xml.push_str("</urlset>\n");
     xml
+}
+
+fn append_lastmod(xml: &mut String, epoch: Option<i64>) {
+    if let Some(lastmod) = epoch
+        .and_then(|seconds| time::OffsetDateTime::from_unix_timestamp(seconds).ok())
+        .and_then(|stamp| {
+            stamp
+                .format(&time::format_description::well_known::Rfc3339)
+                .ok()
+        })
+    {
+        write!(xml, "<lastmod>{lastmod}</lastmod>").expect("String");
+    }
 }
 
 pub(super) async fn robots_txt() -> Response {
@@ -186,9 +209,14 @@ pub(super) async fn sitemap_books(
     if u64::from(bucket) >= parts {
         return StatusCode::NOT_FOUND.into_response();
     }
-    match search.seo_public_book_ids_in_bucket(bucket).await {
-        Ok(ids) => xml_response(xml_for_books(&base_url(&origin), &ids)),
-        Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    match tokio::time::timeout(
+        std::time::Duration::from_secs(4),
+        search.seo_public_books_with_lastmod_in_bucket(bucket),
+    )
+    .await
+    {
+        Ok(Ok(rows)) => xml_response(xml_for_books(&base_url(&origin), &rows)),
+        _ => StatusCode::SERVICE_UNAVAILABLE.into_response(),
     }
 }
 
@@ -293,7 +321,23 @@ mod tests {
 
     #[test]
     fn seo_06_xml_is_bounded_and_uses_only_numeric_book_identity() {
-        let xml = xml_for_books("https://pandaolate.ru", &[1, 42, 0]);
+        let rows = [
+            SeoSitemapBook {
+                id: 1,
+                last_modified_epoch: None,
+            },
+            SeoSitemapBook {
+                id: 42,
+                last_modified_epoch: Some(1_577_836_800),
+            },
+            SeoSitemapBook {
+                id: 0,
+                last_modified_epoch: None,
+            },
+        ];
+        let xml = xml_for_books("https://pandaolate.ru", &rows);
+        assert!(xml.contains("<lastmod>2020-01-01T00:00:00Z</lastmod>"));
+        assert_eq!(xml.matches("<lastmod>").count(), 1);
         assert_eq!(xml.matches("<loc>").count(), 2);
         assert!(xml.contains("<loc>https://pandaolate.ru/books/42</loc>"));
         assert!(!xml.contains("/books/0</loc>"));

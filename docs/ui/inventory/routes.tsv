@@ -118,6 +118,7 @@ GET	/me/books/{id}/chapters/import	crates/web/src/author_chapter_http.rs	chapter
 GET	/me/books/{id}/chapters/new	crates/web/src/author_chapter_http.rs	new_chapter	screen	GET /me/books/{id}/chapters/new
 GET	/me/books/{id}/chapters/{chapter_id}/edit	crates/web/src/author_chapter_http.rs	edit_chapter	screen	GET /me/books/{id}/chapters/{chapter_id}/edit
 GET	/me/books/{id}/chapters/{chapter_id}/release	crates/web/src/author_chapter_http.rs	schedule::confirm_release	screen	GET /me/books/{id}/chapters/{chapter_id}/release
+GET	/me/books/{id}/cover/{variant}	crates/web/src/auth/book_cover_preview.rs	owner_preview	image	
 GET	/me/books/{id}/description	crates/web/src/auth.rs	book_description::edit	screen	GET /me/books/{id}/description
 GET	/me/books/{id}/issues	crates/web/src/auth.rs	text_issues::author_page	screen	GET /me/books/{id}/issues
 GET	/me/books/{id}/preview	crates/web/src/auth.rs	mail_book_previews::page	screen	GET /me/books/{id}/preview
@@ -179,6 +180,7 @@ GET	/moderation/books/deletions	crates/web/src/auth/moderation_books.rs	deletion
 GET	/moderation/books/registrations	crates/web/src/auth/moderation_registration.rs	queue	screen	GET /moderation/books/registrations
 GET	/moderation/books/reviews	crates/web/src/auth/moderation_book_history.rs	reviewed_index	screen	GET /moderation/books/reviews
 GET	/moderation/books/{id}/cover-history	crates/web/src/auth/moderation_covers.rs	history	screen	GET /moderation/books/{id}/cover-history
+GET	/moderation/books/{id}/cover/card.webp	crates/web/src/auth/book_cover_preview.rs	registration_preview	image	
 GET	/moderation/books/{id}/history	crates/web/src/auth/moderation_book_history.rs	book_history	screen	GET /moderation/books/{id}/history
 GET	/moderation/books/{id}/registration-history	crates/web/src/auth/moderation_registration.rs	history	screen	GET /moderation/books/{id}/registration-history
 GET	/moderation/covers	crates/web/src/auth/moderation_covers.rs	page	screen	GET /moderation/covers
@@ -506,3 +508,13 @@ GET	/odmen/audience/commerce	crates/web/src/auth/audience_http.rs	commerce::page
 GET	/odmen/users	crates/web/src/auth/admin_entry/users.rs	page	screen	GET /odmen/users
 POST	/me/books/{id}/settings/team	crates/web/src/auth/teams.rs	assignment::save	action_review	
 GET	/teams/{slug}	crates/web/src/auth/teams.rs	canonical::show	screen	GET /teams/{slug}
+POST	/me/teams/{id}/media/{kind}	crates/web/src/author_cover_http.rs	team_media::upload	action_review	
+GET	/covers/teams/{id}/{kind}	crates/web/src/author_cover_http.rs	team_media::public_image	image	
+GET	/me/teams/{id}/media/preview/{candidate_id}	crates/web/src/author_cover_http.rs	team_media::owner_preview	image	
+GET	/moderation/teams/media	crates/web/src/auth/team_media_moderation.rs	queue	screen	GET /moderation/teams/media
+GET	/moderation/teams/media/{id}/preview	crates/web/src/auth/team_media_moderation.rs	preview	image	
+POST	/moderation/teams/media/{id}/decision	crates/web/src/auth/team_media_moderation.rs	decide	action_review	
+POST	/me/teams/{id}/books/selection	crates/web/src/auth/teams.rs	picker::save	action_review	
+GET	/{indexnow_keyfile}	crates/web/src/lib.rs	seo_http::indexnow_proof	service	
+POST	/me/teams/{id}/leave	crates/web/src/auth/teams.rs	members::leave	action_review	
+POST	/me/teams/{id}/applications	crates/web/src/auth/teams.rs	applications::save	action_review	

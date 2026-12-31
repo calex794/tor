@@ -5,7 +5,7 @@ use crate::{
     pages::{escape_html, layout},
 };
 use axum::{
-    extract::{DefaultBodyLimit, Form, Path, State},
+    extract::{DefaultBodyLimit, Form, Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode},
     response::{Redirect, Response},
     routing::{get, post},
@@ -26,8 +26,11 @@ use tor_books::{
 };
 
 mod analytics;
+mod applications;
 mod assignment;
 mod canonical;
+mod members;
+mod picker;
 mod publication;
 mod views;
 
@@ -38,6 +41,7 @@ struct TeamState {
     invites: PgTeamInvites,
     books: PgTeamBooks,
     cookies: CookiePolicy,
+    media_enabled: bool,
 }
 
 #[derive(Deserialize)]
@@ -67,13 +71,14 @@ struct TeamBookForm {
     csrf_token: Option<String>,
 }
 
-pub(super) fn router(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
+pub(super) fn router(accounts: PgAccounts, cookies: CookiePolicy, media_enabled: bool) -> Router {
     let state = TeamState {
         teams: TeamService::new(PgTranslationTeams::new(accounts.pool().clone())),
         invites: PgTeamInvites::new(accounts.pool().clone()),
         books: PgTeamBooks::new(accounts.pool().clone()),
         accounts,
         cookies,
+        media_enabled,
     };
     Router::new()
         .route("/teams/{slug}", get(canonical::show))
@@ -83,7 +88,10 @@ pub(super) fn router(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
         .route("/me/teams/{id}/analytics", get(analytics::page))
         .route("/me/teams/{id}/analytics.csv", get(analytics::export))
         .route("/me/teams/{id}/books", get(books_page).post(add_book))
+        .route("/me/teams/{id}/books/selection", post(picker::save))
         .route("/me/teams/{id}/publication", post(publication::save))
+        .route("/me/teams/{id}/leave", post(members::leave))
+        .route("/me/teams/{id}/applications", post(applications::save))
         .route("/me/teams/{id}/books/{book_id}/remove", post(remove_book))
         .route(
             "/me/teams/{id}/members/{member_id}/remove",
@@ -134,7 +142,11 @@ fn page(title: &str, inner: &str, cookies: &[String]) -> Response {
     );
     response
 }
-async fn index(State(s): State<TeamState>, headers: HeaderMap) -> Response {
+async fn index(
+    State(s): State<TeamState>,
+    Query(query): Query<applications::HistoryQuery>,
+    headers: HeaderMap,
+) -> Response {
     let actor = match actor(&s, &headers).await {
         Ok(id) => id,
         Err(status) => return session_failure(status),
@@ -152,9 +164,13 @@ async fn index(State(s): State<TeamState>, headers: HeaderMap) -> Response {
         Ok(teams) => teams,
         Err(error) => return team_error(error),
     };
+    let history = match applications::history(&s, actor, &headers, query.before, &csrf).await {
+        Ok(history) => history,
+        Err(error) => return team_error(error),
+    };
     page(
         "Мои команды",
-        &views::index(&teams, &joined, &csrf),
+        &views::index(&teams, &joined, &csrf, &history),
         &cookies,
     )
 }
@@ -505,7 +521,7 @@ async fn remove_member(
     State(s): State<TeamState>,
     Path((team_id, member_id)): Path<(i64, i64)>,
     headers: HeaderMap,
-    Form(form): Form<DecisionForm>,
+    Form(form): Form<members::RemoveForm>,
 ) -> Response {
     if !s.cookies.same_origin(&headers)
         || !s
@@ -518,8 +534,11 @@ async fn remove_member(
         Ok(id) => id,
         Err(status) => return session_failure(status),
     };
+    if form.roster_after.is_some_and(|after| after < 0) {
+        return team_error(TeamError::Invalid);
+    }
     match s.books.remove_member(actor, team_id, member_id).await {
-        Ok(()) => private_response(Redirect::to(&format!("/me/teams/{team_id}")), &[]),
+        Ok(()) => members::return_to_roster(&s, actor, team_id, form.roster_after).await,
         Err(error) => team_error(error),
     }
 }

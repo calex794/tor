@@ -8,7 +8,7 @@
 .team-storefront__header h1 { margin:0 0 16px; text-align:center; overflow-wrap:anywhere; }
 .team-storefront__hero { display:grid; grid-template-columns:minmax(112px,220px) minmax(0,1fr); align-items:start; gap:20px; }
 .team-storefront__cover,.team-storefront__banner { background:var(--bg-secondary); border:1px solid var(--border-color); border-radius:var(--radius-lg); }
-.team-storefront__cover { aspect-ratio:2/3; display:grid; place-items:center; text-align:center; padding:8px; color:var(--text-muted); }
+.team-storefront__cover { aspect-ratio:2/3; text-align:center; padding:8px; color:var(--text-muted); }
 .team-storefront__about { min-width:0; }
 .team-storefront__banner { aspect-ratio:4/1; }
 .team-storefront__description { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.55; margin:12px 0; }
@@ -33,4 +33,52 @@
   .team-storefront__filters button { grid-column:1/-1; }
   .team-storefront__stats { gap:4px; }
   .team-storefront__stats > div { padding:7px 2px; }
+}
+/* TEAM-04C3A: keep the selected image, filename and submit control accessible. */
+.team-storefront__cover,.team-storefront__banner { position:relative; overflow:hidden; width:100%; min-width:0; display:grid; place-items:center; box-sizing:border-box; }
+.team-storefront__cover img,.team-storefront__banner img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.team-storefront__cover span,.team-storefront__banner span { overflow-wrap:anywhere; text-align:center; }
+.team-storefront__art-editor,.team-storefront__art-form { min-width:0; display:grid; gap:6px; align-content:start; }
+.team-storefront__art-trigger { cursor:pointer; color:var(--text-muted); }
+.team-storefront__art-trigger:hover { outline:2px solid var(--primary-color); outline-offset:-2px; }
+.team-storefront__art-change { position:absolute; inset:auto 0 0; padding:6px; background:var(--bg-surface); color:var(--text-primary); font-size:12px; }
+.team-storefront__art-form input[type="file"] { width:100%; min-width:0; max-width:100%; font-size:12px; }
+.team-storefront__art-form .ui-button { max-width:100%; white-space:normal; font-size:12px; }
+.team-storefront__art-status { margin:2px 0; font-size:12px; overflow-wrap:anywhere; color:var(--text-muted); }
+@media(max-width:700px) {
+  .team-storefront__hero:has(.team-storefront__art-editor) { grid-template-columns:minmax(0,1fr); }
+  .team-storefront__hero > .team-storefront__art-editor { max-width:220px; width:100%; justify-self:center; }
+}
+
+.team-media-review-image { max-width:100%; height:auto; object-fit:contain; }
+/* TEAM-05C: native modal, with a non-script fallback in document flow. */
+.team-book-picker { color:var(--text-primary); background:var(--bg-surface); border:1px solid var(--border-color); border-radius:var(--radius-lg); padding:16px; width:min(680px,calc(100% - 24px)); max-height:calc(100dvh - 24px); overflow:auto; box-sizing:border-box; }
+.team-book-picker:not(:modal) { position:static; margin:16px auto; }
+.team-book-picker::backdrop { background:rgba(0,0,0,.55); }
+.team-book-picker__header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+.team-book-picker__header h2 { margin:0; }
+.team-book-picker__search { display:flex; flex-wrap:wrap; align-items:end; gap:8px; margin-bottom:12px; }
+.team-book-picker__search label { flex:1 1 200px; min-width:0; display:grid; gap:4px; }
+.team-book-picker__search input { width:100%; min-width:0; }
+.team-book-picker__list { display:grid; gap:6px; margin-block:12px; }
+.team-book-picker__row { display:grid; grid-template-columns:48px minmax(0,1fr) 24px; align-items:center; gap:12px; min-width:0; border:1px solid var(--border-color); border-radius:var(--radius-md); padding:8px; cursor:pointer; }
+.team-book-picker__row .book-mini-card__cover { width:48px; aspect-ratio:2/3; height:auto; }
+.team-book-picker__book { min-width:0; display:grid; gap:4px; overflow-wrap:anywhere; }
+.team-book-picker__book small { color:var(--text-muted); }
+.team-book-picker__row:has(input:checked) { border-color:var(--primary-color); }
+.team-book-picker__row:has(input:disabled) { cursor:default; opacity:.7; }
+.team-book-picker__row input[type="checkbox"] { width:20px; height:20px; margin:0; }
+
+/* TEAM-06: compact native roster and explicit destructive actions. */
+.team-roster__actions { display:flex; flex-wrap:wrap; align-items:start; gap:8px; }
+.team-roster__list { list-style:none; padding:0; margin:12px 0; }
+.team-roster__row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-bottom:1px solid var(--border-color); }
+.team-roster__name { flex:1 1 160px; min-width:0; display:grid; gap:4px; overflow-wrap:anywhere; }
+.team-roster__name small { color:var(--text-muted); }
+.team-roster__actions details { min-width:0; max-width:100%; }
+.team-roster__actions details[open] { flex-basis:100%; }
+.team-roster__actions button[role="switch"][aria-checked="true"] { border-color:var(--primary-color); }
+.team-roster__leave { margin-block:12px; }
+@media(max-width:700px) {
+  .team-roster__row > .team-roster__actions { flex-basis:100%; }
 }

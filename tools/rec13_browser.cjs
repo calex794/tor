@@ -1,5 +1,6 @@
 'use strict';
 // Native recommendations, real C progress and independent choices after runtime retirement.
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const {chromium} = require('playwright');
 const {assertCurrentSchema,optionalSnapshot,assertNoControls,retiredConsent} = require('./collection_retirement_fixtures.cjs')(sql);
 const {benchmarkOrganicActivation} = require('./rec13_organic_load.cjs');
@@ -26,12 +27,7 @@ function scalar(statement) {
   return Number(result);
 }
 async function register(page, email) {
-  await page.goto(base+'/register');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (8–128 символов)').fill('BrowserRec13SafePassword2026');
-  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await page.getByRole('button',{name:'Создать учётную запись'}).click();
-  await page.waitForURL('**/me');
+  await registerFixture(page, base, email, 'BrowserRec13SafePassword2026');
 }
 async function homeLinks(page) {
   assert.equal((await page.goto(base+'/')).status(),200);

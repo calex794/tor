@@ -1,3 +1,4 @@
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // Real desktop/mobile acceptance: draft-book release and immediate public free Save.
 const { randomBytes } = require('node:crypto');
@@ -525,12 +526,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       let phaseStarted = viewportStarted;
       const context = await browser.newContext({ viewport: { width, height } });
       const page = await context.newPage();
-      await page.goto(base + '/register');
-      await page.getByLabel('Электронная почта').fill('author.chapter.' + viewport + '@example.test');
-      await page.getByLabel('Пароль (8–128 символов)').fill(randomBytes(24).toString('hex'));
-      await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-      await page.getByRole('button', { name: 'Создать учётную запись' }).click();
-      await page.waitForURL('**/me');
+      await registerFixture(page, base, 'author.chapter.' + viewport + '@example.test', randomBytes(24).toString('hex'));
       await setFixtureDisplayName(page, 'Автор ' + viewport);
       require('./book_creation_permission_ci.cjs').grantBookCreationForIsolatedCi('author.chapter.' + viewport + '@example.test');
       await page.goto(base + '/me/settings');
@@ -1265,12 +1261,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         const reader = await readerContext.newPage();
         const readerEmail = 'reader.chapter.' + viewport + '@example.test';
         const readerPassword = randomBytes(24).toString('hex');
-        await reader.goto(base + '/register');
-        await reader.getByLabel('Электронная почта').fill(readerEmail);
-        await reader.getByLabel('Пароль (8–128 символов)').fill(readerPassword);
-        await reader.getByLabel('Повторите пароль', { exact: true }).fill(await reader.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-        await reader.getByRole('button', { name: 'Создать учётную запись' }).click();
-        await reader.waitForURL('**/me');
+        await registerFixture(reader, base, readerEmail, readerPassword);
         await setFixtureDisplayName(reader, 'Читатель новой книги ' + viewport);
 
         const bookResponse = await reader.goto(base + '/books/' + bookId);

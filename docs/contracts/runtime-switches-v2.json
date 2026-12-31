@@ -126,6 +126,14 @@
       "disposition": "admin_candidate",
       "reason": "Explicit support-reply purpose; verified recipient and managed runtime required."
     },
+    "TOR_INDEXNOW_ENABLED": {
+      "disposition": "retain",
+      "reason": "Default-off authoritative notification projection and key proof; never inferred from public SEO scope."
+    },
+    "TOR_INDEXNOW_SEND_ENABLED": {
+      "disposition": "retain",
+      "reason": "Separate default-off external delivery gate. Requires projection, operator-supplied key and live HTTPS ownership proof before any submission."
+    },
     "TOR_SEO_HTTP_READY": {
       "disposition": "legacy_alias",
       "reason": "Legacy staged public configuration remains accepted. Explicit named SEO scopes replace these three selectors; mixing scopes with legacy selectors is refused."

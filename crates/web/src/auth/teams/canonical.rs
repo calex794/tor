@@ -1,5 +1,5 @@
 //! TEAM-02B / TEAM-04A: canonical public Team entry and member preview.
-use super::{page, team_error, TeamState};
+use super::{applications, members as membership, page, picker, team_error, TeamState};
 use crate::auth_cookies::private_response;
 use axum::{
     extract::{OriginalUri, Path, Query, State},
@@ -11,11 +11,14 @@ use std::collections::HashSet;
 use tor_accounts::services::security::session_token_digest;
 use tor_books::repositories::{
     cover_slots::PgCoverSlots,
+    translation_team_media::PgTeamMedia,
     translation_team_publication::{PgTeamPublication, TeamBookSort, TeamStorefrontQuery},
     translation_teams::{PgTranslationTeams, TeamError},
 };
 
+mod artwork;
 mod presentation;
+use artwork::Artwork;
 use presentation::{BookMode, StorefrontTab, ViewOptions};
 
 const PAGE_SIZE: i64 = 24;
@@ -28,6 +31,10 @@ pub(super) struct StorefrontQuery {
     tab: Option<String>,
     view: Option<String>,
     after: Option<i64>,
+    pick: Option<bool>,
+    pick_search: Option<String>,
+    pick_before: Option<i64>,
+    applications_before: Option<i64>,
 }
 
 async fn viewer(s: &TeamState, headers: &HeaderMap) -> Result<Option<i64>, StatusCode> {
@@ -58,6 +65,9 @@ pub(super) async fn show(
         Ok(address) => address,
         Err(error) => return team_error(error),
     };
+    if query.pick.unwrap_or(false) && !address.can_manage {
+        return team_error(TeamError::Missing);
+    }
     let tab = match query.tab.as_deref().unwrap_or("books") {
         "books" => StorefrontTab::Books,
         "members" => StorefrontTab::Members,
@@ -71,7 +81,7 @@ pub(super) async fn show(
         _ => return team_error(TeamError::Invalid),
     };
     let after = query.after.unwrap_or(0);
-    if after < 0 {
+    if after < 0 || query.applications_before.is_some_and(|id| id <= 0) {
         return team_error(TeamError::Invalid);
     }
     let current_page = query.page.unwrap_or(1);
@@ -156,7 +166,7 @@ pub(super) async fn show(
                     .await
                     .unwrap_or_default();
             }
-            StorefrontTab::Members => {
+            StorefrontTab::Members if !address.is_owner => {
                 members = match PgTeamPublication::new(s.accounts.pool().clone())
                     .public_members(address.team_id, after, PAGE_SIZE + 1)
                     .await
@@ -165,8 +175,40 @@ pub(super) async fn show(
                     Err(error) => return team_error(error),
                 };
             }
+            StorefrontTab::Members => {}
         }
     }
+    // Both native forms must share the same CSRF cookie on the first visit.
+    let (csrf, cookies) = if (s.media_enabled && address.is_owner)
+        || query.pick.unwrap_or(false)
+        || (address.can_manage && tab == StorefrontTab::Members)
+        || (actor.is_some() && address.published && !address.can_manage)
+    {
+        s.cookies.csrf_for_page(&headers)
+    } else {
+        (String::new(), Vec::new())
+    };
+    let artwork = if s.media_enabled && address.is_owner {
+        let (Some(actor), Some(digest)) = (actor, digest.as_ref()) else {
+            return private_response(StatusCode::UNAUTHORIZED, &[]);
+        };
+        let rows = match PgTeamMedia::new(s.accounts.pool().clone())
+            .owner_summary(actor, digest, address.team_id)
+            .await
+        {
+            Ok(rows) => rows,
+            Err(error) => return team_error(error),
+        };
+        Artwork::owner(rows, csrf.clone())
+    } else if s.media_enabled && address.published {
+        let rows = PgTeamMedia::new(s.accounts.pool().clone())
+            .public_current(address.team_id)
+            .await
+            .unwrap_or_default();
+        Artwork::public(&rows)
+    } else {
+        Artwork::default()
+    };
     let options = ViewOptions {
         tab,
         mode,
@@ -176,9 +218,84 @@ pub(super) async fn show(
         after,
         page_size: PAGE_SIZE,
     };
-    page(
-        &address.name,
-        &presentation::render(&address, public.as_ref(), &covers, &members, options),
-        &[],
-    )
+    let recruitment = if address.published && !address.can_manage {
+        match applications::offer(&s, actor.zip(digest.as_ref()), &address, &csrf).await {
+            Ok(panel) => panel,
+            Err(error) => return team_error(error),
+        }
+    } else {
+        String::new()
+    };
+    let member_panel = if address.can_manage && tab == StorefrontTab::Members {
+        let (Some(actor), Some(digest)) = (actor, digest.as_ref()) else {
+            return team_error(TeamError::Missing);
+        };
+        let mut panel = match membership::panel(&s, actor, digest, &address, after, &csrf).await {
+            Ok(panel) => panel,
+            Err(error) => return team_error(error),
+        };
+        if address.is_owner {
+            match applications::owner_panel(
+                &s,
+                actor,
+                digest,
+                &address,
+                query.applications_before,
+                &csrf,
+            )
+            .await
+            {
+                Ok(queue) => panel.push_str(&queue),
+                Err(error) => return team_error(error),
+            }
+        }
+        Some(panel)
+    } else {
+        None
+    };
+    let mut html = presentation::render(
+        &address,
+        public.as_ref(),
+        &covers,
+        &members,
+        &artwork,
+        presentation::TeamPanels {
+            members: member_panel.as_deref(),
+            recruitment: &recruitment,
+        },
+        options,
+    );
+    if query.pick.unwrap_or(false) {
+        let (Some(actor), Some(digest)) = (actor, digest.as_ref()) else {
+            return team_error(TeamError::Missing);
+        };
+        let dialog = match picker::load(
+            &s,
+            actor,
+            digest,
+            &address,
+            query.pick_search.as_deref().unwrap_or(""),
+            query.pick_before,
+            &csrf,
+        )
+        .await
+        {
+            Ok(dialog) => dialog,
+            Err(error) => return team_error(error),
+        };
+        html.push_str(&dialog);
+    }
+    let mut response = page(&address.name, &html, &cookies);
+    // Only the successfully authorized picker needs the reviewed local UI
+    // script to enhance its native open dialog. Keep other Team pages and
+    // denied responses script-free; inline scripts and framing remain denied.
+    if query.pick.unwrap_or(false) && response.status() == StatusCode::OK {
+        response.headers_mut().insert(
+            "content-security-policy",
+            HeaderValue::from_static(
+                "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+            ),
+        );
+    }
+    response
 }

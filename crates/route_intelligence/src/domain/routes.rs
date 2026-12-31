@@ -9,7 +9,7 @@ use TrafficSurface::{Api, PublicPage as Page, Service, Static};
 
 // Fixed-index route registry: keep compact entries stable for review.
 #[rustfmt::skip]
-static ROUTES: [RouteRegistration; 504] = [
+static ROUTES: [RouteRegistration; 516] = [
     RouteRegistration::new("/", "GET", "/", Exact, Page, Catalog, Read), // 0
     RouteRegistration::new("/catalog", "GET", "/catalog/", Exact, Page, Catalog, Read), // 1
     RouteRegistration::new("/books/{id}", "GET", "/books/", Prefix, Page, Reading, Read), // 2
@@ -514,6 +514,18 @@ static ROUTES: [RouteRegistration; 504] = [
     RouteRegistration::new("/me/purchases/upgrade", "POST", "/me/library/", Exact, Page, Reading, Write), // 501
     RouteRegistration::new("/me/books/{id}/settings/team", "POST", "/me/", Prefix, Page, Dashboard, Write), // 502
     RouteRegistration::new("/teams/{slug}", "GET", "/teams/", Prefix, Page, Catalog, Read), // 503
+    RouteRegistration::new("/me/books/{id}/cover/{variant}", "GET", "/me/", Prefix, Api, ProductArea::Storage, CostClass::ExpensiveRead), // 504
+    RouteRegistration::new("/moderation/books/{id}/cover/card.webp", "GET", "/moderation/", Prefix, Api, ProductArea::Storage, CostClass::ExpensiveRead), // 505
+    RouteRegistration::new("/me/teams/{id}/media/{kind}", "POST", "/me/", Prefix, Page, Dashboard, Write), // 506
+    RouteRegistration::new("/covers/teams/{id}/{kind}", "GET", "/assets/", Prefix, Api, ProductArea::Storage, CostClass::ExpensiveRead), // 507
+    RouteRegistration::new("/me/teams/{id}/media/preview/{candidate_id}", "GET", "/me/", Prefix, Page, Dashboard, CostClass::ExpensiveRead), // 508
+    RouteRegistration::new("/moderation/teams/media", "GET", "/moderation/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Read), // 509
+    RouteRegistration::new("/moderation/teams/media/{id}/preview", "GET", "/moderation/", Prefix, TrafficSurface::Admin, ProductArea::Admin, CostClass::ExpensiveRead), // 510
+    RouteRegistration::new("/moderation/teams/media/{id}/decision", "POST", "/moderation/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Write), // 511
+    RouteRegistration::new("/me/teams/{id}/books/selection", "POST", "/me/", Prefix, Page, Dashboard, Write), // 512
+    RouteRegistration::new("/{indexnow_keyfile}", "GET", "/assets/", Exact, Static, System, Free), // 513
+    RouteRegistration::new("/me/teams/{id}/leave", "POST", "/me/", Prefix, Page, Dashboard, Write), // 514
+    RouteRegistration::new("/me/teams/{id}/applications", "POST", "/me/", Prefix, Page, Dashboard, Write), // 515
 ];
 
 pub const fn registry() -> &'static [RouteRegistration] {

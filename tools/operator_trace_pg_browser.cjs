@@ -34,7 +34,8 @@ const { chromium } = require('playwright');
       const auxiliary = ['ranking', 'achievements', 'referral', 'social-notifications',
         'support-cleanup', 'moderation-bell'];
       const remaining = ['seo-analytics', 'mail-handoff', 'g09-schedule',
-        'drop-pack', 'drop-planner', 'drop-activation', 'flow-aggregate', 'flow-public-pages'];
+        'drop-pack', 'drop-planner', 'drop-activation', 'flow-aggregate', 'flow-public-pages',
+        'indexnow', 'indexnow-sender'];
       assert.deepEqual(await workers.locator('[data-worker]').evaluateAll(
         rows => rows.map(row => row.getAttribute('data-worker')),
       ), ['moderation', 'covers', 'import', 'schedule', 'guest-prefix', 'chapter-seo',
@@ -50,7 +51,7 @@ const { chromium } = require('playwright');
           assert.ok(text.includes('Завершено циклов'));
         }
       }
-      assert.ok((await workers.innerText()).includes('Реестр AVAIL: 25'));
+      assert.ok((await workers.innerText()).includes('Реестр AVAIL: 27'));
       for (const key of remaining) {
         const row = workers.locator(`[data-worker="${key}"]`);
         assert.ok(await row.isVisible());
@@ -68,6 +69,14 @@ const { chromium } = require('playwright');
           }
         }
       }
+      for (const key of ['indexnow', 'indexnow-sender']) {
+        const row = workers.locator(`[data-worker="${key}"]`);
+        const text = await row.innerText();
+        assert.ok(text.includes('Отключён настройкой'), key + ': default-off startup evidence');
+        assert.ok(!text.includes('Завершено циклов'), key + ': unexpected dispatch or repair');
+      }
+      assert.ok((await workers.locator('[data-worker="indexnow-sender"]').innerText())
+        .includes('принятие уведомления не означает индексацию'));
       for (const key of maintenance) {
         const row = workers.locator(`[data-worker="${key}"]`);
         assert.ok((await row.innerText()).includes('Запущен в текущем процессе'));

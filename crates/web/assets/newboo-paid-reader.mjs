@@ -857,7 +857,6 @@ export async function startPaidReader(root) {
   const resume = root.querySelector("[data-paid-resume]");
   const completion = root.querySelector("[data-paid-completion]");
   requireValue(status && article && resume && completion);
-  status.textContent = "Загружаем главу…";
   const { versionId, text, plaintextSha256, readingOffer } = root.dataset.paidVerifiedSource === "1"
     ? await loadSelectedPaidText(root, { purchase_id: purchase })
     : await loadLegacyPaidText(root, { purchase_id: purchase });

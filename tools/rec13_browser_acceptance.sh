@@ -30,7 +30,9 @@ case "$ci_playwright_version" in
   *) echo 'Unsupported CI Playwright version' >&2; exit 2 ;;
 esac
 test_build_sha=$(git rev-parse --verify HEAD)
-TOR_BUILD_SHA="$test_build_sha" cargo build -p tor-web
+# Fixed synthetic UTC minute crosses the date boundary when displayed in MSK.
+test_build_started_at=2026-12-31T21:59:00Z
+TOR_BUILD_SHA="$test_build_sha" TOR_BUILD_STARTED_AT="$test_build_started_at" cargo build -p tor-web
 ci_rec_step_done "cargo_build"
 # The mandatory PostgreSQL job has already installed Playwright and the
 # headless Chromium shell. Reuse them only when explicitly requested; keep
@@ -228,7 +230,8 @@ NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
 ci_rec_step_done "exposure_report_browser_acceptance"
 NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
   TOR_REC_BASE=http://127.0.0.1:3108 TOR_REC_SHOTS="$root/shots" \
-  TOR_TEST_BUILD_SHA="$test_build_sha" node tools/rec_shares_admin_pg_browser.cjs
+  TOR_TEST_BUILD_SHA="$test_build_sha" TOR_TEST_BUILD_STARTED_AT="$test_build_started_at" \
+  node tools/rec_shares_admin_pg_browser.cjs
 ci_rec_step_done "rec_shares_admin_browser_acceptance"
 # Issue #1134: preceding REC/FLOW browser journeys can leave this collector
 # degraded after a bounded PG lock timeout. Require a new real process and

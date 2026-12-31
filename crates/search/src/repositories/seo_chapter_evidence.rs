@@ -118,7 +118,21 @@ pub struct SeoEvidenceScan {
     pub chapter_id: Option<u64>,
 }
 
+/// Sitemap metadata from the same anonymous, live verified edition.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SeoSitemapChapter {
+    pub candidate: SeoChapterCandidate,
+    pub last_modified_epoch: Option<i64>,
+}
+
+// The semantic publication clock is independent from source-proof refresh.
+pub(super) const CHAPTER_LASTMOD: &str = "CASE WHEN p.seo_content_changed_at IS NOT NULL THEN
+        GREATEST(p.seo_content_changed_at,c.seo_reader_changed_at,
+                 b.seo_reader_changed_at,c.reader_released_at)
+     END";
+
 type IdentityRow = (i64, i64, i64, i64, Vec<u8>);
+type SitemapChapterRow = (i64, i64, i64, i64, Vec<u8>, Option<i64>);
 
 fn decode(row: IdentityRow) -> Result<SeoDeliveryIdentity, SearchError> {
     let (chapter, book, version, revision, facts) = row;
@@ -392,17 +406,39 @@ impl PgSearch {
         render_generation: i64,
         bucket: u32,
     ) -> Result<Vec<SeoChapterCandidate>, SearchError> {
+        Ok(self
+            .seo_verified_chapters_with_lastmod_in_bucket(render_generation, bucket)
+            .await?
+            .into_iter()
+            .map(|row| row.candidate)
+            .collect())
+    }
+
+    /// The timestamp is independent of evidence refresh and renderer generation.
+    /// Omit unknown legacy dates and never emit a future or non-finite value.
+    pub async fn seo_verified_chapters_with_lastmod_in_bucket(
+        &self,
+        render_generation: i64,
+        bucket: u32,
+    ) -> Result<Vec<SeoSitemapChapter>, SearchError> {
         if self.viewer_digest.is_some() || render_generation <= 0 {
             return Err(SearchError::Invalid);
         }
         let first = i64::from(bucket) * 10_000 + 1;
         let last = first + 9_999;
         let sql = format!(
-            "SELECT c.id,b.id,v.id,b.guest_policy_revision,evidence.fact_sha256
-             {} AND c.id >= $2 AND c.id <= $3 ORDER BY c.id",
+            "SELECT id,book_id,version_id,revision,facts,
+                    CASE WHEN modified BETWEEN to_timestamp(1) AND now()
+                         THEN floor(extract(epoch FROM modified))::bigint END
+             FROM (
+                 SELECT c.id,b.id AS book_id,v.id AS version_id,
+                        b.guest_policy_revision AS revision,evidence.fact_sha256 AS facts,
+                        {CHAPTER_LASTMOD} AS modified
+                 {} AND c.id >= $2 AND c.id <= $3
+             ) AS metadata ORDER BY id",
             live_verified_chapter_from()
         );
-        let rows: Vec<IdentityRow> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        let rows: Vec<SitemapChapterRow> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
             .bind(render_generation)
             .bind(first)
             .bind(last)
@@ -410,7 +446,15 @@ impl PgSearch {
             .await
             .map_err(|_| SearchError::Unavailable)?;
         rows.into_iter()
-            .map(|row| decode(row).map(|identity| identity.candidate))
+            .map(
+                |(chapter, book, version, revision, facts, last_modified_epoch)| {
+                    let identity = decode((chapter, book, version, revision, facts))?;
+                    Ok(SeoSitemapChapter {
+                        candidate: identity.candidate,
+                        last_modified_epoch,
+                    })
+                },
+            )
             .collect()
     }
 }
@@ -419,6 +463,17 @@ impl PgSearch {
 // All interpolated fragments are fixed; the renderer generation is bound.
 fn live_verified_chapter_from() -> String {
     verified_from("$1")
+}
+
+/// IndexNow may observe only the actual active renderer, not a prepared
+/// generation. A missing pointer retains the existing configured-generation
+/// behavior; H still owns the global SEO/runtime gate.
+pub(super) fn active_verified_from(generation_bind: &'static str) -> String {
+    format!(
+        "{} AND NOT EXISTS(SELECT 1 FROM seo_chapter_rollout
+             WHERE singleton AND active_generation<>{generation_bind})",
+        verified_from(generation_bind)
+    )
 }
 
 pub(super) fn verified_from(generation_bind: &'static str) -> String {

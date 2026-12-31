@@ -318,6 +318,7 @@ pub(super) async fn upload_and_show(
     assert!(unified.contains("id=\"source-original\""));
     assert_eq!(settings_html.matches("data-cover-picker-input").count(), 1);
     let public_image = format!(r#"src="/covers/{book_id}/main.webp""#);
+    let private_image = format!(r#"src="/me/books/{book_id}/cover/main.webp""#);
     assert!(!settings_html.contains(&public_image));
     assert!(settings_html.contains("name=\"cover\""));
     assert!(settings_html.contains("/assets/cover-picker.js"));
@@ -350,7 +351,7 @@ pub(super) async fn upload_and_show(
     let index = body_of(send(app, request("GET", "/me/books", "", cookies, ORIGIN)).await).await;
     assert!(index.contains(&cover_action));
     assert!(!workspace.contains("Обложка ожидает обработки."));
-    assert!(!workspace.contains(&public_image));
+    assert!(!workspace.contains(&private_image));
 
     // The production worker reads a durable PG lease and writes two real WebP
     // variants, then B atomically attaches the cover to the public book.
@@ -410,6 +411,38 @@ pub(super) async fn upload_and_show(
     }
     let candidate = candidate.expect("worker must submit a private candidate");
     assert_eq!(slots.current_slot(book_id).await.unwrap(), None);
+    let private_path = format!("/me/books/{book_id}/cover/main.webp");
+    let preview = send(app, request("GET", &private_path, "", cookies, ORIGIN)).await;
+    assert_eq!(preview.status(), StatusCode::OK);
+    assert_eq!(preview.headers()[header::CONTENT_TYPE], "image/webp");
+    assert!(preview.headers()[header::CACHE_CONTROL]
+        .to_str()
+        .unwrap()
+        .contains("no-store"));
+    assert_eq!(
+        send(app, request("GET", &private_path, "", "", ORIGIN))
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        send(
+            app,
+            request(
+                "GET",
+                &private_path,
+                "",
+                &format!("tor-dev-session={reviewer_token}"),
+                ORIGIN,
+            ),
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+    let pending_owner =
+        body_of(send(app, request("GET", "/me/books", "", cookies, ORIGIN)).await).await;
+    assert!(pending_owner.contains(&format!("/me/books/{book_id}/cover/card.webp")));
     assert_eq!(
         send(
             app,
@@ -543,12 +576,12 @@ pub(super) async fn upload_and_show(
         .await,
     )
     .await;
-    assert!(owned.contains(&public_image));
+    assert!(owned.contains(&private_image));
     assert!(owned.contains(&cover_action));
     assert!(owned.contains("aria-label=\"Изменить обложку"));
     let index = body_of(send(app, request("GET", "/me/books", "", cookies, ORIGIN)).await).await;
     assert!(index.contains(&cover_action));
-    assert!(index.contains(&format!("/covers/{book_id}/card.webp")));
+    assert!(index.contains(&format!("/me/books/{book_id}/cover/card.webp")));
     assert!(!owned.contains("Обложка одобрена модератором."));
     let settings = send(
         app,
@@ -564,7 +597,7 @@ pub(super) async fn upload_and_show(
     assert_eq!(settings.status(), StatusCode::OK);
     let approved = body_of(settings).await;
     assert!(approved.contains("Обложка одобрена модератором."));
-    assert!(approved.contains(&public_image));
+    assert!(approved.contains(&private_image));
 
     // MOD-COVER: a site moderator can remove an already approved cover,
     // without unpublishing its Book or deleting immutable private objects.
@@ -682,7 +715,7 @@ pub(super) async fn upload_and_show(
     assert_eq!(owner_after.status(), StatusCode::OK);
     let workspace = body_of(owner_after).await;
     assert!(workspace.contains(&cover_link));
-    assert!(!workspace.contains(&public_image));
+    assert!(!workspace.contains(&private_image));
     let history_after = body_of(
         send(
             app,

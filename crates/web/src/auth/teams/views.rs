@@ -1,4 +1,5 @@
 //! H-07 / S026–S028: present the existing Team read models in the account shell.
+use super::members;
 use crate::pages::{account_navigation, escape_html};
 use std::fmt::Write;
 use tor_books::{
@@ -25,10 +26,10 @@ fn heading(title: &str, description: &str, action: &str) -> String {
     )
 }
 
-fn team_card(id: i64, name: &str, role: &str) -> String {
+fn team_card(id: i64, name: &str, role: &str, action: &str) -> String {
     format!(
         r#"<article class="author-workspace__book"><p class="author-editor__hint">{role}</p>
-<h3><a class="author-book-link" href="/me/teams/{id}">{}</a></h3></article>"#,
+<h3><a class="author-book-link" href="/me/teams/{id}">{}</a></h3>{action}</article>"#,
         escape_html(name)
     )
 }
@@ -40,7 +41,12 @@ fn empty(title: &str, description: &str) -> String {
     )
 }
 
-pub(super) fn index(owned: &[TranslationTeam], joined: &[(i64, String)], csrf: &str) -> String {
+pub(super) fn index(
+    owned: &[TranslationTeam],
+    joined: &[(i64, String)],
+    csrf: &str,
+    history: &str,
+) -> String {
     let owned_cards = if owned.is_empty() {
         empty(
             "У вас пока нет команд",
@@ -49,7 +55,7 @@ pub(super) fn index(owned: &[TranslationTeam], joined: &[(i64, String)], csrf: &
     } else {
         owned
             .iter()
-            .map(|team| team_card(team.id, &team.name, "Владелец"))
+            .map(|team| team_card(team.id, &team.name, "Владелец", ""))
             .collect::<String>()
     };
     let joined_cards = if joined.is_empty() {
@@ -60,7 +66,7 @@ pub(super) fn index(owned: &[TranslationTeam], joined: &[(i64, String)], csrf: &
     } else {
         joined
             .iter()
-            .map(|(id, name)| team_card(*id, name, "Участник"))
+            .map(|(id, name)| team_card(*id, name, "Участник", &members::leave_control(*id, csrf)))
             .collect::<String>()
     };
     let header = heading(
@@ -69,7 +75,8 @@ pub(super) fn index(owned: &[TranslationTeam], joined: &[(i64, String)], csrf: &
         r##"<a class="ui-button" href="#create-team">Создать команду</a>"##,
     );
     let content = format!(
-        r#"{header}
+        r##"{header}
+<p><a href="#team-applications">Мои заявки</a></p>
 <section aria-labelledby="owned-teams-heading">
 <div class="author-workspace__list-heading"><h2 id="owned-teams-heading">Мои команды как владельца</h2>
 <span class="author-workspace__count">{}</span></div>
@@ -78,6 +85,7 @@ pub(super) fn index(owned: &[TranslationTeam], joined: &[(i64, String)], csrf: &
 <div class="author-workspace__list-heading"><h2 id="joined-teams-heading">Команды, в которых я участвую</h2>
 <span class="author-workspace__count">{}</span></div>
 <div class="me-block-grid">{joined_cards}</div></section>
+{history}
 <section class="me-section team-create-panel" id="create-team" aria-labelledby="create-team-heading">
 <form class="author-editor__form" method="post" action="/me/teams">
 <fieldset class="author-editor__panel"><legend id="create-team-heading">Создать переводческую команду</legend>
@@ -91,7 +99,7 @@ pub(super) fn index(owned: &[TranslationTeam], joined: &[(i64, String)], csrf: &
 <input type="hidden" name="csrf_token" value="{}">
 <button class="ui-button" type="submit">Создать команду</button></div></div></fieldset></form>
 <p class="author-editor__notice">Членство в команде не открывает чужие книги автоматически. Права на книги назначаются отдельно.</p>
-</section>"#,
+</section>"##,
         owned.len(),
         joined.len(),
         escape_html(csrf)
@@ -158,7 +166,8 @@ pub(super) fn owner_detail(
         r#"{header}{storefront}<p class="author-editor__hint team-description">{description}</p>
 <div class="me-section">{links}</div>
 <section class="me-section" aria-labelledby="team-members-heading">
-<div class="author-workspace__list-heading"><h2 id="team-members-heading">Участники команды</h2></div>
+<div class="author-workspace__list-heading"><h2 id="team-members-heading">Участники команды</h2>
+<a class="ui-button ui-button--ghost" href="/teams/{}?tab=members">Управлять видимостью и участниками</a></div>
 <div class="me-block-grid">{roster}</div>
 <p class="author-editor__notice">Удаление участника из команды не изменяет книжные роли и покупки читателей.</p></section>
 <section class="me-section">
@@ -171,6 +180,7 @@ pub(super) fn owner_detail(
 <div class="author-editor__actions author-editor__field is-wide">
 <input type="hidden" name="csrf_token" value="{}">
 <button class="ui-button" type="submit">Создать приглашение</button></div></div></fieldset></form></section>"#,
+        escape_html(slug),
         escape_html(csrf)
     );
     shell(&format!("/me/teams/{team_id}"), csrf, &content)
@@ -192,6 +202,11 @@ pub(super) fn member_detail(name: &str, team_id: i64, csrf: &str, slug: &str) ->
     shell(
         &format!("/me/teams/{team_id}"),
         csrf,
-        &format!("{header}{}{}", storefront_link(slug), team_links(team_id)),
+        &format!(
+            "{header}{}{}{}",
+            storefront_link(slug),
+            team_links(team_id),
+            members::leave_control(team_id, csrf)
+        ),
     )
 }

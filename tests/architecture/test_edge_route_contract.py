@@ -25,7 +25,8 @@ class EdgeRouteContract(unittest.TestCase):
         self.assertEqual((ROOT / GENERATED).read_text(encoding="utf-8"), expected)
         patterns = expressions(expected)
         for method, path in public_pairs(pairs):
-            sample = re.sub(r"\{[a-z_][a-z0-9_]*\}", "42", path)
+            sample = ("/" + "a" * 32 + ".txt" if path == "/{indexnow_keyfile}"
+                      else re.sub(r"\{[a-z_][a-z0-9_]*\}", "42", path))
             self.assertTrue(any(p.fullmatch(f"{method}:{sample}") for p in patterns),
                             (method, path))
             if method == "GET":
@@ -34,6 +35,18 @@ class EdgeRouteContract(unittest.TestCase):
         for method, path in BLOCKED:
             sample = path.replace("{*trap_name}", "probe")
             self.assertFalse(any(p.fullmatch(f"{method}:{sample}") for p in patterns))
+
+    def test_indexnow_root_proof_shape_is_narrow(self):
+        patterns = expressions(render_http({("GET", "/{indexnow_keyfile}")}))
+        good = "/" + "a" * 32 + ".txt"
+        for method in ("GET", "HEAD"):
+            self.assertTrue(any(p.fullmatch(f"{method}:{good}") for p in patterns))
+        for target in ("POST:" + good, "GET:/arbitrary.txt", "GET:/unknown",
+                       "GET:/" + "a" * 31 + ".txt",
+                       "GET:/" + "A" * 32 + ".txt", "GET:" + good + "/extra"):
+            self.assertFalse(any(p.fullmatch(target) for p in patterns))
+        with self.assertRaises(ValueError):
+            public_pairs({("POST", "/{indexnow_keyfile}")})
 
     def test_social_preview_asset_is_read_only_and_exact(self):
         patterns = expressions(render_http(route_pairs()))

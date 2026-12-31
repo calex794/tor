@@ -1,7 +1,8 @@
 name: TOR scheduled deep fuzz campaigns
 on:
   schedule:
-    - cron: '45 6 * * *'
+    # Best-effort GitHub schedule: 04:17 MSK / 06:17 UTC+5.
+    - cron: '17 1 * * *'
   workflow_dispatch:
     inputs:
       profile:
