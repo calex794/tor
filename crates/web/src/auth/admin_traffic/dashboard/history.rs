@@ -92,7 +92,8 @@ fn render(history: History, days: u64, now: u64) -> Option<String> {
         .max()
         .unwrap_or(0);
     out.push_str("<div class=\"admin-traffic__history\"><table><caption>Завершённые сутки UTC, без пересечения окон</caption><thead><tr><th scope=\"col\">Дата UTC</th><th scope=\"col\">Все запросы</th><th scope=\"col\">Внешний трафик</th><th scope=\"col\">Мониторинг</th><th scope=\"col\">Отсечено EDGE</th><th scope=\"col\">Уникальные источники</th><th scope=\"col\">P95, мс</th><th scope=\"col\">5xx</th><th scope=\"col\">Состояние</th></tr></thead><tbody>");
-    for start in (first..end).step_by(DAY as usize).rev() {
+    for offset in (0..days).rev() {
+        let start = first + offset * DAY;
         let stamp = date(start);
         let label = stamp.get(..10).unwrap_or("—");
         let Some(day) = history.days.get(&start) else {
