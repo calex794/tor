@@ -410,8 +410,10 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
         await filter.locator('[name=sort]').selectOption('books');
         await Promise.all([directoryPage.waitForNavigation(),filter.getByRole('button',{name:'Найти',exact:true}).click()]);
         assert.equal(await directoryPage.locator('[data-directory-team="'+teamPath.split('/').pop()+'"]').count(),0);
-        assert.equal(await directoryPage.locator('[name=view]').first().inputValue(),'table');
-        assert.equal(await directoryPage.locator('[name=sort]').first().inputValue(),'books');
+        assert.equal(new URL(directoryPage.url()).searchParams.get('view'),'table');
+        assert.equal(new URL(directoryPage.url()).searchParams.get('sort'),'books');
+        assert.equal(await filter.locator('[name=view]').inputValue(),'table');
+        assert.equal(await filter.locator('[name=sort]').inputValue(),'books');
         for(const width of [390,1440]){
           await directoryPage.setViewportSize({width,height:900});
           assert(await directoryPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
