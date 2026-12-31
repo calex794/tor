@@ -527,6 +527,22 @@ stat() {
                         self.assertIn("reason=requires-public-seo-mode", result.stderr)
                     self.assertEqual(self.runtime.read_bytes(), original)
 
+    def test_indexnow_guard_requires_explicit_public_book_scope(self):
+        for config, reason in (
+            ("TOR_INDEXNOW_ENABLED=0\n", None),
+            ("TOR_INDEXNOW_ENABLED=1\n", "requires-public-book-seo"),
+            ("TOR_INDEXNOW_ENABLED=true\n", "expected-boolean-01"),
+            ("TOR_SEO_MODE=public\nTOR_INDEXNOW_ENABLED=1\n", "requires-public-book-seo"),
+            ("TOR_SEO_MODE=public-books\nTOR_INDEXNOW_ENABLED=1\n", None),
+            ("TOR_SEO_MODE=public\nTOR_SEO_HTTP_READY=1\nTOR_INDEXNOW_ENABLED=1\n", None),
+        ):
+            with self.subTest(config=config):
+                self.install(config)
+                result = self.guard(diagnostic=True)
+                self.assertEqual(result.returncode == 0, reason is None, result.stderr)
+                if reason:
+                    self.assertIn("reason=" + reason, result.stderr)
+
     def test_book_seo_refuses_invalid_values_duplicates_and_origin_override(self):
         for config, reason in (
             ("TOR_SEO_MODE=PUBLIC\n", "invalid-seo-mode"),

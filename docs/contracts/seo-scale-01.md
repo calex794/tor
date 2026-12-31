@@ -75,8 +75,13 @@ omitted. Same-body pointer changes preserve the timestamp (unknown hashes
 omit it); no-op title writes, receipt refresh, placement change and renderer
 generation changes do not advance it. The release time participates only in
 the already-live gate. The fixture checks known, unknown and stable dates.
-Book and topic lastmod, including significant TOC/taxonomy/cover changes,
-remain unwired; do not emit incomplete guessed dates for them. The notification
+Book XML now reads a separate metadata/TOC/cover clock and time-driven
+published releases through the same live book gate. Book history is repaired
+in 64-ID pages by the existing chapter runtime, alternating with chapter
+repair; no new HTTP crawler or writer of chapter bodies. Book-only runtime
+startup and topic lastmod remain unwired. Topic dates are omitted rather
+than guessed from the time of a catalog scan. Validate the new clock writes,
+concurrency and shard-query cost before operational activation. The notification
 projection must reuse authoritative dates, not the receipt clock. Prove the
 migration and HTTP fixture on CI before claiming acceptance.
 

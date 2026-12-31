@@ -33,7 +33,8 @@ impl PgSearch {
         let Some(generation) = scope.chapter_generation() else {
             return Ok(None);
         };
-        let Some((mut tx, mut after, mut through)) = self.lock_indexnow_chapters(generation).await?
+        let Some((mut tx, mut after, mut through)) =
+            self.lock_indexnow_chapters(generation).await?
         else {
             return Ok(None);
         };
@@ -132,7 +133,11 @@ impl PgSearch {
         {
             return Err(SearchError::Invalid);
         }
-        let mut tx = self.pool.begin().await.map_err(|_| SearchError::Unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
         sqlx::query("SET LOCAL statement_timeout='3s'")
             .execute(&mut *tx)
             .await

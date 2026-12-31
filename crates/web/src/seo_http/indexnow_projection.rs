@@ -6,8 +6,7 @@ use tor_search::{domain::indexnow::IndexNowScope, PgSearch, SearchError};
 
 pub(super) fn requested() -> bool {
     std::env::var("TOR_INDEXNOW_ENABLED").as_deref() == Ok("1")
-        && SeoRuntimePolicy::from_environment(false)
-            .is_ok_and(|policy| policy.chapters)
+        && SeoRuntimePolicy::from_environment(false).is_ok_and(|policy| policy.chapters)
         && trusted_origin().is_some()
 }
 
@@ -18,13 +17,10 @@ pub(super) async fn active_scope(
     if !requested() {
         return Ok(None);
     }
-    let active = tokio::time::timeout(
-        Duration::from_secs(2),
-        search.seo_rollout(configured),
-    )
-    .await
-    .map_err(|_| SearchError::Unavailable)??
-    .active;
+    let active = tokio::time::timeout(Duration::from_secs(2), search.seo_rollout(configured))
+        .await
+        .map_err(|_| SearchError::Unavailable)??
+        .active;
     Ok(IndexNowScope::new(true, Some(active), false))
 }
 
@@ -42,9 +38,17 @@ pub(super) async fn publication_hint(
 }
 
 #[cfg(feature = "s3-free")]
-pub(super) async fn reconcile(search: &PgSearch, configured: i64) -> Result<(), SearchError> {
+pub(super) async fn reconcile(
+    search: &PgSearch,
+    configured: i64,
+    books: bool,
+) -> Result<(), SearchError> {
     if let Some(scope) = active_scope(search, configured).await? {
-        search.indexnow_reconcile_chapters(scope).await?;
+        if books {
+            search.indexnow_reconcile_books(scope).await?;
+        } else {
+            search.indexnow_reconcile_chapters(scope).await?;
+        }
     }
     Ok(())
 }

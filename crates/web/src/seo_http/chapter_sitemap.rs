@@ -95,17 +95,7 @@ fn xml_for_chapters(
         let chapter =
             ChapterUrl::from_id(row.candidate.chapter_id).ok_or(SearchError::Unavailable)?;
         write!(xml, "  <url><loc>{}</loc>", origin.chapter_url(chapter)).expect("String");
-        if let Some(lastmod) = row
-            .last_modified_epoch
-            .and_then(|seconds| time::OffsetDateTime::from_unix_timestamp(seconds).ok())
-            .and_then(|stamp| {
-                stamp
-                    .format(&time::format_description::well_known::Rfc3339)
-                    .ok()
-            })
-        {
-            write!(xml, "<lastmod>{lastmod}</lastmod>").expect("String");
-        }
+        super::append_lastmod(&mut xml, row.last_modified_epoch);
         xml.push_str("</url>\n");
     }
     xml.push_str("</urlset>\n");
