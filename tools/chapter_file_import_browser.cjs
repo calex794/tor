@@ -391,8 +391,10 @@ function makeDocxXml(xml) {
         approvePendingBookForIsolatedCi(id);
         const ownerPublic = await page.goto(base + '/books/' + id);
         assert(ownerPublic && ownerPublic.status() === 200, name + ': owner public page unavailable');
-        const appendLink = page.getByRole('link', { name: 'Импорт глав', exact: true });
-        assert(await appendLink.count() === 1, name + ': public owner import action missing');
+        const appendLink = page.getByRole('link', { name: 'Импорт глав из файла', exact: true });
+        assert(await appendLink.count() === 1 && await appendLink.isVisible()
+          && await appendLink.getAttribute('href') === '/me/books/' + id + '/chapters/import',
+          name + ': public owner import action missing');
         await appendLink.click();
         await page.waitForURL(base + '/me/books/' + id + '/chapters/import');
         await page.locator('#chapter-import-file').setInputFiles({
@@ -487,7 +489,8 @@ function makeDocxXml(xml) {
           }
           assert(await chapterRow(6).count() === 0,
             name + ': rejected unsafe ZIP leaked into publication');
-          assert(await publicPage.getByRole('link', { name: 'Импорт глав', exact: true }).count() === 0,
+          assert(await publicPage.getByRole('link', { name: /^Импорт глав/ }).count() === 0
+            && await publicPage.locator('a[href="/me/books/' + id + '/chapters/import"]').count() === 0,
             name + ': guest received owner import link');
           assert(await chapterRow(11).count() === 0,
             name + ': appended draft leaked into public TOC');
