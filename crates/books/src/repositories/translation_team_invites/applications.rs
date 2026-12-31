@@ -12,6 +12,13 @@ pub struct TeamApplication {
     pub status: String,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, sqlx::FromRow)]
+pub struct TeamRecruitment {
+    pub enabled: bool,
+    pub can_apply: bool,
+    pub pending_id: Option<i64>,
+}
+
 type ApplicationRow = (i64, i64, String, i64, String, String);
 
 fn decode(row: ApplicationRow) -> TeamApplication {
@@ -88,6 +95,47 @@ impl PgTeamInvites {
             return Err(TeamError::Missing);
         }
         Ok(tx)
+    }
+
+    /// Public recruitment is visible only for a published Team. An owner
+    /// can inspect their own private Team; only the live applicant sees
+    /// their exact pending request ID.
+    pub async fn recruitment(
+        &self,
+        identity: Option<(i64, &[u8; 32])>,
+        team: i64,
+    ) -> Result<TeamRecruitment, TeamError> {
+        check_ids(&[team])?;
+        let mut tx = match identity {
+            Some((actor, digest)) => self.application_transaction(actor, digest).await?,
+            None => self.pool.begin().await.map_err(db_error)?,
+        };
+        sqlx::query("SET LOCAL statement_timeout = '500ms'")
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+        let actor = identity.map(|(actor, _)| actor);
+        let row = sqlx::query_as::<_, TeamRecruitment>(
+            "SELECT t.accepts_applications AS enabled,
+                    (t.public_profile_enabled AND t.accepts_applications
+                       AND t.owner_user_id IS DISTINCT FROM $2
+                       AND NOT EXISTS(SELECT 1 FROM translation_team_members m
+                          WHERE m.team_id=t.id AND m.user_id=$2)) AS can_apply,
+                    (SELECT a.id FROM translation_team_applications a
+                     WHERE a.team_id=t.id AND a.applicant_user_id=$2
+                       AND a.status='pending') AS pending_id
+             FROM translation_teams t
+             JOIN users owner ON owner.id=t.owner_user_id AND owner.account_state='active'
+             WHERE t.id=$1 AND (t.public_profile_enabled OR t.owner_user_id=$2)",
+        )
+        .bind(team)
+        .bind(actor)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_error)?
+        .ok_or(TeamError::Missing)?;
+        tx.commit().await.map_err(db_error)?;
+        Ok(row)
     }
 
     /// The owner may close new submissions without cancelling existing requests.

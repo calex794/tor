@@ -194,7 +194,7 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     .expect("deactivate the fixture moderator role");
     activation::approved_book_with_prepared_and_staged_chapters(
         &app,
-        &pool,
+        &PgAuthoring::new(pool.clone()),
         &url,
         admin,
         &admin_cookie,

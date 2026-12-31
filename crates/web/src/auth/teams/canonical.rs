@@ -1,5 +1,5 @@
 //! TEAM-02B / TEAM-04A: canonical public Team entry and member preview.
-use super::{members as membership, page, picker, team_error, TeamState};
+use super::{applications, members as membership, page, picker, team_error, TeamState};
 use crate::auth_cookies::private_response;
 use axum::{
     extract::{OriginalUri, Path, Query, State},
@@ -34,6 +34,7 @@ pub(super) struct StorefrontQuery {
     pick: Option<bool>,
     pick_search: Option<String>,
     pick_before: Option<i64>,
+    applications_before: Option<i64>,
 }
 
 async fn viewer(s: &TeamState, headers: &HeaderMap) -> Result<Option<i64>, StatusCode> {
@@ -80,7 +81,7 @@ pub(super) async fn show(
         _ => return team_error(TeamError::Invalid),
     };
     let after = query.after.unwrap_or(0);
-    if after < 0 {
+    if after < 0 || query.applications_before.is_some_and(|id| id <= 0) {
         return team_error(TeamError::Invalid);
     }
     let current_page = query.page.unwrap_or(1);
@@ -181,6 +182,7 @@ pub(super) async fn show(
     let (csrf, cookies) = if (s.media_enabled && address.is_owner)
         || query.pick.unwrap_or(false)
         || (address.can_manage && tab == StorefrontTab::Members)
+        || (actor.is_some() && address.published && !address.can_manage)
     {
         s.cookies.csrf_for_page(&headers)
     } else {
@@ -216,14 +218,38 @@ pub(super) async fn show(
         after,
         page_size: PAGE_SIZE,
     };
+    let recruitment = if address.published && !address.can_manage {
+        match applications::offer(&s, actor.zip(digest.as_ref()), &address, &csrf).await {
+            Ok(panel) => panel,
+            Err(error) => return team_error(error),
+        }
+    } else {
+        String::new()
+    };
     let member_panel = if address.can_manage && tab == StorefrontTab::Members {
         let (Some(actor), Some(digest)) = (actor, digest.as_ref()) else {
             return team_error(TeamError::Missing);
         };
-        match membership::panel(&s, actor, digest, &address, after, &csrf).await {
-            Ok(panel) => Some(panel),
+        let mut panel = match membership::panel(&s, actor, digest, &address, after, &csrf).await {
+            Ok(panel) => panel,
             Err(error) => return team_error(error),
+        };
+        if address.is_owner {
+            match applications::owner_panel(
+                &s,
+                actor,
+                digest,
+                &address,
+                query.applications_before,
+                &csrf,
+            )
+            .await
+            {
+                Ok(queue) => panel.push_str(&queue),
+                Err(error) => return team_error(error),
+            }
         }
+        Some(panel)
     } else {
         None
     };
@@ -233,7 +259,10 @@ pub(super) async fn show(
         &covers,
         &members,
         &artwork,
-        member_panel.as_deref(),
+        presentation::TeamPanels {
+            members: member_panel.as_deref(),
+            recruitment: &recruitment,
+        },
         options,
     );
     if query.pick.unwrap_or(false) {

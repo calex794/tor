@@ -527,6 +527,7 @@ pub fn classify(matched_template: Option<&str>, method: &str) -> RoutePassport {
         (Some("/me/teams/{id}/books/selection"), "POST") => Some(512),
         (Some("/{indexnow_keyfile}"), "GET") => Some(513),
         (Some("/me/teams/{id}/leave"), "POST") => Some(514),
+        (Some("/me/teams/{id}/applications"), "POST") => Some(515),
         _ => None,
     };
     index.map_or_else(RoutePassport::unknown, |i| {

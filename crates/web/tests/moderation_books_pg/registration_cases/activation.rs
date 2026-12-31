@@ -3,7 +3,7 @@ use super::*;
 
 pub(super) async fn approved_book_with_prepared_and_staged_chapters(
     app: &Router,
-    pool: &sqlx::PgPool,
+    authoring: &PgAuthoring,
     url: &str,
     admin: i64,
     admin_cookie: &str,
@@ -38,7 +38,7 @@ pub(super) async fn approved_book_with_prepared_and_staged_chapters(
         command_key: &"k".repeat(43),
     })
     .unwrap();
-    let saved = PgAuthoring::new(pool.clone())
+    let saved = authoring
         .create_free_chapter(admin, &chapter)
         .await
         .unwrap();
@@ -64,7 +64,6 @@ pub(super) async fn approved_book_with_prepared_and_staged_chapters(
         command_key: &"m".repeat(43),
     })
     .unwrap();
-    let authoring = PgAuthoring::new(pool.clone());
     let staged = authoring
         .create_pending_free_chapter(admin, &delayed)
         .await
