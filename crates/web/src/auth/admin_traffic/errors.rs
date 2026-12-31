@@ -15,7 +15,14 @@ const DAY: u64 = 86400;
 const BASE: &str = "/odmen/security/traffic";
 const SURFACE: &[&str] = &["all", "page", "asset", "other", "api"];
 const SOURCE: &[&str] = &["all", "internal", "external", "none", "invalid"];
-const STATUS: &[&str] = &["all", "observed", "remains", "available", "redirect", "inconclusive"];
+const STATUS: &[&str] = &[
+    "all",
+    "observed",
+    "remains",
+    "available",
+    "redirect",
+    "inconclusive",
+];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -69,7 +76,13 @@ pub(super) struct Filter {
 }
 
 pub(super) fn filter(query: &str) -> Option<Filter> {
-    let get = |key| query.split('&').filter_map(|s| s.split_once('=')).find(|p| p.0 == key).map(|p| p.1);
+    let get = |key| {
+        query
+            .split('&')
+            .filter_map(|s| s.split_once('='))
+            .find(|p| p.0 == key)
+            .map(|p| p.1)
+    };
     let select = |key, items: &[&str]| items.iter().position(|v| Some(*v) == get(key)).unwrap_or(0);
     (get("view") == Some("errors")).then(|| Filter {
         days: match get("days") {
@@ -81,7 +94,10 @@ pub(super) fn filter(query: &str) -> Option<Filter> {
         source: select("source", SOURCE),
         status: select("status", STATUS),
         recent: get("sort") == Some("recent"),
-        page: get("page").and_then(|v| v.parse::<usize>().ok()).unwrap_or(1).clamp(1, 100),
+        page: get("page")
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(1)
+            .clamp(1, 100),
     })
 }
 
@@ -99,15 +115,32 @@ fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
 }
 
 fn public(path: &str) -> bool {
-    matches!(path, "/" | "/catalog" | "/robots.txt" | "/sitemap.xml" | "/favicon.ico" | "/assets/site.css" | "/assets/site-ui.css")
-        || path.strip_prefix("/books/").or_else(|| path.strip_prefix("/reader/")).is_some_and(|s| {
-            (1..=9).contains(&s.len()) && !s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit())
+    matches!(
+        path,
+        "/" | "/catalog"
+            | "/robots.txt"
+            | "/sitemap.xml"
+            | "/favicon.ico"
+            | "/assets/site.css"
+            | "/assets/site-ui.css"
+    ) || path
+        .strip_prefix("/books/")
+        .or_else(|| path.strip_prefix("/reader/"))
+        .is_some_and(|s| {
+            (1..=9).contains(&s.len())
+                && !s.starts_with('0')
+                && s.bytes().all(|b| b.is_ascii_digit())
         })
 }
 
 fn date(ts: u64) -> String {
-    i64::try_from(ts).ok().and_then(|t| time::OffsetDateTime::from_unix_timestamp(t).ok())
-        .and_then(|t| t.format(&time::format_description::well_known::Rfc3339).ok())
+    i64::try_from(ts)
+        .ok()
+        .and_then(|t| time::OffsetDateTime::from_unix_timestamp(t).ok())
+        .and_then(|t| {
+            t.format(&time::format_description::well_known::Rfc3339)
+                .ok()
+        })
         .unwrap_or_else(|| "—".into())
 }
 
@@ -116,7 +149,8 @@ fn render(r: Report, probes: Option<Probes>, f: Filter, now: u64) -> Option<Stri
         return None;
     }
     let mut rows: BTreeMap<String, Row> = BTreeMap::new();
-    let (mut eligible, mut omitted, mut scanner, mut invalid, mut overflow) = (0u64, 0u64, 0u64, 0u64, 0u64);
+    let (mut eligible, mut omitted, mut scanner, mut invalid, mut overflow) =
+        (0u64, 0u64, 0u64, 0u64, 0u64);
     for (day, d) in r.days {
         if day > now / DAY || day + f.days <= now / DAY {
             continue;
@@ -129,11 +163,19 @@ fn render(r: Report, probes: Option<Probes>, f: Filter, now: u64) -> Option<Stri
         let mut count = d.overflow;
         for (key, value) in d.rows {
             let item = rows.entry(key).or_default();
-            if value.first > value.last || value.last / DAY != day || value.first / DAY != day || value.refs.len() > 5 {
+            if value.first > value.last
+                || value.last / DAY != day
+                || value.first / DAY != day
+                || value.refs.len() > 5
+            {
                 return None;
             }
             count = count.checked_add(value.hits)?;
-            item.first = if item.first == 0 { value.first } else { item.first.min(value.first) };
+            item.first = if item.first == 0 {
+                value.first
+            } else {
+                item.first.min(value.first)
+            };
             item.last = item.last.max(value.last);
             item.hits = item.hits.checked_add(value.hits)?;
             for (to, from) in item.sources.iter_mut().zip(value.sources) {
@@ -151,7 +193,11 @@ fn render(r: Report, probes: Option<Probes>, f: Filter, now: u64) -> Option<Stri
         }
     }
     let total = eligible.checked_add(omitted)?.checked_add(scanner)?;
-    let mut out = format!("<p>Обновлено {}. Начало сбора {}. Период в календарных днях UTC.</p>",date(r.updated),date(r.start));
+    let mut out = format!(
+        "<p>Обновлено {}. Начало сбора {}. Период в календарных днях UTC.</p>",
+        date(r.updated),
+        date(r.start)
+    );
     if now.saturating_sub(r.updated) >= 1800 {
         out.push_str("<p>Данные устарели.</p>");
     }
@@ -170,45 +216,123 @@ fn render(r: Report, probes: Option<Probes>, f: Filter, now: u64) -> Option<Stri
     }
     out.push_str("<form method=\"get\"><input type=\"hidden\" name=\"view\" value=\"errors\">");
     for (name, label, values, names, selected) in [
-        ("days","Период", &["1","7","30"][..], &["Сегодня","7 дней","30 дней"][..], match f.days {1=>0,30=>2,_=>1}),
-        ("surface","Тип",SURFACE,&["Все","Страница","Ресурс","Другой","API"],f.surface),
-        ("source","Источник",SOURCE,&["Все","Внутренний","Внешний","Нет","Некорректный"],f.source),
-        ("status","Статус",STATUS,&["Все","Наблюдение","Снова 404","Доступна","Перенаправление","Нет вывода"],f.status),
-        ("sort","Порядок",&["hits","recent"],&["Внутренние и частые","Недавние"],usize::from(f.recent)),
+        (
+            "days",
+            "Период",
+            &["1", "7", "30"][..],
+            &["Сегодня", "7 дней", "30 дней"][..],
+            match f.days {
+                1 => 0,
+                30 => 2,
+                _ => 1,
+            },
+        ),
+        (
+            "surface",
+            "Тип",
+            SURFACE,
+            &["Все", "Страница", "Ресурс", "Другой", "API"],
+            f.surface,
+        ),
+        (
+            "source",
+            "Источник",
+            SOURCE,
+            &["Все", "Внутренний", "Внешний", "Нет", "Некорректный"],
+            f.source,
+        ),
+        (
+            "status",
+            "Статус",
+            STATUS,
+            &[
+                "Все",
+                "Наблюдение",
+                "Снова 404",
+                "Доступна",
+                "Перенаправление",
+                "Нет вывода",
+            ],
+            f.status,
+        ),
+        (
+            "sort",
+            "Порядок",
+            &["hits", "recent"],
+            &["Внутренние и частые", "Недавние"],
+            usize::from(f.recent),
+        ),
     ] {
-        write!(out,"<label>{label} <select name=\"{name}\">").ok()?;
-        for (i,(value,title)) in values.iter().zip(names).enumerate() {
-            write!(out,"<option value=\"{value}\"{}>{title}</option>",if i==selected {" selected"}else{""}).ok()?;
+        write!(out, "<label>{label} <select name=\"{name}\">").ok()?;
+        for (i, (value, title)) in values.iter().zip(names).enumerate() {
+            write!(
+                out,
+                "<option value=\"{value}\"{}>{title}</option>",
+                if i == selected { " selected" } else { "" }
+            )
+            .ok()?;
         }
         out.push_str("</select></label> ");
     }
     out.push_str("<button>Применить</button></form><p>Источник из заголовка запроса требует проверки. Доступность страницы не подтверждает исправление ссылки.</p>");
     let mut list = Vec::new();
-    for (key,row) in &rows {
+    for (key, row) in &rows {
         let (path, rest) = key.split_once('|')?;
         let (surface, origin) = rest.split_once('|')?;
-        if !public(path) || !SURFACE[1..].contains(&surface) || !matches!(origin,"edge"|"upstream"|"unknown") {
+        if !public(path)
+            || !SURFACE[1..].contains(&surface)
+            || !matches!(origin, "edge" | "upstream" | "unknown")
+        {
             return None;
         }
-        let status = probes.as_ref().and_then(|p| p.rows.get(path)).filter(|(at,_)| *at > row.last && *at <= now && now - at < DAY)
-            .and_then(|(_,s)| STATUS.iter().position(|v| *v == s)).unwrap_or(1);
-        if (f.surface == 0 || SURFACE[f.surface] == surface) && (f.source == 0 || row.sources[f.source-1]>0) && (f.status == 0 || f.status == status) {
-            list.push((path,origin,row,status));
+        let status = probes
+            .as_ref()
+            .and_then(|p| p.rows.get(path))
+            .filter(|(at, _)| *at > row.last && *at <= now && now - at < DAY)
+            .and_then(|(_, s)| STATUS.iter().position(|v| *v == s))
+            .unwrap_or(1);
+        if (f.surface == 0 || SURFACE[f.surface] == surface)
+            && (f.source == 0 || row.sources[f.source - 1] > 0)
+            && (f.status == 0 || f.status == status)
+        {
+            list.push((path, origin, row, status));
         }
     }
-    list.sort_by_key(|(_,_,r,_)| std::cmp::Reverse((!f.recent && r.sources[0]>0, if f.recent {r.last} else {r.hits}, r.last)));
+    list.sort_by_key(|(_, _, r, _)| {
+        std::cmp::Reverse((
+            !f.recent && r.sources[0] > 0,
+            if f.recent { r.last } else { r.hits },
+            r.last,
+        ))
+    });
     let pages = list.len().div_ceil(50).max(1);
     let current = f.page.min(pages);
-    write!(out,"<p>Записей {} · страница {current} из {pages}</p>",list.len()).ok()?;
+    write!(
+        out,
+        "<p>Записей {} · страница {current} из {pages}</p>",
+        list.len()
+    )
+    .ok()?;
     out.push_str("<div class=\"table-scroll\"><table><thead><tr><th>Адрес</th><th>Где</th><th>404</th><th>Внутренний источник</th><th>Первый раз</th><th>Последний раз</th><th>Проверка</th></tr></thead><tbody>");
-    for (path,origin,row,status) in list.into_iter().skip((current-1)*50).take(50) {
-        let from = row.refs.iter().max_by_key(|(_,n)| *n).map_or("—",|(s,_)| s.as_str());
-        let title = ["","Наблюдение","Снова 404","Доступна","Перенаправление","Нет вывода"][status];
+    for (path, origin, row, status) in list.into_iter().skip((current - 1) * 50).take(50) {
+        let from = row
+            .refs
+            .iter()
+            .max_by_key(|(_, n)| *n)
+            .map_or("—", |(s, _)| s.as_str());
+        let title = [
+            "",
+            "Наблюдение",
+            "Снова 404",
+            "Доступна",
+            "Перенаправление",
+            "Нет вывода",
+        ][status];
         write!(out,"<tr><td><a href=\"{path}\" rel=\"noreferrer\">{path}</a></td><td>{origin}</td><td>{}</td><td>{from} ({})</td><td>{}</td><td>{}</td><td>{title}</td></tr>",row.hits,row.sources[0],date(row.first),date(row.last)).ok()?;
     }
     out.push_str("</tbody></table></div>");
-    for page in [current-1,current+1] {
-        if page>0 && page<=pages {
+    for page in [current - 1, current + 1] {
+        if page > 0 && page <= pages {
             write!(out,"<a href=\"{BASE}?view=errors&amp;days={}&amp;surface={}&amp;source={}&amp;status={}&amp;sort={}&amp;page={page}\">Страница {page}</a> ",f.days,SURFACE[f.surface],SOURCE[f.source],STATUS[f.status],if f.recent {"recent"}else{"hits"}).ok()?;
         }
     }
@@ -221,8 +345,17 @@ pub(super) async fn page(f: Filter) -> String {
         if !dir.try_exists().ok()? {
             return Some("<p>Сбор отключён.</p>".to_owned());
         }
-        render(read(&dir.join("summary.json"))?,read(&dir.join("probes.json")),f,SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs())
-    }).await.ok().flatten().unwrap_or_else(|| "<p>Сводка временно недоступна.</p>".to_owned());
+        render(
+            read(&dir.join("summary.json"))?,
+            read(Path::new("/var/lib/tor-errors/checks/probes.json")),
+            f,
+            SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs(),
+        )
+    })
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or_else(|| "<p>Сводка временно недоступна.</p>".to_owned());
     format!("<section class=\"section\"><div class=\"container admin-traffic\"><a href=\"{BASE}\">Активность запросов</a><h1>Ошибки страниц</h1>{body}</div></section>")
 }
 
@@ -244,10 +377,22 @@ mod tests {
             rows: BTreeMap::from([("/books/2".into(), (86409, "available".into()))]),
             ..Probes::default()
         };
-        let html = render(serde_json::from_value(report.clone()).unwrap(), Some(probes), f, 90000).unwrap();
+        let html = render(
+            serde_json::from_value(report.clone()).unwrap(),
+            Some(probes),
+            f,
+            90000,
+        )
+        .unwrap();
         assert!(html.contains("Данные устарели") && html.contains("href=\"/books/2\""));
         let bad = report.to_string().replace("/books/2", "/books/2<script>");
-        assert!(render(serde_json::from_str(&bad).unwrap(), None, filter("view=errors").unwrap(), 90000).is_none());
+        assert!(render(
+            serde_json::from_str(&bad).unwrap(),
+            None,
+            filter("view=errors").unwrap(),
+            90000
+        )
+        .is_none());
         assert!(filter("view=private").is_none());
     }
 }

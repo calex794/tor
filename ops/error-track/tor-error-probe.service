@@ -1,0 +1,24 @@
+[Unit]
+Description=TOR limited anonymous page and sitemap audit
+After=nginx.service
+ConditionPathExists=/etc/tor-error-track/staging-approved
+
+[Service]
+Type=oneshot
+User=tor-error-probe
+Group=tor-error-probe
+SupplementaryGroups=tor-error-read
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/tor-error-track/probe.py
+ReadWritePaths=/var/lib/tor-errors/probe /var/lib/tor-errors/checks
+InaccessiblePaths=/var/log/tor-errors /var/lib/tor-errors/private
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1/32
+RestrictAddressFamilies=AF_INET
+MemoryMax=128M
+TimeoutStartSec=180
+UMask=0077
