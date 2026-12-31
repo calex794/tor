@@ -29,6 +29,14 @@ impl PgTeamBooks {
             return Err(TeamError::Invalid);
         }
         let mut tx = self.pool.begin().await.map_err(db_error)?;
+        sqlx::query("SET LOCAL statement_timeout = '2s'")
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+        sqlx::query("SET LOCAL lock_timeout = '500ms'")
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
         require_live(&mut tx, actor, digest).await?;
         // Serialize with visibility changes, member removal and admissions.
         let owner: Option<i64> = sqlx::query_scalar(

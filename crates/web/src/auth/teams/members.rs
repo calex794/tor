@@ -45,7 +45,13 @@ pub(super) async fn panel(
         return Ok(leave_control(address.team_id, csrf));
     }
     let rows = TeamMembershipService::new(state.books.clone())
-        .managed_roster(actor, digest, address.team_id, after, PAGE_SIZE as i64 + 1)
+        .managed_roster(
+            actor,
+            digest,
+            address.team_id,
+            after,
+            PAGE_SIZE as i64 + 1,
+        )
         .await?;
     Ok(render(address, &rows, after, csrf))
 }
@@ -128,11 +134,7 @@ fn render(
         html.push_str("<li>Нет участников на этой странице.</li>");
     }
     html.push_str("</ul>");
-    write!(
-        html,
-        r#"<nav class="team-storefront__pager" aria-label="Страницы участников">"#
-    )
-    .expect("String");
+    html.push_str(r#"<nav class="team-storefront__pager" aria-label="Страницы участников">"#);
     if after > 0 {
         write!(
             html,
@@ -171,13 +173,12 @@ pub(super) async fn return_to_roster(
     after: Option<i64>,
 ) -> Response {
     let mut destination = format!("/me/teams/{team}");
-    if let Some(after) = after {
-        if let Ok(slug) = PgTranslationTeams::new(state.accounts.pool().clone())
+    if let Some(after) = after
+        && let Ok(slug) = PgTranslationTeams::new(state.accounts.pool().clone())
             .current_slug(actor, team)
             .await
-        {
-            destination = format!("/teams/{slug}?tab=members&after={after}");
-        }
+    {
+        destination = format!("/teams/{slug}?tab=members&after={after}");
     }
     private_response(Redirect::to(&destination), &[])
 }

@@ -26,10 +26,10 @@ fn heading(title: &str, description: &str, action: &str) -> String {
     )
 }
 
-fn team_card(id: i64, name: &str, role: &str) -> String {
+fn team_card(id: i64, name: &str, role: &str, action: &str) -> String {
     format!(
         r#"<article class="author-workspace__book"><p class="author-editor__hint">{role}</p>
-<h3><a class="author-book-link" href="/me/teams/{id}">{}</a></h3></article>"#,
+<h3><a class="author-book-link" href="/me/teams/{id}">{}</a></h3>{action}</article>"#,
         escape_html(name)
     )
 }
@@ -50,7 +50,7 @@ pub(super) fn index(owned: &[TranslationTeam], joined: &[(i64, String)], csrf: &
     } else {
         owned
             .iter()
-            .map(|team| team_card(team.id, &team.name, "Владелец"))
+            .map(|team| team_card(team.id, &team.name, "Владелец", ""))
             .collect::<String>()
     };
     let joined_cards = if joined.is_empty() {
@@ -62,10 +62,7 @@ pub(super) fn index(owned: &[TranslationTeam], joined: &[(i64, String)], csrf: &
         joined
             .iter()
             .map(|(id, name)| {
-                let mut card = team_card(*id, name, "Участник");
-                // The card has no enclosing form; append the native leave confirmation.
-                card.push_str(&members::leave_control(*id, csrf));
-                card
+                team_card(*id, name, "Участник", &members::leave_control(*id, csrf))
             })
             .collect::<String>()
     };

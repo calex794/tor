@@ -495,6 +495,37 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     );
 
     assert_eq!(visibility.public_member_count(team_id).await.unwrap(), 0);
+    let roster_service = tor_books::services::translation_teams::TeamMembershipService::new(
+        tor_books::repositories::translation_team_books::PgTeamBooks::new(pool.clone()),
+    );
+    let slug = tor_books::repositories::translation_teams::PgTranslationTeams::new(pool.clone())
+        .current_slug(owner_id, team_id)
+        .await
+        .unwrap();
+    let roster_path = format!("/teams/{slug}?tab=members");
+    let owner_roster = body(send(&app, "GET", &roster_path, &owner, "").await).await;
+    assert!(owner_roster.contains(&format!(r#"data-managed-member="{owner_id}""#)));
+    assert!(owner_roster.contains(&format!(r#"data-managed-member="{member_id}""#)));
+    assert!(owner_roster.contains("Показать всех"));
+    assert!(owner_roster.contains("Скрыть всех"));
+    assert!(!owner_roster.contains(&format!("{team_path}/members/{owner_id}/remove")));
+    let guest_roster = body(send(&app, "GET", &roster_path, "", "").await).await;
+    assert!(!guest_roster.contains("data-managed-member"));
+    assert!(!guest_roster.contains("Показать всех"));
+    let member_roster = body(send(&app, "GET", &roster_path, &member, "").await).await;
+    assert!(!member_roster.contains("data-managed-member"));
+    assert!(member_roster.contains("Покинуть команду"));
+    assert_eq!(
+        roster_service.managed_roster(member_id, &id(&member), team_id, 0, 25).await,
+        Err(TeamError::Missing)
+    );
+    let first = roster_service.managed_roster(owner_id, &id(&owner), team_id, 0, 1)
+        .await.unwrap();
+    let second = roster_service
+        .managed_roster(owner_id, &id(&owner), team_id, first[0].user_id, 1)
+        .await.unwrap();
+    assert_eq!(second.len(), 1);
+    assert_ne!(first[0].user_id, second[0].user_id);
     assert_eq!(
         send(
             &app,
@@ -704,6 +735,62 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     assert_eq!(detached_page.public_likes, 2);
     // Restore nonpublic visibility while retaining the immutable real approval.
     set_visibility("draft", "active");
+
+    // TEAM-06: withdrawal and owner exclusion share the unlink transaction.
+    let books = tor_books::repositories::translation_team_books::PgTeamBooks::new(pool.clone());
+    books.attach(member_id, team_id, member_book_id).await.unwrap();
+    let leave = format!("{team_path}/leave");
+    let leave_form = format!("csrf_token={member_token}&confirm=true");
+    assert_eq!(
+        send(&app, "POST", &leave, &member, &leave_form).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(
+            &app, "POST", &leave, &owner_cookies,
+            &format!("csrf_token={csrf}&confirm=true")
+        ).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        send(
+            &app, "POST", &leave, &member_cookies,
+            &format!("csrf_token={member_token}&confirm=false")
+        ).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    let left = send(&app, "POST", &leave, &member_cookies, &leave_form).await;
+    assert_eq!(left.status(), StatusCode::SEE_OTHER);
+    assert_eq!(left.headers()[header::LOCATION], "/me/teams");
+    assert_eq!(
+        send(&app, "POST", &leave, &member_cookies, &leave_form).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        book_creation_fixture::sql(
+            &url,
+            &format!(
+                "SELECT count(*) FROM translation_team_books tb JOIN books b ON b.id=tb.book_id
+                 WHERE tb.team_id={team_id} AND tb.is_active AND b.owner_user_id={member_id}"
+            )
+        ),
+        "0"
+    );
+    assert_eq!(
+        book_members.active_role(member_id, member_book_id).await.unwrap(),
+        Some(BookRole::Owner)
+    );
+    assert_eq!(
+        send(&app, "GET", &book_path, &member, "").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    // Replaying the historical accepted invite cannot rejoin.
+    invites.decide(member_id, &token, true).await.unwrap();
+    assert!(invites.joined(member_id).await.unwrap().is_empty());
+    let rejoin = generate_session_token();
+    invites.invite(owner_id, team_id, &member_email, &rejoin).await.unwrap();
+    invites.decide(member_id, &rejoin, true).await.unwrap();
+    books.attach(member_id, team_id, member_book_id).await.unwrap();
 
     assert_eq!(
         send(

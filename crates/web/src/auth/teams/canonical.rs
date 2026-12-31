@@ -165,7 +165,7 @@ pub(super) async fn show(
                     .await
                     .unwrap_or_default();
             }
-            StorefrontTab::Members => {
+            StorefrontTab::Members if !address.is_owner => {
                 members = match PgTeamPublication::new(s.accounts.pool().clone())
                     .public_members(address.team_id, after, PAGE_SIZE + 1)
                     .await
@@ -174,6 +174,7 @@ pub(super) async fn show(
                     Err(error) => return team_error(error),
                 };
             }
+            StorefrontTab::Members => {}
         }
     }
     // Both native forms must share the same CSRF cookie on the first visit.

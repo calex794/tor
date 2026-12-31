@@ -85,7 +85,9 @@ impl TeamMembershipService {
         limit: i64,
     ) -> Result<Vec<ManagedTeamMember>, TeamError> {
         check_actor(actor)?;
-        self.repository.managed_roster(actor, digest, team, after, limit).await
+        self.repository
+            .managed_roster(actor, digest, team, after, limit)
+            .await
     }
 
     pub async fn leave_team(
