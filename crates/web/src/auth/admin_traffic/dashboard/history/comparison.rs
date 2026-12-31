@@ -13,7 +13,7 @@ struct Totals {
 
 fn complete(history: &History, start: u64, end: u64, seconds: u64) -> Option<Totals> {
     let expected = end.checked_sub(start)? / seconds;
-    if expected == 0 || (end - start) % seconds != 0 {
+    if expected == 0 || !(end - start).is_multiple_of(seconds) {
         return None;
     }
     let mut total = Totals::default();

@@ -200,28 +200,29 @@ fn archive_bucket(dir: &Path, now: u64, bucket: Bucket) -> io::Result<()> {
         return Err(invalid());
     }
     let mut changed = false;
-    if !history.days.contains_key(&start) {
+    if let std::collections::btree_map::Entry::Vacant(entry) = history.days.entry(start) {
         // Never sum sliding reports. Coverage flags remain on the snapshot.
         let day = collect(end, now, bucket)?;
-        history.days.insert(start, day);
+        entry.insert(day);
         changed = true;
     }
-    if bucket.file == DAILY.file {
-        if let Some(candidate) = backfill_candidate(now, end) {
-            if !history.days.contains_key(&candidate) {
-                let longer = Bucket {
-                    rotations: 8,
-                    ..DAILY
-                };
-                // Do not turn unavailable old logs into a zero-traffic day.
-                // Recover only nonempty, matched, not-explicitly-partial days.
-                if let Ok(day) = collect(candidate + DAY, now, longer) {
-                    if day.requests > 0 && day.matched && !day.partial {
-                        history.days.insert(candidate, day);
-                        changed = true;
-                    }
-                }
-            }
+    if bucket.file == DAILY.file
+        && let Some(candidate) = backfill_candidate(now, end)
+        && let std::collections::btree_map::Entry::Vacant(entry) = history.days.entry(candidate)
+    {
+        let longer = Bucket {
+            rotations: 8,
+            ..DAILY
+        };
+        // Do not turn unavailable old logs into a zero-traffic day.
+        // Recover only nonempty, matched, not-explicitly-partial days.
+        if let Ok(day) = collect(candidate + DAY, now, longer)
+            && day.requests > 0
+            && day.matched
+            && !day.partial
+        {
+            entry.insert(day);
+            changed = true;
         }
     }
     if !changed {
@@ -248,10 +249,10 @@ pub(super) fn archive(dir: &Path, now: u64) -> io::Result<()> {
             failed = true;
         }
     }
-    if let Some((_, end)) = last_closed(now, DAILY) {
-        if months::archive(dir, end).is_err() {
-            failed = true;
-        }
+    if let Some((_, end)) = last_closed(now, DAILY)
+        && months::archive(dir, end).is_err()
+    {
+        failed = true;
     }
     if failed {
         Err(invalid())
