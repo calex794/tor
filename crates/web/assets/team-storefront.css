@@ -113,3 +113,37 @@
   .team-directory__table td:first-child,.team-directory__table td:last-child { grid-column:1/-1; }
   .team-directory__mobile-label { display:block; font-size:12px; color:var(--text-muted); }
 }
+
+/* TEAM-09: compact account table and native settings. */
+.team-account-table { border-collapse:collapse; width:100%; table-layout:fixed; }
+.team-account-table th,.team-account-table td { text-align:left; vertical-align:middle; padding:8px; border-bottom:1px solid var(--border-color); overflow-wrap:anywhere; }
+.team-account-table td p { margin:0; }
+.team-account-table td .ui-button { max-width:100%; white-space:normal; }
+.team-account-table th:first-child { width:27%; }
+.team-account-table th:last-child { width:25%; }
+.team-settings { margin-block:18px; }
+.team-settings form { display:grid; gap:10px; min-width:0; padding-block:12px; }
+.team-settings label { display:grid; gap:4px; min-width:0; }
+.team-settings :is(input,textarea) { width:100%; min-width:0; }
+.team-settings .ui-button { justify-self:start; max-width:100%; white-space:normal; }
+@media(max-width:850px) {
+  .team-account-table,.team-account-table tbody,.team-account-table td { display:block; width:100%; box-sizing:border-box; }
+  .team-account-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .team-account-table tr { display:grid; width:100%; box-sizing:border-box; grid-template-columns:repeat(2,minmax(0,1fr)); padding:8px 0; border-bottom:1px solid var(--border-color); }
+  .team-account-table td { border:0; padding:4px; min-width:0; }
+  .team-account-table td:first-child,.team-account-table td:last-child { grid-column:1/-1; }
+}
+
+/* TEAM-09: report summary, filters and a bounded scroll region. */
+.team-report { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.team-report__totals { margin:0 0 16px; }
+.team-report__filters { display:flex; flex-wrap:wrap; align-items:end; gap:10px; margin-block:14px; }
+.team-report__filters label { flex:1 1 160px; min-width:0; display:grid; gap:4px; }
+.team-report__filters :is(input,select) { width:100%; min-width:0; }
+.team-report__filters .ui-button { max-width:100%; white-space:normal; }
+.team-report .audience-hours-scroll { max-width:100%; overflow-x:auto; min-width:0; }
+.team-report .author-report-table th[scope="row"] { min-width:140px; max-width:260px; overflow-wrap:anywhere; white-space:normal; }
+@media(max-width:600px) {
+  .team-report__totals { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .team-report__filters label { flex-basis:100%; }
+}

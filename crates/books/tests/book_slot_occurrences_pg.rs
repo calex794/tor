@@ -1,7 +1,8 @@
 //! S058: book-slot claims must be durable, exclusive, and revision-fenced.
 //! Writes are allowed only against disposable tor_ci.
-#[path = "authoring_pg/slot_fixture.rs"]
-mod slot_fixture;
+mod slot_fixture {
+    include!("authoring_pg/slot_fixture.rs");
+}
 
 use sqlx::{Connection, PgPool};
 use tor_books::{

@@ -146,6 +146,11 @@ pub(crate) async fn private_book_response(
         Ok(None) => return None,
         Err(e) => return Some(error(e)),
     };
+    // A public, active book can still be denied by the reader's age gate.
+    // Ownership permits settings access, but must not reopen that denial.
+    if view.visibility == "public" && view.visibility_status == "active" && view.can_manage() {
+        return None;
+    }
     let limit = query.limit.unwrap_or(100);
     let cursor = match query.after.as_deref() {
         None => None,

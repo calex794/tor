@@ -1,7 +1,8 @@
 //! S058: first invisible chapter wins; terminal blocked/empty are durable.
 //! Only disposable /tor_ci PostgreSQL may be modified.
-#[path = "authoring_pg/slot_fixture.rs"]
-mod slot_fixture;
+mod slot_fixture {
+    include!("authoring_pg/slot_fixture.rs");
+}
 
 use sqlx::{Connection, PgPool};
 use tor_books::{

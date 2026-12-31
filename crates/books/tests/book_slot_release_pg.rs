@@ -1,7 +1,8 @@
 //! S058: B-06 chapter release and book schedule slot must commit together.
 //! Every writing test runs only on disposable /tor_ci PostgreSQL.
-#[path = "authoring_pg/slot_fixture.rs"]
-mod slot_fixture;
+mod slot_fixture {
+    include!("authoring_pg/slot_fixture.rs");
+}
 
 use sqlx::{Connection, PgPool};
 use tor_books::{

@@ -21,6 +21,7 @@ const PAGE_SIZE: usize = 49;
 pub(super) struct HistoryQuery {
     pub(super) before: Option<i64>,
     pub(super) invite_before: Option<i64>,
+    pub(super) teams_before: Option<i64>,
 }
 
 #[derive(Deserialize)]

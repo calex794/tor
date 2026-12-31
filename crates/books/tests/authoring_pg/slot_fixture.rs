@@ -1,6 +1,6 @@
-//! Shared isolated S058 fixture: open books by recorded registration approval.
 use sqlx::PgPool;
 
+/// Open a book by recording independent registration approval in the test database.
 pub(super) async fn approve_book(pool: &PgPool, book: i64) {
     let reviewer: i64 = sqlx::query_scalar(
         "INSERT INTO users(email_normalized,display_name,password_hash)
