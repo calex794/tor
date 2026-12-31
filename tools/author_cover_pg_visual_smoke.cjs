@@ -756,9 +756,12 @@ async function readyCover(page, bookId, viewport, scheme) {
         const hint = page.locator('#book-title-suggestions');
         assert(await hint.getByRole('link', { name: title }).isVisible(),
           'S019: published title hint must point to the real book');
-        await page.goto(base + '/books/' + bookId);
-        const publicBook = await page.goto(base + '/books/' + bookId);
+        // The owner projection intentionally uses the private cover slot.
+        // Reader mode must still render only the approved public variant.
+        const publicBook = await page.goto(base + '/books/' + bookId + '?view=reader');
         assert(publicBook && publicBook.status() === 200, 'Published book lost');
+        assert(await page.locator('img[src="/me/books/' + bookId + '/cover/main.webp"]').count() === 0,
+          'Reader view exposed the owner cover slot');
         assert(await page.locator('img[src="/covers/' + bookId + '/main.webp"]').count() === 1,
           'Published book does not display its verified cover');
         const card = await context.request.get(base + '/covers/' + bookId + '/card.webp');

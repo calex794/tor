@@ -381,8 +381,8 @@ async function finalizeOrdinaryDelete(owner, reviewer, reader, book) {
   assert.equal(workspace.status(), 200);
   await owner.getByRole('link', { name: 'Свойства книги', exact: true }).click();
   await owner.locator('.bp-tabs [data-bp-tab="release"]').click();
-  const settings = owner.locator('#bp-release');
-  assert(await settings.getByRole('link', { name: 'Жизненный цикл книги', exact: true }).isVisible());
+  const settings = owner.locator('#bp-status');
+  assert(await settings.getByRole('link', { name: 'Жизненный цикл', exact: true }).isVisible());
   const [request] = await Promise.all([
     owner.waitForResponse(response => response.url() === url && response.request().method() === 'GET'),
     settings.getByRole('link', { name: 'Удаление книги', exact: true }).click(),

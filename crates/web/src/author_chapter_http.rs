@@ -271,6 +271,9 @@ async fn create_chapter(
         Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
+    // S3 finalization independently resolves the locked book state.
+    #[cfg(feature = "s3-free")]
+    let _ = is_public;
     // New fresh-install path: no free chapter Markdown is written to PG.
     // G must verify the actual S3 GET before B publishes an edition.
     if let Some(publisher) = state.free_author.as_ref() {

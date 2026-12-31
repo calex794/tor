@@ -1,5 +1,8 @@
 //! S058: B-06 chapter release and book schedule slot must commit together.
 //! Every writing test runs only on disposable /tor_ci PostgreSQL.
+#[path = "authoring_pg/slot_fixture.rs"]
+mod slot_fixture;
+
 use sqlx::{Connection, PgPool};
 use tor_books::{
     repositories::postgres::{
@@ -80,7 +83,7 @@ async fn fixture(pool: &PgPool, suffix: &str) -> (PgAuthoring, i64, i64) {
     })
     .unwrap();
     author.create_free_chapter(user, &first).await.unwrap();
-    author.release_book(user, book_id).await.unwrap();
+    slot_fixture::approve_book(pool, book_id).await;
     (author, user, book_id)
 }
 
@@ -559,33 +562,6 @@ async fn s058_reorder_after_binding_reuses_slot_with_a_fresh_lease() {
 async fn s058_manual_release_pins_first_edition_and_preserves_next_slot() {
     let (pool, _lock) = slot_test_pool().await;
     let (author, owner, book) = fixture(&pool, "manual").await;
-    let reviewer: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES($1,'Independent test reviewer','$argon2id$test') RETURNING id",
-    )
-    .bind(format!("s058-manual-reviewer-{book}@tor-ci.example"))
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        "WITH approval AS (
-             INSERT INTO book_registration_decisions
-                (book_id,reviewer_user_id,outcome,expected_visibility_revision,
-                 resulting_visibility_revision)
-             SELECT id,$2,'approved',visibility_status_revision,visibility_status_revision+1
-             FROM books WHERE id=$1 AND visibility_status='pending_moderation'
-             RETURNING id,book_id,resulting_visibility_revision
-         )
-         UPDATE books b SET visibility_status='active',
-             visibility_status_revision=approval.resulting_visibility_revision,
-             registration_approval_decision_id=approval.id
-         FROM approval WHERE b.id=approval.book_id",
-    )
-    .bind(book)
-    .bind(reviewer)
-    .execute(&pool)
-    .await
-    .unwrap();
     let mut digest = [0x73; 32];
     digest[..8].copy_from_slice(&book.to_be_bytes());
     sqlx::query(
