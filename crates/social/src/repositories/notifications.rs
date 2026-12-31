@@ -20,6 +20,8 @@ mod external_candidates;
 pub use external_candidates::ExternalReleasePreview;
 #[path = "notification_read_policy.rs"]
 mod read_policy;
+#[path = "notification_team_source.rs"]
+mod team_source;
 #[path = "notification_revision_counts.rs"]
 mod revision_counts;
 pub use daily_chapter_digest::DailyChapterDigestEntry;
@@ -81,7 +83,7 @@ const NOTIFICATION_KIND_OPTIONS: &[(&str, &str, &str)] = &[
     ("book_share", "Рекомендации книг", "Книги, которыми с вами делятся друзья."),
     ("friendship", "Друзья", "Заявки, принятие и удаление из друзей."),
     ("text_issue", "Ошибки текста", "Предложения читателей по исправлению текста."),
-    ("team_invite", "Команды", "Приглашения в команды."),
+    ("team_invite", "Команды", "Приглашения, заявки на вступление и решения."),
     ("book_pending_deletion", "Удаление книг", "Книги, поставленные на удаление."),
     ("book_moderation_passed", "Модерация: одобрено", "Книга прошла модерацию."),
     ("book_moderation_problem", "Модерация: проблемы", "Книга скрыта или ограничена модерацией."),

@@ -1,7 +1,7 @@
 //! S015: re-check release visibility when reading or acknowledging the bell.
 //! Notification ownership is necessary, but a stored delivery is not an access grant.
 //! The outer query uses alias `n`; all SQL here is static, never user input.
-pub(super) const VISIBLE: &str = r#"
+pub(super) const VISIBLE: &str = concat!(r#"
 (n.kind NOT IN ('chapter_created','chapter_updated') OR EXISTS (
     SELECT 1 FROM outbox_events e
     JOIN chapters c ON c.id=e.aggregate_id
@@ -171,4 +171,14 @@ pub(super) const VISIBLE: &str = r#"
              )
          ))
       )
-))"#;
+)) AND
+-- Invitations and applications are private source facts, not access grants.
+(n.kind <> 'team_invite' OR EXISTS (
+    SELECT 1 FROM outbox_events e
+    JOIN translation_teams t ON t.id=e.aggregate_id
+    JOIN users sender ON sender.id=n.actor_user_id AND sender.account_state='active'
+    JOIN users receiver ON receiver.id=n.recipient_user_id AND receiver.account_state='active'
+    WHERE e.id=n.source_event_id AND "#,
+    super::team_source::team_notice_source!(),
+    "))"
+);

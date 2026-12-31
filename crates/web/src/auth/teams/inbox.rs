@@ -17,9 +17,15 @@ pub(super) async fn panel(
     before: Option<i64>,
     csrf: &str,
 ) -> Result<String, TeamError> {
-    let token = state.cookies.session_token(headers).ok_or(TeamError::Missing)?;
+    let token = state
+        .cookies
+        .session_token(headers)
+        .ok_or(TeamError::Missing)?;
     let digest = session_token_digest(&token);
-    let rows = state.invites.incoming_invites(actor, &digest, before).await?;
+    let rows = state
+        .invites
+        .incoming_invites(actor, &digest, before)
+        .await?;
     Ok(render(&rows, before, csrf))
 }
 

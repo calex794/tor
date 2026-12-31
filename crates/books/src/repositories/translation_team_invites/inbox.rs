@@ -1,5 +1,5 @@
 //! TEAM-07C: recipient-scoped invitation inbox; no bearer secret leaves PG.
-use super::{PgTeamInvites, TeamError, db_error, digest};
+use super::{db_error, digest, PgTeamInvites, TeamError};
 
 #[derive(Debug)]
 pub struct InboxInvite {
@@ -121,7 +121,7 @@ mod tests {
         assert_eq!(parse_reference(&reference), Ok((42, hash.as_str())));
         for invalid in [
             "inbox-0-a".to_owned(),
-            format!("inbox-42-{}","A".repeat(64)),
+            format!("inbox-42-{}", "A".repeat(64)),
             format!("inbox-42-{hash}/"),
             "legacy".to_owned(),
         ] {

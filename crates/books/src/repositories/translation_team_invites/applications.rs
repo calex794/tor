@@ -185,6 +185,15 @@ impl PgTeamInvites {
         .fetch_one(&mut *tx)
         .await
         .map_err(db_error)?;
+        super::notices::queue(
+            &mut tx,
+            "team.application.requested",
+            team,
+            actor,
+            owner,
+            &id.to_string(),
+        )
+        .await?;
         tx.commit().await.map_err(db_error)?;
         Ok(id)
     }
@@ -269,6 +278,19 @@ impl PgTeamInvites {
         .execute(&mut *tx)
         .await
         .map_err(db_error)?;
+        super::notices::queue(
+            &mut tx,
+            if accept {
+                "team.application.accepted"
+            } else {
+                "team.application.declined"
+            },
+            team,
+            actor,
+            applicant,
+            &application.to_string(),
+        )
+        .await?;
         tx.commit().await.map_err(db_error)
     }
 
