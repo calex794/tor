@@ -4,7 +4,7 @@ mod bulk_archive;
 mod bulk_publish;
 #[path = "chapter_display_order/bulk_schedule_change.rs"]
 mod bulk_schedule_change;
-use super::{slot_fixture, user_session};
+use super::user_session;
 use sqlx::PgPool;
 use tor_books::{
     repositories::postgres::{
@@ -462,7 +462,7 @@ async fn b12_bulk_free_schedule_pins_reviewed_drafts_without_publishing() {
     .unwrap();
     let book = repo.create_owned_book(owner, &request).await.unwrap();
     let published = add(&repo, owner, book, 1, 'a').await;
-    slot_fixture::approve_book(&pool, book).await;
+    crate::slot_fixture::approve_book(&pool, book).await;
     let mut ids = Vec::new();
     for (number, key) in [(2, 'b'), (3, 'c')] {
         let title = format!("Scheduled fixture {number}");

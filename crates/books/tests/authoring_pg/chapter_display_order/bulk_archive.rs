@@ -25,7 +25,7 @@ async fn b12_bulk_author_draft_archive_is_reversible_and_never_releases() {
     .unwrap();
     let book = repo.create_owned_book(owner, &request).await.unwrap();
     let published = add(&repo, owner, book, 1, 'a').await;
-    super::slot_fixture::approve_book(&pool, book).await;
+    crate::slot_fixture::approve_book(&pool, book).await;
     let mut ids = Vec::new();
     for (number, key) in [(2, 'b'), (3, 'c')] {
         let title = format!("Archive fixture {number}");

@@ -17,6 +17,7 @@ use tor_security::{
     },
 };
 
+mod dashboard;
 mod display;
 mod errors;
 mod options;
@@ -85,6 +86,19 @@ fn run(o: Options) -> Result<bool> {
     }
 }
 fn main() -> ExitCode {
+    if env::args_os().len() == 2
+        && env::args_os()
+            .nth(1)
+            .is_some_and(|s| s == "dashboard-export")
+    {
+        return match dashboard::run() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => {
+                eprintln!("TOR_SECURITY_DASHBOARD_UNAVAILABLE");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if env::args_os().len() == 2 && env::args_os().nth(1).is_some_and(|s| s == "page-errors") {
         return match errors::run() {
             Ok(()) => ExitCode::SUCCESS,
