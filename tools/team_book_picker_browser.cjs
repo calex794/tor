@@ -40,10 +40,22 @@ module.exports=async function teamBookPicker(page,member,guest,base,canonical,le
   await page.getByRole('link',{name:'Выбрать свои книги',exact:true}).click();
   await waitModal();
   for(const id of ids) assert(await dialog.locator('input[name=selected][value="'+id+'"]').isChecked());
+  const memberDraft=await member.newPage();
+  let memberBookId;
+  try {
+    assert.equal((await memberDraft.goto(base+'/me/books/new')).status(),200);
+    await memberDraft.locator('#book-title').fill(title+' member');
+    await Promise.all([
+      memberDraft.waitForURL(/\/me\/books\/\d+$/),
+      memberDraft.getByRole('button',{name:'Создать книгу',exact:true}).click(),
+    ]);
+    memberBookId=new URL(memberDraft.url()).pathname.split('/').pop();
+  } finally {await memberDraft.close();}
   const memberPage=await member.request.get(base+canonical+'?pick=true');
-  assert.equal(memberPage.status(),200);
+  assert.equal(memberPage.status(),200,'accepted member can open the picker');
   const memberHtml=await memberPage.text();
-  for(const id of ids) assert(!memberHtml.includes('name="shown" value="'+id+':'));
+  assert(memberHtml.includes('name="shown" value="'+memberBookId+':0"'),'member sees own unassigned draft');
+  for(const id of ids) assert(!memberHtml.includes('name="shown" value="'+id+':'),'member cannot see owner drafts');
   assert.equal((await guest.request.get(base+canonical+'?pick=true')).status(),404);
   await page.keyboard.press('Escape');
   await page.waitForURL(base+canonical);
