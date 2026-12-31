@@ -276,7 +276,12 @@ fn build(s: &Value, e: &Value, length: u64, now: u64) -> Option<Value> {
 
 fn publish(dir: &Path, period: &str, value: &Value) -> io::Result<()> {
     let bytes = serde_json::to_vec(value).map_err(|_| invalid())?;
-    if bytes.len() > 256 * 1024 {
+    let limit = if matches!(period, "history" | "history-hours" | "history-quarters") {
+        2 * 1024 * 1024
+    } else {
+        256 * 1024
+    };
+    if bytes.len() > limit {
         return Err(invalid());
     }
     let temporary = dir.join(format!(".{period}.{}.tmp", std::process::id()));

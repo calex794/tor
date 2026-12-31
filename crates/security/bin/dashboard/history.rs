@@ -1,4 +1,4 @@
-//! Daily historical aggregates. No raw address or cross-day unique counts.
+//! Non-overlapping historical aggregates; no cross-bucket unique counts.
 use super::{build, invalid, n, publish, read};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -10,8 +10,34 @@ use tor_security::{
 };
 
 const DAY: u64 = 86400;
-const RETENTION: u64 = 730;
 const GRACE: u64 = 900;
+
+#[derive(Clone, Copy)]
+struct Bucket {
+    file: &'static str,
+    seconds: u64,
+    retention: u64,
+    rotations: usize,
+}
+
+const DAILY: Bucket = Bucket {
+    file: "history",
+    seconds: DAY,
+    retention: 730,
+    rotations: 4,
+};
+const HOURLY: Bucket = Bucket {
+    file: "history-hours",
+    seconds: 3600,
+    retention: 90 * 24,
+    rotations: 2,
+};
+const QUARTER: Bucket = Bucket {
+    file: "history-quarters",
+    seconds: 900,
+    retention: 30 * 96,
+    rotations: 2,
+};
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -94,41 +120,41 @@ impl History {
         }
     }
 
-    fn valid(&self, end: u64) -> bool {
+    fn valid(&self, end: u64, bucket: Bucket) -> bool {
         self.version == 1
-            && self.days.len() <= RETENTION as usize
+            && self.days.len() <= bucket.retention as usize
             && self.days.iter().all(|(start, day)| {
-                *start % DAY == 0
-                    && start.checked_add(DAY).is_some_and(|last| last <= end)
+                *start % bucket.seconds == 0
+                    && start.checked_add(bucket.seconds).is_some_and(|last| last <= end)
                     && day.valid()
             })
     }
 
-    fn retain(&mut self, end: u64) {
-        let earliest = end.saturating_sub(RETENTION * DAY);
+    fn retain(&mut self, end: u64, bucket: Bucket) {
+        let earliest = end.saturating_sub(bucket.retention * bucket.seconds);
         self.days.retain(|start, _| *start >= earliest);
     }
 }
 
-fn last_closed_day(now: u64) -> Option<(u64, u64)> {
-    let end = (now.checked_sub(GRACE)? / DAY) * DAY;
-    Some((end.checked_sub(DAY)?, end))
+fn last_closed(now: u64, bucket: Bucket) -> Option<(u64, u64)> {
+    let end = (now.checked_sub(GRACE)? / bucket.seconds) * bucket.seconds;
+    Some((end.checked_sub(bucket.seconds)?, end))
 }
 
-fn recent(path: &Path) -> io::Result<Vec<std::path::PathBuf>> {
+fn recent(path: &Path, rotations: usize) -> io::Result<Vec<std::path::PathBuf>> {
     let mut paths = input::rotated(path)?;
-    // Daily logrotate: current and at most three preceding rotations.
-    // Coverage remains explicitly limited to the files actually observed.
-    Ok(paths.split_off(paths.len().saturating_sub(4)))
+    // Limit scan cost. Coverage refers only to the supplied rotations.
+    Ok(paths.split_off(paths.len().saturating_sub(rotations)))
 }
 
-fn collect(end: u64, now: u64) -> io::Result<Day> {
+fn collect(end: u64, now: u64, bucket: Bucket) -> io::Result<Day> {
     let boundary = OffsetDateTime::from_unix_timestamp(end.try_into().map_err(|_| invalid())?)
         .map_err(|_| invalid())?;
-    let security = recent(Path::new("/var/log/nginx/tor-security.log"))?;
-    let edge = recent(Path::new("/var/log/nginx/tor-edge.log"))?;
+    let security = recent(Path::new("/var/log/nginx/tor-security.log"), bucket.rotations)?;
+    let edge = recent(Path::new("/var/log/nginx/tor-edge.log"), bucket.rotations)?;
+    let minutes = u32::try_from(bucket.seconds / 60).map_err(|_| invalid())?;
     let window = |count| {
-        Window::new(boundary, 1440, count)
+        Window::new(boundary, minutes, count)
             .map(Window::with_exclusive_end)
             .ok_or_else(invalid)
     };
@@ -152,19 +178,19 @@ fn collect(end: u64, now: u64) -> io::Result<Day> {
     input::files(&edge, |line| edge_report.ingest(line))?;
     let security = serde_json::to_value(security_report).map_err(|_| invalid())?;
     let edge = serde_json::to_value(edge_report.finish()).map_err(|_| invalid())?;
-    let report = build(&security, &edge, 1440, now).ok_or_else(invalid)?;
+    let report = build(&security, &edge, u64::from(minutes), now).ok_or_else(invalid)?;
     Day::from_report(&report).ok_or_else(invalid)
 }
 
-pub(super) fn archive(dir: &Path, now: u64) -> io::Result<()> {
-    let (start, end) = last_closed_day(now).ok_or_else(invalid)?;
-    let path = dir.join("history.json");
+fn archive_bucket(dir: &Path, now: u64, bucket: Bucket) -> io::Result<()> {
+    let (start, end) = last_closed(now, bucket).ok_or_else(invalid)?;
+    let path = dir.join(format!("{}.json", bucket.file));
     let mut history: History = if path.try_exists()? {
         serde_json::from_value(read(&path)?).map_err(|_| invalid())?
     } else {
         History::empty()
     };
-    if !history.valid(end) {
+    if !history.valid(end, bucket) {
         return Err(invalid());
     }
     if history.days.contains_key(&start) {
@@ -172,11 +198,25 @@ pub(super) fn archive(dir: &Path, now: u64) -> io::Result<()> {
     }
     // Never invent an empty bucket for downtime, nor sum rolling reports.
     // An unavailable input leaves an explicit gap until a later retry.
-    let day = collect(end, now)?;
+    let day = collect(end, now, bucket)?;
     history.days.insert(start, day);
-    history.retain(end);
+    history.retain(end, bucket);
     let value = serde_json::to_value(history).map_err(|_| invalid())?;
-    publish(dir, "history", &value)
+    publish(dir, bucket.file, &value)
+}
+
+pub(super) fn archive(dir: &Path, now: u64) -> io::Result<()> {
+    let mut failed = false;
+    for bucket in [DAILY, HOURLY, QUARTER] {
+        if archive_bucket(dir, now, bucket).is_err() {
+            failed = true;
+        }
+    }
+    if failed {
+        Err(invalid())
+    } else {
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -185,9 +225,18 @@ mod tests {
 
     #[test]
     fn day_is_finalized_after_grace_and_not_at_midnight() {
-        assert_eq!(last_closed_day(3 * DAY + 899), Some((DAY, 2 * DAY)));
-        assert_eq!(last_closed_day(3 * DAY + 900), Some((2 * DAY, 3 * DAY)));
-        assert_eq!(last_closed_day(100), None);
+        assert_eq!(last_closed(3 * DAY + 899, DAILY), Some((DAY, 2 * DAY)));
+        assert_eq!(last_closed(3 * DAY + 900, DAILY), Some((2 * DAY, 3 * DAY)));
+        assert_eq!(last_closed(100, DAILY), None);
+    }
+
+    #[test]
+    fn short_buckets_have_distinct_boundaries_and_retention() {
+        let now = 3 * DAY + 1800;
+        assert_eq!(last_closed(now, HOURLY), Some((3 * DAY - 3600, 3 * DAY)));
+        assert_eq!(last_closed(now, QUARTER), Some((3 * DAY, 3 * DAY + 900)));
+        assert_eq!(HOURLY.retention * HOURLY.seconds, 90 * DAY);
+        assert_eq!(QUARTER.retention * QUARTER.seconds, 30 * DAY);
     }
 
     #[test]
@@ -212,8 +261,8 @@ mod tests {
         history.days.insert(DAY, day());
         history.days.insert(3 * DAY, day());
         history.days.insert(732 * DAY, day());
-        history.retain(733 * DAY);
-        assert!(history.valid(733 * DAY));
+        history.retain(733 * DAY, DAILY);
+        assert!(history.valid(733 * DAY, DAILY));
         assert_eq!(
             history.days.keys().copied().collect::<Vec<_>>(),
             vec![3 * DAY, 732 * DAY]
