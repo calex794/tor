@@ -154,6 +154,8 @@ class LockedReleaseBuildTests(unittest.TestCase):
                 'printf "%s\\n" "#!/bin/bash" '
                 "'if [[ \"${1:-}\" == --release-sha ]]; then' "
                 '"  echo ${TOR_BUILD_SHA:-unknown}" '
+                "'elif [[ \"${1:-}\" == --release-build-time ]]; then' "
+                '"  echo ${TOR_BUILD_STARTED_AT:-unknown}" '
                 "'else' "
                 '"  echo TOR_RELEASE_CAPABILITIES s3-covers=true s3-free=true s3-paid=true s3-chapter-import=true" '
                 "'fi' "
