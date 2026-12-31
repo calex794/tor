@@ -62,9 +62,17 @@ fn collect(dir: &Path, state: &mut State) -> io::Result<()> {
     let mut next = BTreeMap::new();
     let mut current = None;
     for i in (0..=7).rev() {
-        let name = if i == 0 { "pages.log".to_owned() } else { format!("pages.log.{i}") };
+        let name = if i == 0 {
+            "pages.log".to_owned()
+        } else {
+            format!("pages.log.{i}")
+        };
         for gzip in [false, true] {
-            let path = dir.join(if gzip { format!("{name}.gz") } else { name.clone() });
+            let path = dir.join(if gzip {
+                format!("{name}.gz")
+            } else {
+                name.clone()
+            });
             let mut file = match regular(&path) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound && i != 0 => continue,
                 other => other?,
@@ -83,7 +91,12 @@ fn collect(dir: &Path, state: &mut State) -> io::Result<()> {
                 if state.active.is_none() {
                     let stream = MultiGzDecoder::new(file).take(64 * MIB + 1);
                     read_log(BufReader::new(stream), &mut state.report)?;
-                } else if !state.cursors.contains_key(&key) && state.active.as_ref().is_some_and(|s| !dir.join("pages.log.1").exists() && !next.contains_key(s)) {
+                } else if !state.cursors.contains_key(&key)
+                    && state
+                        .active
+                        .as_ref()
+                        .is_some_and(|s| !dir.join("pages.log.1").exists() && !next.contains_key(s))
+                {
                     state.report.partial = true;
                 }
                 meta.len()
@@ -94,7 +107,11 @@ fn collect(dir: &Path, state: &mut State) -> io::Result<()> {
                     state.report.partial = true;
                 }
                 file.seek(SeekFrom::Start(offset))?;
-                let end = offset + read_log(BufReader::new(file.take(meta.len() - offset)), &mut state.report)?;
+                let end = offset
+                    + read_log(
+                        BufReader::new(file.take(meta.len() - offset)),
+                        &mut state.report,
+                    )?;
                 if i > 0 && end < meta.len() {
                     state.report.partial = true;
                 }
@@ -117,7 +134,11 @@ fn atomic(path: &Path, data: &[u8], mode: u32) -> io::Result<()> {
     if tmp.try_exists()? {
         fs::remove_file(&tmp)?;
     }
-    let mut f = OpenOptions::new().create_new(true).write(true).mode(0o600).open(&tmp)?;
+    let mut f = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&tmp)?;
     f.write_all(data)?;
     f.set_permissions(fs::Permissions::from_mode(mode))?;
     f.sync_all()?;
@@ -127,7 +148,12 @@ fn atomic(path: &Path, data: &[u8], mode: u32) -> io::Result<()> {
 
 pub(crate) fn run() -> io::Result<()> {
     let root = Path::new(ROOT);
-    for dir in [root.to_owned(), root.join("private"), root.join("public"), Path::new(LOGS).to_owned()] {
+    for dir in [
+        root.to_owned(),
+        root.join("private"),
+        root.join("public"),
+        Path::new(LOGS).to_owned(),
+    ] {
         if dir.canonicalize()? != dir || !dir.is_dir() {
             return Err(INVALID.into());
         }
@@ -146,7 +172,10 @@ pub(crate) fn run() -> io::Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => State::default(),
         _ => return Err(INVALID.into()),
     };
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| INVALID)?.as_secs();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| INVALID)?
+        .as_secs();
     state.report.prepare(now);
     collect(Path::new(LOGS), &mut state)?;
     let snapshot = serde_json::to_vec(&state.report)?;
@@ -169,7 +198,10 @@ mod tests {
         fs::create_dir(&dir)?;
         let log = dir.join("pages.log");
         let old = dir.join("pages.log.1");
-        let mut gz = GzEncoder::new(File::create(dir.join("pages.log.2.gz"))?, Compression::fast());
+        let mut gz = GzEncoder::new(
+            File::create(dir.join("pages.log.2.gz"))?,
+            Compression::fast(),
+        );
         gz.write_all(b"old\n")?;
         gz.finish()?;
         fs::write(&log, b"invalid\npartial")?;
@@ -180,7 +212,10 @@ mod tests {
         collect(&dir, &mut state)?;
         assert_eq!(state.report.days[&1].invalid, 2);
         fs::rename(&log, &old)?;
-        OpenOptions::new().append(true).open(&old)?.write_all(b"\n")?;
+        OpenOptions::new()
+            .append(true)
+            .open(&old)?
+            .write_all(b"\n")?;
         fs::write(&log, format!("{}\n", "x".repeat(9000)))?;
         collect(&dir, &mut state)?;
         assert_eq!(state.report.days[&1].invalid, 4);

@@ -43,6 +43,9 @@ fs.mkdirSync(out, { recursive: true });
             const page = await ctx.newPage();
             const response = await page.goto(base + "/books/" + book, { waitUntil: "load" });
             assert(response && response.status() === 200);
+            if (width === 390 && style === "showcase" && theme === "light") {
+              await require("./verify_fixture_links.cjs").verify(page);
+            }
             const csp = (await response.allHeaders())["content-security-policy"] || "";
             assert(csp.includes("script-src '" + integrity + "';") &&
               csp.includes("connect-src 'self';") &&

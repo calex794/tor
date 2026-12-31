@@ -26,13 +26,23 @@ struct Event {
 }
 
 fn public(path: &str) -> bool {
-    if matches!(path, "/" | "/catalog" | "/robots.txt" | "/sitemap.xml" | "/favicon.ico" | "/assets/site.css" | "/assets/site-ui.css") {
+    if matches!(
+        path,
+        "/" | "/catalog"
+            | "/robots.txt"
+            | "/sitemap.xml"
+            | "/favicon.ico"
+            | "/assets/site.css"
+            | "/assets/site-ui.css"
+    ) {
         return true;
     }
     path.strip_prefix("/books/")
         .or_else(|| path.strip_prefix("/reader/"))
         .is_some_and(|id| {
-            (1..=9).contains(&id.len()) && !id.starts_with('0') && id.bytes().all(|b| b.is_ascii_digit())
+            (1..=9).contains(&id.len())
+                && !id.starts_with('0')
+                && id.bytes().all(|b| b.is_ascii_digit())
         })
 }
 
@@ -68,7 +78,8 @@ struct Report {
 
 impl Report {
     fn prepare(&mut self, now: u64) {
-        self.days.retain(|d, _| *d <= now / DAY && *d + 30 > now / DAY);
+        self.days
+            .retain(|d, _| *d <= now / DAY && *d + 30 > now / DAY);
         self.size = self.days.values().map(|d| d.rows.len()).sum();
         self.version = 1;
         if self.start == 0 {
@@ -84,14 +95,42 @@ impl Report {
             return;
         };
         let ts = e.ts as u64;
-        let source = ["internal", "external", "none", "invalid"].iter().position(|v| *v == e.source);
-        if e.schema != "tor.error_track.v1" || e.status != 404
-            || ts > self.updated + 1 || ts == 0 || source.is_none()
+        let source = ["internal", "external", "none", "invalid"]
+            .iter()
+            .position(|v| *v == e.source);
+        if e.schema != "tor.error_track.v1"
+            || e.status != 404
+            || ts > self.updated + 1
+            || ts == 0
+            || source.is_none()
             || !matches!(e.origin.as_str(), "edge" | "upstream" | "unknown")
             || !matches!(e.surface.as_str(), "asset" | "api" | "page" | "other")
-            || !matches!(e.method.as_str(), "GET" | "HEAD" | "POST" | "PUT" | "DELETE" | "PATCH" | "OPTIONS" | "other")
-            || !matches!(e.class.as_str(), "scanner_candidate" | "unmatched" | "allowed_other" | "ai_crawler_claimed" | "crawler_claimed" | "monitoring" | "local_peer")
-            || !matches!(e.route.as_str(), "reading" | "discovery" | "static" | "other" | "admin" | "operator" | "relay" | "account" | "auth")
+            || !matches!(
+                e.method.as_str(),
+                "GET" | "HEAD" | "POST" | "PUT" | "DELETE" | "PATCH" | "OPTIONS" | "other"
+            )
+            || !matches!(
+                e.class.as_str(),
+                "scanner_candidate"
+                    | "unmatched"
+                    | "allowed_other"
+                    | "ai_crawler_claimed"
+                    | "crawler_claimed"
+                    | "monitoring"
+                    | "local_peer"
+            )
+            || !matches!(
+                e.route.as_str(),
+                "reading"
+                    | "discovery"
+                    | "static"
+                    | "other"
+                    | "admin"
+                    | "operator"
+                    | "relay"
+                    | "account"
+                    | "auth"
+            )
         {
             self.days.entry(today).or_default().invalid += 1;
             return;
@@ -105,8 +144,12 @@ impl Report {
             day.scanner += 1;
             return;
         }
-        if !public(&e.path) || !matches!(e.method.as_str(), "GET" | "HEAD")
-            || !matches!(e.route.as_str(), "reading" | "discovery" | "static" | "other")
+        if !public(&e.path)
+            || !matches!(e.method.as_str(), "GET" | "HEAD")
+            || !matches!(
+                e.route.as_str(),
+                "reading" | "discovery" | "static" | "other"
+            )
             || matches!(e.class.as_str(), "monitoring" | "local_peer")
         {
             day.omitted += 1;
@@ -122,11 +165,18 @@ impl Report {
             self.size += 1;
         }
         let row = day.rows.entry(key).or_default();
-        row.first = if row.first == 0 { ts } else { ts.min(row.first) };
+        row.first = if row.first == 0 {
+            ts
+        } else {
+            ts.min(row.first)
+        };
         row.last = row.last.max(ts);
         row.hits += 1;
         row.sources[source.unwrap_or(3)] += 1;
-        if e.source == "internal" && public(&e.from) && (row.refs.len() < 5 || row.refs.contains_key(&e.from)) {
+        if e.source == "internal"
+            && public(&e.from)
+            && (row.refs.len() < 5 || row.refs.contains_key(&e.from))
+        {
             *row.refs.entry(e.from).or_default() += 1;
         }
     }
@@ -148,7 +198,14 @@ mod tests {
         r.ingest(e.to_string().as_bytes());
         e["from"] = "/login?token=private".into();
         r.ingest(e.to_string().as_bytes());
-        for path in ["/books/01", "/reader/1234567890", "/books/1?private", "//host", "/me", "/books/%31"] {
+        for path in [
+            "/books/01",
+            "/reader/1234567890",
+            "/books/1?private",
+            "//host",
+            "/me",
+            "/books/%31",
+        ] {
             e["path"] = path.into();
             r.ingest(e.to_string().as_bytes());
         }
