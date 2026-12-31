@@ -1,8 +1,7 @@
 //! F-08/S060. Durable URL dedupe, lease fencing and live SEO eligibility.
 //! No request session, text, provider token or remote call is stored here.
 use super::{
-    seo_chapter_candidates::live_guest_chapter_from,
-    seo_chapter_evidence::verified_from,
+    seo_chapter_candidates::live_guest_chapter_from, seo_chapter_evidence::verified_from,
     seo_public_from, PgSearch, SearchError,
 };
 use crate::domain::{

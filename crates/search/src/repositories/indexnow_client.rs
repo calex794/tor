@@ -83,7 +83,10 @@ mod tests {
     fn response_statuses_are_not_confused_with_indexing() {
         assert_eq!(classify(200, None), IndexNowResponse::Accepted);
         assert_eq!(classify(202, None), IndexNowResponse::KeyPending);
-        assert_eq!(classify(429, Some("120")), IndexNowResponse::RetryAfter(120));
+        assert_eq!(
+            classify(429, Some("120")),
+            IndexNowResponse::RetryAfter(120)
+        );
         assert_eq!(classify(429, Some("0")), IndexNowResponse::RetryAfter(60));
         assert_eq!(
             classify(503, Some("9999999")),

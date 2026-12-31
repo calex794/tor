@@ -1,9 +1,6 @@
 //! Real PG fixture: a never-public URL cannot enter the notification queue.
 use sqlx::PgPool;
-use tor_search::{
-    domain::indexnow::IndexNowPath,
-    PgSearch,
-};
+use tor_search::{domain::indexnow::IndexNowPath, PgSearch};
 
 #[tokio::test]
 #[ignore = "requires isolated tor_ci PostgreSQL and migrations"]
@@ -84,7 +81,10 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
     assert_eq!(withdrawal.path, path);
     assert!(!withdrawal.public);
     assert!(search.indexnow_claim_current(&withdrawal, 1).await.unwrap());
-    assert!(search.indexnow_finish(&withdrawal, Some(120)).await.unwrap());
+    assert!(search
+        .indexnow_finish(&withdrawal, Some(120))
+        .await
+        .unwrap());
     assert!(search.indexnow_claim(1).await.unwrap().is_empty());
     assert!(!search.indexnow_finish(&withdrawal, None).await.unwrap());
 
