@@ -128,9 +128,8 @@ impl PgPaidStorage {
         let payload_hash: [u8; 32] = hasher.finalize().into();
         let content_hash: [u8; 32] = Sha256::digest(request.body.as_bytes()).into();
         let mut tx = self.pool.begin().await.map_err(map_write)?;
-        // Only S3-only scheduled saves may prepare a private registration draft.
-        registration::lock_paid_author_book(&mut tx, actor, request.book_id, delayed && bodyless)
-            .await?;
+        let registration_draft =
+            registration::lock_paid_author_book(&mut tx, actor, request.book_id, bodyless).await?;
         let claimed: Option<i64> = sqlx::query_scalar(
             "INSERT INTO chapter_save_commands(user_id,command_key,payload_hash)
              VALUES($1,$2,$3) ON CONFLICT(user_id,command_key) DO NOTHING
@@ -189,13 +188,15 @@ impl PgPaidStorage {
             super::chapter_number::assign(&mut tx, request.book_id, request.number).await?;
         let chapter_id: i64 = sqlx::query_scalar(
             "INSERT INTO chapters(
-                 book_id,chapter_no,title,visibility,access_level,price_amount,edit_revision
-             ) VALUES($1,$2,$3,'draft','paid',$4,1) RETURNING id",
+                 book_id,chapter_no,title,visibility,access_level,price_amount,edit_revision,
+                 author_registration_release_pending
+             ) VALUES($1,$2,$3,'draft','paid',$4,1,$5) RETURNING id",
         )
         .bind(request.book_id)
         .bind(number)
         .bind(&request.title)
         .bind(request.price_amount)
+        .bind(registration_draft && !delayed)
         .fetch_one(&mut *tx)
         .await
         .map_err(map_write)?;
@@ -265,20 +266,24 @@ impl PgPaidStorage {
             }
             _ => {}
         }
-
         let mut tx = self.pool.begin().await.map_err(map_write)?;
+        let initial = matches!(
+            publication,
+            PaidPublication::Publish { expected_current: None }
+        );
         let registration_draft = registration::lock_paid_author_book(
             &mut tx,
             actor,
             book_id,
-            bodyless_markdown.is_some() && publication == PaidPublication::KeepCurrent,
+            bodyless_markdown.is_some() && (initial || publication == PaidPublication::KeepCurrent),
         )
         .await?;
 
         // Prevent a free chapter from being linked to paid-only ciphertext.
-        let chapter_data: Option<(String, i64)> = sqlx::query_as(
+        let chapter_data: Option<(String, i64, bool)> = sqlx::query_as(
             "SELECT CASE WHEN $3 AND visibility='draft' AND author_republication_pending
-                         THEN 'public' ELSE visibility END,edit_revision FROM chapters
+                         THEN 'public' ELSE visibility END,edit_revision,
+                         author_registration_release_pending FROM chapters
              WHERE id=$1 AND book_id=$2 AND access_level='paid'
                AND price_amount>0 AND NOT admin_hold AND NOT is_deleted
                AND (reader_released_at IS NULL OR reader_released_at<=now())
@@ -290,7 +295,7 @@ impl PgPaidStorage {
         .fetch_optional(&mut *tx)
         .await
         .map_err(map_write)?;
-        let Some((chapter_visibility, chapter_revision)) = chapter_data else {
+        let Some((chapter_visibility, chapter_revision, registration_pending)) = chapter_data else {
             return Err(AuthorError::Missing);
         };
 
@@ -337,19 +342,16 @@ impl PgPaidStorage {
         .fetch_optional(&mut *tx)
         .await
         .map_err(map_write)?;
-
-        if registration_draft {
+        if registration_draft || registration_pending {
             registration::require_unreleased_registration_stage(
                 &mut tx,
                 chapter_id,
                 version_id,
-                &chapter_visibility,
-                chapter_revision,
-                current,
+                (&chapter_visibility, chapter_revision, current),
+                (initial, registration_draft),
             )
             .await?;
         }
-
         let expected_current = match publication {
             PaidPublication::KeepCurrent => None,
             PaidPublication::Publish { expected_current } => Some(expected_current),
@@ -376,7 +378,6 @@ impl PgPaidStorage {
                 return Err(AuthorError::Conflict);
             }
         }
-
         if previous_object.is_none() {
             let attached: Option<String> = sqlx::query_scalar(
                 "UPDATE storage_objects SET state='attached',attached_at=now(),
@@ -502,8 +503,10 @@ impl PgPaidStorage {
         if !identical {
             return Err(AuthorError::Conflict);
         }
-
-        if !matches!(publication, PaidPublication::KeepCurrent) && current != Some(version_id) {
+        if !registration_draft
+            && !matches!(publication, PaidPublication::KeepCurrent)
+            && current != Some(version_id)
+        {
             match current {
                 Some(old_version) => {
                     let changed = sqlx::query(
@@ -562,11 +565,14 @@ impl PgPaidStorage {
                     return Err(AuthorError::Conflict);
                 }
             } else {
-                sqlx::query("UPDATE chapters SET visibility='public' WHERE id=$1")
-                    .bind(chapter_id)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(map_write)?;
+                sqlx::query(
+                    "UPDATE chapters SET visibility='public',author_registration_release_pending=false
+                     WHERE id=$1",
+                )
+                .bind(chapter_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(map_write)?;
             }
             sqlx::query(
                 "INSERT INTO chapter_encrypted_release_events
@@ -579,6 +585,10 @@ impl PgPaidStorage {
             .execute(&mut *tx)
             .await
             .map_err(map_write)?;
+            if registration_pending {
+                registration::enqueue_late_first_release(&mut tx, book_id, chapter_id, version_id)
+                    .await?;
+            }
         }
         tx.commit().await.map_err(map_write)?;
         Ok(())

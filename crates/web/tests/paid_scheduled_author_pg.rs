@@ -314,7 +314,9 @@ async fn s058_paid_private_browser_staging_and_exact_book_slot_release() {
     assert_eq!(
         pg(
             &url,
-            &format!("SELECT count(*) FROM chapter_first_release_events WHERE chapter_id={chapter}"),
+            &format!(
+                "SELECT count(*) FROM chapter_first_release_events WHERE chapter_id={chapter}"
+            ),
         ),
         "0",
     );
@@ -603,6 +605,93 @@ async fn s058_paid_private_browser_staging_and_exact_book_slot_release() {
         !after.contains(SECRET),
         "published paid HTML must not reveal plaintext"
     );
+    // Ordinary paid Save on a registration draft is not delayed publication.
+    let ordinary_book: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level,
+                               visibility_status,registration_requires_review)
+             VALUES('ci:book-unify-paid:{nonce}','ru','Ordinary paid {nonce}','draft',{owner},'basic',
+                    'pending_moderation',true) RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    let ordinary_key = generate_session_token();
+    for _ in 0..2 {
+        assert_eq!(
+            post_paid(
+                &app,
+                ordinary_book,
+                1,
+                &owner_session,
+                &csrf,
+                &ordinary_key,
+                false,
+            )
+            .await,
+            StatusCode::SEE_OTHER
+        );
+    }
+    let ordinary: i64 = pg(
+        &url,
+        &format!(
+            "SELECT c.id FROM chapters c JOIN chapter_versions v ON v.chapter_id=c.id
+             JOIN storage_objects o ON o.id=v.storage_object_id
+             WHERE c.book_id={ordinary_book} AND c.visibility='draft'
+               AND c.author_registration_release_pending AND v.body_markdown IS NULL
+               AND o.state='attached' AND o.verified_at IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM chapter_publications p WHERE p.chapter_id=c.id)
+               AND NOT EXISTS (SELECT 1 FROM chapter_first_release_events f WHERE f.chapter_id=c.id)"
+        ),
+    )
+    .parse()
+    .unwrap();
+    let (status, html) = request_body(&app, &format!("/reader/{ordinary}")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(!html.contains(SECRET));
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "WITH approved AS (
+                     INSERT INTO book_registration_decisions
+                         (book_id,reviewer_user_id,outcome,expected_visibility_revision,resulting_visibility_revision)
+                     SELECT id,{subscriber},'approved',visibility_status_revision,visibility_status_revision+1
+                     FROM books WHERE id={ordinary_book} AND visibility_status='pending_moderation'
+                     RETURNING id,book_id,resulting_visibility_revision
+                 )
+                 UPDATE books b SET visibility_status='active',
+                     visibility_status_revision=approved.resulting_visibility_revision,
+                     registration_approval_decision_id=approved.id
+                 FROM approved WHERE b.id=approved.book_id RETURNING b.visibility"
+            ),
+        ),
+        "public",
+    );
+    let proof = pg(
+        &url,
+        &format!(
+            "SELECT c.visibility || '|' || c.price_amount || '|' ||
+                    c.author_registration_release_pending::text || '|' ||
+                    (SELECT count(*) FROM chapter_first_release_events f WHERE f.chapter_id=c.id) || '|' ||
+                    (SELECT count(*) FROM chapter_encrypted_release_events e WHERE e.chapter_id=c.id) || '|' ||
+                    (SELECT count(*) FROM outbox_events e WHERE e.dedupe_key=
+                        'chapter-published:' || c.id || ':' || p.version_id)
+             FROM chapters c JOIN chapter_publications p ON p.chapter_id=c.id WHERE c.id={ordinary}"
+        ),
+    );
+    assert_eq!(proof, "public|175|false|1|1|1");
+    assert!(author
+        .owned_queue_head(owner, ordinary_book)
+        .await
+        .unwrap()
+        .is_none());
+    let (status, html) = request_body(&app, &format!("/reader/{ordinary}")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("Платная глава"));
+    assert!(!html.contains(SECRET));
+
     // The automatic witness above enables the timer after staging. Repeat
     // through the real HTTP entry point on a separate book while disabled.
     let manual_book: i64 = pg(

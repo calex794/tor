@@ -147,6 +147,7 @@ impl PgAuthoring {
                 WHERE b.id=$1 AND b.visibility='public' AND b.visibility_status='active'
                   AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
                   AND NOT c.is_deleted AND c.author_draft_archived_at IS NULL
+                  AND NOT c.author_registration_release_pending
                   AND NOT (c.visibility='public' AND p.version_id IS NOT NULL
                            AND NOT c.admin_hold
                            AND (c.reader_released_at IS NULL

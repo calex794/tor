@@ -137,7 +137,18 @@ impl<S: PrivateObjectStore> PgPaidAuthorPublisher<S> {
         };
         // A lost HTTP response is not another publication. Earlier G objects
         // and purchase-scoped old editions are deliberately left untouched.
-        if pending.published {
+        if pending.published
+            || (bodyless
+                && self
+                    .paid
+                    .registration_paid_save_ready(
+                        actor,
+                        request.book_id,
+                        pending.chapter_id,
+                        pending.version_id,
+                    )
+                    .await?)
+        {
             return Ok(());
         }
         let version = ChapterVersionRef {
@@ -202,7 +213,17 @@ impl<S: PrivateObjectStore> PgPaidAuthorPublisher<S> {
             };
             if current.chapter_id == pending.chapter_id
                 && current.version_id == pending.version_id
-                && current.published
+                && (current.published
+                    || (bodyless
+                        && self
+                            .paid
+                            .registration_paid_save_ready(
+                                actor,
+                                request.book_id,
+                                current.chapter_id,
+                                current.version_id,
+                            )
+                            .await?))
             {
                 return Ok(());
             }

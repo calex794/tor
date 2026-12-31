@@ -71,6 +71,7 @@ impl PgPaidStorage {
                   ON m.chapter_id=c.id AND m.version_id=v.id
                  AND m.storage_object_id=o.id
                 WHERE c.id=$2 AND c.book_id=$1 AND c.visibility='draft'
+                  AND NOT c.author_registration_release_pending
                   AND c.access_level='paid' AND c.price_amount>0
                   AND v.version_no=c.edit_revision
                   AND NOT c.admin_hold AND NOT c.is_deleted
@@ -160,6 +161,7 @@ impl PgPaidStorage {
                 WHERE b.id=$1 AND b.owner_user_id=$2
                   AND NOT b.admin_hold AND NOT b.is_deleted
                   AND c.id=$3 AND c.visibility='draft'
+                  AND NOT c.author_registration_release_pending
                   AND c.access_level='paid' AND c.price_amount>0
                   AND NOT c.admin_hold AND NOT c.is_deleted
                   AND v.id=$4 AND v.version_no=c.edit_revision
@@ -217,6 +219,7 @@ pub(crate) async fn release_staged_paid_chapter_tx(
           AND m.storage_object_id=o.id
          WHERE c.id=$1 AND c.book_id=$2
            AND c.visibility='draft' AND c.access_level='paid'
+           AND NOT c.author_registration_release_pending
            AND c.price_amount>0 AND c.edit_revision=$4
            AND v.version_no=$4 AND NOT c.admin_hold AND NOT c.is_deleted
            AND (c.reader_released_at IS NULL
