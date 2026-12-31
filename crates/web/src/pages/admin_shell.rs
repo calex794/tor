@@ -175,6 +175,19 @@ fn version_markup(sha: Option<&str>) -> String {
     }
 }
 
+fn build_time_markup(value: Option<&str>) -> String {
+    if let Some((utc, msk)) = value.and_then(|utc| {
+        crate::release_version::build_time_msk(utc).map(|msk| (utc, msk))
+    }) {
+        format!(
+            r#"<p class="ui-page-header__text" data-testid="admin-build-time">Собрано: <time datetime="{utc}">{msk}</time></p>"#
+        )
+    } else {
+        r#"<p class="ui-page-header__text" data-testid="admin-build-time">Время сборки не определено</p>"#
+            .to_owned()
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct AttentionCounts {
     pub covers: Option<i64>,
@@ -192,6 +205,7 @@ fn count_markup(value: Option<i64>) -> String {
 
 pub(crate) fn landing(counts: AttentionCounts) -> String {
     let version = version_markup(crate::release_version::git_sha());
+    let build_time = build_time_markup(crate::release_version::build_started_at());
     let covers = count_markup(counts.covers);
     let registrations = count_markup(counts.registrations);
     let deletions = count_markup(counts.deletions);
@@ -199,7 +213,7 @@ pub(crate) fn landing(counts: AttentionCounts) -> String {
         r#"<header class="ui-page-header admin-dashboard-header"><div class="ui-page-header__content">
         <h1 class="ui-page-header__title">Администрирование TOR</h1>
         <p class="ui-page-header__text">Обзор платформы и рабочие очереди.</p>
-        {version}</div></header><section class="admin-dashboard-attention" aria-label="Требует внимания">
+        {version}{build_time}</div></header><section class="admin-dashboard-attention" aria-label="Требует внимания">
         <h2>Требует внимания</h2>
         <div class="admin-dashboard-attention__grid">
         <article class="book-section-card" data-testid="admin-attention-covers">
@@ -394,6 +408,21 @@ mod tests {
         assert!(
             landing(AttentionCounts::default()).contains("data-testid=\"admin-release-version\"")
         );
+    }
+
+    #[test]
+    fn build_time_shows_moscow_minute_or_explicit_unknown() {
+        let known = build_time_markup(Some("2026-12-31T21:59:00Z"));
+        assert!(known.contains(
+            r#"<time datetime="2026-12-31T21:59:00Z">01.01.2027 в 00:59 МСК</time>"#
+        ));
+        for value in [None, Some("<script>"), Some("2026-12-31T21:59:00+03:00")] {
+            let unknown = build_time_markup(value);
+            assert!(unknown.contains("Время сборки не определено"));
+            assert!(!unknown.contains("<time"));
+            assert!(!unknown.contains("<script>"));
+        }
+        assert!(landing(AttentionCounts::default()).contains("data-testid=\"admin-build-time\""));
     }
 
     #[test]
