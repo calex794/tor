@@ -264,7 +264,8 @@ async function loadVisible(actor,approved,ordinary,network,device,scheme){
     const missing=expected.filter(n=>!ids.includes(n));
     const placement=await page.evaluate(books=>[...document.querySelectorAll('.book-mini-card a[data-flow-link]')]
       .map(a=>({book:Number(a.getAttribute('href')?.match(/^\/books\/(\d+)$/)?.[1]),
-        shelf:a.closest('[data-tor-home-block]')?.dataset.torHomeBlock||'unknown',
+        shelf:a.closest('[data-promo-strip]')?'promo-strip':
+          a.closest('[data-tor-home-block]')?.dataset.torHomeBlock||'unknown',
         image:a.querySelector('img')?.getAttribute('src')||null}))
       .filter(row=>books.includes(row.book)),expected);
     const verified=pg("SELECT count(DISTINCT b.id) FROM books b "+

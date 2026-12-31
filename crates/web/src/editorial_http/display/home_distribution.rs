@@ -1,5 +1,8 @@
 //! Request-local home promotion priority, selection and rendering.
-use super::{render_cards_with_previews, DisplayRuntime, HOME_STRIP_MARKER, MARKER};
+use super::{
+    render_cards_with_previews, DisplayRuntime, HOME_COVER_LOOKUP, HOME_DEADLINE, HOME_STRIP_MARKER,
+    MARKER,
+};
 use crate::ril::home_perf::{self, Outcome, Stage};
 use axum::{http::HeaderMap, response::Html};
 use std::time::Duration;
@@ -13,7 +16,6 @@ use tor_ads::{
 };
 use tor_contracts::exposure::{ObservationIssuer, PromotionSlot};
 
-const TOTAL: Duration = Duration::from_millis(400);
 const SELECT: Duration = Duration::from_millis(250);
 const FALLBACK: Duration = Duration::from_millis(100);
 
@@ -118,7 +120,10 @@ impl DisplayRuntime {
             phase.finish(Outcome::Ok);
             return priority;
         }
-        let budget = TOTAL.saturating_sub(started.elapsed()).min(FALLBACK);
+        let budget = HOME_DEADLINE
+            .saturating_sub(HOME_COVER_LOOKUP)
+            .saturating_sub(started.elapsed())
+            .min(FALLBACK);
         let fallback_phase = home_perf::span(Stage::Featured);
         let featured = match tokio::time::timeout(budget, async {
             if !self
@@ -189,7 +194,8 @@ impl DisplayRuntime {
         };
         let mut outcome = Outcome::Ok;
         if priority.strip.is_empty() {
-            let budget = Duration::from_millis(325)
+            let budget = HOME_DEADLINE
+                .saturating_sub(HOME_COVER_LOOKUP)
                 .saturating_sub(priority.started.elapsed())
                 .min(SELECT);
             if !budget.is_zero() {
