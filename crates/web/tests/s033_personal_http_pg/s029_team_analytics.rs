@@ -199,7 +199,10 @@ async fn s029_analytics_csv_matches_ui_book_period_scope_without_foreign_book_da
             "INSERT INTO chapter_publications(chapter_id,version_id) VALUES({chapter},{version})"
         ),
     );
-    authoring.release_book(owner_id, own_book_id).await.unwrap();
+    assert_eq!(
+        authoring.release_book(owner_id, own_book_id).await,
+        Err(tor_books::services::authoring::AuthorError::Conflict)
+    );
     assert_eq!(
         send(
             &app,
