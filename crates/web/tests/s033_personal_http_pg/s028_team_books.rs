@@ -23,6 +23,7 @@ use tor_books::{
 use tor_contracts::access::BookRole;
 use tor_reading::repositories::PgReader;
 
+#[path = "s028_team_books/directory.rs"]
 mod directory;
 
 #[tokio::test]
