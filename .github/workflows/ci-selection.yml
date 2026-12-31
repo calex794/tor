@@ -12,6 +12,8 @@ on:
         value: ${{ jobs.select.outputs.mode }}
       paid_profile:
         value: ${{ jobs.select.outputs.paid_profile }}
+      tia_shadow:
+        value: ${{ jobs.select.outputs.tia_shadow }}
 permissions:
   contents: read
 jobs:
@@ -22,6 +24,7 @@ jobs:
       suites: ${{ steps.plan.outputs.suites }}
       mode: ${{ steps.plan.outputs.mode }}
       paid_profile: ${{ steps.plan.outputs.paid_profile }}
+      tia_shadow: ${{ steps.tia-shadow.outputs.binding }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,3 +42,18 @@ jobs:
           path: ${{ runner.temp }}/ci-selection.json
           if-no-files-found: error
           retention-days: 14
+      # Diagnostic only: this must not change actual suite outputs or acceptance.
+      - name: TIA shadow candidate (no test selection changes)
+        id: tia-shadow
+        if: inputs.caller == 'all' && github.event_name == 'pull_request'
+        continue-on-error: true
+        run: python3 tools/ci_tia_shadow.py plan --report "$RUNNER_TEMP/tia-plan.json"
+      - name: Retain TIA shadow candidate
+        if: steps.tia-shadow.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-tia-shadow-plan
+          path: ${{ runner.temp }}/tia-plan.json
+          if-no-files-found: error
+          retention-days: 90

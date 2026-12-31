@@ -32,7 +32,7 @@ async function main() {
     assert.ok(!(await html.text()).includes(markdown), "TOR HTML contains the S3 chapter text");
 
     const page = await context.newPage();
-    await Promise.all([
+    const [, , shell] = await Promise.all([
       page.waitForResponse(response => response.url() === grant + saved, { timeout: 16000 })
         .then(response => {
           assert.equal(response.status(), 200, "browser must receive the saved grant");
@@ -49,6 +49,17 @@ async function main() {
     ]);
     // The production script renders the text only after verifying its SHA-256.
     await page.locator("#chapter-text").getByText(markdown, { exact: true }).waitFor({ timeout: 5000 });
+    // The pinned previous release predates the persistent fallback. Keep all
+    // grant, privacy and rendering checks above for both releases and rollback.
+    const candidate = ["parallel_candidate", "promoted_candidate"].includes(fixture.stage);
+    assert.ok(candidate || ["previous_before_migration", "previous_after_migration",
+      "rolled_back_previous"].includes(fixture.stage), "unknown S061 release stage");
+    if (candidate) {
+      const source = await page.locator("#chapter-text").getAttribute("data-free-pack-reader") === "1"
+        ? "/api/v1/chapters/" + chapter + "/free-source?mode=saved&version_id=" + saved
+        : "/api/v1/chapters/" + chapter + "/free-grant?mode=saved&version_id=" + saved + "&format=source";
+      await require("./reader_script_failure.cjs")(browser, shell, "free", source);
+    }
   } finally {
     await browser.close();
   }

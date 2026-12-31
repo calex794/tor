@@ -516,6 +516,18 @@ pub fn classify(matched_template: Option<&str>, method: &str) -> RoutePassport {
         (Some("/me/purchases/upgrade"), "POST") => Some(501),
         (Some("/me/books/{id}/settings/team"), "POST") => Some(502),
         (Some("/teams/{slug}"), "GET") => Some(503),
+        (Some("/me/books/{id}/cover/{variant}"), "GET") => Some(504),
+        (Some("/moderation/books/{id}/cover/card.webp"), "GET") => Some(505),
+        (Some("/me/teams/{id}/media/{kind}"), "POST") => Some(506),
+        (Some("/covers/teams/{id}/{kind}"), "GET") => Some(507),
+        (Some("/me/teams/{id}/media/preview/{candidate_id}"), "GET") => Some(508),
+        (Some("/moderation/teams/media"), "GET") => Some(509),
+        (Some("/moderation/teams/media/{id}/preview"), "GET") => Some(510),
+        (Some("/moderation/teams/media/{id}/decision"), "POST") => Some(511),
+        (Some("/me/teams/{id}/books/selection"), "POST") => Some(512),
+        (Some("/{indexnow_keyfile}"), "GET") => Some(513),
+        (Some("/me/teams/{id}/leave"), "POST") => Some(514),
+        (Some("/me/teams/{id}/applications"), "POST") => Some(515),
         _ => None,
     };
     index.map_or_else(RoutePassport::unknown, |i| {

@@ -1,3 +1,4 @@
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // F-05: actual Chromium + disposable PostgreSQL.
 // S008 browser acceptance: only actual C-owned chapter completion may make
@@ -59,12 +60,7 @@ async function screenshot(page, name) {
       const context = await browser.newContext({ viewport: { width, height } });
       const page = await context.newPage();
       const email = 'f05.visual.' + viewport + '@example.test';
-      await page.goto(base + '/register');
-      await page.getByLabel('Электронная почта').fill(email);
-      await page.getByLabel('Пароль (8–128 символов)').fill('F05BrowserSafePassword2026');
-      await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-      await page.getByRole('button', { name: 'Создать учётную запись' }).click();
-      await page.waitForURL('**/me');
+      await registerFixture(page, base, email, 'F05BrowserSafePassword2026');
       const navigation = await require('./workspace_navigation.cjs').openAccountNavigation(page);
       const rankingGroup = navigation.locator('details').filter({ has: page.locator('a[href="/me/rankings"]') });
       assert(await rankingGroup.count() === 1, 'ranking navigation group missing');
@@ -207,12 +203,7 @@ async function screenshot(page, name) {
       try {
         const badgePage = await badgeContext.newPage();
         const badgeEmail = 'f12.visual.' + viewport + '@example.test';
-        await badgePage.goto(base + '/register');
-        await badgePage.getByLabel('Электронная почта').fill(badgeEmail);
-        await badgePage.getByLabel('Пароль (8–128 символов)').fill('F12BrowserSafePassword2026');
-        await badgePage.getByLabel('Повторите пароль', { exact: true }).fill(await badgePage.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-        await badgePage.getByRole('button', { name: 'Создать учётную запись' }).click();
-        await badgePage.waitForURL('**/me');
+        await registerFixture(badgePage, base, badgeEmail, 'F12BrowserSafePassword2026');
         const badgeUid = positive(pg("SELECT id FROM users WHERE email_normalized='" + badgeEmail + "'"));
 
       // F-12/S046: real Chromium -> C verified completion -> private badge.

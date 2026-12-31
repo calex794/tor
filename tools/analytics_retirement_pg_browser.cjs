@@ -1,5 +1,7 @@
 'use strict';
+const { privateResponse } = require('./browser_private_response.cjs');
 // Real HTTP and Chromium against the database upgraded by the migration acceptance target.
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const {chromium} = require('playwright');
 const {execFileSync} = require('node:child_process');
 const {randomBytes} = require('node:crypto');
@@ -32,13 +34,6 @@ const groupsPath = '/odmen/audience/groups?days=7&kind=genres';
 const email = 'retirement-browser-'+randomBytes(8).toString('hex')+'@example.invalid';
 let browser, user;
 
-async function privateResponse(response, status=200) {
-  assert.equal(response.status(), status);
-  const headers = await response.allHeaders();
-  assert.equal(headers['cache-control'], 'no-store');
-  assert.match(headers['x-robots-tag'], /noindex/);
-  assert.match(headers['x-robots-tag'], /nofollow/);
-}
 async function measurements(root, expected) {
   for (const [index,key] of keys.entries()) {
     assert.equal(await root.locator('[data-metric="'+key+'"]').innerText(), expected[index], key);
@@ -104,12 +99,7 @@ async function denied(page, status) {
       }
     });
     await denied(page,401);
-    await page.goto(base+'/register');
-    await page.getByLabel('Электронная почта').fill(email);
-    await page.getByLabel('Пароль (8–128 символов)').fill('RetirementBrowserPassword2026');
-    await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-    await page.getByRole('button',{name:'Создать учётную запись'}).click();
-    await page.waitForURL('**/me');
+    await registerFixture(page, base, email, 'RetirementBrowserPassword2026');
     user = Number(sql('SELECT id FROM users WHERE email_normalized='+quote(email)));
     assert.ok(Number.isSafeInteger(user) && user>0);
     await denied(page,403);

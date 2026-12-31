@@ -1,5 +1,6 @@
 """FUZZ-03A: enforce isolated manifest and bounded campaign wiring."""
 import importlib.util
+import json
 from pathlib import Path
 import tempfile
 import tomllib
@@ -87,8 +88,12 @@ class RustFuzzWiringTests(unittest.TestCase):
             'CARGO_NET_OFFLINE=true cargo +"$FUZZ_TOOLCHAIN" fuzz build',
         ):
             self.assertIn(value, workflow)
-        for target in TARGETS:
-            self.assertIn(target, workflow)
+        scope = json.loads((FUZZ / "manifests/smoke-scope-v1.json").read_text())
+        self.assertEqual(set(scope["roots"]), TARGETS)
+        for marker in ("fuzz/tools/smoke_plan.py", "fuzz/smoke-plan.json",
+                       "needs.fuzz.outputs.coverage != 'false'", "fetch-depth: 2",
+                       "PR_BASE_SHA:", "PR_HEAD_SHA:", "test_fuzz_smoke_plan.py"):
+            self.assertIn(marker, workflow)
         self.assertIn("crates/books/**", workflow)
         self.assertIn("crates/commerce/**", workflow)
         self.assertIn("crates/accounts/**", workflow)

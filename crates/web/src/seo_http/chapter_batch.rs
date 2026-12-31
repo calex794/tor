@@ -99,6 +99,22 @@ pub(super) async fn advance(
                         break;
                     }
                 }
+                // Independent notification projection, under the same time
+                // budget. Failure never delays reader access or consumes a
+                // notification; the durable repair pass revisits missed hints.
+                if super::indexnow_projection::requested()
+                    && Instant::now() < extra
+                    && !matches!(
+                        tokio::time::timeout_at(
+                            extra,
+                            super::indexnow_projection::publication_hint(search, generation, id),
+                        )
+                        .await,
+                        Ok(Ok(()))
+                    )
+                {
+                    tracing::warn!("chapter IndexNow publication hint deferred");
+                }
             }
             batch.publications += 1;
             recent = Some(event);

@@ -149,20 +149,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
         drop_pack_bootstrap::import_enabled(demo, chapter_import_requested)?;
     // Do not start jobs until the HTTP application and listener have passed
     // their own readiness checks. No second database pool is opened.
-    let mut pending_cover_worker: Option<(
-        PgCatalog,
-        Arc<dyn tor_ingest::services::cover_jobs::CoverObjectStore>,
-    )> = None;
-    let mut pending_cdn_lifecycle: Option<(
-        PgCatalog,
-        Arc<dyn tor_ingest::services::cover_jobs::CoverObjectStore>,
-    )> = None;
+    let mut pending_cover_worker = None;
+    let mut pending_cdn_lifecycle = None;
     // These are scoped across the runtime branches and only populated after
     // PostgreSQL, authenticated HTTP and the import-object store are available.
-    let mut pending_chapter_import_worker: Option<(
-        PgCatalog,
-        Arc<dyn tor_imports::services::ChapterImportObjectStore>,
-    )> = None;
+    let mut pending_chapter_import_worker = None;
     #[cfg(feature = "s3-free")]
     let mut pending_free_import_author: Option<tor_web::free_author_publish::S3FreeAuthor> = None;
     #[cfg(feature = "s3-free")]
@@ -579,6 +570,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut backgrounds =
         tor_web::flow_runtime::Backgrounds::start(pending_security_retention.clone())?;
     backgrounds.extend(pending_guest_prefix.map(guest_prefix_bootstrap::start));
+    backgrounds.extend(
+        tor_web::seo_http::indexnow_projection::start(
+            pending_security_retention.clone(),
+            pending_seo_worker.is_some(),
+        )
+        .await,
+    );
     backgrounds.extend(pending_seo_worker.map(chapter_seo_bootstrap::start));
     #[cfg(feature = "s3-paid")]
     backgrounds.extend(pending_tariff.map(paid_author_bootstrap::runtime::start_tariff));

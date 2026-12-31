@@ -191,13 +191,9 @@ pub(crate) fn reader_with_public_transport(
         })
     };
     let progress = if s3_reader {
-        let no_script = if cipher_origin.is_some() && !cipher_source {
-            "<noscript>Для чтения этой редакции требуется JavaScript.</noscript>".to_owned()
-        } else {
-            format!("<noscript><a href=\"/api/v1/chapters/{}/{}\">Открыть текст без JavaScript</a></noscript>", chapter_id.unwrap_or(0), if pack_reader { "free-source" } else { "free-grant?format=source" })
-        };
+        let allowed = chapter_id.filter(|_| cipher_origin.is_none() || cipher_source);
         ProgressView {
-            html: format!("<p role=\"status\">Загружаем текст главы…</p>{no_script}"),
+            html: reader_shell::current_source_hint(allowed, pack_reader),
             attributes: chapter_id.map_or_else(String::new, |id| {
                 format!(
                     "data-free-s3-chapter=\"{id}\" data-free-s3-version=\"{}\" data-free-s3-csrf=\"{}\"{}{}{cipher_attr}",

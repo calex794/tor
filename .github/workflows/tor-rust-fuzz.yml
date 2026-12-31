@@ -3,6 +3,11 @@ on:
   pull_request:
     paths:
       - 'fuzz/**'
+      - 'tools/global_coverage_*.py'
+      - 'tests/architecture/test_global_coverage*.py'
+      - 'docs/infra/fuzz-global-*.md'
+      - '.github/workflows/tor-global-coverage.yml'
+      - 'tests/architecture/test_fuzz_smoke_plan.py'
       - 'crates/contracts/**'
       - 'crates/storage/**'
       - 'crates/books/**'
@@ -41,6 +46,7 @@ on:
       - 'tests/architecture/test_rust_fuzz_wiring.py'
       - 'tests/architecture/test_fuzz_coverage_report.py'
       - 'tests/architecture/test_fuzz_corpus_state.py'
+      - 'tests/architecture/test_fuzz_smoke_plan.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -49,6 +55,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   fuzz:
+    outputs:
+      coverage: ${{ steps.smoke-plan.outputs.coverage }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -58,6 +66,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 2
           persist-credentials: false
       - name: Install isolated fuzz toolchain
         run: |
@@ -65,14 +74,38 @@ jobs:
           cargo +"$FUZZ_TOOLCHAIN" install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
           rustc +"$FUZZ_TOOLCHAIN" --version --verbose
           cargo +"$FUZZ_TOOLCHAIN" fuzz --version
-      - name: Build nineteen instrumented targets
+      - name: Resolve locked dependencies
         run: |
+          set -euo pipefail
           git ls-files --error-unmatch fuzz/Cargo.lock
           test -s fuzz/Cargo.lock
-          cargo +"$FUZZ_TOOLCHAIN" metadata --locked --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
+          cargo +"$FUZZ_TOOLCHAIN" metadata --locked --manifest-path fuzz/Cargo.toml --format-version 1 > "$RUNNER_TEMP/tor-fuzz-metadata.json"
           cargo +"$FUZZ_TOOLCHAIN" fetch --locked --manifest-path fuzz/Cargo.toml
+      - name: Plan conservative affected-target smoke
+        id: smoke-plan
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          python3 fuzz/tools/smoke_plan.py --metadata "$RUNNER_TEMP/tor-fuzz-metadata.json" \
+            --output fuzz/smoke-plan.json --targets "$RUNNER_TEMP/tor-fuzz-targets.txt"
+          python3 -m unittest discover -s tests/architecture -p test_fuzz_smoke_plan.py
+      - name: Build selected instrumented targets and retain all release controls
+        env:
+          ALL_TARGETS: ${{ steps.smoke-plan.outputs.all_targets }}
+        run: |
+          set -euo pipefail
           CARGO_NET_OFFLINE=true cargo +"$FUZZ_TOOLCHAIN" test --release --locked --manifest-path fuzz/Cargo.toml --lib
-          CARGO_NET_OFFLINE=true cargo +"$FUZZ_TOOLCHAIN" fuzz build --sanitizer address
+          if [[ "$ALL_TARGETS" == true ]]; then
+            CARGO_NET_OFFLINE=true cargo +"$FUZZ_TOOLCHAIN" fuzz build --sanitizer address
+          else
+            mapfile -t targets < "$RUNNER_TEMP/tor-fuzz-targets.txt"
+            test "${#targets[@]}" -gt 0
+            for target in "${targets[@]}"; do
+              CARGO_NET_OFFLINE=true cargo +"$FUZZ_TOOLCHAIN" fuzz build "$target" --sanitizer address
+            done
+          fi
           git diff --exit-code -- Cargo.toml Cargo.lock fuzz/Cargo.lock
           sha256sum fuzz/Cargo.lock
           python3 fuzz/seed_corpus.py
@@ -98,7 +131,9 @@ jobs:
           set -euo pipefail
           mkdir -p fuzz/logs
           status=0
-          for target in delivery_contracts reader_manifest reader_preview encrypted_pack import_text import_zip import_docx crypto_envelope free_pack_proof direct_entitlement account_validation finance_commands finance_allocation media_decode reading_progress recommendation_feedback search_filters editorial_commands mail_feedback; do
+          mapfile -t targets < "$RUNNER_TEMP/tor-fuzz-targets.txt"
+          test "${#targets[@]}" -gt 0
+          for target in "${targets[@]}"; do
             echo "FUZZ-03A/B: $target, source $(git rev-parse HEAD), seed 1414484550"
             if ! timeout 180s cargo +"$FUZZ_TOOLCHAIN" fuzz run "$target" --sanitizer address -- \
               -seed=1414484550 -runs=10000 -max_total_time=30 -timeout=5 \
@@ -115,6 +150,7 @@ jobs:
           name: tor-rust-fuzz-${{ github.sha }}
           path: |
             fuzz/Cargo.lock
+            fuzz/smoke-plan.json
             fuzz/corpus/
             fuzz/artifacts/
             fuzz/logs/
@@ -123,6 +159,7 @@ jobs:
 
   coverage:
     needs: fuzz
+    if: github.event_name != 'pull_request' || needs.fuzz.outputs.coverage != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:

@@ -187,6 +187,46 @@ log_format tor_security 'ts=$time_iso8601 ip=$remote_addr method=$tor_edge_metho
 # WordPress ban jail. Only direct peer, timestamp, fixed event and status.
 log_format tor_wordpress_probe '$remote_addr - - [$time_local] "TOR_WORDPRESS_PROBE" $status';
 
+# ERROR-TRACK is opt-in. The raw URI and referrer never enter the access log.
+# A local diagnostic connection is excluded by peer, never by client headers.
+map "$status:$remote_addr" $tor_error_collect {
+    default 0;
+    "404:127.0.0.1" 0;
+    "404:::1" 0;
+    ~^404: 1;
+}
+map $upstream_status $tor_error_origin {
+    default unknown;
+    "" edge;
+    "-" edge;
+    "404" upstream;
+}
+map "$tor_edge_scan:$request_method:$request_uri" $tor_error_path {
+    default "";
+    "~^0:(?:GET|HEAD):(?<tor_safe_target>/(?:catalog|(?:books|reader)/[1-9][0-9]{0,8}|assets/(?:site|site-ui)[.]css|favicon[.]ico|sitemap[.]xml|robots[.]txt)?)(?:[?].*)?$" $tor_safe_target;
+}
+map $http_referer $tor_error_ref {
+    default invalid;
+    "" none;
+    ~^https://pandaolate[.]ru(?:/|$) internal;
+    "~^https?://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?(?:/|$)" external;
+}
+map "$tor_error_path:$http_referer" $tor_error_source {
+    default "";
+    "~^/[^:]*:https://pandaolate[.]ru(?<tor_safe_ref>/(?:catalog|(?:books|reader)/[1-9][0-9]{0,8})?)(?:[?#].*)?$" $tor_safe_ref;
+}
+map $uri $tor_error_surface {
+    default other;
+    ~^/api/ api;
+    ~^/(?:assets/|favicon[.]ico$) asset;
+    ~^/(?:catalog$|books/|reader/|$) page;
+}
+log_format tor_error_v1 escape=json
+    '{"schema":"tor.error_track.v1","ts":$msec,"status":$status,"method":"$tor_edge_method",'
+    '"origin":"$tor_error_origin","surface":"$tor_error_surface","route":"$tor_edge_route",'
+    '"class":"$tor_edge_class","path":"$tor_error_path","source":"$tor_error_ref",'
+    '"from":"$tor_error_source"}';
+
 # Bounded operational fields only; no IP, URI, query, UA, referrer, cookie,
 # Authorization, reader/account identifier or upstream address.
 log_format tor_edge_v1 escape=json
@@ -225,6 +265,10 @@ def route_pairs(root: Path = ROOT) -> set[tuple[str, str]]:
 
 
 def path_pattern(path: str) -> str:
+    if path == "/{indexnow_keyfile}":
+        # Explicit exception for the reviewed root proof, not a generic wildcard.
+        # Avoid unquoted PCRE quantifier braces in generated Nginx config.
+        return "/" + "[0-9a-f]" * 32 + "[.]txt"
     if path == "/":
         return path
     if not path.startswith("/"):
@@ -250,6 +294,8 @@ def public_pairs(pairs: set[tuple[str, str]]) -> set[tuple[str, str]]:
             raise ValueError("reserved edge path requires explicit review")
         if method not in METHODS:
             raise ValueError("method requires explicit edge review: " + method)
+        if path == "/{indexnow_keyfile}" and method != "GET":
+            raise ValueError("IndexNow ownership proof is read-only")
         if path.startswith("/internal/") and (method, path) != RELAY:
             raise ValueError("new internal route requires explicit edge policy")
         if path.startswith(("/_fallback/", "/_tor-fallback/", "/__bp_honeypot/")):

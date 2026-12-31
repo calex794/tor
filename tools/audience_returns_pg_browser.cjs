@@ -1,4 +1,5 @@
 'use strict';
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
 // FLOW retirement: real reading must not extend enabled legacy return tracking.
 // Explicit historical fixtures test the labelled report separately from live C progress.
@@ -19,12 +20,7 @@ const {sql,scalar,csrf,privateResponse,chapter,progress,metric} =
 const legacy = require('./audience_retirement_fixtures.cjs')({sql,scalar,base});
 
 async function register(page, email) {
-  await page.goto(base+'/register');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (8–128 символов)').fill('AudienceReturnsPassword2026');
-  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await page.getByRole('button',{name:'Создать учётную запись'}).click();
-  await page.waitForURL('**/me');
+  await registerFixture(page, base, email, 'AudienceReturnsPassword2026');
   return scalar(`SELECT id FROM users WHERE email_normalized='${email}'`);
 }
 async function retiredConsent(page, enabled) {

@@ -76,6 +76,9 @@ async function denied(ctx, status) {
   const csrf = crypto.randomBytes(32).toString("base64url");
   await ctx.addCookies([{ url: SITE, name: "tor-dev-csrf",
     value: csrf, sameSite: "Strict" }]);
+  const errors = await ctx.request.get(SITE + "/odmen/security/traffic?view=errors");
+  assert.equal(errors.status(), status, "traffic errors require a live admin");
+  assert(!(await errors.text()).includes("Ошибки страниц"));
   const page = await ctx.request.get(SITE + readerPath);
   assert.equal(page.status(), status, "admin shell requires active role");
   assert((page.headers()["cache-control"] || "").includes("no-store"));
@@ -125,6 +128,7 @@ async function positive(browser, viewport, device) {
     assert((response.headers()["cache-control"] || "").includes("no-store"));
     assert.equal(response.headers()["referrer-policy"], "no-referrer");
     assert.equal(response.headers()["x-robots-tag"], "noindex");
+    if (device === "desktop") await require("./reader_script_failure.cjs")(browser, response, "admin");
     const shell = await response.text();
     for (const secret of ["Оплаченная V1: кириллица", "ciphertext_url",
       "dek_b64u", "X-Amz-Signature", "data-purchase-id"]) {
@@ -212,6 +216,18 @@ async function main() {
     try { await denied(guest, 401); } finally { await guest.close(); }
     const outsider = await contextFor(browser, outsider_session);
     try { await denied(outsider, 403); } finally { await outsider.close(); }
+
+    stage = "SSR error report";
+    const report = await browser.newContext({ javaScriptEnabled: false });
+    try {
+      await report.addCookies([{ url: SITE, name: "tor-dev-session", value: admin_session, httpOnly: true }]);
+      const page = await report.newPage();
+      const response = await page.goto(SITE + "/odmen/security/traffic?view=errors&days=7");
+      assert.equal(response.status(), 200);
+      assert((await response.allHeaders())["cache-control"].includes("no-store"));
+      assert.equal(await page.getByRole("heading", { name: "Ошибки страниц", exact: true }).count(), 1);
+      await require("./verify_fixture_links.cjs").verify(page, true);
+    } finally { await report.close(); }
 
     stage = "desktop real admin WebCrypto";
     await positive(browser, { width: 1440, height: 900 }, "desktop");

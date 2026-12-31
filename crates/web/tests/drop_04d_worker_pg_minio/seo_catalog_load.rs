@@ -35,6 +35,11 @@ fn chapter_urls(xml: &str) -> Vec<u64> {
         .collect()
 }
 
+fn p95_us(mut values: Vec<u128>) -> u128 {
+    values.sort_unstable();
+    values[(values.len() * 95).div_ceil(100) - 1]
+}
+
 fn bucket(id: u64) -> u32 {
     u32::try_from((id - 1) / 10_000).unwrap()
 }
@@ -213,6 +218,65 @@ pub(super) async fn check(f: &Fixture, total: usize) {
     }
     assert_eq!(real_urls, samples);
 
+    let mut extended_deliveries = 0;
+    if total > 100_000 {
+        // Explicit isolated tiers only. Measure each TOC operation both
+        // alone and alongside a real source verification. These immediate
+        // calls do not model managed-worker cadence or provider throughput.
+        let mut baseline_toc = Vec::with_capacity(256);
+        for _ in 0..256 {
+            let started = Instant::now();
+            let page = reader.public_book_page(f.book as u64, 100, None).await;
+            baseline_toc.push(started.elapsed().as_micros());
+            assert_eq!(page.unwrap().unwrap().chapters.len(), 100);
+        }
+        let mut mixed_toc = Vec::with_capacity(256);
+        let mut refresh_times = Vec::with_capacity(256);
+        let started = Instant::now();
+        for &id in &ids[1..=256] {
+            let ((step, refresh_us), (page, toc_us)) = tokio::join!(
+                async {
+                    let started = Instant::now();
+                    let step = refresh_with_store(
+                        &search,
+                        &reader,
+                        SeoMode::Public,
+                        &origin,
+                        SeoEvidenceWindow {
+                            render_generation: REAL,
+                            after: id - 1,
+                            through: id,
+                        },
+                        &author,
+                    )
+                    .await;
+                    (step, started.elapsed().as_micros())
+                },
+                async {
+                    let started = Instant::now();
+                    let page = reader.public_book_page(f.book as u64, 100, None).await;
+                    (page, started.elapsed().as_micros())
+                },
+            );
+            refresh_times.push(refresh_us);
+            mixed_toc.push(toc_us);
+            let step = step.unwrap();
+            assert_eq!(step.scan.chapter_id, Some(id));
+            assert_eq!(step.outcome, RefreshOutcome::Stored);
+            assert_eq!(page.unwrap().unwrap().chapters.len(), 100);
+        }
+        extended_deliveries = 256;
+        let rate = 256.0 / started.elapsed().as_secs_f64();
+        let needed = total as f64 / (3.0 * 86400.0);
+        println!("SEO_MIXED_SAMPLE rows={total} verified=256 rate={rate:.4} needed={needed:.4}");
+        println!(
+            "SEO_MIXED_LATENCY toc_baseline_p95_us={} toc_mixed_p95_us={} refresh_p95_us={}",
+            p95_us(baseline_toc),
+            p95_us(mixed_toc),
+            p95_us(refresh_times)
+        );
+    }
+
     // Reject a short stale tail without overlooking a lower exact receipt.
     if total > 3 {
         pg(
@@ -309,7 +373,7 @@ pub(super) async fn check(f: &Fixture, total: usize) {
     );
     println!(
         "AUTH_READ_SEO_LOAD_PASS catalog={total} synthetic_dense={total} real_deliveries={} index_ms={index_ms} shard_p95_ms={shard_p95_ms} mixed_ms={mixed_ms} stale_index_ms={stale_index_ms} sparse_index_ms={sparse_index_ms} sampled_delivery_max_ms={}",
-        samples.len() + 1,
+        samples.len() + 1 + extended_deliveries,
         delivery_ms.into_iter().max().unwrap_or(0)
     );
 }

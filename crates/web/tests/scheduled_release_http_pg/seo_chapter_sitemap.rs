@@ -41,11 +41,58 @@ async fn auth_read_chapter_sitemap_uses_live_generation_evidence() {
     assert!(!xml.contains(&canonical));
 
     assert!(page.persist_evidence(&search, generation).await.unwrap());
+    // Set deterministic historical dates in this disposable fixture. They
+    // are not backfilled in production and must not follow evidence age.
+    pg(
+        &url,
+        &format!(
+            "UPDATE chapters SET reader_released_at=NULL WHERE id={id};
+             UPDATE chapters SET seo_reader_changed_at='2020-01-01T00:00:00Z' WHERE id={id};
+             UPDATE books SET seo_reader_changed_at='2020-01-02T00:00:00Z' WHERE id={book};
+             UPDATE chapter_publications SET seo_content_changed_at='2020-01-03T00:00:00Z'
+             WHERE chapter_id={id}"
+        ),
+    );
     let index = sitemap.prepare_index(&search, 1).await.unwrap();
     assert!(index.contains(&shard_url));
     let xml = sitemap.prepare_shard(&search, bucket).await.unwrap();
     assert_eq!(xml.matches("<loc>").count(), 1);
     assert!(xml.contains(&canonical));
+    assert!(xml.contains("<lastmod>2020-01-03T00:00:00Z</lastmod>"));
+    assert!(page.persist_evidence(&search, generation).await.unwrap());
+    assert_eq!(sitemap.prepare_shard(&search, bucket).await.unwrap(), xml);
+    pg(
+        &url,
+        &format!(
+            "UPDATE chapter_publications SET published_at=now(),version_id=version_id
+             WHERE chapter_id={id};
+             UPDATE chapters SET title=title WHERE id={id}"
+        ),
+    );
+    assert_eq!(sitemap.prepare_shard(&search, bucket).await.unwrap(), xml);
+    // Unknown historic timestamps are omitted even when a verified URL is live.
+    pg(
+        &url,
+        &format!(
+            "UPDATE chapter_publications SET seo_content_changed_at=NULL
+             WHERE chapter_id={id}"
+        ),
+    );
+    let unknown = sitemap.prepare_shard(&search, bucket).await.unwrap();
+    assert!(unknown.contains(&canonical));
+    assert!(!unknown.contains("<lastmod>"));
+    pg(
+        &url,
+        &format!(
+            "UPDATE chapter_publications SET seo_content_changed_at='2020-01-03T00:00:00Z'
+             WHERE chapter_id={id};
+             UPDATE chapters SET title='Changed SEO chapter title' WHERE id={id}"
+        ),
+    );
+    let changed = sitemap.prepare_shard(&search, bucket).await.unwrap();
+    assert!(changed.contains(&canonical));
+    assert!(changed.contains("<lastmod>"));
+    assert!(!changed.contains("<lastmod>2020-01-03T00:00:00Z</lastmod>"));
     assert!(sitemap.prepare_shard(&search, 10_000).await.is_err());
     let session = search.with_session_digest(Some([1; 32]));
     assert!(sitemap.prepare_index(&session, 1).await.is_err());

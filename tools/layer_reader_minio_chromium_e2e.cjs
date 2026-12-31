@@ -122,6 +122,7 @@ async function run() {
     assert.equal(await page.locator("[data-purchase-id]").count(), 0);
     assert.equal(await page.locator("[data-paid-completion]").count(), 0);
     assert.equal(grantCalls, 1);
+    await require("./reader_script_failure.cjs")(browser, response, "layer");
     phase = "toc-open-layout";
     const toc = page.locator("[data-layer-toc]");
     assert.equal(await toc.count(), 1, "Layer navigation must exist");

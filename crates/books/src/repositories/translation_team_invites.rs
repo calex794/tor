@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 
 mod applications;
-pub use applications::TeamApplication;
+pub use applications::{TeamApplication, TeamRecruitment};
 
 #[derive(Clone)]
 pub struct PgTeamInvites {

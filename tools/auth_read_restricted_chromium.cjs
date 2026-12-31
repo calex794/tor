@@ -131,8 +131,10 @@ let stage = 'configuration';
         if (javascript) {
           await page.locator('#chapter-text').filter({ hasText: marker }).waitFor();
         } else {
-          const fallback = page.locator('noscript a[href="' + source + '"]');
+          const fallback = page.locator('#chapter-text [role="status"]')
+            .getByRole('link', { name: 'Открыть текст без JavaScript', exact: true });
           assert.equal(await fallback.isVisible(), true);
+          assert.equal(await fallback.getAttribute('href'), source);
           const [plain] = await Promise.all([
             page.waitForResponse(r => r.url() === base + source),
             fallback.click(),

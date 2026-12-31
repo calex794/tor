@@ -1,6 +1,8 @@
 'use strict';
+const { privateResponse } = require('./browser_private_response.cjs');
 // FLOW-04: actual browser requests reach RIL, then the private bounded report.
 // Historical aggregate fixtures exercise comparison only; they are not visits.
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const {chromium} = require('playwright');
 const {execFileSync} = require('node:child_process');
 const {randomBytes} = require('node:crypto');
@@ -44,20 +46,8 @@ async function waitFor(check, label) {
   throw new Error('not observed: '+label);
 }
 async function register(page, email) {
-  await page.goto(base+'/register');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (8–128 символов)').fill('AudienceHoursPassword2026');
-  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await page.getByRole('button', {name:'Создать учётную запись'}).click();
-  await page.waitForURL('**/me');
+  await registerFixture(page, base, email, 'AudienceHoursPassword2026');
   return scalar(`SELECT id FROM users WHERE email_normalized='${email}'`);
-}
-async function privateResponse(response, status=200) {
-  assert.equal(response.status(), status);
-  const headers = await response.allHeaders();
-  assert.equal(headers['cache-control'], 'no-store');
-  assert.match(headers['x-robots-tag'], /noindex/);
-  assert.match(headers['x-robots-tag'], /nofollow/);
 }
 
 function installHistory(anchor) {

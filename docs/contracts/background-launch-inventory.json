@@ -121,6 +121,14 @@
           "GuestPrefix"
         ]
       },
+      "tor_web::seo_http::indexnow_projection::start": {
+        "count": 1,
+        "coverage": "avail",
+        "workers": [
+          "IndexNow",
+          "IndexNowSender"
+        ]
+      },
       "chapter_seo_bootstrap::start": {
         "count": 1,
         "coverage": "avail",
@@ -267,6 +275,8 @@
     }
   },
   "new_cycle_sources": {
+    "IndexNow": "crates/web/src/seo_http/indexnow_projection.rs",
+    "IndexNowSender": "crates/web/src/seo_http/indexnow_sender.rs",
     "SeoAnalytics": "crates/web/src/seo_analytics_worker.rs",
     "MailHandoff": "crates/web/src/auth/reset_queue.rs",
     "G09Schedule": "crates/web/src/g09_bootstrap/schedule.rs",

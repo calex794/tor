@@ -8,7 +8,7 @@ use tor_search::{
         seo::SeoMode,
         seo_urls::{ChapterUrl, TrustedSeoOrigin},
     },
-    repositories::seo_chapter_candidates::SeoChapterCandidate,
+    repositories::seo_chapter_evidence::SeoSitemapChapter,
     PgSearch, SearchError,
 };
 
@@ -73,7 +73,7 @@ impl ChapterSitemap {
         }
         let candidates = tokio::time::timeout(
             QUERY_BUDGET,
-            search.seo_verified_chapters_in_bucket(self.render_generation, bucket),
+            search.seo_verified_chapters_with_lastmod_in_bucket(self.render_generation, bucket),
         )
         .await
         .map_err(|_| SearchError::Unavailable)??;
@@ -83,7 +83,7 @@ impl ChapterSitemap {
 
 fn xml_for_chapters(
     origin: &TrustedSeoOrigin,
-    candidates: &[SeoChapterCandidate],
+    candidates: &[SeoSitemapChapter],
 ) -> Result<String, SearchError> {
     if candidates.len() > 10_000 {
         return Err(SearchError::Unavailable);
@@ -91,14 +91,12 @@ fn xml_for_chapters(
     let mut xml = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
     );
-    for candidate in candidates {
-        let chapter = ChapterUrl::from_id(candidate.chapter_id).ok_or(SearchError::Unavailable)?;
-        writeln!(
-            xml,
-            "  <url><loc>{}</loc></url>",
-            origin.chapter_url(chapter)
-        )
-        .expect("String");
+    for row in candidates {
+        let chapter =
+            ChapterUrl::from_id(row.candidate.chapter_id).ok_or(SearchError::Unavailable)?;
+        write!(xml, "  <url><loc>{}</loc>", origin.chapter_url(chapter)).expect("String");
+        super::append_lastmod(&mut xml, row.last_modified_epoch);
+        xml.push_str("</url>\n");
     }
     xml.push_str("</urlset>\n");
     Ok(xml)
