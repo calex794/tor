@@ -1,0 +1,85 @@
+name: TOR isolated SEO capacity
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: 'Exact 40-character main SHA to measure'
+        required: true
+        type: string
+      chapters:
+        description: 'One isolated tier; start with 200000 and review before increasing'
+        type: choice
+        required: true
+        options: ['200000', '1000000', '5000000']
+        default: '200000'
+permissions:
+  contents: read
+concurrency:
+  group: tor-seo-capacity-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  seo-capacity:
+    runs-on: ubuntu-26.04
+    timeout-minutes: ${{ inputs.chapters == '5000000' && 330 || inputs.chapters == '1000000' && 120 || 45 }}
+    env:
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
+      SEO_CAPACITY_CHAPTERS: ${{ inputs.chapters }}
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: tor-ci-postgres
+      TEST_DATABASE_URL: postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_ci
+      MIGRATOR_URL: postgresql://tor_migrator:tor-ci-migrate@127.0.0.1:5432/tor_ci
+      TOR_TEST_S3_ENDPOINT: http://127.0.0.1:9000
+      TOR_TEST_S3_ACCESS_KEY: tor-chapter-ci-user
+      TOR_TEST_S3_SECRET_KEY: tor-chapter-ci-secret-only
+      TOR_INDEXNOW_ENABLED: '0'
+      TOR_INDEXNOW_SEND_ENABLED: '0'
+      TOR_INDEXNOW_KEY: ''
+      TOR_CI_NATIVE_PG_ACCOUNTING: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Admit exact manual main SHA and fresh runner
+        run: |
+          bash tools/seo_capacity_ci.sh admit
+          test ! -e "$RUNNER_TEMP/tor-paid-minio"
+          test ! -e "$RUNNER_TEMP/tor-ci-pg18-native"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: paid-e2e-no-debug-v1-ubuntu26-pg18-import
+      - name: Start clean native PostgreSQL 18
+        run: bash tools/ci_native_pg18.sh start
+      - name: Create disposable roles and apply canonical migrations
+        run: bash tools/ci_paid_e2e_prepare_pg.sh
+      - name: Start checksum-verified MinIO on loopback
+        run: bash tools/ci_paid_e2e_start_minio.sh
+      - name: Measure one PACK and SEO tier
+        run: bash tools/seo_capacity_ci.sh run
+      - name: Preserve exact-SHA capacity evidence
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-seo-capacity-${{ inputs.chapters }}-${{ github.sha }}
+          path: ${{ runner.temp }}/tor-seo-capacity/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Stop disposable services
+        if: always()
+        run: |
+          bash tools/ci_native_pg18.sh stop
+          if test -f "$RUNNER_TEMP/tor-paid-minio.pid"; then
+            pid=$(cat "$RUNNER_TEMP/tor-paid-minio.pid")
+            if [[ "$pid" =~ ^[0-9]+$ && "$pid" -gt 1 ]]; then
+              kill "$pid" 2>/dev/null || true
+            fi
+          fi

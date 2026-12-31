@@ -1187,6 +1187,7 @@ class WorkflowWiringTests(unittest.TestCase):
             "rec-feedback-acceptance.yml",
             "tor-fnd06-two-release.yml",
             "tor-binary-size-release-acceptance.yml",
+            "tor-seo-capacity.yml",
         })
         text = (WORKFLOWS / "rec-feedback-acceptance.yml").read_text()
         self.assertIn("contents: read", text)
