@@ -1,14 +1,10 @@
-<div id="book-metadata-import" hidden>
-  <div class="author-editor__panel">
-    <div class="author-editor__fields">
-      <div class="author-editor__field is-wide">
-        <label for="book-metadata-url">Импорт с Rulate</label>
-        <input class="ui-input" id="book-metadata-url" type="text" inputmode="url" autocomplete="off" maxlength="512" placeholder="https://tl.rulate.ru/book/123456">
-        <button class="ui-button ui-button--secondary" type="button" id="book-metadata-fetch">Получить данные</button>
-        <p>Заполняются пустые поля. Главы не скачиваются.</p>
-        <p id="book-metadata-status" role="status" aria-live="polite"></p>
-        <div id="book-metadata-candidates"></div>
-      </div>
-    </div>
+<div id="book-metadata-import" class="new-book-metadata" hidden>
+  <label for="book-metadata-url">Импорт с Rulate</label>
+  <div class="new-book-import-row">
+    <input class="ui-input" id="book-metadata-url" type="text" inputmode="url" autocomplete="off" maxlength="512" placeholder="https://tl.rulate.ru/book/123456">
+    <button class="ui-button ui-button--secondary" type="button" id="book-metadata-fetch">Получить данные</button>
   </div>
+  <p>Заполняются пустые поля. Главы не скачиваются.</p>
+  <p id="book-metadata-status" role="status" aria-live="polite"></p>
+  <div id="book-metadata-candidates"></div>
 </div>

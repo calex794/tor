@@ -104,12 +104,12 @@
   display: flex; flex-wrap: nowrap; gap: 4px; min-width: 0; max-width: 100%;
   overflow-x: auto; padding: 4px 4px 7px; border-bottom: 1px solid var(--border-color);
 }
-.bp-tabs a {
+.bp-tabs :is(a,button) {
   display: inline-flex; align-items: center; flex: 0 0 auto; min-height: 42px;
   padding: 8px 12px; border-radius: 8px; color: var(--text-main);
   font-size: 14px; font-weight: 650; white-space: nowrap; text-decoration: none;
 }
-.bp-tabs a:hover { background: color-mix(in srgb,var(--primary-color) 8%,var(--bg-surface)); }
+.bp-tabs :is(a,button):hover { background: color-mix(in srgb,var(--primary-color) 8%,var(--bg-surface)); }
 /* Keep the viewport width stable when moving between short and tall panes.
    Legacy deep links still select their owning pane without JavaScript. */
 html:has(.bp-layout) { scrollbar-gutter: stable; overflow-anchor: none; }
@@ -252,3 +252,47 @@ html:has(.bp-layout) { scrollbar-gutter: stable; overflow-anchor: none; }
 .bp #bp-access .bp-age-confirm[hidden] { display: none; }
 .bp #bp-access [data-access-save]:disabled { opacity: .5; cursor: default; }
 .bp #bp-access .ui-form-actions { margin-top: 6px; flex-wrap: wrap; }
+
+/* Registration uses the same horizontal tab bar, but one native form.
+   Without JS the bar stays hidden and every field remains available. */
+html:has(.author-new-book-page) { scrollbar-gutter: stable; overflow-anchor: none; }
+.new-book-tabs button {
+  border: 0; background: transparent; font-family: inherit; cursor: pointer;
+}
+.new-book-tabs button[aria-selected="true"] {
+  color: var(--primary-color);
+  background: color-mix(in srgb,var(--primary-color) 12%,var(--bg-surface));
+}
+.new-book-tabs button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+.new-book-pane { display: grid; gap: 16px; min-width: 0; }
+.author-new-book-page .new-book-tabs[hidden],
+.author-new-book-page .new-book-pane[hidden] { display: none; }
+.author-new-book-page :is(#book-team-panel,#book-related-panel) { border-left: 3px solid #9784bc; }
+
+/* Shared creation header: cover stays outside all six tab panes. */
+.new-book-import-tools {
+  display: grid; grid-template-columns: auto minmax(0,1fr);
+  align-items: start; gap: 16px; margin-block-end: 16px;
+}
+.new-book-import-tools > :only-child { grid-column: 1 / -1; }
+.new-book-cover-picker { width: 90px; min-width: 0; display: grid; gap: 5px; }
+.new-book-cover-label, .new-book-metadata > label { font-weight: 650; color: var(--text-main); }
+.new-book-cover-label { font-size: 13px; }
+.new-book-cover-frame { width: 90px; height: 135px; cursor: pointer; }
+.new-book-cover-placeholder { gap: 4px; padding: 5px; font-size: 10px; font-weight: 600; }
+.new-book-cover-placeholder .book-cover-picker__plus { width: 27px; height: 27px; font-size: 19px; }
+.new-book-cover-picker:focus-within .new-book-cover-frame { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+.new-book-cover-clear { min-height: 32px; padding: 4px 6px; font-size: 12px; }
+.new-book-cover-picker p { margin: 0; overflow-wrap: anywhere; font-size: 11px; }
+.new-book-metadata { display: grid; gap: 8px; min-width: 0; align-self: center; }
+.new-book-import-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: center; }
+.new-book-import-row input { min-width: 0; width: 100%; }
+.new-book-import-row button { white-space: nowrap; }
+.new-book-metadata p { margin: 0; font-size: 13px; color: var(--text-secondary); }
+.author-new-book-page :is(.new-book-import-tools,.new-book-cover-picker,.new-book-metadata,.new-book-cover-clear,.new-book-create-status)[hidden] { display: none; }
+.new-book-create-status { overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .new-book-import-tools { gap: 12px; }
+  .new-book-import-row { grid-template-columns: minmax(0,1fr); }
+  .new-book-import-row button { white-space: normal; }
+}
