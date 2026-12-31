@@ -203,8 +203,16 @@ fn write_row(
         || title.clone(),
         |url| format!(r#"<a href="{}">{title}</a>"#, escape_html(url)),
     );
-    let purchases = if financial_included { numbers.purchases.to_string() } else { "—".into() };
-    let gross = if financial_included { gross_by_currency(numbers) } else { "—".into() };
+    let purchases = if financial_included {
+        numbers.purchases.to_string()
+    } else {
+        "—".into()
+    };
+    let gross = if financial_included {
+        gross_by_currency(numbers)
+    } else {
+        "—".into()
+    };
     let _ = write!(
         body,
         "<tr><th scope=\"row\">{}</th><td>{}</td><td>{}</td><td>{}</td><td>{}</td>\
@@ -236,29 +244,36 @@ fn csv(report: &TeamAnalyticsReport) -> String {
     let mut content = String::from(
         "\u{feff}row_type;period_from_utc;period_to_utc;book_id;title;opens;anonymous_opens;first_chapter_opens;new_registered_readers;chapter_purchases;gross_by_currency_minor;thanks\r\n",
     );
-    let mut line =
-        |kind: &str,
-         id: Option<i64>,
-         name: &str,
-         values: &tor_books::repositories::translation_team_analytics::TeamNumbers,
-         financial_included: bool| {
-            let _ = write!(
-                content,
-                "{};{};{};{};{};{};{};{};{};{};{};{}\r\n",
-                csv_text(kind),
-                report.date_from,
-                report.date_to,
-                id.map(|x| x.to_string()).unwrap_or_default(),
-                csv_text(name),
-                values.opens,
-                values.anonymous_opens,
-                values.first_chapter_opens,
-                values.new_registered_readers,
-                if financial_included { values.purchases.to_string() } else { String::new() },
-                if financial_included { csv_text(&gross_by_currency(values)) } else { String::new() },
-                values.thanks
-            );
-        };
+    let mut line = |kind: &str,
+                    id: Option<i64>,
+                    name: &str,
+                    values: &tor_books::repositories::translation_team_analytics::TeamNumbers,
+                    financial_included: bool| {
+        let _ = write!(
+            content,
+            "{};{};{};{};{};{};{};{};{};{};{};{}\r\n",
+            csv_text(kind),
+            report.date_from,
+            report.date_to,
+            id.map(|x| x.to_string()).unwrap_or_default(),
+            csv_text(name),
+            values.opens,
+            values.anonymous_opens,
+            values.first_chapter_opens,
+            values.new_registered_readers,
+            if financial_included {
+                values.purchases.to_string()
+            } else {
+                String::new()
+            },
+            if financial_included {
+                csv_text(&gross_by_currency(values))
+            } else {
+                String::new()
+            },
+            values.thanks
+        );
+    };
     line(
         "total",
         None,

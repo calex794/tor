@@ -52,9 +52,16 @@ pub(super) fn index(
     } else {
         list.push_str(r#"<table class="team-account-table"><thead><tr><th scope="col">Команда</th><th scope="col">Адрес</th><th scope="col">Роль</th><th scope="col">Дата вступления</th><th scope="col">Действия</th></tr></thead><tbody>"#);
         for team in teams.iter().take(WORKSPACE_TEAM_PAGE_SIZE) {
-            let role = if team.is_owner { "Владелец" } else { "Участник" };
+            let role = if team.is_owner {
+                "Владелец"
+            } else {
+                "Участник"
+            };
             let actions = if team.is_owner {
-                format!(r#"<a class="ui-button ui-button--ghost" href="/me/teams/{}#team-settings">Настройки</a>"#, team.id)
+                format!(
+                    r#"<a class="ui-button ui-button--ghost" href="/me/teams/{}#team-settings">Настройки</a>"#,
+                    team.id
+                )
             } else {
                 members::leave_control(team.id, csrf)
             };
@@ -70,7 +77,9 @@ pub(super) fn index(
         list.push_str("</tbody></table>");
     }
     if before.is_some() {
-        list.push_str(r##"<a class="ui-button ui-button--ghost" href="/me/teams#team-list">К началу</a>"##);
+        list.push_str(
+            r##"<a class="ui-button ui-button--ghost" href="/me/teams#team-list">К началу</a>"##,
+        );
     }
     if teams.len() > WORKSPACE_TEAM_PAGE_SIZE {
         write!(

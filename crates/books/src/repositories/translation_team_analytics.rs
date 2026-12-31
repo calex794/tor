@@ -126,7 +126,11 @@ impl PgTeamAnalytics {
         if actor <= 0 || team_id <= 0 || selected_book_id.is_some_and(|id| id <= 0) {
             return Err(TeamError::Invalid);
         }
-        let mut tx = self.pool.begin().await.map_err(|_| TeamError::Unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| TeamError::Unavailable)?;
         sqlx::query("SET LOCAL statement_timeout = '3000ms'")
             .execute(&mut *tx)
             .await

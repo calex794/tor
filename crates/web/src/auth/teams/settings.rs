@@ -53,7 +53,8 @@ pub(super) async fn save(
             .await
         }
         ("slug", None, None, Some(slug)) => {
-            repo.set_slug(actor, &digest, team_id, &form.expected, &slug).await
+            repo.set_slug(actor, &digest, team_id, &form.expected, &slug)
+                .await
         }
         _ => return team_error(TeamError::Invalid),
     };
