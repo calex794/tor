@@ -622,8 +622,9 @@ document.addEventListener("DOMContentLoaded", function () {
 // Display-only age of the server-rendered build; never fetches release metadata.
 document.addEventListener("DOMContentLoaded", function () {
   const age = document.querySelector("[data-testid='admin-build-age'][data-build-age-seconds]");
-  if (!age) return;
-  const initial = Number(age.dataset.buildAgeSeconds);
+  const raw = age?.dataset?.buildAgeSeconds;
+  if (typeof raw !== "string" || !/^-?\d+$/.test(raw)) return;
+  const initial = Number(raw);
   if (!Number.isSafeInteger(initial)) return;
   const started = performance.now();
   const units = [
