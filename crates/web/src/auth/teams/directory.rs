@@ -104,8 +104,17 @@ fn identity(team: &TeamDirectoryEntry, media: bool) -> String {
     } else {
         r#"<span aria-hidden="true">Команда</span>"#.to_owned()
     };
+    let recruitment = if team.pending_application {
+        r#"<a class="ui-button ui-button--ghost ui-button--small" href="/me/teams#team-applications">Заявка на рассмотрении</a>"#.to_owned()
+    } else if team.can_apply {
+        format!(
+            r#"<a class="ui-button ui-button--ghost ui-button--small" href="/teams/{slug}#team-recruitment">Вступить в команду</a>"#
+        )
+    } else {
+        String::new()
+    };
     format!(
-        r#"<div class="team-directory__identity"><a class="team-directory__art" href="/teams/{slug}" aria-label="{name}">{artwork}</a><div><h2><a href="/teams/{slug}">{name}</a></h2><p>{}</p></div></div>"#,
+        r#"<div class="team-directory__identity"><a class="team-directory__art" href="/teams/{slug}" aria-label="{name}">{artwork}</a><div><h2><a href="/teams/{slug}">{name}</a></h2><p>{}</p>{recruitment}</div></div>"#,
         escape_html(&team.description)
     )
 }
@@ -249,6 +258,8 @@ mod tests {
             public_likes: 3,
             public_members: 1,
             has_cover: true,
+            can_apply: true,
+            pending_application: false,
             previews: vec![(42, "<book>".into())],
         };
         for view in ["grid", "table"] {
@@ -268,7 +279,8 @@ mod tests {
             assert!(html.contains("&lt;team&gt;"));
             assert!(html.contains("&lt;book&gt;"));
             assert!(html.contains("&quot;&lt;"));
-            assert!(html.contains("/teams/ink"));
+            assert!(html.contains("/teams/ink#team-recruitment"));
+            assert!(html.contains("Вступить в команду"));
             assert!(html.contains("/covers/teams/8/cover.webp"));
             assert!(html.contains("/covers/42/card.webp"));
             assert!(html.contains("href=\"/books/42\""));

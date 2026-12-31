@@ -490,6 +490,17 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
         stamp,
     )
     .await;
+    directory::check_recruitment(
+        &app,
+        &visibility,
+        &invites,
+        directory_query,
+        team_id,
+        (owner_id, &id(&owner), &owner),
+        (&id(&member), &member),
+        (outsider_id, &id(&outsider), &outsider),
+    )
+    .await;
     let second = storefront(TeamStorefrontQuery {
         sort: TeamBookSort::Likes,
         offset: 1,
