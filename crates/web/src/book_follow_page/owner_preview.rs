@@ -386,3 +386,63 @@ pub(super) async fn public_owner_extras(
     );
     Ok(strip_owner_slots(html.replace(EXTRA, &extra)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rejected_book() -> OwnerBookView {
+        OwnerBookView {
+            title: "<unsafe title>".to_owned(),
+            description: "<script>description</script>".to_owned(),
+            author_name: "Author".to_owned(),
+            original_title: "Original".to_owned(),
+            language: "ru".to_owned(),
+            genres: vec!["Fantasy".to_owned()],
+            access_level: "basic".to_owned(),
+            registration: "rejected".to_owned(),
+            rejection_reason: Some("<script>reason</script>".to_owned()),
+            visibility: "draft".to_owned(),
+            visibility_status: "hidden".to_owned(),
+            lifecycle: "active".to_owned(),
+            held: false,
+            order_revision: 1,
+        }
+    }
+
+    #[test]
+    fn canonical_rejection_keeps_csrf_and_revision_without_reader_actions() {
+        let view = rejected_book();
+        let html = render(42, &view, "", true, true, Some(7), "<csrf>");
+        assert!(html.contains("id=\"book-state\""));
+        assert!(html.contains("Регистрация отклонена"));
+        assert!(html.contains("&lt;script&gt;reason&lt;/script&gt;"));
+        assert!(!html.contains("<script>"));
+        assert!(html.contains("&lt;unsafe title&gt;"));
+        assert!(html.contains("action=\"/me/books/42/registration-status\""));
+        assert!(html.contains("name=\"csrf_token\" value=\"&lt;csrf&gt;\""));
+        assert!(html.contains("name=\"expected_revision\" value=\"7\""));
+        assert!(html.contains("/me/books/42/cover/main.webp"));
+        assert!(html.contains("/me/books/42/settings#bp-cover"));
+        assert!(html.contains("/me/books/42/chapters/new"));
+        assert!(!html.contains("/me/books/42/publish"));
+        assert!(!html.contains("book-hero-actions__follow"));
+        assert!(!html.contains("<!--PRIMARY_ACTION-->"));
+        assert!(!html.contains("<!--BOOK_DETAIL_RECOMMENDATIONS-->"));
+    }
+
+    #[test]
+    fn blocked_canonical_page_has_status_but_no_author_mutations() {
+        let mut view = rejected_book();
+        view.visibility_status = "blocked".to_owned();
+        view.held = true;
+        let html = render(42, &view, "", false, true, None, "<csrf>");
+        assert!(html.contains("Книга заблокирована"));
+        assert!(!html.contains("description&lt;/script&gt;"));
+        assert!(!html.contains("name=\"csrf_token\""));
+        assert!(!html.contains("/me/books/42/chapters/"));
+        assert!(!html.contains("/me/books/42/settings#bp-cover"));
+        assert!(!html.contains("book-owner-actions"));
+        assert!(!html.contains("<!--PRIMARY_ACTION-->"));
+    }
+}

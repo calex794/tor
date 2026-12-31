@@ -389,7 +389,7 @@ fn author_book_draft_guidance_does_not_invent_metadata_readiness() {
 }
 
 #[test]
-fn author_book_publishing_keeps_csrf_and_grouped_settings() {
+fn retired_workspace_has_no_book_publish_form_and_keeps_private_cover() {
     let book = OwnedBook {
         id: 42,
         title: "Роман".to_owned(),
@@ -418,7 +418,7 @@ fn author_book_publishing_keeps_csrf_and_grouped_settings() {
     )
     .0;
     assert!(!html.contains("action=\"/me/books/42/publish\""));
-    assert!(html.contains("name=\"csrf_token\" value=\"&lt;csrf&gt;\""));
+    assert!(!html.contains("name=\"csrf_token\""));
     assert!(html.contains("src=\"/me/books/42/cover/main.webp\""));
     assert!(!html.contains("src=\"/covers/42/main.webp\""));
     assert!(!html.contains("Бесплатная глава есть на этой странице"));
