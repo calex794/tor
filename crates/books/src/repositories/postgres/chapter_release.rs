@@ -261,7 +261,10 @@ pub(super) async fn release_pending_free_chapter_tx(
         return Err(AuthorError::Invalid);
     }
     let visibility: Option<String> = sqlx::query_scalar(
-        "SELECT visibility FROM books
+        "SELECT CASE WHEN visibility_status='active'
+                         AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+                     THEN visibility ELSE 'draft' END
+             FROM books
              WHERE id=$1 AND owner_user_id=$2 AND NOT admin_hold AND NOT is_deleted
              FOR UPDATE",
     )

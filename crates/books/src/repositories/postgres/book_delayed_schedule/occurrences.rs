@@ -147,6 +147,8 @@ impl PgAuthoring {
                     $column,
                     "<=statement_timestamp()
                AND NOT b.admin_hold AND NOT b.is_deleted
+               AND b.visibility='public' AND b.visibility_status='active'
+               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
                AND ($1 OR COALESCE((
                    SELECT c.access_level<>'paid' FROM chapters c
                    LEFT JOIN chapter_publications p ON p.chapter_id=c.id",
@@ -319,6 +321,8 @@ impl PgAuthoring {
                   AND s.enabled AND s.schedule_revision=o.schedule_revision
                   AND s.next_slot_at=o.target_at AND s.next_slot_index=o.slot_index
                   AND NOT b.admin_hold AND NOT b.is_deleted
+                  AND b.visibility='public' AND b.visibility_status='active'
+                  AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
             )",
         )
         .bind(claim.book_id)

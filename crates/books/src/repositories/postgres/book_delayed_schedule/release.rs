@@ -57,7 +57,9 @@ impl PgAuthoring {
             .map_err(|_| AuthorError::Unavailable)?;
         // Match author writes: Book -> settings -> occurrence -> Chapter.
         let book = sqlx::query(
-            "SELECT visibility,owner_user_id FROM books
+            "SELECT CASE WHEN visibility_status='active'
+                             AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+                         THEN visibility ELSE 'draft' END AS visibility,owner_user_id FROM books
              WHERE id=$1 AND NOT admin_hold AND NOT is_deleted FOR UPDATE",
         )
         .bind(claim.book_id)

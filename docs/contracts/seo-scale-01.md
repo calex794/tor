@@ -265,13 +265,29 @@ mandatory. Record exact combined SHA, evidence and coverage/limitations.
 
 ### Explicit capacity exercise
 
-Use the ignored drop_04d_100k_bounded_worker_import test in the existing
-drop_04d_worker_pg_minio target with the usual isolated PG18 and MinIO
-setup, a fresh disposable database and bucket per tier. For the extended
-run only set TOR_SEO_SCALE_DISPOSABLE=1 and TOR_DROP_LOAD_CHAPTERS to
-200000, 1000000 or 5000000. These are full PACK imports and can be
-expensive. Start with the smallest tier. The regular guard stays at 100k.
-SEO_MIXED_SAMPLE reports 256 actual deliveries alongside 256 TOC reads.
-Compare rate with needed and record latency, storage, timeouts and
-concurrent reader metrics separately. Short samples are insufficient
-for a production limit. No throughput acceptance is implied by PR CI.
+Follow [#2159](https://github.com/calex794/tor/issues/2159). Use the existing
+ignored drop_04d_100k_bounded_worker_import test in the existing
+drop_04d_worker_pg_minio target. The optional **TOR isolated SEO capacity**
+workflow is manual-only, one hosted runner and one chosen tier. Select main
+and supply its exact 40-character SHA as expected_sha; stale refs, dirty
+tracked code and non-isolated credentials refuse admission. Start with
+200000; review the measured results and resources before choosing 1000000
+and then 5000000. Each run uses fresh disposable PG18 and private loopback
+MinIO; both IndexNow flags are off. No external delivery, production access,
+automatic PR job, or release receipt. The regular guard remains 25k on
+ordinary PRs and 100k on main/manual full acceptance.
+
+The dedicated harness sets TOR_SEO_SCALE_DISPOSABLE=1 and
+TOR_DROP_LOAD_CHAPTERS only for the existing named ignored test. These
+are full PACK imports; the preliminary free-disk admission floors of
+6/16/48 GiB are conservative operational limits, not measured footprint
+predictions. A larger tier may need a larger isolated runner. Exact SHA,
+runner resources, PostgreSQL service accounting, test logs and sample
+receipt are retained. The receipt requires the actual import/cardinality
+markers and 256 real mixed deliveries, with separately measured baseline
+and mixed TOC p95 and refresh p95. The dense receipts are synthetic
+metadata stress only; 265 actual delivery operations are expected in
+the extended fixture, including the final sparse probe. Compare the
+direct sample rate with the nominal early-refresh target, but do not
+infer sustained managed-worker, queue or production throughput from
+this short sample. No throughput acceptance is implied by PR CI.

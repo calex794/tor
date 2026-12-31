@@ -449,3 +449,13 @@ pub(super) async fn approved_book_view(app: &Router, book_id: i64, session: &str
     assert!(html.contains("book-owner-actions"));
     assert!(html.contains("owner-toc-selection"));
 }
+
+pub(super) async fn pending_book_view(app: &Router, book_id: i64, session: &str) -> String {
+    let path = format!("/books/{book_id}");
+    let page = send(app, request("GET", &path, "", session, ORIGIN)).await;
+    assert_eq!(page.status(), StatusCode::OK);
+    let html = body_of(page).await;
+    assert!(!html.contains("Опубликовать книгу"));
+    assert!(html.contains("Глава"));
+    html
+}

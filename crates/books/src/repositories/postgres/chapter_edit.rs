@@ -159,9 +159,8 @@ impl PgAuthoring {
             && visibility == "public"
             && published_version.is_some()
             && draft_version.is_none();
-        let staged = visibility == "draft"
-            && draft_version.is_some()
-            && published_version.is_none();
+        let staged =
+            visibility == "draft" && draft_version.is_some() && published_version.is_none();
         let valid_state = prepared_for_approval || staged;
         if revision != input.expected_revision
             || number != input.number
