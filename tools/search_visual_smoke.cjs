@@ -593,6 +593,15 @@ async function draftBook(page, viewport) {
 
         for (const phase of ['hold', 'draft', 'deleted']) {
           changeBook(id, phase);
+          if (phase === 'draft') {
+            assert(pg("SELECT visibility FROM books WHERE id=" + id) === 'draft',
+              viewport + ': removing hold must preserve an explicit return to draft');
+            assert(pg("UPDATE books SET visibility_status=visibility_status WHERE id=" + id
+              + " AND source_identity LIKE 'manual:%'") === 'UPDATE 1',
+              viewport + ': fixture status resave failed');
+            assert(pg("SELECT visibility FROM books WHERE id=" + id) === 'draft',
+              viewport + ': resaving an unchanged status must not publish the book');
+          }
           if (phase === 'hold') {
             await verifyQuickSearch(guest, id, viewport, false);
             const home = await guest.goto(base + '/', { waitUntil: 'load' });

@@ -4,7 +4,15 @@
 CREATE FUNCTION book_unify_open_approved_registration()
 RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    IF NEW.registration_approval_decision_id IS NOT NULL
+    -- Never override an explicit public -> draft transition, including when
+    -- an administrator clears a hold in the same statement. Re-saving an
+    -- unchanged active status is not a new approval either.
+    IF OLD.visibility='draft' AND NEW.visibility='draft'
+       AND NEW.registration_approval_decision_id IS NOT NULL
+       AND (OLD.registration_approval_decision_id IS DISTINCT FROM NEW.registration_approval_decision_id
+            OR OLD.visibility_status IS DISTINCT FROM NEW.visibility_status
+            OR OLD.admin_hold
+            OR OLD.lifecycle_status IN ('pending_deletion','ordinary_deleted'))
        AND NEW.visibility_status='active'
        AND NOT NEW.admin_hold AND NOT NEW.is_deleted
        AND NEW.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted') THEN
