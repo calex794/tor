@@ -77,7 +77,7 @@ pair() {
     produce edge tor-edge.log "$@"
 }
 pair 15min --minutes 15 0 1
-pair hourly --hours 1 3600 1
+pair hourly --hours 1 0 1
 # Cache daily inputs together. After a partial failure, the next scheduled
 # run must refresh BOTH sides with one --at, even if one file already exists.
 daily_cached() {
@@ -96,7 +96,7 @@ try:
     valid = (pair["schema"] == "tor.security_log_pair.v1"
              and pair["state"] in ("matched_observed_aggregates", "partial_or_different")
              and pair["security"]["to_utc"] == pair["edge"]["to_utc"]
-             and end.date() == now.date() and end <= now)
+             and int(end.timestamp()) // 3600 == int(now.timestamp()) // 3600 and end <= now)
 except (OSError, ValueError, KeyError, TypeError):
     valid = False
 sys.exit(0 if valid else 1)
@@ -149,7 +149,7 @@ def side(data):
     start = datetime.fromisoformat(c["from_utc"].replace("Z", "+00:00"))
     end = datetime.fromisoformat(c["to_utc"].replace("Z", "+00:00"))
     if (start.utcoffset() != timedelta(0) or end.utcoffset() != timedelta(0)
-            or end - start != timedelta(days=1) or end > now or end.date() != now.date()
+            or end - start != timedelta(days=1) or end > now or int(end.timestamp()) // 3600 != int(now.timestamp()) // 3600
             or (inputs == "refreshed" and end != now)):
         raise ValueError("invalid daily window")
     if (type(c["observed_before_start"]) is not bool
@@ -234,5 +234,5 @@ else
     printf '%s\n' "TOR_SECURITY_REPORT_PAIR_FAILED" >&2
     result=2
 fi
-pair weekly --hours 168 86400 7
+pair weekly --hours 168 21600 7
 exit "$result"
