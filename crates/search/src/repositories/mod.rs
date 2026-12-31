@@ -5,6 +5,7 @@ pub mod catalog_window;
 mod discovery_match;
 pub mod indexnow_client;
 pub mod indexnow_queue;
+mod indexnow_sender;
 pub mod public_pages;
 mod query_correction;
 mod quick_suggestions;

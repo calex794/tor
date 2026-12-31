@@ -4,28 +4,39 @@ use crate::domain::{
     seo_urls::TrustedSeoOrigin,
     SearchError,
 };
-use std::time::Duration;
+use crate::services::indexnow::IndexNowTransport;
+use async_trait::async_trait;
+use std::time::{Duration, SystemTime};
+
+pub use crate::domain::indexnow::IndexNowResponse;
 
 const ENDPOINT: &str = "https://api.indexnow.org/indexnow";
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum IndexNowResponse {
-    Accepted,
-    KeyPending,
-    RetryAfter(u64),
-    Rejected(u16),
+fn retry_after_seconds(value: Option<&str>, now: SystemTime) -> u64 {
+    value
+        .and_then(|value| {
+            value.parse::<u64>().ok().or_else(|| {
+                let deadline = httpdate::parse_http_date(value).ok()?;
+                let remaining = deadline.duration_since(now).unwrap_or_default();
+                Some(
+                    remaining
+                        .as_secs()
+                        .saturating_add(u64::from(remaining.subsec_nanos() != 0)),
+                )
+            })
+        })
+        .unwrap_or(60)
+        .clamp(60, 86_400)
 }
 
 fn classify(status: u16, retry_after: Option<&str>) -> IndexNowResponse {
     match status {
         200 => IndexNowResponse::Accepted,
         202 => IndexNowResponse::KeyPending,
-        429 | 500..=599 => IndexNowResponse::RetryAfter(
-            retry_after
-                .and_then(|value| value.parse::<u64>().ok())
-                .unwrap_or(60)
-                .clamp(60, 86_400),
-        ),
+        429 | 500..=599 => IndexNowResponse::RetryAfter {
+            seconds: retry_after_seconds(retry_after, SystemTime::now()),
+            status: Some(status),
+        },
         code => IndexNowResponse::Rejected(code),
     }
 }
@@ -63,7 +74,12 @@ impl IndexNowClient {
         let body = payload(&self.origin, &self.key, paths).ok_or(SearchError::Invalid)?;
         let response = match self.http.post(ENDPOINT).json(&body).send().await {
             Ok(response) => response,
-            Err(_) => return Ok(IndexNowResponse::RetryAfter(60)),
+            Err(_) => {
+                return Ok(IndexNowResponse::RetryAfter {
+                    seconds: 60,
+                    status: None,
+                });
+            }
         };
         Ok(classify(
             response.status().as_u16(),
@@ -72,6 +88,13 @@ impl IndexNowClient {
                 .get(reqwest::header::RETRY_AFTER)
                 .and_then(|value| value.to_str().ok()),
         ))
+    }
+}
+
+#[async_trait]
+impl IndexNowTransport for IndexNowClient {
+    async fn submit(&self, paths: &[IndexNowPath]) -> Result<IndexNowResponse, SearchError> {
+        self.send(paths).await
     }
 }
 
@@ -85,13 +108,22 @@ mod tests {
         assert_eq!(classify(202, None), IndexNowResponse::KeyPending);
         assert_eq!(
             classify(429, Some("120")),
-            IndexNowResponse::RetryAfter(120)
+            IndexNowResponse::RetryAfter {
+                seconds: 120,
+                status: Some(429),
+            }
         );
-        assert_eq!(classify(429, Some("0")), IndexNowResponse::RetryAfter(60));
+        assert_eq!(retry_after_seconds(Some("0"), SystemTime::now()), 60);
         assert_eq!(
             classify(503, Some("9999999")),
-            IndexNowResponse::RetryAfter(86_400)
+            IndexNowResponse::RetryAfter {
+                seconds: 86_400,
+                status: Some(503),
+            }
         );
+        let now = SystemTime::UNIX_EPOCH;
+        let date = httpdate::fmt_http_date(now + Duration::from_secs(180));
+        assert_eq!(retry_after_seconds(Some(&date), now), 180);
         for status in [301, 400, 403, 422] {
             assert_eq!(classify(status, None), IndexNowResponse::Rejected(status));
         }

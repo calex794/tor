@@ -47,9 +47,9 @@ async fn auth_read_chapter_sitemap_uses_live_generation_evidence() {
         &url,
         &format!(
             "UPDATE chapters SET reader_released_at=NULL WHERE id={id};
-             UPDATE chapters SET seo_reader_changed_at='2020-01-01 UTC' WHERE id={id};
-             UPDATE books SET seo_reader_changed_at='2020-01-02 UTC' WHERE id={book};
-             UPDATE chapter_publications SET seo_content_changed_at='2020-01-03 UTC'
+             UPDATE chapters SET seo_reader_changed_at='2020-01-01T00:00:00Z' WHERE id={id};
+             UPDATE books SET seo_reader_changed_at='2020-01-02T00:00:00Z' WHERE id={book};
+             UPDATE chapter_publications SET seo_content_changed_at='2020-01-03T00:00:00Z'
              WHERE chapter_id={id}"
         ),
     );
@@ -84,7 +84,7 @@ async fn auth_read_chapter_sitemap_uses_live_generation_evidence() {
     pg(
         &url,
         &format!(
-            "UPDATE chapter_publications SET seo_content_changed_at='2020-01-03 UTC'
+            "UPDATE chapter_publications SET seo_content_changed_at='2020-01-03T00:00:00Z'
              WHERE chapter_id={id};
              UPDATE chapters SET title='Changed SEO chapter title' WHERE id={id}"
         ),

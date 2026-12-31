@@ -17,8 +17,15 @@ observations are idempotent. Withdrawals require prior public history and a
 live negative access check; receipt expiry alone is not a withdrawal.
 A new edit invalidates an in-flight acknowledgement. Lease expiry permits
 retry after restart; remote delivery is at-least-once, not exactly-once.
-The current draft includes a PostgreSQL live gate and transport but does not
-register a managed worker or connect publication producers yet.
+The current draft includes a PostgreSQL live gate, transport and a bounded
+dispatch cycle. It uses a global fenced sender lease and persistent provider
+cooldown, so a 429 cannot be bypassed by claiming another due URL. Each cycle
+claims at most 32 paths, checks runtime scope and live eligibility again,
+sends at most one request, and settles only the exact claimed revision.
+HTTP-date and delta-second Retry-After are supported, with bounded exponential
+retry; 202 remains pending. The cycle and PG mock-provider fixture are not
+yet runtime registration or production activation. Publication producers,
+key route, managed startup and end-to-end acceptance still need wiring.
 
 Before runtime activation:
 - Attach producers to committed ChapterPublished and all actual public metadata,
@@ -29,7 +36,8 @@ Before runtime activation:
   Require the verified active generation for chapter inclusion; no privilege
   expansion. Batch <=500, one fixed endpoint, no redirects. Defer 429 and 5xx;
   retain rejected requests with bounded retry/diagnostics, including HTTP 202
-  key verification pending. Add HTTP-date Retry-After handling and backoff.
+  key verification pending. Prove the existing global cooldown and HTTP-date
+  Retry-After/backoff in the integrated worker tests.
 - Serve the exact operator-supplied root verification file through the reviewed
   edge and route registry. Default off, independently of sitemap preparation.
   No API key, production URL list or raw provider response in logs.

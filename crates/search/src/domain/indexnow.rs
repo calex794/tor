@@ -5,6 +5,57 @@ use std::collections::BTreeSet;
 pub const MAX_BATCH: usize = 500;
 const MAX_NUMERIC_ID: u64 = 100_000_000;
 
+/// Runtime scope must be derived by H from the actual public SEO mode.
+/// A chapter generation is the reviewed active generation, not a pending one.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct IndexNowScope {
+    books: bool,
+    chapter_generation: Option<i64>,
+    topics: bool,
+}
+
+impl IndexNowScope {
+    pub fn new(books: bool, chapter_generation: Option<i64>, topics: bool) -> Option<Self> {
+        if (!books && (chapter_generation.is_some() || topics))
+            || chapter_generation.is_some_and(|generation| generation <= 0)
+        {
+            return None;
+        }
+        Some(Self {
+            books,
+            chapter_generation,
+            topics,
+        })
+    }
+
+    pub const fn books_enabled(self) -> bool {
+        self.books
+    }
+
+    pub const fn chapter_generation(self) -> Option<i64> {
+        self.chapter_generation
+    }
+
+    pub const fn topics_enabled(self) -> bool {
+        self.topics
+    }
+
+    pub fn allows(self, path: &IndexNowPath) -> bool {
+        let path = path.as_str();
+        (self.books && path.starts_with("/books/"))
+            || (self.chapter_generation.is_some() && path.starts_with("/reader/"))
+            || (self.topics && path.starts_with("/catalog?"))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IndexNowResponse {
+    Accepted,
+    KeyPending,
+    RetryAfter { seconds: u64, status: Option<u16> },
+    Rejected(u16),
+}
+
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct IndexNowPath(String);
 
