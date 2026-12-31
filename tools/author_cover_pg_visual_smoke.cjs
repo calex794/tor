@@ -468,6 +468,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         const rulateSource = 'https://tl.rulate.ru/book/' + (9000000000
           + (viewport === 'desktop' ? 100 : 200) + (scheme === 'light' ? 1 : 2));
         if (rulateEnabled) {
+          await page.locator('[data-new-book-tab="origin"]').click();
           await page.locator('form[action="/me/books"] [name="extra_source_1"]').fill(rulateSource);
         }
         await page.getByRole('button', { name: 'Создать книгу' }).click();
@@ -508,6 +509,10 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.getByLabel('Название книги').fill('Другая книга ' + viewport + scheme);
         assert(await page.locator('#book-original-title').isVisible(), 'metadata must be visible in the unified form');
         await page.getByLabel('Оригинальное название').fill(chineseAlias);
+        // A blur between pointerdown and click must not collapse the suggestions
+        // above the submit button, especially in the narrow mobile layout.
+        const suggestions = page.locator('#book-title-suggestions p');
+        await suggestions.waitFor({ state: 'visible' });
         const [aliasConflict] = await Promise.all([
           page.waitForResponse(r => r.url() === base + '/me/books' &&
             r.request().method() === 'POST'),
@@ -564,6 +569,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.goto(base + '/me/books/new');
         await page.getByLabel('Название книги').fill('Исходная книга ' + providerId);
         assert(await page.locator('#book-original-title').isVisible(), 'metadata must be visible in the unified form');
+        await page.locator('[data-new-book-tab="origin"]').click();
         await page.getByLabel('Ссылка на первоисточник')
           .fill('http://www.example.org/work/' + providerId + '/');
         await page.getByRole('button', { name: 'Создать книгу' }).click();
@@ -571,6 +577,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.goto(base + '/me/books/new');
         await page.getByLabel('Название книги').fill('Совсем другое название ' + providerId);
         assert(await page.locator('#book-original-title').isVisible(), 'metadata must be visible in the unified form');
+        await page.locator('[data-new-book-tab="origin"]').click();
         await page.getByLabel('Ссылка на первоисточник')
           .fill('https://example.org/work/' + providerId);
         const [providerDuplicate] = await Promise.all([
@@ -591,6 +598,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.getByLabel('Название книги')
           .fill('Перевод китайского оригинала ' + workNum);
         assert(await page.locator('#book-original-title').isVisible(), 'metadata must be visible in the unified form');
+        await page.locator('[data-new-book-tab="origin"]').click();
         await page.getByLabel('Ссылка на первоисточник').fill(chineseOriginal);
         await page.getByLabel('Дополнительная ссылка на это произведение').fill(mirrorLink);
         await page.getByRole('button', { name: 'Создать книгу' }).click();
@@ -618,6 +626,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.goto(base + '/me/books/new');
         await page.getByLabel('Название книги').fill('Другое название зеркала ' + workNum);
         assert(await page.locator('#book-original-title').isVisible(), 'metadata must be visible in the unified form');
+        await page.locator('[data-new-book-tab="origin"]').click();
         await page.getByLabel('Ссылка на первоисточник').fill(editedMirror);
         const [mirrorDuplicate] = await Promise.all([
           page.waitForResponse(r => r.url() === base + '/me/books' &&
@@ -877,6 +886,53 @@ async function readyCover(page, bookId, viewport, scheme) {
           console.log('S025_PRIVATE_COVER_PREVIEW_OK');
         }
         await anon.close();
+        // Existing real PG/S3 route, with the cover selected before the book exists.
+        if (scheme === 'light') {
+          await page.goto(base + '/me/books/new');
+          const initialTitle = 'Обложка при создании ' + viewport + ' ' + scheme;
+          await page.getByLabel('Название книги').fill(initialTitle);
+          const picker = page.locator('#new-book-cover-picker');
+          assert(await picker.isVisible(), 'registration cover missing with storage enabled');
+          const initialFile = await actualPng(page);
+          await page.locator('#new-book-cover-file').setInputFiles({
+            name: 'initial-cover.png', mimeType: 'image/png', buffer: initialFile,
+          });
+          await page.waitForFunction(() => {
+            const image = document.getElementById('new-book-cover-image');
+            return image?.src.startsWith('blob:') && image.complete && image.naturalWidth > 0;
+          });
+          assert(pg("SELECT count(*) FROM books WHERE title='" + initialTitle + "'") === '0',
+            'picking a cover must not create a book');
+          await page.locator('[data-new-book-tab="origin"]').click();
+          assert(await picker.isVisible() && await picker.getAttribute('data-cover-selected') === 'manual',
+            'cover selection lost when switching panes');
+          const [creation, upload] = await Promise.all([
+            page.waitForResponse(r => r.url() === base + '/me/books' && r.request().method() === 'POST'),
+            page.waitForResponse(r => /\/me\/books\/\d+\/cover$/.test(r.url()) && r.request().method() === 'POST'),
+            page.getByRole('button', { name: 'Создать книгу', exact: true }).click(),
+          ]);
+          assert(creation.status() === 303 && upload.status() === 303,
+            'creation and native moderated cover upload must both succeed');
+          assert(!upload.headers().location.includes('cover_error='));
+          await page.waitForURL(url => /^\/books\/\d+$/.test(url.pathname));
+          const initialId = page.url().split('/').pop();
+          assert(pg("SELECT count(*) FROM books WHERE title='" + initialTitle + "'") === '1',
+            'cover registration created duplicate book');
+          assert((await page.goto(base + '/books/' + initialId)).status() === 200,
+            'new owner canonical page must be available');
+          assert(await page.locator('#book-state').getByText('Ожидает модерации', { exact: false }).isVisible(),
+            'new book must remain pending registration');
+          const initialGuest = await browser.newContext();
+          try {
+            assert((await initialGuest.request.get(base + '/books/' + initialId)).status() === 404,
+              'cover selection must not expose the unapproved book');
+            assert((await initialGuest.request.get(base + '/covers/' + initialId + '/main.webp')).status() === 404,
+              'cover selection must not expose its private image');
+          } finally {
+            await initialGuest.close();
+          }
+          console.log('S019_CREATE_COVER_OK ' + viewport);
+        }
         await context.close();
         console.log('H-web-11 PASS: ' + viewport + ' ' + scheme +
           ' real session -> published book -> S3 -> PostgreSQL worker -> public WebP');

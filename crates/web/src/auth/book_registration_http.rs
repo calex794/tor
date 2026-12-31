@@ -84,6 +84,7 @@ pub(super) async fn new_page(
             template.as_ref(),
             opening,
             state.free_content.is_some() && guest.is_some_and(|scope| scope.0.allows_creation()),
+            state.cover_upload_enabled,
         ),
     )
 }

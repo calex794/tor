@@ -46,6 +46,7 @@ pub(super) fn index(
     joined: &[(i64, String)],
     csrf: &str,
     history: &str,
+    invitations: &str,
 ) -> String {
     let owned_cards = if owned.is_empty() {
         empty(
@@ -76,7 +77,8 @@ pub(super) fn index(
     );
     let content = format!(
         r##"{header}
-<p><a href="#team-applications">Мои заявки</a></p>
+<p><a href="#team-invites">Входящие приглашения</a> · <a href="#team-applications">Мои заявки</a></p>
+{invitations}
 <section aria-labelledby="owned-teams-heading">
 <div class="author-workspace__list-heading"><h2 id="owned-teams-heading">Мои команды как владельца</h2>
 <span class="author-workspace__count">{}</span></div>
@@ -173,7 +175,7 @@ pub(super) fn owner_detail(
 <section class="me-section">
 <form class="author-editor__form" method="post" action="/me/teams/{team_id}/invites">
 <fieldset class="author-editor__panel"><legend>Пригласить участника</legend>
-<p class="author-editor__hint">Ссылка появляется один раз. Передайте её приглашённому самостоятельно.</p>
+<p class="author-editor__hint">Приглашение появится в личном кабинете адресата.</p>
 <div class="author-editor__fields">
 <div class="author-editor__field is-wide"><label for="team-invite-email">Электронная почта</label>
 <input class="ui-input" id="team-invite-email" name="recipient_email" type="email" required maxlength="320"></div>

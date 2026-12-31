@@ -555,6 +555,10 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       phaseStarted = reportPhase('registration_and_navigation', viewport, phaseStarted);
       await page.locator('.account-main').getByRole('link', { name: 'Создать книгу' }).click();
       await page.waitForURL('**/me/books/new');
+      const createTab = key => page.locator('[data-new-book-tab="' + key + '"]').click();
+      assert(await page.locator('[data-new-book-tab]').count() === 6, 'six registration tabs missing');
+      assert(await page.locator('#new-book-pane-main').isVisible(), 'main tab must be initially visible');
+      await createTab('access');
       assert(await page.locator('#book-price-panel').innerText().then(text => text.includes('1,25 PC')),
         viewport + ': inherited account price absent from unified form');
       await page.locator('#book-chapter-price-override').fill('1,75');
@@ -577,15 +581,18 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         let last = -1;
         return names.every(name => {
           const index = controls.findIndex(control => control.name === name);
-          if (index <= last || controls[index].getClientRects().length === 0) return false;
+          if (index <= last) return false;
           last = index;
           return true;
         });
-      }, orderedFields), viewport + ': metadata order or visibility is incorrect');
+      }, orderedFields), viewport + ': metadata order is incorrect');
       await page.getByLabel('Название на английском').fill('English title ' + viewport);
       await page.getByLabel('Оригинальное название').fill('原作 ' + viewport);
+      await createTab('origin');
       const source = page.getByLabel('Ссылка на первоисточник');
       await source.fill('not-a-url');
+      await createTab('main');
+      assert(!await source.isVisible(), 'inactive source pane must be hidden');
       await page.getByRole('button', { name: 'Создать книгу', exact: true }).click();
       assert(page.url() === base + '/me/books/new',
         viewport + ': invalid optional URL bypassed native validation');
@@ -594,12 +601,16 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await source.fill('');
       const initialDescription = importedMetadata?.description || 'Первичная аннотация ' + viewport;
       if (!importedMetadata) {
+        await createTab('main');
         await page.getByLabel('Описание', { exact: true }).fill(initialDescription);
+        await createTab('origin');
         await page.getByLabel('Жанры через запятую (до 16)').fill('Фэнтези, Приключения');
         await page.getByLabel('Теги через запятую (до 16)').fill('Магия');
         await page.getByLabel('Фэндомы через запятую (до 16)').fill('Наруто');
       }
+      await createTab('team');
       await createForm.locator('[name="team_id"]').selectOption(teamId);
+      await createTab('release');
       await createForm.locator('[name="project_status"]').selectOption('ongoing');
       await page.getByLabel('Ссылка на проект ВК').fill('https://vk.com/club123');
       await page.getByLabel('Ссылка на проект в Telegram').fill('https://t.me/project');
@@ -610,6 +621,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       const [relatedTarget] = await publicCatalog.json();
       assert(relatedTarget && relatedTarget.title.length >= 3, 'missing public related target');
       const relatedId = String(relatedTarget.id);
+      await createTab('promo');
       await page.locator('#related-title-search').fill(relatedTarget.title);
       await page.locator('#related-language-search').fill(relatedTarget.target_language);
       await page.locator('#related-search-button').click();
@@ -623,10 +635,22 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await page.locator('#related-book-ids').inputValue() === '',
         viewport + ': related selection could not be removed');
       await selectedRow.getByRole('button', { name: 'Добавить', exact: true }).click();
+      await createTab('release');
       await createForm.locator('[name="schedule_count"]').fill('5');
       await createForm.locator('[name="schedule_days"]').fill('1');
       await createForm.locator('[name="schedule_time"]').fill('06:00');
       await openingSettings.creation(page);
+      const creationSnapshot = await createForm.evaluate(form => JSON.stringify([...new FormData(form)]));
+      for (const key of ['main', 'origin', 'access', 'release', 'team', 'promo']) {
+        await createTab(key);
+        assert(await page.locator('#new-book-pane-' + key).isVisible(), 'tab did not reveal its pane: ' + key);
+        assert(await page.locator('.new-book-pane:visible').count() === 1, 'multiple creation panes visible');
+        assert(await page.locator('[data-new-book-tab="' + key + '"]').getAttribute('aria-selected') === 'true');
+      }
+      await page.locator('[data-new-book-tab="promo"]').press('Home');
+      assert(await page.locator('#new-book-pane-main').isVisible(), 'keyboard tab navigation lost');
+      assert(await createForm.evaluate(form => JSON.stringify([...new FormData(form)])) === creationSnapshot,
+        'switching creation tabs lost form data');
       await inspectAuthorEditor(page, viewport, width, height, 'book');
       await page.getByRole('button', { name: 'Создать книгу' }).click();
       await page.waitForURL(url => /^\/books\/\d+$/.test(url.pathname));

@@ -7,187 +7,219 @@
           <p class="ui-page-header__text">Новая книга будет сохранена как личный черновик. Публикация выполняется отдельно.</p>
       </div></header>
       <!--BOOK_METADATA_IMPORT-->
-      <form class="author-editor__form" method="post" action="/me/books" autocomplete="off">
+      <form class="author-editor__form" id="new-book-form" method="post" action="/me/books" autocomplete="off">
         <input type="hidden" name="csrf_token" value="<!--CSRF_TOKEN-->">
         <input type="hidden" name="command_key" value="<!--COMMAND_KEY-->">
-        <fieldset class="author-editor__panel" id="book-names-panel"><legend>Названия</legend>
-          <p class="author-editor__hint">Основное название и язык перевода обязательны. Остальные поля можно заполнить сразу.</p>
-          <div class="author-editor__fields">
-            <div class="author-editor__field is-wide">
-              <label for="book-title">Название книги на русском</label>
-              <input class="ui-input" id="book-title" name="title" type="text" required maxlength="200" minlength="1">
+        <div class="bp-tabs new-book-tabs" id="new-book-tabs" role="tablist" aria-label="Разделы создания книги" hidden>
+          <button type="button" role="tab" id="new-book-tab-main" aria-controls="new-book-pane-main" aria-selected="true" tabindex="0" data-new-book-tab="main">Основное</button>
+          <button type="button" role="tab" id="new-book-tab-origin" aria-controls="new-book-pane-origin" aria-selected="false" tabindex="-1" data-new-book-tab="origin">Источники</button>
+          <button type="button" role="tab" id="new-book-tab-access" aria-controls="new-book-pane-access" aria-selected="false" tabindex="-1" data-new-book-tab="access">Доступ и цены</button>
+          <button type="button" role="tab" id="new-book-tab-release" aria-controls="new-book-pane-release" aria-selected="false" tabindex="-1" data-new-book-tab="release">Публикация</button>
+          <button type="button" role="tab" id="new-book-tab-team" aria-controls="new-book-pane-team" aria-selected="false" tabindex="-1" data-new-book-tab="team">Команда</button>
+          <button type="button" role="tab" id="new-book-tab-promo" aria-controls="new-book-pane-promo" aria-selected="false" tabindex="-1" data-new-book-tab="promo">Промо</button>
+        </div>
+        <section class="new-book-pane" id="new-book-pane-main" data-new-book-pane="main" aria-labelledby="new-book-tab-main">
+          <fieldset class="author-editor__panel" id="book-names-panel"><legend>Названия</legend>
+            <p class="author-editor__hint">Основное название и язык перевода обязательны. Остальные поля можно заполнить сразу.</p>
+            <div class="author-editor__fields">
+              <div class="author-editor__field is-wide">
+                <label for="book-title">Название книги на русском</label>
+                <input class="ui-input" id="book-title" name="title" type="text" required maxlength="200" minlength="1">
+              </div>
+              <div class="author-editor__field is-wide">
+                <label for="book-alt-1">Название на английском (необязательно)</label>
+                <input class="ui-input" id="book-alt-1" name="alt_title_1" type="text" maxlength="200">
+              </div>
+              <div class="author-editor__field is-wide">
+                <label for="book-original-title">Оригинальное название</label>
+                <input class="ui-input" id="book-original-title" name="original_title" type="text" maxlength="200">
+              </div>
+              <div class="author-editor__field">
+                <label for="book-alt-2">Дополнительное название 1 (необязательно)</label>
+                <input class="ui-input" id="book-alt-2" name="alt_title_2" type="text" maxlength="200">
+              </div>
+              <div class="author-editor__field">
+                <label for="book-alt-3">Дополнительное название 2 (необязательно)</label>
+                <input class="ui-input" id="book-alt-3" name="alt_title_3" type="text" maxlength="200">
+              </div>
+              <div class="author-editor__field">
+                <label for="book-language">Язык</label>
+                <input class="ui-input" id="book-language" name="target_language" type="text" value="ru" required maxlength="32">
+              </div>
             </div>
-            <div class="author-editor__field is-wide">
-              <label for="book-alt-1">Название на английском (необязательно)</label>
-              <input class="ui-input" id="book-alt-1" name="alt_title_1" type="text" maxlength="200">
+          </fieldset>
+          <section id="book-title-suggestions" role="status" aria-live="polite" aria-label="Похожие книги"></section>
+          <fieldset class="author-editor__panel" id="book-description-panel"><legend>Описание</legend>
+            <div class="author-editor__fields">
+              <div class="author-editor__field is-wide">
+                <div class="book-description-meta"><label for="book-description">Описание</label>
+                  <span id="book-description-count" class="book-description-count">до 4 000 символов</span></div>
+                <textarea class="ui-textarea" id="book-description" name="description" rows="12" maxlength="4000" aria-describedby="book-description-count" placeholder="О чём эта книга?"></textarea>
+              </div>
             </div>
-            <div class="author-editor__field is-wide">
-              <label for="book-original-title">Оригинальное название</label>
-              <input class="ui-input" id="book-original-title" name="original_title" type="text" maxlength="200">
+          </fieldset>
+        </section>
+        <section class="new-book-pane" id="new-book-pane-origin" data-new-book-pane="origin" aria-labelledby="new-book-tab-origin">
+          <fieldset class="author-editor__panel" id="book-catalog-panel"><legend>Жанры и каталог</legend>
+            <div class="author-editor__fields">
+              <div class="author-editor__field">
+                <label for="book-genres">Жанры через запятую (до 16)</label>
+                <input class="ui-input" id="book-genres" name="genres" type="text" maxlength="3232" placeholder="Фэнтези, Приключения">
+              </div>
+              <div class="author-editor__field">
+                <label for="book-tags">Теги через запятую (до 16)</label>
+                <input class="ui-input" id="book-tags" name="tags" type="text" maxlength="3232" placeholder="Магия, Академия">
+              </div>
+              <div class="author-editor__field is-wide">
+                <label for="book-fandoms">Фэндомы через запятую (до 16)</label>
+                <input class="ui-input" id="book-fandoms" name="fandoms" type="text" maxlength="3232" placeholder="Наруто, Звёздные войны">
+              </div>
+              <div class="author-editor__field is-wide">
+                <label for="book-section">Раздел каталога</label>
+                <select class="ui-select" id="book-section" name="catalog_section"><option value="">Выбрать позже</option><option value="novels/chinese">Китайские новеллы</option><option value="novels/korean">Корейские новеллы</option><option value="novels/japanese">Японские новеллы</option><option value="novels/english">Английские новеллы</option><option value="novels/original">Авторские произведения</option><option value="fanfic/translated">Переводы фанфиков</option></select>
+              </div>
             </div>
-            <div class="author-editor__field">
-              <label for="book-alt-2">Дополнительное название 1 (необязательно)</label>
-              <input class="ui-input" id="book-alt-2" name="alt_title_2" type="text" maxlength="200">
+          </fieldset>
+          <fieldset class="author-editor__panel" id="book-source-panel"><legend>Оригинал и ссылки</legend>
+            <div class="author-editor__fields">
+              <div class="author-editor__field">
+                <label for="book-author">Автор произведения (необязательно)</label>
+                <input class="ui-input" id="book-author" name="author_name" type="text" maxlength="160">
+              </div>
+              <div class="author-editor__field is-wide">
+                <label for="book-source">Ссылка на первоисточник</label>
+                <input class="ui-input" id="book-source" name="source_url" type="url" maxlength="512" placeholder="https://example.org/book/123">
+                <p>Здесь укажите первоисточник на языке автора (например, китайский роман). Ссылки на переводы и каталоги добавьте ниже.</p>
+              </div>
+              <div class="author-editor__field">
+                <label for="book-extra-source-1">Дополнительная ссылка на это произведение</label>
+                <input class="ui-input" id="book-extra-source-1" name="extra_source_1" type="url" maxlength="512" placeholder="https://tl.rulate.ru/book/123">
+              </div>
+              <div class="author-editor__field">
+                <label for="book-extra-source-2">Ещё одна ссылка (необязательно)</label>
+                <input class="ui-input" id="book-extra-source-2" name="extra_source_2" type="url" maxlength="512" placeholder="https://other.example/book/123">
+                <p>Можно указать адреса с любых сайтов. Система проверяет точные совпадения ссылок и известные варианты адресов, но не объединяет произведения лишь по похожему названию.</p>
+              </div>
+              <div class="author-editor__field">
+                <label for="book-original-language">Язык оригинала</label>
+                <select class="ui-select" id="book-original-language" name="original_language"><option value="">Не указан</option><option value="zh">Китайский</option><option value="ko">Корейский</option><option value="ja">Японский</option><option value="en">Английский</option><option value="ru">Русский</option><option value="vi">Вьетнамский</option></select>
+              </div>
+              <div class="author-editor__field">
+                <label for="book-release-year">Год выпуска</label>
+                <input class="ui-input" id="book-release-year" name="release_year" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4">
+              </div>
             </div>
-            <div class="author-editor__field">
-              <label for="book-alt-3">Дополнительное название 2 (необязательно)</label>
-              <input class="ui-input" id="book-alt-3" name="alt_title_3" type="text" maxlength="200">
+          </fieldset>
+        </section>
+        <section class="new-book-pane" id="new-book-pane-access" data-new-book-pane="access" aria-labelledby="new-book-tab-access">
+          <fieldset class="author-editor__panel" id="book-price-panel"><legend>Цена новой платной главы</legend>
+            <div class="author-editor__fields">
+              <div class="author-editor__field is-wide">
+                <label for="book-chapter-price-override">Цена новой платной главы (PC)</label>
+                <input class="ui-input" id="book-chapter-price-override" name="chapter_price_override_pc" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" maxlength="20" placeholder="Наследовать настройку автора">
+                <p>Настройка автора: <!--AUTHOR_DEFAULT_CHAPTER_PRICE--> PC (0 — не задана). Пустое поле наследует её, 0 отключает предложенную цену для этой книги. <a href="/me/settings">Настройки автора</a>.</p>
+                <!--AUTHOR_VOLUME_DISCOUNT_CHOICE-->
+                <p>Не включает платную публикацию и не меняет цены уже выпущенных глав.</p>
+              </div>
             </div>
-            <div class="author-editor__field">
-              <label for="book-language">Язык</label>
-              <input class="ui-input" id="book-language" name="target_language" type="text" value="ru" required maxlength="32">
+          </fieldset>
+          <!--GUEST_READING_FIELDS-->
+        </section>
+        <section class="new-book-pane" id="new-book-pane-release" data-new-book-pane="release" aria-labelledby="new-book-tab-release">
+          <fieldset class="author-editor__panel" id="book-project-panel"><legend>Состояние проекта</legend>
+            <div class="author-editor__fields">
+              <div class="author-editor__field">
+                <label for="book-project-status">Состояние произведения</label>
+                <select class="ui-select" id="book-project-status" name="project_status"><option value="">Не указано</option><option value="ongoing">В процессе</option><option value="completed">Завершено</option><option value="paused">Приостановлено</option><option value="planned">Запланировано</option></select>
+              </div>
+              <!--PROJECT_DETAILS_FIELDS-->
             </div>
-          </div>
-        </fieldset>
-        <section id="book-title-suggestions" role="status" aria-live="polite" aria-label="Похожие книги"></section>
-        <fieldset class="author-editor__panel" id="book-description-panel"><legend>Описание и автор</legend>
-          <div class="author-editor__fields">
-            <div class="author-editor__field is-wide">
-              <div class="book-description-meta"><label for="book-description">Описание</label>
-                <span id="book-description-count" class="book-description-count">до 4 000 символов</span></div>
-              <textarea class="ui-textarea" id="book-description" name="description" rows="12" maxlength="4000" aria-describedby="book-description-count" placeholder="О чём эта книга?"></textarea>
+          </fieldset>
+          <fieldset class="author-editor__panel" id="book-opening-panel"><legend>Автооткрытие платных глав</legend>
+            <div class="author-editor__fields">
+              <div class="author-editor__field is-wide">
+                <label for="create-opening-mode">Режим автооткрытия</label>
+                <select class="ui-select" id="create-opening-mode" name="opening_mode"><option value="off" selected>Выключено</option><option value="inherit">Наследовать шаблон автора</option><option value="override">Собственное расписание книги</option></select>
+                <p><!--AUTHOR_OPENING_TEMPLATE--> <a href="/me/settings#author-paid-opening">Шаблон автора</a>.</p>
+                <p>Поля ниже применяются только в режиме собственного расписания.</p>
+              </div>
+              <label class="author-editor__field is-wide author-editor__check"><input type="checkbox" name="opening_enabled" value="on"> Разрешить автооткрытие по этой настройке</label>
+              <div class="author-editor__field">
+                <label for="create-opening-count">Глав за один запуск</label>
+                <input class="ui-input" id="create-opening-count" name="opening_count" type="number" min="1" value="1" required>
+              </div>
+              <div class="author-editor__field">
+                <label for="create-opening-days">Интервал в днях</label>
+                <input class="ui-input" id="create-opening-days" name="opening_days" type="number" min="1" value="1" required>
+              </div>
+              <div class="author-editor__field">
+                <label for="create-opening-time">Время по Москве</label>
+                <input class="ui-input" id="create-opening-time" name="opening_time" type="time" step="60" value="06:00" required>
+              </div>
+              <div class="author-editor__field">
+                <label for="create-opening-cap">Общий лимит открытий</label>
+                <input class="ui-input" id="create-opening-cap" name="opening_cap" type="number" min="-1" value="0" required>
+              </div>
+              <p class="author-editor__field is-wide">−1 — без ограничения, 0 — выключено. Создание черновика не запускает обработчик, публикацию или продажи. Наследование использует действующую настройку автора.</p>
             </div>
-            <div class="author-editor__field">
-              <label for="book-author">Автор произведения (необязательно)</label>
-              <input class="ui-input" id="book-author" name="author_name" type="text" maxlength="160">
+          </fieldset>
+          <fieldset class="author-editor__panel" id="book-schedule-panel"><legend>Отложенная публикация</legend>
+            <p class="author-editor__hint">По умолчанию выключена. Если включить, незаполненные поля означают одну главу ежедневно в 06:00 по Москве. Расписание не публикует саму книгу и не обходит модерацию.</p>
+            <div class="author-editor__fields">
+              <label class="author-editor__field is-wide author-editor__check"><input type="checkbox" name="schedule_enabled" value="on"> Включить отложенную публикацию глав</label>
+              <!--AUTHOR_DELAYED_TEMPLATE_CHOICE-->
+              <div class="author-editor__field">
+                <label for="book-schedule-count">Глав за один выпуск</label>
+                <input class="ui-input" id="book-schedule-count" type="number" name="schedule_count" min="1" max="100" step="1" placeholder="1">
+              </div>
+              <div class="author-editor__field">
+                <label for="book-schedule-days">Каждые (дней)</label>
+                <input class="ui-input" id="book-schedule-days" type="number" name="schedule_days" min="1" max="3650" step="1" placeholder="1">
+              </div>
+              <div class="author-editor__field is-wide">
+                <label for="book-schedule-time">Время по Москве</label>
+                <input class="ui-input" id="book-schedule-time" type="time" name="schedule_time" step="60">
+                <p>Время и количество можно изменить в настройках книги после сохранения.</p>
+              </div>
             </div>
-          </div>
-        </fieldset>
-        <fieldset class="author-editor__panel" id="book-catalog-panel"><legend>Жанры и каталог</legend>
-          <div class="author-editor__fields">
-            <div class="author-editor__field">
-              <label for="book-genres">Жанры через запятую (до 16)</label>
-              <input class="ui-input" id="book-genres" name="genres" type="text" maxlength="3232" placeholder="Фэнтези, Приключения">
+          </fieldset>
+        </section>
+        <section class="new-book-pane" id="new-book-pane-team" data-new-book-pane="team" aria-labelledby="new-book-tab-team">
+          <fieldset class="author-editor__panel" id="book-team-panel"><legend>Переводческая команда</legend>
+            <div class="author-editor__fields">
+              <div class="author-editor__field is-wide">
+                <label for="book-team">Переводческая команда</label>
+                <select class="ui-select" id="book-team" name="team_id"><option value="">Без команды</option><!--TEAM_OPTIONS--></select>
+                <p>Показаны только ваши команды. Привязка не передаёт права на книгу. <a href="/me/teams">Мои команды</a></p>
+              </div>
             </div>
-            <div class="author-editor__field">
-              <label for="book-tags">Теги через запятую (до 16)</label>
-              <input class="ui-input" id="book-tags" name="tags" type="text" maxlength="3232" placeholder="Магия, Академия">
+          </fieldset>
+        </section>
+        <section class="new-book-pane" id="new-book-pane-promo" data-new-book-pane="promo" aria-labelledby="new-book-tab-promo">
+          <fieldset class="author-editor__panel" id="book-related-panel"><legend>Связанные произведения</legend>
+            <div class="author-editor__fields">
+              <div class="author-editor__field is-wide">
+                <label for="related-title-search">Другие переводы — поиск по названию</label>
+                <input class="ui-input" id="related-title-search" type="text" maxlength="200" placeholder="Название публичной книги">
+                <label for="related-language-search">Язык поиска (необязательно)</label>
+                <input class="ui-input" id="related-language-search" type="text" maxlength="32" placeholder="ru, en…">
+                <p>Если язык не указан, используется язык новой книги. Выберите нужные из результатов. Связь не передаёт права на чужую книгу.</p>
+                <button class="ui-button ui-button--ghost" id="related-search-button" type="button">Найти переводы</button>
+                <div id="related-search-results" role="status" aria-live="polite"></div>
+                <label for="related-book-ids">Выбранные книги (номера через запятую)</label>
+                <input class="ui-input" id="related-book-ids" name="related_book_ids" type="text" maxlength="420" placeholder="Например, 12, 35">
+                <p>До 20 публичных книг. Номера можно также ввести вручную. Связи сохраняются вместе с книгой и видны читателям только после её публикации.</p>
+              </div>
             </div>
-            <div class="author-editor__field is-wide">
-              <label for="book-fandoms">Фэндомы через запятую (до 16)</label>
-              <input class="ui-input" id="book-fandoms" name="fandoms" type="text" maxlength="3232" placeholder="Наруто, Звёздные войны">
-            </div>
-            <div class="author-editor__field is-wide">
-              <label for="book-section">Раздел каталога</label>
-              <select class="ui-select" id="book-section" name="catalog_section"><option value="">Выбрать позже</option><option value="novels/chinese">Китайские новеллы</option><option value="novels/korean">Корейские новеллы</option><option value="novels/japanese">Японские новеллы</option><option value="novels/english">Английские новеллы</option><option value="novels/original">Авторские произведения</option><option value="fanfic/translated">Переводы фанфиков</option></select>
-            </div>
-          </div>
-        </fieldset>
-        <fieldset class="author-editor__panel" id="book-source-panel"><legend>Оригинал и ссылки</legend>
-          <div class="author-editor__fields">
-            <div class="author-editor__field is-wide">
-              <label for="book-source">Ссылка на первоисточник</label>
-              <input class="ui-input" id="book-source" name="source_url" type="url" maxlength="512" placeholder="https://example.org/book/123">
-              <p>Здесь укажите первоисточник на языке автора (например, китайский роман). Ссылки на переводы и каталоги добавьте ниже.</p>
-            </div>
-            <div class="author-editor__field">
-              <label for="book-extra-source-1">Дополнительная ссылка на это произведение</label>
-              <input class="ui-input" id="book-extra-source-1" name="extra_source_1" type="url" maxlength="512" placeholder="https://tl.rulate.ru/book/123">
-            </div>
-            <div class="author-editor__field">
-              <label for="book-extra-source-2">Ещё одна ссылка (необязательно)</label>
-              <input class="ui-input" id="book-extra-source-2" name="extra_source_2" type="url" maxlength="512" placeholder="https://other.example/book/123">
-              <p>Можно указать адреса с любых сайтов. Система проверяет точные совпадения ссылок и известные варианты адресов, но не объединяет произведения лишь по похожему названию.</p>
-            </div>
-            <div class="author-editor__field">
-              <label for="book-original-language">Язык оригинала</label>
-              <select class="ui-select" id="book-original-language" name="original_language"><option value="">Не указан</option><option value="zh">Китайский</option><option value="ko">Корейский</option><option value="ja">Японский</option><option value="en">Английский</option><option value="ru">Русский</option><option value="vi">Вьетнамский</option></select>
-            </div>
-            <div class="author-editor__field">
-              <label for="book-release-year">Год выпуска</label>
-              <input class="ui-input" id="book-release-year" name="release_year" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4">
-            </div>
-          </div>
-        </fieldset>
-        <fieldset class="author-editor__panel" id="book-price-panel"><legend>Цена новой платной главы</legend>
-          <div class="author-editor__fields">
-            <div class="author-editor__field is-wide">
-              <label for="book-chapter-price-override">Цена новой платной главы (PC)</label>
-              <input class="ui-input" id="book-chapter-price-override" name="chapter_price_override_pc" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" maxlength="20" placeholder="Наследовать настройку автора">
-              <p>Настройка автора: <!--AUTHOR_DEFAULT_CHAPTER_PRICE--> PC (0 — не задана). Пустое поле наследует её, 0 отключает предложенную цену для этой книги. <a href="/me/settings">Настройки автора</a>.</p>
-              <!--AUTHOR_VOLUME_DISCOUNT_CHOICE-->
-              <p>Не включает платную публикацию и не меняет цены уже выпущенных глав.</p>
-            </div>
-          </div>
-        </fieldset>
-        <fieldset class="author-editor__panel" id="book-project-panel"><legend>Команда и состояние проекта</legend>
-          <div class="author-editor__fields">
-            <div class="author-editor__field is-wide">
-              <label for="book-team">Переводческая команда</label>
-              <select class="ui-select" id="book-team" name="team_id"><option value="">Без команды</option><!--TEAM_OPTIONS--></select>
-              <p>Показаны только ваши команды. Привязка не передаёт права на книгу. <a href="/me/teams">Мои команды</a></p>
-            </div>
-            <div class="author-editor__field">
-              <label for="book-project-status">Состояние произведения</label>
-              <select class="ui-select" id="book-project-status" name="project_status"><option value="">Не указано</option><option value="ongoing">В процессе</option><option value="completed">Завершено</option><option value="paused">Приостановлено</option><option value="planned">Запланировано</option></select>
-            </div>
-            <!--PROJECT_DETAILS_FIELDS-->
-            <div class="author-editor__field is-wide">
-              <label for="related-title-search">Другие переводы — поиск по названию</label>
-              <input class="ui-input" id="related-title-search" type="text" maxlength="200" placeholder="Название публичной книги">
-              <label for="related-language-search">Язык поиска (необязательно)</label>
-              <input class="ui-input" id="related-language-search" type="text" maxlength="32" placeholder="ru, en…">
-              <p>Если язык не указан, используется язык новой книги. Выберите нужные из результатов. Связь не передаёт права на чужую книгу.</p>
-              <button class="ui-button ui-button--ghost" id="related-search-button" type="button">Найти переводы</button>
-              <div id="related-search-results" role="status" aria-live="polite"></div>
-              <label for="related-book-ids">Выбранные книги (номера через запятую)</label>
-              <input class="ui-input" id="related-book-ids" name="related_book_ids" type="text" maxlength="420" placeholder="Например, 12, 35">
-              <p>До 20 публичных книг. Номера можно также ввести вручную. Связи сохраняются вместе с книгой и видны читателям только после её публикации.</p>
-            </div>
-          </div>
-        </fieldset>
-        <fieldset class="author-editor__panel" id="book-opening-panel"><legend>Автооткрытие платных глав</legend>
-          <div class="author-editor__fields">
-            <div class="author-editor__field is-wide">
-              <label for="create-opening-mode">Режим автооткрытия</label>
-              <select class="ui-select" id="create-opening-mode" name="opening_mode"><option value="off" selected>Выключено</option><option value="inherit">Наследовать шаблон автора</option><option value="override">Собственное расписание книги</option></select>
-              <p><!--AUTHOR_OPENING_TEMPLATE--> <a href="/me/settings#author-paid-opening">Шаблон автора</a>.</p>
-              <p>Поля ниже применяются только в режиме собственного расписания.</p>
-            </div>
-            <label class="author-editor__field is-wide author-editor__check"><input type="checkbox" name="opening_enabled" value="on"> Разрешить автооткрытие по этой настройке</label>
-            <div class="author-editor__field">
-              <label for="create-opening-count">Глав за один запуск</label>
-              <input class="ui-input" id="create-opening-count" name="opening_count" type="number" min="1" value="1" required>
-            </div>
-            <div class="author-editor__field">
-              <label for="create-opening-days">Интервал в днях</label>
-              <input class="ui-input" id="create-opening-days" name="opening_days" type="number" min="1" value="1" required>
-            </div>
-            <div class="author-editor__field">
-              <label for="create-opening-time">Время по Москве</label>
-              <input class="ui-input" id="create-opening-time" name="opening_time" type="time" step="60" value="06:00" required>
-            </div>
-            <div class="author-editor__field">
-              <label for="create-opening-cap">Общий лимит открытий</label>
-              <input class="ui-input" id="create-opening-cap" name="opening_cap" type="number" min="-1" value="0" required>
-            </div>
-            <p class="author-editor__field is-wide">−1 — без ограничения, 0 — выключено. Создание черновика не запускает обработчик, публикацию или продажи. Наследование использует действующую настройку автора.</p>
-          </div>
-        </fieldset>
-        <fieldset class="author-editor__panel" id="book-schedule-panel"><legend>Отложенная публикация</legend>
-          <p class="author-editor__hint">По умолчанию выключена. Если включить, незаполненные поля означают одну главу ежедневно в 06:00 по Москве. Расписание не публикует саму книгу и не обходит модерацию.</p>
-          <div class="author-editor__fields">
-            <label class="author-editor__field is-wide author-editor__check"><input type="checkbox" name="schedule_enabled" value="on"> Включить отложенную публикацию глав</label>
-            <!--AUTHOR_DELAYED_TEMPLATE_CHOICE-->
-            <div class="author-editor__field">
-              <label for="book-schedule-count">Глав за один выпуск</label>
-              <input class="ui-input" id="book-schedule-count" type="number" name="schedule_count" min="1" max="100" step="1" placeholder="1">
-            </div>
-            <div class="author-editor__field">
-              <label for="book-schedule-days">Каждые (дней)</label>
-              <input class="ui-input" id="book-schedule-days" type="number" name="schedule_days" min="1" max="3650" step="1" placeholder="1">
-            </div>
-            <div class="author-editor__field is-wide">
-              <label for="book-schedule-time">Время по Москве</label>
-              <input class="ui-input" id="book-schedule-time" type="time" name="schedule_time" step="60">
-              <p>Время и количество можно изменить в настройках книги после сохранения.</p>
-            </div>
-          </div>
-        </fieldset>
-        <!--GUEST_READING_FIELDS-->
+          </fieldset>
+        </section>
         <div class="author-editor__actions">
           <button class="ui-button" type="submit">Создать книгу</button>
           <a class="ui-button ui-button--ghost" href="/me/books">Вернуться к моим книгам</a>
+        </div>
+        <div id="new-book-create-status" class="new-book-create-status" role="status" aria-live="polite" hidden>
+          <p id="new-book-create-message"></p>
+          <a id="new-book-created-link" hidden>Открыть настройки обложки</a>
         </div>
       </form>
       <script src="/assets/book-title-suggestions.js" defer></script>

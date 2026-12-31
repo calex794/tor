@@ -120,7 +120,10 @@ async fn s058_due_slot_is_claimed_once_and_reclaimed_only_after_lease() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert!(still_due, "pending registration must not consume or move a slot");
+    assert!(
+        still_due,
+        "pending registration must not consume or move a slot"
+    );
     slot_fixture::approve_book(&pool, book_id).await;
     assert!(author.claim_due_book_slot(&a).await.unwrap().is_none());
     let resumed: (bool, i32, i64, i64) = sqlx::query_as(

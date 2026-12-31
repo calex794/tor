@@ -30,12 +30,11 @@ pub(super) async fn approve_book(pool: &PgPool, book: i64) {
     .await
     .unwrap();
     assert_eq!(result.rows_affected(), 1);
-    let status: String = sqlx::query_scalar(
-        "SELECT visibility || ':' || visibility_status FROM books WHERE id=$1",
-    )
-    .bind(book)
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    let status: String =
+        sqlx::query_scalar("SELECT visibility || ':' || visibility_status FROM books WHERE id=$1")
+            .bind(book)
+            .fetch_one(pool)
+            .await
+            .unwrap();
     assert_eq!(status, "public:active");
 }
