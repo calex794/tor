@@ -4,8 +4,8 @@ pub use crate::repositories::translation_team_books::ManagedTeamMember;
 pub use crate::repositories::translation_team_books::{
     OwnedBookTeamOptions, TeamAssignmentChange, TeamBookChoice, TeamBookEdit,
 };
-pub use crate::repositories::translation_teams::{TeamError, TranslationTeam};
 pub use crate::repositories::translation_team_invites::{TeamApplication, TeamRecruitment};
+pub use crate::repositories::translation_teams::{TeamError, TranslationTeam};
 use crate::repositories::{
     translation_team_books::PgTeamBooks,
     translation_team_invites::PgTeamInvites,
@@ -109,12 +109,7 @@ impl TeamApplicationService {
             .await
     }
 
-    pub async fn apply(
-        &self,
-        actor: i64,
-        digest: &[u8; 32],
-        team: i64,
-    ) -> Result<i64, TeamError> {
+    pub async fn apply(&self, actor: i64, digest: &[u8; 32], team: i64) -> Result<i64, TeamError> {
         self.repository.apply(actor, digest, team).await
     }
 

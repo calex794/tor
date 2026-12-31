@@ -75,7 +75,7 @@ pub(super) fn index(
         r##"<a class="ui-button" href="#create-team">Создать команду</a>"##,
     );
     let content = format!(
-        r#"{header}
+        r##"{header}
 <p><a href="#team-applications">Мои заявки</a></p>
 <section aria-labelledby="owned-teams-heading">
 <div class="author-workspace__list-heading"><h2 id="owned-teams-heading">Мои команды как владельца</h2>
@@ -99,7 +99,7 @@ pub(super) fn index(
 <input type="hidden" name="csrf_token" value="{}">
 <button class="ui-button" type="submit">Создать команду</button></div></div></fieldset></form>
 <p class="author-editor__notice">Членство в команде не открывает чужие книги автоматически. Права на книги назначаются отдельно.</p>
-</section>"#,
+</section>"##,
         owned.len(),
         joined.len(),
         escape_html(csrf)

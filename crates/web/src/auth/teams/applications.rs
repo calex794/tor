@@ -84,7 +84,9 @@ pub(super) async fn owner_panel(
         return Err(TeamError::Missing);
     }
     let service = TeamApplicationService::new(state.invites.clone());
-    let status = service.recruitment(Some((actor, digest)), address.team_id).await?;
+    let status = service
+        .recruitment(Some((actor, digest)), address.team_id)
+        .await?;
     let rows = service.incoming(actor, digest, address.team_id, before).await?;
     Ok(render_incoming(address, status.enabled, &rows, before, csrf))
 }
@@ -117,7 +119,8 @@ fn render_incoming(
             escape_html(&row.applicant_name),
             action_form(team, "approve", Some(row.id), "Принять", csrf),
             action_form(team, "decline", Some(row.id), "Отклонить", csrf)
-        ).expect("String");
+        )
+        .expect("String");
     }
     if rows.is_empty() {
         html.push_str("<li>Нет ожидающих заявок.</li>");
@@ -128,7 +131,7 @@ fn render_incoming(
         write!(html, r#"<a class="ui-button ui-button--ghost" href="{root}#team-incoming-applications">К началу заявок</a>"#).expect("String");
     }
     if rows.len() > PAGE_SIZE {
-        write!(html, r#"<a class="ui-button ui-button--ghost" href="{root}&amp;applications_before={}#team-incoming-applications">Следующие заявки</a>"#, rows[PAGE_SIZE-1].id).expect("String");
+        write!(html, r#"<a class="ui-button ui-button--ghost" href="{root}&amp;applications_before={}#team-incoming-applications">Следующие заявки</a>"#, rows[PAGE_SIZE - 1].id).expect("String");
     }
     write!(
         html,
@@ -138,7 +141,8 @@ fn render_incoming(
 <label>Электронная почта<input type="email" name="recipient_email" class="ui-input" maxlength="320" required></label>
 <button class="ui-button" type="submit">Создать приглашение</button></form></details></section>"#,
         escape_html(csrf)
-    ).expect("String");
+    )
+    .expect("String");
     html
 }
 
@@ -181,7 +185,8 @@ fn render_history(rows: &[TeamApplication], before: Option<i64>, csrf: &str) -> 
             r#"<li class="team-roster__row" data-own-application="{}"><div class="team-roster__name"><strong>{}</strong><small>{label}</small></div>{control}</li>"#,
             row.id,
             escape_html(&row.team_name)
-        ).expect("String");
+        )
+        .expect("String");
     }
     if rows.is_empty() {
         html.push_str("<li>Заявок пока нет.</li>");
@@ -191,7 +196,7 @@ fn render_history(rows: &[TeamApplication], before: Option<i64>, csrf: &str) -> 
         write!(html, r#"<a class="ui-button ui-button--ghost" href="{HISTORY}">К началу заявок</a>"#).expect("String");
     }
     if rows.len() > PAGE_SIZE {
-        write!(html, r#"<a class="ui-button ui-button--ghost" href="/me/teams?before={}#team-applications">Следующие заявки</a>"#, rows[PAGE_SIZE-1].id).expect("String");
+        write!(html, r#"<a class="ui-button ui-button--ghost" href="/me/teams?before={}#team-applications">Следующие заявки</a>"#, rows[PAGE_SIZE - 1].id).expect("String");
     }
     html.push_str("</section>");
     html
