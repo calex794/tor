@@ -420,7 +420,9 @@ mod tests {
     fn build_time_shows_moscow_minute_or_explicit_unknown() {
         let now = time::macros::datetime!(2027-01-01 00:00 UTC);
         let known = build_time_markup(Some("2026-12-31T21:59:00Z"), now);
-        assert!(known.contains(r#"data-build-age-seconds="7260">С момента сборки: 2 часа 1 минута"#));
+        assert!(
+            known.contains(r#"data-build-age-seconds="7260">С момента сборки: 2 часа 1 минута"#)
+        );
         assert!(known
             .contains(r#"<time datetime="2026-12-31T21:59:00Z">01.01.2027 в 00:59 МСК</time>"#));
         for value in [None, Some("<script>"), Some("2026-12-31T21:59:00+03:00")] {
