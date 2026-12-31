@@ -256,8 +256,14 @@ async fn g_07_admin_http_retry_is_authorized_fenced_audited_and_idempotent() {
     assert!(markup.contains("Это не журнал Nginx"));
     assert!(!markup.contains(&session));
     for (path, title) in [
-        ("/odmen/security/traffic?view=vps", "Безопасность: активность VPS"),
-        ("/odmen/security/traffic?view=history", "Безопасность: история VPS"),
+        (
+            "/odmen/security/traffic?view=vps",
+            "Безопасность: активность VPS",
+        ),
+        (
+            "/odmen/security/traffic?view=history",
+            "Безопасность: история VPS",
+        ),
         (
             "/odmen/security/traffic?view=bans",
             "Безопасность: блокировки Fail2ban",

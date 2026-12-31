@@ -131,9 +131,7 @@ fn render(r: &Report, now: u64, full: bool) -> Option<String> {
         return Some(out);
     }
     if let Some(d) = &r.active_durations {
-        let rows = d
-            .rows()
-            .map(|(label, count)| (label, count.to_string()));
+        let rows = d.rows().map(|(label, count)| (label, count.to_string()));
         metrics(&mut out, "Фактические сроки активных банов", &rows)?;
         out.push_str("<p>Сроки берутся из действующих tickets Fail2ban, а не из предположений о настроенной политике.</p>");
     } else {
@@ -176,8 +174,7 @@ async fn body(full: bool) -> String {
     .ok()
     .flatten()
     .unwrap_or_else(|| {
-        "<p>Нет доступного отчёта Fail2ban. Это не означает отсутствие блокировок.</p>"
-            .to_owned()
+        "<p>Нет доступного отчёта Fail2ban. Это не означает отсутствие блокировок.</p>".to_owned()
     })
 }
 
