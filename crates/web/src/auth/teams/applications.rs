@@ -57,7 +57,13 @@ pub(super) async fn offer(
     if let Some(id) = status.pending_id {
         return Ok(format!(
             r#"<div class="team-roster__actions"><p>Заявка на рассмотрении.</p>{}</div>"#,
-            action_form(address.team_id, "withdraw", Some(id), "Отозвать заявку", csrf)
+            action_form(
+                address.team_id,
+                "withdraw",
+                Some(id),
+                "Отозвать заявку",
+                csrf
+            )
         ));
     }
     if !status.can_apply {
@@ -87,8 +93,16 @@ pub(super) async fn owner_panel(
     let status = service
         .recruitment(Some((actor, digest)), address.team_id)
         .await?;
-    let rows = service.incoming(actor, digest, address.team_id, before).await?;
-    Ok(render_incoming(address, status.enabled, &rows, before, csrf))
+    let rows = service
+        .incoming(actor, digest, address.team_id, before)
+        .await?;
+    Ok(render_incoming(
+        address,
+        status.enabled,
+        &rows,
+        before,
+        csrf,
+    ))
 }
 
 fn render_incoming(
@@ -165,7 +179,9 @@ pub(super) async fn history(
 }
 
 fn render_history(rows: &[TeamApplication], before: Option<i64>, csrf: &str) -> String {
-    let mut html = String::from(r#"<section id="team-applications" class="me-section"><h2>Мои заявки на вступление</h2><ul class="team-roster__list">"#);
+    let mut html = String::from(
+        r#"<section id="team-applications" class="me-section"><h2>Мои заявки на вступление</h2><ul class="team-roster__list">"#,
+    );
     for row in rows.iter().take(PAGE_SIZE) {
         let label = match row.status.as_str() {
             "pending" => "На рассмотрении",
@@ -176,7 +192,13 @@ fn render_history(rows: &[TeamApplication], before: Option<i64>, csrf: &str) -> 
             _ => "Закрыта",
         };
         let control = if row.status == "pending" {
-            action_form(row.team_id, "withdraw", Some(row.id), "Отозвать заявку", csrf)
+            action_form(
+                row.team_id,
+                "withdraw",
+                Some(row.id),
+                "Отозвать заявку",
+                csrf,
+            )
         } else {
             String::new()
         };
@@ -193,7 +215,11 @@ fn render_history(rows: &[TeamApplication], before: Option<i64>, csrf: &str) -> 
     }
     html.push_str("</ul>");
     if before.is_some() {
-        write!(html, r#"<a class="ui-button ui-button--ghost" href="{HISTORY}">К началу заявок</a>"#).expect("String");
+        write!(
+            html,
+            r#"<a class="ui-button ui-button--ghost" href="{HISTORY}">К началу заявок</a>"#
+        )
+        .expect("String");
     }
     if rows.len() > PAGE_SIZE {
         write!(html, r#"<a class="ui-button ui-button--ghost" href="/me/teams?before={}#team-applications">Следующие заявки</a>"#, rows[PAGE_SIZE - 1].id).expect("String");

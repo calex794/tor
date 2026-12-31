@@ -304,7 +304,9 @@ async fn s027_applications_owner_review_and_invitation_race() {
     for action in ["approve", "withdraw"] {
         let form = format!("csrf_token={other_csrf}&action={action}&application_id={first}");
         assert_eq!(
-            send(&app, "POST", &path, &other_cookies, &form).await.status(),
+            send(&app, "POST", &path, &other_cookies, &form)
+                .await
+                .status(),
             StatusCode::NOT_FOUND
         );
     }
@@ -347,12 +349,16 @@ async fn s027_applications_owner_review_and_invitation_race() {
     assert_ne!(first, second);
     let disable = format!("csrf_token={owner_csrf}&action=disable");
     assert_eq!(
-        send(&app, "POST", &path, &owner_cookies, &disable).await.status(),
+        send(&app, "POST", &path, &owner_cookies, &disable)
+            .await
+            .status(),
         StatusCode::SEE_OTHER
     );
     let decline = format!("csrf_token={owner_csrf}&action=decline&application_id={second}");
     assert_eq!(
-        send(&app, "POST", &path, &owner_cookies, &decline).await.status(),
+        send(&app, "POST", &path, &owner_cookies, &decline)
+            .await
+            .status(),
         StatusCode::SEE_OTHER
     );
     assert_eq!(
@@ -382,7 +388,9 @@ async fn s027_applications_owner_review_and_invitation_race() {
         .unwrap();
     let approve = format!("csrf_token={owner_csrf}&action=approve&application_id={third}");
     assert_eq!(
-        send(&app, "POST", &path, &owner_cookies, &approve).await.status(),
+        send(&app, "POST", &path, &owner_cookies, &approve)
+            .await
+            .status(),
         StatusCode::SEE_OTHER
     );
     repo.decide_application(owner_id, &od, team, third, true)
