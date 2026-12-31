@@ -82,7 +82,12 @@ async fn page(
     }
     let body = if let Some(filter) = errors::filter(query.as_deref().unwrap_or_default()) {
         errors::page(filter).await
-    } else if query.as_deref().unwrap_or_default().split('&').any(|p| p == "view=vps") {
+    } else if query
+        .as_deref()
+        .unwrap_or_default()
+        .split('&')
+        .any(|p| p == "view=vps")
+    {
         dashboard::page(dashboard::selected(query.as_deref().unwrap_or_default())).await
     } else {
         render(
