@@ -605,6 +605,55 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 });
 
+// The unsaved book has one native POST. Switching sections never disables or
+// replaces controls: imported and manually entered values all submit together.
+document.addEventListener("DOMContentLoaded", function () {
+  const form = document.getElementById("new-book-form");
+  const nav = document.getElementById("new-book-tabs");
+  if (!form || !nav) return;
+  const tabs = [...nav.querySelectorAll("[data-new-book-tab]")];
+  const panes = [...form.querySelectorAll("[data-new-book-pane]")];
+  if (!tabs.length || tabs.length !== panes.length || tabs.some(tab =>
+    !panes.some(pane => pane.dataset.newBookPane === tab.dataset.newBookTab))) return;
+  function select(key) {
+    for (const tab of tabs) {
+      const active = tab.dataset.newBookTab === key;
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+    }
+    for (const pane of panes) {
+      pane.setAttribute("role", "tabpanel");
+      pane.hidden = pane.dataset.newBookPane !== key;
+    }
+    document.dispatchEvent(new Event("bp:tabchange"));
+  }
+  for (const tab of tabs) {
+    tab.addEventListener("click", () => select(tab.dataset.newBookTab));
+    tab.addEventListener("keydown", event => {
+      const index = tabs.indexOf(tab);
+      let target;
+      if (event.key === "ArrowRight") target = tabs[(index + 1) % tabs.length];
+      else if (event.key === "ArrowLeft") target = tabs[(index + tabs.length - 1) % tabs.length];
+      else if (event.key === "Home") target = tabs[0];
+      else if (event.key === "End") target = tabs[tabs.length - 1];
+      else return;
+      event.preventDefault();
+      select(target.dataset.newBookTab);
+      target.focus();
+    });
+  }
+  // Native constraint validation still checks hidden controls. Reveal the
+  // first invalid control's pane before the browser focuses/reports it.
+  form.addEventListener("invalid", event => {
+    const first = [...form.elements].find(control => control.willValidate && !control.validity.valid);
+    if (first !== event.target) return;
+    const pane = first.closest("[data-new-book-pane]");
+    if (pane) select(pane.dataset.newBookPane);
+  }, true);
+  nav.hidden = false;
+  select(tabs[0].dataset.newBookTab);
+});
+
 // Team book selection is server-rendered, and stays usable without script.
 document.addEventListener("DOMContentLoaded", function () {
   const dialog = document.querySelector("dialog[data-team-book-picker]");

@@ -1,0 +1,13 @@
+<div id="new-book-cover-picker" class="new-book-cover-picker" hidden>
+  <span class="new-book-cover-label">Обложка</span>
+  <input class="book-cover-picker__input" type="file" id="new-book-cover-file" accept="image/jpeg,image/png,image/webp" aria-label="Выбрать обложку">
+  <label class="book-cover-picker__frame new-book-cover-frame" for="new-book-cover-file" title="Выбрать обложку">
+    <img id="new-book-cover-image" class="book-cover-picker__image" alt="Предпросмотр обложки" hidden>
+    <span id="new-book-cover-placeholder" class="book-cover-picker__placeholder new-book-cover-placeholder">
+      <span class="book-cover-picker__plus" aria-hidden="true">+</span>
+      <span>Добавить обложку</span>
+    </span>
+  </label>
+  <button class="ui-button ui-button--ghost new-book-cover-clear" id="new-book-cover-clear" type="button" hidden>Убрать</button>
+  <p id="new-book-cover-feedback" role="status" aria-live="polite"></p>
+</div>
