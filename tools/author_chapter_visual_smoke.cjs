@@ -1158,13 +1158,13 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         viewport + ': scheduled free chapter exposed before due time');
       await page.goto(scheduledDraftUrl);
       await inspectChapterRelease(page, viewport, width, height, out);
+      const queue = require('./delayed_queue_browser.cjs');
+      await queue.verifySharedSchedule(page, base, bookId, scheduledDraftId, viewport);
+      await page.goto(scheduledDraftUrl);
       const scheduledUtc = new Date(Date.now() + 60 * 60 * 1000)
         .toISOString().slice(0, 16);
-      await page.getByLabel('Дата и время (UTC)').fill(scheduledUtc);
-      await Promise.all([
-        page.waitForNavigation(),
-        page.getByRole('button', { name: 'Запланировать или перенести выпуск' }).click(),
-      ]);
+      // Exercise the compatibility HTTP contract without restoring the retired individual form.
+      await queue.saveLegacySchedule(page, base, scheduledDraftUrl, scheduledUtc);
       assert(await page.locator('.author-release__status').filter({ hasText: 'Ожидает выпуска' }).isVisible(),
         viewport + ': scheduled release not shown as pending');
       await inspect(page, viewport, 's058-scheduled');
@@ -1175,11 +1175,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await require('./author_shared_toc_visual.cjs').verifyOwnerToc(page, base, bookId, scheduledDraftId, scheduledUtc, viewport, inspect);
       const rescheduledUtc = new Date(Date.now() + 2 * 60 * 60 * 1000)
         .toISOString().slice(0, 16);
-      await page.getByLabel('Дата и время (UTC)').fill(rescheduledUtc);
-      await Promise.all([
-        page.waitForNavigation(),
-        page.getByRole('button', { name: 'Запланировать или перенести выпуск' }).click(),
-      ]);
+      await queue.saveLegacySchedule(page, base, scheduledDraftUrl, rescheduledUtc);
       assert((await page.content()).includes(rescheduledUtc),
         viewport + ': S058 changed UTC deadline was not persisted');
       await Promise.all([

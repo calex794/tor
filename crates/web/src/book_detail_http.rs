@@ -111,10 +111,31 @@ pub(super) async fn book_detail(
             )
             .await;
             let html = editorial_http::display::book(&state, &headers, id, html, observation).await;
+            let upcoming = super::book_detail_toc::upcoming_page(
+                &state,
+                book.id,
+                digest.as_ref(),
+                query.upcoming_after.unwrap_or(0),
+            )
+            .await;
+            let has_upcoming = upcoming.is_some();
+            let html = super::book_detail_toc::attach_upcoming(
+                html,
+                book.id,
+                query.upcoming_after.unwrap_or(0),
+                upcoming.as_ref(),
+            );
             let html = seo_http::decorate_book(&state, book.id, uri.query().is_none(), html).await;
             let html = super::book_detail_shell::decorate(html, &uri);
-            return cover_http::book_html(&state, &headers, book.id, html, &query, &read_state)
-                .await;
+            let mut response =
+                cover_http::book_html(&state, &headers, book.id, html, &query, &read_state).await;
+            if has_upcoming {
+                response.headers_mut().insert(
+                    axum::http::header::CACHE_CONTROL,
+                    axum::http::HeaderValue::from_static("private, no-store"),
+                );
+            }
+            return response;
         }
         let html = pages::book_detail_with_chapters_cover(&book, limit, has_cover);
         let html = pages::book_detail_presentation::attach(

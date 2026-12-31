@@ -349,7 +349,8 @@ async fn s058_author_schedule_http_is_private_and_first_release_is_visible() {
     );
     let (status, confirmation) = send(&app, "GET", &release_url, "", &cookie, ORIGIN).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(confirmation.contains("name=\"scheduled_utc\""));
+    assert!(!confirmation.contains("name=\"scheduled_utc\""));
+    assert!(confirmation.contains("/settings#bp-release"));
     assert!(confirmation.contains("PRIVATE S058 before due"));
 
     let utc = pg(

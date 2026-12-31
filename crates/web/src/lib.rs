@@ -208,6 +208,7 @@ struct TocQuery {
     limit: Option<u16>,
     after: Option<String>,
     view: Option<String>,
+    upcoming_after: Option<i64>,
 }
 #[derive(Serialize)]
 struct TocItem {
@@ -220,6 +221,8 @@ struct TocItem {
 struct TocResponse {
     items: Vec<TocItem>,
     next_cursor: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    upcoming: Option<tor_books::repositories::postgres::book_delayed_schedule::PublicDelayedPage>,
 }
 fn reading_status(error: ReadingError) -> StatusCode {
     match error {
@@ -261,11 +264,24 @@ async fn book_toc(
             access_level: if chapter.is_paid { "paid" } else { "free" },
         })
         .collect();
-    Json(TocResponse {
+    let upcoming = book_detail_toc::upcoming_page(
+        &state,
+        id,
+        digest.as_ref(),
+        query.upcoming_after.unwrap_or(0),
+    )
+    .await;
+    let mut response = Json(TocResponse {
         items,
         next_cursor: book.next_cursor,
+        upcoming,
     })
-    .into_response()
+    .into_response();
+    response.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("private, no-store"),
+    );
+    response
 }
 
 // H-11: never disclose whether a missing book was hidden or never existed.

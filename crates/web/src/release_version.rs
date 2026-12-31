@@ -31,6 +31,47 @@ pub(crate) fn build_time_msk(value: &str) -> Option<String> {
     local.format(format).ok()
 }
 
+pub(crate) fn build_age_seconds(value: &str, now: time::OffsetDateTime) -> Option<i64> {
+    Some(now.unix_timestamp() - parse_build_time(value)?.unix_timestamp())
+}
+
+pub(crate) fn build_age_text(seconds: i64) -> String {
+    if seconds < 0 {
+        return "Дата сборки в будущем".to_owned();
+    }
+    let minutes = seconds / 60;
+    if minutes == 0 {
+        return "С момента сборки: только что".to_owned();
+    }
+    let units = [
+        (10080, ["неделя", "недели", "недель"]),
+        (1440, ["день", "дня", "дней"]),
+        (60, ["час", "часа", "часов"]),
+        (1, ["минута", "минуты", "минут"]),
+    ];
+    let mut remaining = minutes;
+    let mut parts = Vec::new();
+    for (size, forms) in units
+        .into_iter()
+        .skip_while(|(size, _)| minutes < *size)
+        .take(2)
+    {
+        let count = remaining / size;
+        remaining %= size;
+        if count == 0 {
+            continue;
+        }
+        let form = match (count % 100, count % 10) {
+            (11..=14, _) => forms[2],
+            (_, 1) => forms[0],
+            (_, 2..=4) => forms[1],
+            _ => forms[2],
+        };
+        parts.push(format!("{count} {form}"));
+    }
+    format!("С момента сборки: {}", parts.join(" "))
+}
+
 /// Handle release inspection before credentials, database or HTTP startup.
 pub fn print_cli_information(argument: Option<&str>) -> bool {
     match argument {
@@ -80,6 +121,38 @@ mod tests {
             assert!(parse_build_time(invalid).is_none());
             assert!(build_time_msk(invalid).is_none());
         }
+    }
+
+    #[test]
+    fn build_age_handles_boundaries_and_russian_plural_forms() {
+        for (seconds, expected) in [
+            (-1, "Дата сборки в будущем"),
+            (0, "С момента сборки: только что"),
+            (59, "С момента сборки: только что"),
+            (60, "С момента сборки: 1 минута"),
+            (120, "С момента сборки: 2 минуты"),
+            (300, "С момента сборки: 5 минут"),
+            (660, "С момента сборки: 11 минут"),
+            (1260, "С момента сборки: 21 минута"),
+            (1320, "С момента сборки: 22 минуты"),
+            (3599, "С момента сборки: 59 минут"),
+            (3600, "С момента сборки: 1 час"),
+            (19200, "С момента сборки: 5 часов 20 минут"),
+            (86399, "С момента сборки: 23 часа 59 минут"),
+            (86400, "С момента сборки: 1 день"),
+            (97200, "С момента сборки: 1 день 3 часа"),
+            (604799, "С момента сборки: 6 дней 23 часа"),
+            (604800, "С момента сборки: 1 неделя"),
+            (691200, "С момента сборки: 1 неделя 1 день"),
+            (1382400, "С момента сборки: 2 недели 2 дня"),
+            (6652800, "С момента сборки: 11 недель"),
+        ] {
+            assert_eq!(build_age_text(seconds), expected);
+        }
+        let now = time::macros::datetime!(2027-01-01 00:00 UTC);
+        assert_eq!(build_age_seconds("2026-12-31T21:59:00Z", now), Some(7260));
+        assert_eq!(build_age_seconds("2027-01-01T00:01:00Z", now), Some(-60));
+        assert_eq!(build_age_seconds("invalid", now), None);
     }
 
     #[test]

@@ -83,7 +83,7 @@ impl PgAuthoring {
             return Err(AuthorError::Conflict);
         }
         let changed = sqlx::query(concat!(
-            "UPDATE chapters c SET visibility='draft',author_republication_pending=true,
+            "UPDATE chapters c SET visibility='draft',author_republication_pending=true,author_delayed_gap_slots=0,
                     edit_revision=c.edit_revision+1
              FROM chapter_publications p
              WHERE c.book_id=$1 AND c.id=$2 AND c.edit_revision=$3
@@ -137,7 +137,7 @@ pub(super) async fn release_retained_tx(
     version: i64,
 ) -> Result<(), AuthorError> {
     let changed = sqlx::query(concat!(
-        "UPDATE chapters c SET visibility='public',author_republication_pending=false,
+        "UPDATE chapters c SET visibility='public',author_republication_pending=false,author_delayed_gap_slots=0,
                 edit_revision=c.edit_revision+1
          FROM chapter_publications p
          WHERE c.book_id=$1 AND c.id=$2 AND c.edit_revision=$3

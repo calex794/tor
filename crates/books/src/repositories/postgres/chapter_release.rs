@@ -335,7 +335,7 @@ pub(super) async fn release_pending_free_chapter_tx(
     if inserted.is_none() {
         return Err(AuthorError::Conflict);
     }
-    sqlx::query("UPDATE chapters SET visibility='public' WHERE id=$1")
+    sqlx::query("UPDATE chapters SET visibility='public',author_delayed_gap_slots=0 WHERE id=$1")
         .bind(chapter_id)
         .execute(&mut **tx)
         .await

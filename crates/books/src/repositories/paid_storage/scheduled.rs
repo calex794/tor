@@ -250,7 +250,7 @@ pub(crate) async fn release_staged_paid_chapter_tx(
         return Err(AuthorError::Conflict);
     }
     let changed = sqlx::query(
-        "UPDATE chapters SET visibility='public'
+        "UPDATE chapters SET visibility='public',author_delayed_gap_slots=0
          WHERE id=$1 AND edit_revision=$2 AND visibility='draft'
            AND access_level='paid' AND price_amount>0",
     )
