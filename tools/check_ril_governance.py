@@ -2299,6 +2299,9 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             ("GET", "/moderation/books/deletions", "deletion_queue"): "crates/web/src/auth/moderation_books.rs",
             ("POST", "/moderation/books/{id}/deletion", "review_deletion"): "crates/web/src/auth/moderation_books.rs",
             ("GET", "/moderation/layers/covers", "queue"): "crates/web/src/auth/package_covers.rs",
+            ("GET", "/moderation/teams/media", "queue"): "crates/web/src/auth/team_media_moderation.rs",
+            ("GET", "/moderation/teams/media/{id}/preview", "preview"): "crates/web/src/auth/team_media_moderation.rs",
+            ("POST", "/moderation/teams/media/{id}/decision", "decide"): "crates/web/src/auth/team_media_moderation.rs",
             ("GET", "/moderation/layers/covers/{id}/preview", "moderator_preview"): "crates/web/src/auth/package_covers.rs",
             ("POST", "/moderation/layers/covers/{id}/decision", "decide"): "crates/web/src/auth/package_covers.rs",
             ("GET", "/moderation/covers", "page"): "crates/web/src/auth/moderation_covers.rs",
@@ -2383,6 +2386,21 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             and ".bind(actor)" in repo
             and ".bind(slug)" in repo
             and "result.ok_or(TeamError::Missing)" in repo
+        )
+        picker_http = _strip_comments(_production(
+            (root / "crates/web/src/auth/teams/picker.rs").read_text(encoding="utf-8")))
+        picker_repo = _strip_comments(_production(
+            (root / "crates/books/src/repositories/translation_team_books/picker.rs")
+            .read_text(encoding="utf-8")))
+        compact_picker = re.sub(r"\s+", "", picker_repo)
+        team_storefront_guarded = team_storefront_guarded and bool(
+            "if query.pick.unwrap_or(false) && !address.can_manage" in body
+            and "picker::load(" in body
+            and ".owned_picker(actor," in re.sub(r"\s+", "", picker_http)
+            and "require_live(&muttx,actor,session_digest).await?" in compact_picker
+            and "require_team_member(&muttx,actor,team).await?" in compact_picker
+            and "WHERE b.owner_user_id=$1 AND NOT b.is_deleted AND NOT b.admin_hold" in picker_repo
+            and "m.is_active AND m.role='owner'" in picker_repo
         )
         if not team_storefront_guarded:
             errors.append(f"{label}: Team address lacks reviewed public/member gate")
@@ -2740,6 +2758,59 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "session_actor(&digest)" in evidence
             )
         elif (entry["source"] == "crates/web/src/auth/teams.rs"
+              and entry["handler"] == "picker::save"
+              and entry["template"] == "/me/teams/{id}/books/selection"):
+            # TEAM-05C: prove the session-bound, no-transfer batch writer.
+            picker_repo = _strip_comments(_production(
+                (root / "crates/books/src/repositories/translation_team_books/picker.rs")
+                .read_text(encoding="utf-8")))
+            assignment_repo = _strip_comments(_production(
+                (root / "crates/books/src/repositories/translation_team_books/assignment.rs")
+                .read_text(encoding="utf-8")))
+            picker_service = _strip_comments(_production(
+                (root / "crates/books/src/services/translation_teams.rs")
+                .read_text(encoding="utf-8")))
+            compact_body = re.sub(r"\s+", "", body)
+            compact_repo = re.sub(r"\s+", "", picker_repo)
+            compact_assignment = re.sub(r"\s+", "", assignment_repo)
+            compact_service = re.sub(r"\s+", "", picker_service)
+            scoped = (
+                policy == "scoped" and entry["method"] == "POST"
+                and all(marker in compact_body for marker in (
+                    "state.cookies.same_origin(&headers)",
+                    "state.cookies.valid_csrf(&headers,&csrf)",
+                    "state.cookies.session_token(&headers)",
+                    "session_token_digest(&token)",
+                    "state.accounts.active_session_user(&digest).await",
+                    "Ok(None)=>returnsession_failure(StatusCode::UNAUTHORIZED)",
+                    "TeamAssignmentService::new(state.books.clone())",
+                    ".save_owned_picker(actor,&digest,team_id,&edits).await",
+                ))
+                and ".save_owned_picker(actor,session_digest,team,edits).await" in compact_service
+                and all(marker in compact_repo for marker in (
+                    "validated_edits(edits)?",
+                    "require_live(&muttx,actor,session_digest).await?",
+                    "lock_teams(&muttx,&[team]).await?",
+                    "require_team_member(&muttx,actor,team).await?",
+                    "lock_owned_book(&muttx,actor,edit.book_id).await?",
+                    "apply_owned_change(",
+                    "expected_team_id:edit.was_selected.then_some(team)",
+                    "target_team_id:edit.selected.then_some(team)",
+                    "confirm_transfer:false",
+                    "tx.commit().await.map_err(db_error)",
+                ))
+                and all(marker in assignment_repo for marker in (
+                    "u.id=$1 AND u.account_state='active' AND s.token_hash=$2::bytea",
+                    "s.revoked_at IS NULL AND s.expires_at>now() FOR SHARE OF u,s",
+                    "ORDER BY id FOR UPDATE",
+                    "b.owner_user_id=$2",
+                    "m.user_id=$2 AND m.is_active AND m.role='owner'",
+                    "m.team_id=t.id AND m.user_id=$1",
+                    "WHERE book_id=$1 AND is_active",
+                ))
+                and "ifactual!=change.expected_team_id{returnErr(TeamError::Conflict);}" in compact_assignment
+            )
+        elif (entry["source"] == "crates/web/src/auth/teams.rs"
               and entry["handler"] == "assignment::save"
               and entry["template"] == "/me/books/{id}/settings/team"):
             assignment_repo = _strip_comments(_production(
@@ -2779,11 +2850,13 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 ))
                 and all(marker in compact_repo for marker in (
                     "iflive.is_none(){returnErr(TeamError::Missing);}",
+                    "require_live(&muttx,actor,session_digest).await?",
                     "lock_teams(&muttx,&team_ids).await?",
                     "lock_owned_book(&muttx,actor,book_id).await?",
+                    "apply_owned_change(&muttx,actor,book_id,change).await?",
                     "ifactual!=change.expected_team_id{returnErr(TeamError::Conflict);}",
-                    "require_team_member(&muttx,actor,target).await?",
-                    "activate_link(&muttx,actor,target,book_id).await?",
+                    "require_team_member(tx,actor,target).await?",
+                    "activate_link(tx,actor,target,book_id).await?",
                     "tx.commit().await.map_err(db_error)",
                 ))
             )
@@ -2961,6 +3034,49 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "self.lock_owner(actor, session, team)" in repo
                 and "storage.get_bounded(&candidate.storage_key, size)" in reader
                 and "checksum.as_slice() != candidate.sha256.as_slice()" in reader
+            )
+        elif (entry["source"] == "crates/web/src/auth/team_media_moderation.rs"
+              and entry["template"].startswith("/moderation/teams/media")):
+            # TEAM-04C3B: only the exact independently reviewed Team art routes.
+            read_repo = _strip_comments(_production(
+                (root / "crates/books/src/repositories/translation_team_media/moderation.rs")
+                .read_text(encoding="utf-8")))
+            write_repo = _strip_comments(_production(
+                (root / "crates/books/src/repositories/translation_team_media.rs")
+                .read_text(encoding="utf-8")))
+            verified_reader = _strip_comments(_production(
+                (root / "crates/web/src/author_cover_http/team_media.rs")
+                .read_text(encoding="utf-8")))
+            compact = re.sub(r"\s+", "", body)
+            operation = {
+                ("GET", "/moderation/teams/media", "queue"): (
+                    ".review_queue(&digest,after,41)" in compact),
+                ("GET", "/moderation/teams/media/{id}/preview", "preview"): (
+                    compact.count(".review_candidate(&digest,id).await") == 2
+                    and "read_verified(storage.as_ref(),&pending)" in compact
+                    and "current==pending" in compact),
+                ("POST", "/moderation/teams/media/{id}/decision", "decide"): (
+                    ".review_candidate(&digest,id).await" in compact
+                    and "ifapprove{" in compact
+                    and "read_verified(storage.as_ref(),&pending)" in compact
+                    and ".review(&digest,id,approve,reason).await" in compact),
+            }.get(admin_key, False)
+            scoped = bool(
+                policy == "scoped" and operation
+                and "actor(&state, &headers).await" in body
+                and "session_actor(&digest)" in evidence
+                and "actor.moderator || actor.administrator" in evidence
+                and "StatusCode::UNAUTHORIZED" in evidence
+                and "StatusCode::FORBIDDEN" in evidence
+                and "role.role IN ('moderator','administrator') AND role.is_active" in read_repo
+                and "s.revoked_at IS NULL AND s.expires_at>now()" in read_repo
+                and read_repo.count("reviewer(&mut tx, session).await?") == 2
+                and read_repo.count("t.owner_user_id<>$1 AND c.uploaded_by_user_id<>$1") == 2
+                and "c.status='pending'" in read_repo
+                and "moderation::reviewer(&mut tx, session).await?" in write_repo
+                and "reviewer == owner || reviewer == uploader || uploader != owner" in write_repo
+                and 'if status != "pending"' in write_repo
+                and "checksum.as_slice() != candidate.sha256.as_slice()" in verified_reader
             )
         elif (entry["source"] == "crates/web/src/auth/package_covers.rs"
               and entry["template"].startswith("/moderation/layers/covers")):

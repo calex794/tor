@@ -17,6 +17,7 @@ const GROUPS: &[NavGroup] = &[
             ("/moderation/books/deletions", "Удаление книг"),
             ("/moderation/books/control", "Контроль книг"),
             ("/moderation/layers/covers", "Обложки пакетов"),
+            ("/moderation/teams/media", "Изображения команд"),
             ("/moderation/books/alerts", "Сигналы ожидания"),
             ("/moderation/books/reviews", "Журнал решений"),
         ],
@@ -306,6 +307,7 @@ pub(crate) fn moderation_navigation(
         ),
         ("/moderation/books/alerts", "Сигналы ожидания", None),
         ("/moderation/layers/covers", "Обложки пакетов", None),
+        ("/moderation/teams/media", "Изображения команд", None),
     ];
     html.push_str(r#"<nav class="moderation-queues" aria-label="Очереди модератора">"#);
     for (index, (route, label, count)) in links.into_iter().enumerate() {

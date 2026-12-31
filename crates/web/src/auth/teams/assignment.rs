@@ -50,7 +50,7 @@ pub(super) async fn save(
         .await
     {
         Ok(()) => private_response(
-            Redirect::to(&format!("/me/books/{book_id}/settings#bp-team")),
+            Redirect::to(&format!("/me/books/{book_id}/settings?tab=team")),
             &[],
         ),
         Err(error) => team_error(error),

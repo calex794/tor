@@ -1,4 +1,5 @@
 'use strict';
+const { privateResponse: checkPrivateHeaders } = require('./browser_private_response.cjs');
 // Real Chromium, native account/report forms, and a fresh disposable PostgreSQL.
 // Synthetic historical aggregates/ACKs exercise presentation, not past traffic.
 const { registerFixture } = require('./browser_auth_fixture.cjs');
@@ -22,13 +23,9 @@ function sql(statement) {
 function integer(statement) {
   const raw=sql(statement);assert.match(raw,/^\d+$/);return Number(raw);
 }
-async function privateResponse(response,status=200) {
-  assert.equal(response.status(),status);
-  const headers=await response.allHeaders();
-  assert.equal(headers['cache-control'],'no-store');
-  assert.match(headers['x-robots-tag'],/noindex/);
-  assert.match(headers['x-robots-tag'],/nofollow/);
-  assert.match(headers['content-security-policy'],/script-src 'none'/);
+async function privateResponse(response, status = 200) {
+  const headers = await checkPrivateHeaders(response, status);
+  assert.match(headers['content-security-policy'], /script-src 'none'/);
 }
 async function total(page,period) {
   return (await page.getByTestId('audience-observed-'+period)

@@ -1,4 +1,5 @@
 "use strict";
+const { noIndexResponse: privateResponse } = require('./browser_private_response.cjs');
 const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
 // Real native forms, production background builder, live F/B/A gates and no analytics.
@@ -16,7 +17,6 @@ function sql(statement){return execFileSync('psql',['-XAtq','-v','ON_ERROR_STOP=
 function number(statement){const value=Number(sql(statement));assert.ok(Number.isSafeInteger(value));return value;}
 const {optionalSnapshot,assertNoControls}=require('./collection_retirement_fixtures.cjs')(sql);
 const PAGE='/odmen/recommendations/contextual',API='/api/v1/odmen/recommendations/contextual';
-async function privateResponse(response,status=200){assert.equal(response.status(),status);const h=await response.allHeaders();assert.equal(h['cache-control'],'no-store');assert.match(h['x-robots-tag'],/noindex/);}
 async function submit(page,form){const [response]=await Promise.all([page.waitForResponse(r=>r.url()===base+PAGE&&r.request().method()==='POST'),form.getByRole('button').click()]);await privateResponse(response,303);await page.waitForURL(base+PAGE);}
 async function poll(page,id,seeds){
  // The production limit is per seed, whereas this waits for the entire catalogue.

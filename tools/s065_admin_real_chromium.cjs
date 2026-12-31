@@ -125,6 +125,7 @@ async function positive(browser, viewport, device) {
     assert((response.headers()["cache-control"] || "").includes("no-store"));
     assert.equal(response.headers()["referrer-policy"], "no-referrer");
     assert.equal(response.headers()["x-robots-tag"], "noindex");
+    if (device === "desktop") await require("./reader_script_failure.cjs")(browser, response, "admin");
     const shell = await response.text();
     for (const secret of ["Оплаченная V1: кириллица", "ciphertext_url",
       "dek_b64u", "X-Amz-Signature", "data-purchase-id"]) {

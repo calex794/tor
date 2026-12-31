@@ -179,22 +179,28 @@ impl Worker {
                         tick.tick().await;
                     }
                 },if !receiver_closed=>{
-                    // A failed checkpoint still closes the gate immediately.
-                    // Retry compact health without leaving a live collector
-                    // unavailable for the entire next five-second interval.
-                    if self.prepare().await.is_err() {
+                    // A failed legacy checkpoint still closes the gate
+                    // immediately. A known pre-write lock rollback can
+                    // recover through a fresh database checkpoint before the
+                    // browser's bounded callback retries are exhausted.
+                    let recovery_tick = next_retry.is_some();
+                    if let Err(error) = self.prepare().await {
                         self.counters.failed.fetch_add(1,Ordering::Release);
-                        if !self.legacy_enabled {
+                        if !self.legacy_enabled || error == ExposureError::Contended {
                             next_retry = Some(tokio::time::Instant::now() + retry_delay);
                             retry_delay = (retry_delay * 2).min(Duration::from_secs(1));
+                        } else if next_retry.take().is_some() {
+                            // Unknown/expired legacy outcomes retain the normal
+                            // fail-closed cadence, not a stale fast retry.
+                            retry_delay = Duration::from_millis(250);
+                            tick.reset();
                         }
                     } else if next_retry.take().is_some() {
                         retry_delay = Duration::from_millis(250);
                         tick.reset();
                     }
-                    // Health retention is not part of each five-second lease
-                    // renewal. Avoid unnecessary pool transactions in COMPACT.
-                    if self.legacy_enabled || tokio::time::Instant::now() >= next_health_prune {
+                    // Do not add retention transactions to fast recovery ticks.
+                    if (self.legacy_enabled && !recovery_tick) || tokio::time::Instant::now() >= next_health_prune {
                         if self.health.prune().await.is_err() {
                             self.counters.failed.fetch_add(1,Ordering::Release);
                         }

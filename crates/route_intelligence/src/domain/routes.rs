@@ -9,7 +9,7 @@ use TrafficSurface::{Api, PublicPage as Page, Service, Static};
 
 // Fixed-index route registry: keep compact entries stable for review.
 #[rustfmt::skip]
-static ROUTES: [RouteRegistration; 509] = [
+static ROUTES: [RouteRegistration; 513] = [
     RouteRegistration::new("/", "GET", "/", Exact, Page, Catalog, Read), // 0
     RouteRegistration::new("/catalog", "GET", "/catalog/", Exact, Page, Catalog, Read), // 1
     RouteRegistration::new("/books/{id}", "GET", "/books/", Prefix, Page, Reading, Read), // 2
@@ -519,6 +519,10 @@ static ROUTES: [RouteRegistration; 509] = [
     RouteRegistration::new("/me/teams/{id}/media/{kind}", "POST", "/me/", Prefix, Page, Dashboard, Write), // 506
     RouteRegistration::new("/covers/teams/{id}/{kind}", "GET", "/assets/", Prefix, Api, ProductArea::Storage, CostClass::ExpensiveRead), // 507
     RouteRegistration::new("/me/teams/{id}/media/preview/{candidate_id}", "GET", "/me/", Prefix, Page, Dashboard, CostClass::ExpensiveRead), // 508
+    RouteRegistration::new("/moderation/teams/media", "GET", "/moderation/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Read), // 509
+    RouteRegistration::new("/moderation/teams/media/{id}/preview", "GET", "/moderation/", Prefix, TrafficSurface::Admin, ProductArea::Admin, CostClass::ExpensiveRead), // 510
+    RouteRegistration::new("/moderation/teams/media/{id}/decision", "POST", "/moderation/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Write), // 511
+    RouteRegistration::new("/me/teams/{id}/books/selection", "POST", "/me/", Prefix, Page, Dashboard, Write), // 512
 ];
 
 pub const fn registry() -> &'static [RouteRegistration] {

@@ -1,16 +1,11 @@
 'use strict';
+const { privateResponse } = require('./browser_private_response.cjs');
 // Actual no-JS forms and real C commands; only the readonly clock/report copy is synthetic.
 const { registerFixture } = require('./browser_auth_fixture.cjs');
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const {Fixture,sql,scoped,scalar,clock,owner,schema,base,writer,FALL,SPRING}=require('./reading_time_pg_fixture.cjs');
 const route=base+'/odmen/audience?view=reading_hours&days=1&time_zone=UTC';
-async function privateResponse(response,expected=200){
-  assert.equal(response.status(),expected);
-  const h=await response.allHeaders();
-  assert.equal(h['cache-control'],'no-store');
-  assert.match(h['x-robots-tag'],/noindex/);assert.match(h['x-robots-tag'],/nofollow/);
-}
 async function register(page,email){
   await registerFixture(page, writer, email, 'ReadingTimeBrowserPassword2026');
   return scalar("SELECT id FROM users WHERE email_normalized='"+email+"'");

@@ -604,3 +604,17 @@ document.addEventListener("DOMContentLoaded", function () {
     refresh();
   }
 });
+
+// Team book selection is server-rendered, and stays usable without script.
+document.addEventListener("DOMContentLoaded", function () {
+  const dialog = document.querySelector("dialog[data-team-book-picker]");
+  if (!dialog || typeof dialog.showModal !== "function") return;
+  const close = dialog.querySelector("[data-picker-close]");
+  dialog.close();
+  dialog.showModal();
+  dialog.addEventListener("cancel", function (event) {
+    if (!close) return;
+    event.preventDefault();
+    window.location.assign(close.href);
+  });
+});
