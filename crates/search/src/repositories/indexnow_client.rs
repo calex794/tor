@@ -83,9 +83,10 @@ impl IndexNowClient {
                 .get(reqwest::header::CONTENT_TYPE)
                 .and_then(|value| value.to_str().ok())
                 .is_some_and(|value| {
-                    value.split(';').next().is_some_and(|mime| {
-                        mime.trim().eq_ignore_ascii_case("text/plain")
-                    })
+                    value
+                        .split(';')
+                        .next()
+                        .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/plain"))
                 });
             if response.status() != reqwest::StatusCode::OK
                 || !plain_text

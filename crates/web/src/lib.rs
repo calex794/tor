@@ -397,7 +397,7 @@ fn make_router_with_paid_checkout(
             get(header_search::suggestions),
         )
         .route("/robots.txt", get(seo_http::robots_txt))
-        .route("/{indexnow_keyfile}", get(seo_http::indexnow_key::serve))
+        .route("/{indexnow_keyfile}", get(seo_http::indexnow_proof))
         .route("/sitemap.xml", get(seo_http::sitemap_xml))
         .route("/sitemaps/books/{bucket}", get(seo_http::sitemap_books))
         .route("/sitemaps/topics/{kind}", get(seo_http::sitemap_topics))

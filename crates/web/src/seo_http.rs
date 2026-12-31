@@ -32,6 +32,10 @@ use tor_search::{
     services::seo::SeoPolicy,
 };
 
+pub(super) async fn indexnow_proof(state: State<AppState>, uri: axum::http::Uri) -> Response {
+    indexnow_key::serve(state, uri).await
+}
+
 fn trusted_origin() -> Option<TrustedSeoOrigin> {
     let value = std::env::var("TOR_PUBLIC_ORIGIN").ok()?;
     TrustedSeoOrigin::from_config(&value)

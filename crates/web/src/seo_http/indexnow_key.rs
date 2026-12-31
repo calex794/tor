@@ -10,7 +10,9 @@ use tor_search::domain::seo_urls::TrustedSeoOrigin;
 
 fn valid_runtime_key(key: &str) -> bool {
     key.len() == 32
-        && key.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
         && key.bytes().any(|b| b != b'0')
 }
 

@@ -2,10 +2,8 @@
 use super::{indexnow_key, indexnow_projection::active_scope, reader_activity::READERS};
 use crate::worker_runtime::{self, Outcome, Worker};
 use tor_search::{
-    domain::indexnow::IndexNowResponse,
-    repositories::indexnow_client::IndexNowClient,
-    services::indexnow::dispatch_one,
-    PgSearch,
+    domain::indexnow::IndexNowResponse, repositories::indexnow_client::IndexNowClient,
+    services::indexnow::dispatch_one, PgSearch,
 };
 
 fn enabled() -> bool {
