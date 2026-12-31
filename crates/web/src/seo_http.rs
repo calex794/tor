@@ -12,6 +12,7 @@ pub mod chapter_runtime;
 pub mod chapter_sitemap;
 pub(crate) mod indexnow_key;
 pub mod indexnow_projection;
+mod indexnow_sender;
 pub(crate) mod reader_activity;
 pub mod runtime_policy;
 mod topic_sitemap;

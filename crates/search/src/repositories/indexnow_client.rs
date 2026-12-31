@@ -1,6 +1,6 @@
-//! IndexNow transport. Explicit caller-owned activation; no runtime registration.
+//! Fixed-provider IndexNow transport with exact HTTPS ownership preflight.
 use crate::domain::{
-    indexnow::{payload, valid_key, IndexNowPath},
+    indexnow::{key_location, payload, valid_key, IndexNowPath},
     seo_urls::TrustedSeoOrigin,
     SearchError,
 };
@@ -57,7 +57,7 @@ impl IndexNowClient {
         let http = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(3))
-            .timeout(Duration::from_secs(15))
+            .timeout(Duration::from_secs(10))
             .user_agent("TOR-IndexNow/1")
             .build()
             .map_err(|_| SearchError::Unavailable)?;
@@ -68,10 +68,54 @@ impl IndexNowClient {
         })
     }
 
+    /// Before each nonempty batch, verify the exact key through actual HTTPS
+    /// ingress. No redirects, cookies, unbounded body or provider POST on failure.
+    async fn key_verified(&self) -> bool {
+        let Some(location) = key_location(&self.origin, &self.key) else {
+            return false;
+        };
+        let check = async {
+            let Ok(mut response) = self.http.get(location).send().await else {
+                return false;
+            };
+            let plain_text = response
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .is_some_and(|value| {
+                    value.split(';').next().is_some_and(|mime| {
+                        mime.trim().eq_ignore_ascii_case("text/plain")
+                    })
+                });
+            if response.status() != reqwest::StatusCode::OK
+                || !plain_text
+                || response.content_length().is_some_and(|len| len > 128)
+            {
+                return false;
+            }
+            let mut body = Vec::with_capacity(128);
+            loop {
+                match response.chunk().await {
+                    Ok(Some(chunk)) if body.len().saturating_add(chunk.len()) <= 128 => {
+                        body.extend_from_slice(&chunk);
+                    }
+                    Ok(None) => return body.as_slice() == self.key.as_bytes(),
+                    _ => return false,
+                }
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(4), check)
+            .await
+            .unwrap_or(false)
+    }
+
     /// The managed dispatcher must recheck the durable claim and live
     /// public/withdrawn decision before invoking this transport.
     pub async fn send(&self, paths: &[IndexNowPath]) -> Result<IndexNowResponse, SearchError> {
         let body = payload(&self.origin, &self.key, paths).ok_or(SearchError::Invalid)?;
+        if !self.key_verified().await {
+            return Ok(IndexNowResponse::KeyUnavailable);
+        }
         let response = match self.http.post(ENDPOINT).json(&body).send().await {
             Ok(response) => response,
             Err(_) => {

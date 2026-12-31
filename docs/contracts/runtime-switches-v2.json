@@ -128,7 +128,11 @@
     },
     "TOR_INDEXNOW_ENABLED": {
       "disposition": "retain",
-      "reason": "Default-off authoritative notification projection and future provider egress; never inferred from public SEO scope. Requires separate operational approval and verification key before egress."
+      "reason": "Default-off authoritative notification projection and key proof; never inferred from public SEO scope."
+    },
+    "TOR_INDEXNOW_SEND_ENABLED": {
+      "disposition": "retain",
+      "reason": "Separate default-off external delivery gate. Requires projection, operator-supplied key and live HTTPS ownership proof before any submission."
     },
     "TOR_SEO_HTTP_READY": {
       "disposition": "legacy_alias",

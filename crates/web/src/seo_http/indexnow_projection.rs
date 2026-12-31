@@ -1,8 +1,8 @@
 //! One managed, opt-in metadata repair loop plus existing publication hints.
-//! This task is not a source-proof worker, crawler or external sender.
+//! This task owns metadata repair and the separately approved sender, not source proofs.
 use super::{
-    catalog_topic_origin, reader_activity::READERS, runtime_policy::SeoRuntimePolicy,
-    trusted_origin,
+    catalog_topic_origin, indexnow_sender, reader_activity::READERS,
+    runtime_policy::SeoRuntimePolicy, trusted_origin,
 };
 use crate::worker_runtime::{self, Outcome, Worker};
 use std::time::Duration;
@@ -38,7 +38,7 @@ fn select_scope(
         .ok_or(SearchError::Unavailable)
 }
 
-async fn active_scope(
+pub(super) async fn active_scope(
     search: &PgSearch,
     configured: Option<i64>,
 ) -> Result<Option<IndexNowScope>, SearchError> {
@@ -142,6 +142,7 @@ pub async fn start(
     accounts: Option<PgAccounts>,
     chapter_source_ready: bool,
 ) -> Option<JoinHandle<()>> {
+    indexnow_sender::record_unavailable();
     if !enabled() {
         worker_runtime::record_startup(Worker::IndexNow, true, false, false);
         return None;
@@ -171,9 +172,11 @@ pub async fn start(
         worker_runtime::record_startup(Worker::IndexNow, false, true, false);
         return None;
     }
+    let sender = indexnow_sender::prepare();
     worker_runtime::started(Worker::IndexNow);
     Some(tokio::spawn(async move {
         let mut cursor = 0;
+        let mut last_send = None::<tokio::time::Instant>;
         loop {
             let cycle = worker_runtime::cycle(Worker::IndexNow);
             let outcome = if !search.seo_sweep_has_capacity() || READERS.concurrent() {
@@ -191,6 +194,12 @@ pub async fn start(
                 }
             };
             cycle.finish(outcome);
+            if let Some(client) = &sender
+                && last_send.is_none_or(|at| at.elapsed() >= Duration::from_secs(30))
+            {
+                last_send = Some(tokio::time::Instant::now());
+                indexnow_sender::tick(&search, configured, client).await;
+            }
             // One common repair budget; no additional periodic sweep runs
             // inside chapter_runtime. Publication hints retain their budget.
             tokio::time::sleep(Duration::from_secs(5)).await;

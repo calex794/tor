@@ -51,6 +51,7 @@ impl PgSearch {
             None => (None, None),
             Some(IndexNowResponse::Accepted) => (Some("accepted"), Some(200)),
             Some(IndexNowResponse::KeyPending) => (Some("key_pending"), Some(202)),
+            Some(IndexNowResponse::KeyUnavailable) => (Some("key_unavailable"), None),
             Some(IndexNowResponse::RetryAfter { status, .. }) => {
                 (Some("retry"), status.map(i32::from))
             }

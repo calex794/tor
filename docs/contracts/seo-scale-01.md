@@ -49,8 +49,18 @@ proof that a never-observed, already-removed historical URL was public.
 The AVAIL operator registry now reports local IndexNow readiness and cycles,
 with bounded PostgreSQL queue counts, overdue age, sender cooldown and the
 last closed provider outcome/code. Counts include inactive families and are
-not index counts. Key route, managed external sender and end-to-end
-acceptance still need wiring; no operational activation until complete.
+not index counts. The exact root key proof and separately opted-in sender are wired. The
+reviewed route/edge registry admits only GET/HEAD for a 32-lowercase-hex
+root filename followed by .txt; the handler serves only the exact configured
+key on real PG public book scope. No generic filesystem lookup. The key
+is supplied outside Git. Every nonempty submission first checks exact
+HTTPS ownership through actual ingress, with a 4-second deadline, no
+redirects and at most 128 body bytes. Failure is key_unavailable with
+no provider HTTP status, no POST and a durable retry pause.
+The existing managed task runs a sender subcycle at most every 30 seconds,
+under reader/pool priority and separate AVAIL evidence; external delivery
+requires TOR_INDEXNOW_SEND_ENABLED=1 as well as projection and valid key.
+End-to-end acceptance and operational activation are still pending.
 
 Before runtime activation:
 - Attach producers to committed ChapterPublished and all actual public metadata,
@@ -63,9 +73,16 @@ Before runtime activation:
   retain rejected requests with bounded retry/diagnostics, including HTTP 202
   key verification pending. Prove the existing global cooldown and HTTP-date
   Retry-After/backoff in the integrated worker tests.
-- Serve the exact operator-supplied root verification file through the reviewed
-  edge and route registry. Default off, independently of sitemap preparation.
-  No API key, production URL list or raw provider response in logs.
+- Verify the implemented root proof through the reviewed edge and route registry.
+  Default off, independently of sitemap preparation. Projection can expose the
+  proof before enabling the separate sender. Configure a random nonzero
+  32-character lowercase hexadecimal TOR_INDEXNOW_KEY in the existing
+  operator-owned protected runtime environment (not Git). First set
+  TOR_INDEXNOW_ENABLED=1 on approved public book scope, deploy the reviewed
+  edge map and check exact HTTPS proof/negative routes. Only after capacity
+  acceptance and explicit operational approval set TOR_INDEXNOW_SEND_ENABLED=1.
+  Disable sending independently without clearing the durable queue. Never log
+  key, production URL list or provider response body.
 - Add actual local HTTP mock/process restart, noindex/paid/hidden/title-edit,
   taxonomy, concurrent claims and persistent queue tests. No real provider
   notification from CI.

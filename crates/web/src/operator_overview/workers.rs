@@ -337,6 +337,13 @@ pub(super) fn render(snapshot: &Snapshot) -> String {
                 "Подготовка уведомлений IndexNow",
                 "Явное включение, PostgreSQL, публичный SEO; для глав — проверенный источник",
                 90,
+                "Сверка публичных изменений; внешняя доставка учитывается отдельно.".to_owned(),
+            ),
+            Worker::IndexNowSender => (
+                "indexnow-sender",
+                "Доставка уведомлений IndexNow",
+                "Отдельное включение, точный HTTPS-ключ, публичный SEO и очередь",
+                120,
                 indexnow::summary(snapshot.queues.indexnow.as_ref()),
             ),
             Worker::ChapterSeo => (
@@ -420,7 +427,7 @@ mod tests {
         });
         assert!(text.contains("Готовность фоновых обработчиков"));
         assert_eq!(text.matches("data-worker=").count(), Worker::ALL.len());
-        assert!(text.contains("Нет свидетельства: 25"));
+        assert!(text.contains(&format!("Нет свидетельства: {}", Worker::ALL.len())));
         assert!(!text.contains("user_id"));
         assert!(text.contains("Нет локального свидетельства запуска"));
     }

@@ -29,7 +29,7 @@ fn retry_seconds(response: IndexNowResponse, attempts: i64) -> Option<i64> {
     let backoff = 60_i64.saturating_mul(1_i64 << exponent).min(86_400);
     match response {
         IndexNowResponse::Accepted => None,
-        IndexNowResponse::KeyPending => Some(backoff.max(900)),
+        IndexNowResponse::KeyPending | IndexNowResponse::KeyUnavailable => Some(backoff.max(900)),
         IndexNowResponse::RetryAfter { seconds, .. } => {
             Some(backoff.max(i64::try_from(seconds.clamp(60, 86_400)).unwrap_or(86_400)))
         }
@@ -109,7 +109,11 @@ async fn dispatch_leased(
         .unwrap_or(1);
     let retry = retry_seconds(response, attempts);
     report.response = Some(response);
-    report.submitted = paths.len();
+    report.submitted = if response == IndexNowResponse::KeyUnavailable {
+        0
+    } else {
+        paths.len()
+    };
     // Global pause is durable before per-URL settlement; no external request
     // occurs from a second worker simply because another URL is due.
     if !search
@@ -136,6 +140,7 @@ mod tests {
     fn response_backoff_is_bounded_and_pending_key_is_not_success() {
         assert_eq!(retry_seconds(IndexNowResponse::Accepted, 1), None);
         assert_eq!(retry_seconds(IndexNowResponse::KeyPending, 1), Some(900));
+        assert_eq!(retry_seconds(IndexNowResponse::KeyUnavailable, 1), Some(900));
         assert_eq!(
             retry_seconds(IndexNowResponse::Rejected(403), 1),
             Some(86_400)

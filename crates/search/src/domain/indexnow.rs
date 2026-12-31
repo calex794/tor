@@ -52,6 +52,7 @@ impl IndexNowScope {
 pub enum IndexNowResponse {
     Accepted,
     KeyPending,
+    KeyUnavailable,
     RetryAfter { seconds: u64, status: Option<u16> },
     Rejected(u16),
 }
@@ -85,6 +86,15 @@ pub(crate) fn valid_key(key: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
 
+pub(crate) fn key_location(origin: &TrustedSeoOrigin, key: &str) -> Option<String> {
+    if !valid_key(key) {
+        return None;
+    }
+    let example = origin.book_url(BookUrl::from_id(1)?);
+    let base = example.strip_suffix("/books/1")?;
+    Some(format!("{base}/{key}.txt"))
+}
+
 pub(crate) fn payload(
     origin: &TrustedSeoOrigin,
     key: &str,
@@ -103,7 +113,7 @@ pub(crate) fn payload(
     Some(serde_json::json!({
         "host": host,
         "key": key,
-        "keyLocation": format!("{base}/{key}.txt"),
+        "keyLocation": key_location(origin, key)?,
         "urlList": urls,
     }))
 }

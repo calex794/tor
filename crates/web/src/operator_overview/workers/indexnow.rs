@@ -3,7 +3,7 @@ use tor_search::repositories::indexnow_diagnostics::IndexNowDiagnostics;
 
 pub(super) fn summary(value: Option<&IndexNowDiagnostics>) -> String {
     let Some(value) = value else {
-        return "Очередь IndexNow: нет измерения. Внешняя отправка не подключена.".to_owned();
+        return "Очередь IndexNow: нет измерения.".to_owned();
     };
     let capped = |count: i64| {
         if count >= 1001 {
@@ -18,7 +18,8 @@ pub(super) fn summary(value: Option<&IndexNowDiagnostics>) -> String {
         .unwrap_or_else(|| "нет наступивших заданий".to_owned());
     let outcome = match value.last_outcome.as_deref() {
         Some("accepted") => "принято провайдером",
-        Some("key_pending") => "ключ ожидает проверки",
+        Some("key_pending") => "ключ ожидает проверки провайдером",
+        Some("key_unavailable") => "HTTPS-файл ключа недоступен или не совпадает",
         Some("retry") => "повтор",
         Some("rejected") => "отказ",
         _ => "нет наблюдения",
@@ -30,8 +31,7 @@ pub(super) fn summary(value: Option<&IndexNowDiagnostics>) -> String {
     format!(
         "Все сохранённые типы URL, включая отключённые: ожидают {}; наступил срок {}; \
          самое старое наступившее задание: {}. Пауза отправителя: {} с. \
-         Последний результат: {} ({}). Внешняя отправка не подключена; \
-         принятие уведомления не означает индексацию.",
+         Последний результат: {} ({}); принятие уведомления не означает индексацию.",
         capped(value.pending_capped),
         capped(value.due_capped),
         overdue,

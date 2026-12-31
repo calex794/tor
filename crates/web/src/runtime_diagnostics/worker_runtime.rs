@@ -34,10 +34,11 @@ pub enum Worker {
     FlowAggregate,
     FlowPublicPages,
     IndexNow,
+    IndexNowSender,
 }
 
 impl Worker {
-    pub(crate) const ALL: [Self; 26] = [
+    pub(crate) const ALL: [Self; 27] = [
         Self::Moderation,
         Self::Covers,
         Self::Import,
@@ -64,6 +65,7 @@ impl Worker {
         Self::FlowAggregate,
         Self::FlowPublicPages,
         Self::IndexNow,
+        Self::IndexNowSender,
     ];
 }
 
