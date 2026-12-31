@@ -4,7 +4,9 @@
 use sqlx::{postgres::PgRow, PgPool, Row};
 
 mod slugs;
+mod workspace;
 pub use slugs::{TeamSlugMatch, VisibleTeamAddress};
+pub use workspace::{WorkspaceTeam, WORKSPACE_TEAM_PAGE_SIZE};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TranslationTeam {

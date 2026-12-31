@@ -519,3 +519,4 @@ GET	/{indexnow_keyfile}	crates/web/src/lib.rs	seo_http::indexnow_proof	service
 POST	/me/teams/{id}/leave	crates/web/src/auth/teams.rs	members::leave	action_review	
 POST	/me/teams/{id}/applications	crates/web/src/auth/teams.rs	applications::save	action_review	
 GET	/teams	crates/web/src/auth/teams.rs	directory::show	screen	GET /teams
+POST	/me/teams/{id}/settings	crates/web/src/auth/teams.rs	settings::save	action_review	

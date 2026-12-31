@@ -34,6 +34,7 @@ mod inbox;
 mod members;
 mod picker;
 mod publication;
+mod settings;
 mod views;
 
 #[derive(Clone)]
@@ -88,6 +89,10 @@ pub(super) fn router(accounts: PgAccounts, cookies: CookiePolicy, media_enabled:
         .route("/me/teams", get(index).post(create))
         .route("/me/books/{id}/settings/team", post(assignment::save))
         .route("/me/teams/{id}", get(detail))
+        .route(
+            "/me/teams/{id}/settings",
+            post(settings::save).layer(DefaultBodyLimit::max(32 * 1024)),
+        )
         .route("/me/teams/{id}/analytics", get(analytics::page))
         .route("/me/teams/{id}/analytics.csv", get(analytics::export))
         .route("/me/teams/{id}/books", get(books_page).post(add_book))
@@ -154,19 +159,18 @@ async fn index(
         Ok(id) => id,
         Err(status) => return session_failure(status),
     };
-    let owner = match s.teams.for_owner(actor) {
-        Ok(owner) => owner,
-        Err(error) => return team_error(error),
+    let Some(token) = s.cookies.session_token(&headers) else {
+        return session_failure(StatusCode::UNAUTHORIZED);
     };
-    let teams = match owner.list().await {
+    let digest = session_token_digest(&token);
+    let teams = match PgTranslationTeams::new(s.accounts.pool().clone())
+        .workspace(actor, &digest, query.teams_before)
+        .await
+    {
         Ok(teams) => teams,
         Err(error) => return team_error(error),
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
-    let joined = match s.invites.joined(actor).await {
-        Ok(teams) => teams,
-        Err(error) => return team_error(error),
-    };
     let history = match applications::history(&s, actor, &headers, query.before, &csrf).await {
         Ok(history) => history,
         Err(error) => return team_error(error),
@@ -177,7 +181,7 @@ async fn index(
     };
     page(
         "Мои команды",
-        &views::index(&teams, &joined, &csrf, &history, &invitations),
+        &views::index(&teams, query.teams_before, &csrf, &history, &invitations),
         &cookies,
     )
 }

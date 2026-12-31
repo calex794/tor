@@ -3641,6 +3641,13 @@
       "source": "crates/web/src/auth/teams.rs",
       "handler": "directory::show",
       "policy": "public"
+    },
+    {
+      "method": "POST",
+      "template": "/me/teams/{id}/settings",
+      "source": "crates/web/src/auth/teams.rs",
+      "handler": "settings::save",
+      "policy": "owner"
     }
   ]
 }
