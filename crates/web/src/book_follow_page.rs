@@ -8,6 +8,7 @@ use tor_accounts::{repositories::PgAccounts, services::security::session_token_d
 use tor_social::services::follow::PgCreatorFollows;
 
 mod owner_toc;
+pub(super) mod owner_preview;
 
 #[derive(Clone)]
 pub(super) struct FollowBookControl {
@@ -15,6 +16,7 @@ pub(super) struct FollowBookControl {
     creator_follows: PgCreatorFollows,
     cookies: CookiePolicy,
     paid_author_available: bool,
+    cover_upload_available: bool,
 }
 
 impl FollowBookControl {
@@ -25,12 +27,18 @@ impl FollowBookControl {
             creator_follows,
             cookies: CookiePolicy { secure, origin },
             paid_author_available: false,
+            cover_upload_available: false,
         }
     }
 
     /// Only the router that mounts the real paid publisher may enable links.
     pub(super) fn with_paid_author(mut self, available: bool) -> Self {
         self.paid_author_available = available;
+        self
+    }
+
+    pub(super) fn with_cover_uploads(mut self, available: bool) -> Self {
+        self.cover_upload_available = available;
         self
     }
 

@@ -245,6 +245,33 @@ impl PgAuthoring {
         after: Option<(OwnedChapterCursor, i64)>,
         page_size: u16,
     ) -> Result<OwnerTocPage, AuthorError> {
+        self.owner_toc_page(actor, book, session_digest, after, page_size, false)
+            .await
+    }
+
+    /// The closed-book author view uses the same bounded order and schedule
+    /// projection, but does not confer any public reading entitlement.
+    pub async fn private_owner_toc_page(
+        &self,
+        actor: i64,
+        book: i64,
+        session_digest: &[u8; 32],
+        after: Option<(OwnedChapterCursor, i64)>,
+        page_size: u16,
+    ) -> Result<OwnerTocPage, AuthorError> {
+        self.owner_toc_page(actor, book, session_digest, after, page_size, true)
+            .await
+    }
+
+    async fn owner_toc_page(
+        &self,
+        actor: i64,
+        book: i64,
+        session_digest: &[u8; 32],
+        after: Option<(OwnedChapterCursor, i64)>,
+        page_size: u16,
+        private_preview: bool,
+    ) -> Result<OwnerTocPage, AuthorError> {
         if actor <= 0 || book <= 0 || !(1..=100).contains(&page_size) {
             return Err(AuthorError::Invalid);
         }
@@ -258,7 +285,7 @@ impl PgAuthoring {
         let rows = sqlx::query(
             "SELECT c.id,c.chapter_no,c.title,c.access_level,c.visibility,
                     c.author_republication_pending,b.chapter_display_order_revision,
-                    (c.visibility='public' AND p.chapter_id IS NOT NULL AND
+                    (NOT $8::boolean AND c.visibility='public' AND p.chapter_id IS NOT NULL AND
                      (c.reader_released_at IS NULL OR c.reader_released_at<=now())) AS reader_visible,
                     to_char(COALESCE(s.scheduled_at,
                        CASE WHEN c.reader_released_at>now() THEN c.reader_released_at END)
@@ -275,12 +302,14 @@ impl PgAuthoring {
                AND c.visibility='draft' AND s.expected_revision=c.edit_revision
                AND s.version_id=d.version_id
              WHERE b.id=$1 AND b.owner_user_id=$2 AND u.account_state='active'
-               AND b.visibility='public' AND b.visibility_status='active'
                AND NOT b.is_deleted AND NOT b.admin_hold
-               AND (b.access_level='basic' OR (b.access_level='adult' AND u.adult_enabled)
-                    OR (b.access_level='pro_adult' AND EXISTS (
-                        SELECT 1 FROM user_level_grants ag WHERE ag.user_id=u.id
-                          AND ag.level='pro_adult' AND ag.is_active)))
+               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+               AND ($8::boolean OR (
+                    b.visibility='public' AND b.visibility_status='active'
+                    AND (b.access_level='basic' OR (b.access_level='adult' AND u.adult_enabled)
+                         OR (b.access_level='pro_adult' AND EXISTS (
+                             SELECT 1 FROM user_level_grants ag WHERE ag.user_id=u.id
+                               AND ag.level='pro_adult' AND ag.is_active)))))
                AND NOT c.is_deleted AND NOT c.admin_hold AND c.author_draft_archived_at IS NULL
                AND c.visibility IN ('draft','public')
                AND ($5=0 OR b.chapter_display_order_revision=$7)
@@ -298,6 +327,7 @@ impl PgAuthoring {
         .bind(id)
         .bind(i64::from(page_size) + 1)
         .bind(revision)
+        .bind(private_preview)
         .fetch_all(&self.pool)
         .await
         .map_err(|_| AuthorError::Unavailable)?;

@@ -79,15 +79,11 @@ fn render_index(
                 "deletion" => "Ожидает удаления",
                 _ => "Статус неизвестен",
             };
-            let workspace = if book.state == "published" {
-                format!("/books/{}", book.id)
-            } else {
-                format!("/me/books/{}", book.id)
-            };
+            let workspace = format!("/books/{}", book.id);
             let status_html = match book.state.as_str() {
                 "published" => String::new(),
                 "moderation" | "rejected" => format!(
-                    r#"<a class="author-book-state is-draft" href="/me/books/{}/registration-status">{status}</a>"#,
+                    r#"<a class="author-book-state is-draft" href="/books/{}#book-state">{status}</a>"#,
                     book.id
                 ),
                 _ => format!(r#"<span class="author-book-state is-draft">{status}</span>"#),

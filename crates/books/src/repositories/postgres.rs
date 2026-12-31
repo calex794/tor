@@ -60,6 +60,8 @@ mod origin_metadata;
 pub use origin_metadata::{ManagedOriginMetadata, OriginFields};
 mod owned_book_hash;
 mod owned_book_pages;
+mod owner_book_page;
+pub use owner_book_page::OwnerBookView;
 mod owned_chapter_pages;
 mod paid_opening_authorization;
 pub use paid_opening_authorization::PaidOpeningAuthorization;

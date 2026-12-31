@@ -69,6 +69,24 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     let queue_path = "/moderation/books/registrations";
     let decision_path = format!("/moderation/books/{book}/registration");
     let body = format!("csrf_token={csrf}&expected_revision=1&action=approve");
+    let canonical = format!("/books/{book}");
+    let closed = request(&app, "GET", &canonical, &owner_cookie, ORIGIN, "").await;
+    assert_eq!(closed.status(), StatusCode::OK);
+    assert_eq!(closed.headers()[header::CACHE_CONTROL], "no-store");
+    let closed_html = html(closed).await;
+    assert!(closed_html.contains("Ожидает модерации"));
+    assert!(closed_html.contains("book-detail-v14"));
+    assert!(closed_html.contains("noindex, nofollow"));
+    assert!(!closed_html.contains("Опубликовать книгу"));
+    assert!(!closed_html.contains("В библиотеку"));
+    for cookie in ["", admin_cookie.as_str()] {
+        assert_eq!(
+            request(&app, "GET", &canonical, cookie, ORIGIN, "")
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+    }
 
     assert_eq!(
         request(&app, "GET", queue_path, "", ORIGIN, "")
@@ -596,6 +614,13 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
         StatusCode::NOT_FOUND,
         "site-role alone does not grant owner-facing application data"
     );
+    let canonical_refused = format!("/books/{refused}");
+    let closed = request(&app, "GET", &canonical_refused, &owner_cookie, ORIGIN, "").await;
+    assert_eq!(closed.status(), StatusCode::OK);
+    let closed_html = html(closed).await;
+    assert!(closed_html.contains("Регистрация отклонена"));
+    assert!(closed_html.contains("Incorrect book"));
+    assert!(!closed_html.contains("Site Moderator"));
     let owner_status = request(&app, "GET", &refused_status_path, &owner_cookie, ORIGIN, "").await;
     assert_eq!(owner_status.status(), StatusCode::OK);
     assert_eq!(owner_status.headers()[header::CACHE_CONTROL], "no-store");

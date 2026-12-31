@@ -1,0 +1,255 @@
+//! BOOK-UNIFY: use Book V14 at the canonical URL for a closed Book.
+//! Only a verified owner may enter this projection. No public SEO,
+//! recommendations, visits, purchase links, reader grants or S3 keys.
+use super::owner_toc;
+use crate::{
+    auth_cookies::private_response,
+    book_detail_toc::BookReadState,
+    pages::{self, escape_html},
+    AppState, TocQuery,
+};
+use axum::{
+    http::{HeaderMap, HeaderValue, StatusCode, Uri},
+    response::Response,
+};
+use std::fmt::Write;
+use tor_accounts::services::security::session_token_digest;
+use tor_books::{
+    repositories::{
+        cover_slots::{PgCoverSlots, PublicCoverKind},
+        postgres::{OwnerBookView, PgAuthoring},
+    },
+    services::authoring::{AuthorError, OwnedChapterCursor},
+};
+use tor_reading::services::toc::TocCursor;
+
+fn error(error: AuthorError) -> Response {
+    private_response(
+        match error {
+            AuthorError::Invalid => StatusCode::BAD_REQUEST,
+            AuthorError::Missing | AuthorError::Forbidden => StatusCode::NOT_FOUND,
+            AuthorError::Conflict => StatusCode::CONFLICT,
+            AuthorError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+        },
+        &[],
+    )
+}
+
+fn remove_section(html: String, start: &str, end: &str) -> String {
+    if let Some((before, rest)) = html.split_once(start)
+        && let Some((_, after)) = rest.split_once(end)
+    {
+        return format!("{before}{after}");
+    }
+    html
+}
+
+fn notice(book: i64, view: &OwnerBookView, retry: Option<i64>, csrf: &str) -> String {
+    let (label, explanation) = if view.lifecycle == "ordinary_deleted" {
+        ("Книга удалена", "Произведение недоступно читателям.")
+    } else if view.lifecycle == "pending_deletion" {
+        ("Книга ожидает удаления", "Заявка на удаление рассматривается модерацией.")
+    } else if view.held || view.visibility_status == "blocked" {
+        ("Книга заблокирована", "На книгу действуют административные ограничения.")
+    } else if view.registration == "pending" {
+        ("Ожидает модерации", "После одобрения книга станет доступна читателям.")
+    } else if view.registration == "rejected" {
+        ("Регистрация отклонена", "Исправьте замечания и отправьте книгу повторно.")
+    } else if view.visibility_status == "hidden" {
+        ("Книга скрыта", "Произведение недоступно читателям.")
+    } else {
+        ("Закрытый просмотр", "Страница доступна только владельцу.")
+    };
+    let mut html = format!(
+        r#"<section id="book-state" class="book-section-card" aria-label="Состояние книги"><strong>{label}</strong><p>{explanation}</p>"#
+    );
+    if view.registration == "rejected"
+        && let Some(reason) = view.rejection_reason.as_deref()
+    {
+        write!(html, "<p><strong>Причина отказа:</strong> {}</p>", escape_html(reason))
+            .expect("String");
+    }
+    if let Some(revision) = retry {
+        write!(
+            html,
+            r#"<form method="post" action="/me/books/{book}/registration-status"><input type="hidden" name="csrf_token" value="{}"><input type="hidden" name="expected_revision" value="{revision}"><button type="submit" class="ui-button">Отправить на модерацию повторно</button></form>"#,
+            escape_html(csrf)
+        )
+        .expect("String");
+    }
+    if view.lifecycle == "pending_deletion" || view.lifecycle == "ordinary_deleted" {
+        write!(html, r#"<a href="/me/books/{book}/settings/delete">Статус удаления</a>"#)
+            .expect("String");
+    }
+    html.push_str("</section>");
+    html
+}
+
+pub(crate) async fn private_book_response(
+    state: &AppState,
+    headers: &HeaderMap,
+    id: u64,
+    uri: &Uri,
+    query: &TocQuery,
+) -> Option<Response> {
+    if query.view.as_deref() == Some("reader") {
+        return None;
+    }
+    let control = state.follow_control.as_ref()?;
+    let token = control.cookies.session_token(headers)?;
+    let actor = match control.verified_reader(headers).await {
+        Ok(Some(actor)) => actor,
+        Ok(None) => return None,
+        Err(status) => return Some(private_response(status, &[])),
+    };
+    let book = i64::try_from(id).ok()?;
+    let digest = session_token_digest(&token);
+    let pool = control.accounts.pool().clone();
+    let authoring = PgAuthoring::new(pool.clone());
+    let view = match authoring.owner_book_view(actor, book, &digest).await {
+        Ok(Some(view)) => view,
+        Ok(None) => return None,
+        Err(e) => return Some(error(e)),
+    };
+    let limit = query.limit.unwrap_or(100);
+    let cursor = match query.after.as_deref() {
+        None => None,
+        Some(raw) => match TocCursor::parse_at_revision(raw) {
+            Some((value, revision)) => Some((
+                OwnedChapterCursor {
+                    number: value.chapter_no,
+                    id: value.chapter_id,
+                },
+                revision,
+            )),
+            None => return Some(private_response(StatusCode::BAD_REQUEST, &[])),
+        },
+    };
+    if !(1..=100).contains(&limit) {
+        return Some(private_response(StatusCode::BAD_REQUEST, &[]));
+    }
+    let can_manage = view.can_manage();
+    let toc = if can_manage {
+        let page = match authoring
+            .private_owner_toc_page(actor, book, &digest, cursor, limit)
+            .await
+        {
+            Ok(page) => page,
+            Err(e) => return Some(error(e)),
+        };
+        owner_toc::render(
+            id,
+            page,
+            limit,
+            cursor.is_some(),
+            control.paid_author_available,
+            view.visibility == "public",
+            &BookReadState::default(),
+        )
+    } else {
+        String::new()
+    };
+    let has_cover = if can_manage && control.cover_upload_available {
+        match PgCoverSlots::new(pool)
+            .owner_view(actor, book, PublicCoverKind::Main)
+            .await
+        {
+            Ok(cover) => cover.is_some(),
+            Err(_) => return Some(private_response(StatusCode::SERVICE_UNAVAILABLE, &[])),
+        }
+    } else {
+        false
+    };
+    let retry = if can_manage && view.registration == "rejected" {
+        match authoring.owner_registration_retry_revision(actor, book).await {
+            Ok(revision) => revision,
+            Err(e) => return Some(error(e)),
+        }
+    } else {
+        None
+    };
+    // Do not render a snapshot after an ownership, hold or visibility change.
+    match authoring.owner_book_view(actor, book, &digest).await {
+        Ok(Some(current)) if current == view => {}
+        Ok(_) => return Some(private_response(StatusCode::NOT_FOUND, &[])),
+        Err(e) => return Some(error(e)),
+    }
+    let (csrf, cookies) = control.cookies.csrf_for_page(headers);
+    let content = render(book, &view, &toc, has_cover, control.cover_upload_available, retry, &csrf);
+    let html = pages::private_account_layout(&view.title, "Закрытая страница книги", &content);
+    let html = crate::book_detail_shell::decorate(html, uri);
+    let html = crate::cover_http::book_appearance_from_cookie(html, headers, true);
+    let mut response = private_response(html, &cookies);
+    response.headers_mut().insert(
+        "x-robots-tag",
+        HeaderValue::from_static("noindex, nofollow"),
+    );
+    Some(response)
+}
+
+fn render(
+    book: i64,
+    view: &OwnerBookView,
+    toc: &str,
+    has_cover: bool,
+    uploads_enabled: bool,
+    retry: Option<i64>,
+    csrf: &str,
+) -> String {
+    let title = escape_html(&view.title);
+    let preview = if has_cover {
+        format!(r#"<img class="book-cover-xl" src="/me/books/{book}/cover/main.webp" alt="Обложка книги «{title}»">"#)
+    } else {
+        r#"<div class="book-cover-xl"><span>Нет обложки</span></div>"#.to_owned()
+    };
+    let cover = pages::book_card_parts::owner_cover_action(
+        book,
+        &view.title,
+        has_cover,
+        uploads_enabled && view.can_manage(),
+        preview,
+    );
+    let (metadata, description, owner_actions, chapters) = if view.can_manage() {
+        let metadata = format!(
+            "<p>{}</p><p>Автор: {} · Язык: {} · Жанры: {}</p>",
+            escape_html(&view.original_title),
+            escape_html(&view.author_name),
+            escape_html(&view.language),
+            escape_html(&view.genres.join(", "))
+        );
+        let description = escape_html(&view.description).replace('\n', "<br>");
+        let actions = format!(
+            r#"<nav class="book-owner-actions" aria-label="Управление книгой"><a class="ui-button ui-button--ghost ui-button--small" href="/me/books/{book}/settings">Свойства книги</a><a class="ui-button ui-button--ghost ui-button--small" href="/books/{book}/stats">Статистика</a><a class="ui-button ui-button--ghost ui-button--small" href="/me/books/{book}/issues">Ошибки текста</a></nav>"#
+        );
+        let chapters = format!(
+            r#"<section class="book-section-card chapter-toc" id="chapters" aria-labelledby="toc-title"><h2 class="book-section-card__title" id="toc-title">Главы</h2><nav class="book-chapter-actions" aria-label="Действия с главами"><a class="ui-button ui-button--small" href="/me/books/{book}/chapters/new">Добавить главу</a><a class="ui-button ui-button--ghost ui-button--small" href="/me/books/{book}/chapters/import">Импорт глав</a></nav>{toc}</section>"#
+        );
+        (metadata, description, actions, chapters)
+    } else {
+        (String::new(), String::new(), String::new(), String::new())
+    };
+    let age = match view.access_level.as_str() {
+        "adult" => r#"<span class="book-detail-v14__age">18+</span>"#,
+        "pro_adult" => r#"<span class="book-detail-v14__age">21+</span>"#,
+        _ => "",
+    };
+    let body = remove_section(
+        include_str!("../../templates/book_detail.html").to_owned(),
+        "<!--BOOK_READER_ACTIONS_START-->",
+        "<!--BOOK_READER_ACTIONS_END-->",
+    );
+    let body = remove_section(body, "<!--BOOK_PUBLIC_SIDEBAR_START-->", "<!--BOOK_PUBLIC_SIDEBAR_END-->");
+    body.replace("<!--BOOK_STATE_NOTICE-->", &notice(book, view, retry, csrf))
+        .replace("<!--BOOK_TITLE-->", &title)
+        .replace("<!--BOOK_COVER-->", &cover)
+        .replace("<!--BOOK_AGE_BADGE-->", age)
+        .replace("<!--BOOK_LANGUAGE-->", &escape_html(&view.language))
+        .replace("<!--BOOK_CREDITS-->", &metadata)
+        .replace("<!--BOOK_DESCRIPTION-->", &description)
+        .replace("<!--BOOK_OWNER_ACTIONS-->", &owner_actions)
+        .replace("<!--BOOK_OWNER_CHAPTER_ACTIONS-->", "")
+        .replace("<!--BATCH_PURCHASE_ACTION-->", "")
+        .replace("<!--CHAPTERS-->", &chapters)
+        .replace("<!--BOOK_RELATED-->", "")
+        .replace("<!--BOOK_CREATOR_RANDOM-->", "")
+}

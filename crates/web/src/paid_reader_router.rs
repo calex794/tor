@@ -223,7 +223,8 @@ fn paid_grants_router(
         secure,
         public_origin.clone(),
     )
-    .with_paid_author(paid.1.is_some() && author.is_some());
+    .with_paid_author(paid.1.is_some() && author.is_some())
+    .with_cover_uploads(enable_cover_uploads && cover_storage.is_some());
     let auth_reader = reader.clone();
     let navigation_accounts = accounts.clone();
     let navigation_cookies = auth_cookies::CookiePolicy {
