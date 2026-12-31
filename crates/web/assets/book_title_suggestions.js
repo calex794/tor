@@ -5,16 +5,23 @@
   if (!form || !output) return;
   const fields = ['title', 'original_title', 'alt_title_1', 'alt_title_2', 'alt_title_3'];
   let timer, controller, generation = 0;
+  let lastQuery;
   const update = () => {
+    const values = fields.map(name => form.elements.namedItem(name)?.value.trim() || '');
+    const language = form.elements.namedItem('target_language').value;
+    // Blur can fire change between pointerdown and click on the submit button.
+    // Keep the suggestions in place when input already handled this value.
+    const query = JSON.stringify([language, ...values]);
+    if (query === lastQuery) return;
+    lastQuery = query;
     clearTimeout(timer);
     if (controller) controller.abort();
     const current = ++generation;
-    const values = fields.map(name => form.elements.namedItem(name)?.value.trim() || '');
     output.replaceChildren();
     if (!values.some(value => Array.from(value).length >= 3)) return;
     timer = setTimeout(async () => {
       controller = new AbortController();
-      const params = new URLSearchParams({ language: form.elements.namedItem('target_language').value });
+      const params = new URLSearchParams({ language });
       ['title', 'original', 'alt1', 'alt2', 'alt3'].forEach((key, index) => params.set(key, values[index]));
       try {
         const response = await fetch('/me/books/title-suggestions?' + params, {
@@ -50,6 +57,14 @@
     form.elements.namedItem(name)?.addEventListener('input', update);
     form.elements.namedItem(name)?.addEventListener('change', update);
   }
+
+  form.addEventListener('reset', () => {
+    lastQuery = undefined;
+    clearTimeout(timer);
+    if (controller) controller.abort();
+    generation++;
+    output.replaceChildren();
+  });
 
   // The same bounded public-only suggestion endpoint powers explicit
   // related-book selection. Searching never writes a link or submits.
@@ -157,6 +172,9 @@
   const field = name => form.elements.namedItem(name);
   if (!url || !button || !status || !candidates || !field('csrf_token')) return;
   panel.hidden = false;
+  const tools = panel.closest('#new-book-import-tools');
+  if (tools) tools.hidden = false;
+  const coverPicker = document.getElementById('new-book-cover-picker');
   let generation = 0;
   let pending;
   let appliedSource;
@@ -295,7 +313,16 @@
       else paragraph(candidates, 'Дополнительные ссылки заняты: ' + data.translation_url);
     }
     if (data.cover_available) {
-      paragraph(candidates, 'Обложка найдена. После создания книги её можно загрузить с Rulate в настройках обложки.');
+      if (coverPicker) {
+        if (!coverPicker.dataset.coverSelected && data.cover_preview) {
+          coverPicker.dispatchEvent(new CustomEvent('new-book:cover-preview', { detail: data.cover_preview }));
+        }
+        paragraph(candidates, coverPicker.dataset.coverSelected
+          ? 'Обложка найдена. Выбранная обложка сохранена.'
+          : 'Обложка найдена, но предпросмотр недоступен. Выберите файл вручную или загрузите её после создания книги.');
+      } else {
+        paragraph(candidates, 'Обложка найдена. После создания книги её можно загрузить с Rulate в настройках обложки.');
+      }
     }
     if (!data.description) paragraph(candidates, 'Полное описание не найдено; заполните вручную.');
     if (!data.html_taxonomy_available) {
@@ -330,6 +357,7 @@
     status.textContent = 'Получаем данные…';
     try {
       const body = new URLSearchParams({ url: value, csrf_token: field('csrf_token').value });
+      if (coverPicker && !coverPicker.dataset.coverSelected) body.set('include_cover', 'true');
       const response = await fetch('/me/books/metadata-preview', {
         method: 'POST', body, credentials: 'same-origin', cache: 'no-store',
         redirect: 'error', signal: pending.signal,
