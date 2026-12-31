@@ -206,6 +206,7 @@ async function device(browser, seller, name, width, height) {
     require('./book_creation_permission_ci.cjs').grantBookCreationForIsolatedCi('s035-ci-owner@tor-ci.example');
     assert.equal((await owner.goto(base + '/me/books/new')).status(), 200);
     await owner.getByLabel('Название книги на русском', { exact: true }).fill('S035 draft volume');
+    await owner.getByRole('tab', { name: 'Доступ и цены', exact: true }).click();
     await owner.getByLabel('Скидка за покупку от 10 глав одной книги, %').fill('12');
     const created = owner.waitForResponse(r =>
       r.url().endsWith('/me/books') && r.request().method() === 'POST');
