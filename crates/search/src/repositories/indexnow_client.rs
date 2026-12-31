@@ -219,7 +219,9 @@ mod transport_tests {
                 let mut requests = Vec::new();
                 for step in 0..=usize::from(expected == IndexNowResponse::KeyPending) {
                     let (mut stream, _) = socket.accept().unwrap();
-                    stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(3)))
+                        .unwrap();
                     let mut reader = BufReader::new(&stream);
                     let mut line = String::new();
                     reader.read_line(&mut line).unwrap();
@@ -231,7 +233,9 @@ mod transport_tests {
                         if line == "\r\n" {
                             break;
                         }
-                        if let Some(size) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        if let Some(size) =
+                            line.to_ascii_lowercase().strip_prefix("content-length:")
+                        {
                             len = size.trim().parse::<usize>().unwrap();
                         }
                     }
@@ -242,7 +246,9 @@ mod transport_tests {
                         reader.read_exact(&mut bytes).unwrap();
                         let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
                         assert_eq!(body["urlList"][0], "https://pandaolate.ru/books/1");
-                        stream.write_all(b"HTTP/1.1 202 Pending\r\nContent-Length: 0\r\n\r\n").unwrap();
+                        stream
+                            .write_all(b"HTTP/1.1 202 Pending\r\nContent-Length: 0\r\n\r\n")
+                            .unwrap();
                     }
                 }
                 requests

@@ -337,7 +337,7 @@ class ReleaseArtifactTests(unittest.TestCase):
                         release.index("release_ci_artifact.py\" fetch"))
         self.assertLess(release.index("release_ci_artifact.py\" fetch"),
                         release.index("Установить SSH"))
-        self.assertEqual(release.count("if: steps.production_source.outputs.source == 'rebuild'"), 3)
+        self.assertEqual(release.count("if: steps.daily_current.outputs.skip != 'true' && (steps.production_source.outputs.source == 'rebuild')"), 3)
         self.assertIn("bash tools/test_tor_production_web_startup.sh", release)
         self.assertLess(release.index("TOR_PRODUCTION_ARTIFACT_REBUILD_TESTED"),
                         release.index("release_ci_artifact.py\" verify-web"))

@@ -262,3 +262,16 @@ notification or stale acknowledgement; disabled/missing/stale reports remain
 distinct; synthetic CI never contacts a real search engine. Existing ACL,
 reader access, EDGE/RIL/security, privacy and performance checks remain
 mandatory. Record exact combined SHA, evidence and coverage/limitations.
+
+### Explicit capacity exercise
+
+Use the ignored drop_04d_100k_bounded_worker_import test in the existing
+drop_04d_worker_pg_minio target with the usual isolated PG18 and MinIO
+setup, a fresh disposable database and bucket per tier. For the extended
+run only set TOR_SEO_SCALE_DISPOSABLE=1 and TOR_DROP_LOAD_CHAPTERS to
+200000, 1000000 or 5000000. These are full PACK imports and can be
+expensive. Start with the smallest tier. The regular guard stays at 100k.
+SEO_MIXED_SAMPLE reports 256 actual deliveries alongside 256 TOC reads.
+Compare rate with needed and record latency, storage, timeouts and
+concurrent reader metrics separately. Short samples are insufficient
+for a production limit. No throughput acceptance is implied by PR CI.

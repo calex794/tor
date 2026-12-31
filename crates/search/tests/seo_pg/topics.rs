@@ -94,7 +94,9 @@ async fn seo_topics_require_live_public_books_and_released_chapters() {
     assert_topic(&search, &kinds, &label, true).await;
     for kind in kinds {
         let dates = search.seo_catalog_topic_rows(kind).await.unwrap();
-        assert!(dates.iter().any(|(t, date)| t.name() == label && date.is_some()));
+        assert!(dates
+            .iter()
+            .any(|(t, date)| t.name() == label && date.is_some()));
     }
     let topic_scope = IndexNowScope::new(true, None, true).unwrap();
     let topic = CatalogTopic::new(CatalogTopicKind::Genre, &label).unwrap();
@@ -290,8 +292,13 @@ async fn seo_topics_require_live_public_books_and_released_chapters() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    let dates = search.seo_catalog_topic_rows(CatalogTopicKind::Tag).await.unwrap();
-    assert!(dates.iter().any(|(t, date)| t.name() == label && *date == Some(stamp)));
+    let dates = search
+        .seo_catalog_topic_rows(CatalogTopicKind::Tag)
+        .await
+        .unwrap();
+    assert!(dates
+        .iter()
+        .any(|(t, date)| t.name() == label && *date == Some(stamp)));
     sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1")
         .bind(books[0])
         .execute(&pool)
