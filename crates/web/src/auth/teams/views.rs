@@ -77,7 +77,7 @@ pub(super) fn index(
     );
     let content = format!(
         r##"{header}
-<p><a href="#team-invites">Входящие приглашения</a> · <a href="#team-applications">Мои заявки</a></p>
+<p><a href="/teams">Каталог команд</a> · <a href="#team-invites">Входящие приглашения</a> · <a href="#team-applications">Мои заявки</a></p>
 {invitations}
 <section aria-labelledby="owned-teams-heading">
 <div class="author-workspace__list-heading"><h2 id="owned-teams-heading">Мои команды как владельца</h2>
