@@ -217,7 +217,8 @@ http {{
 
             admitted = set()
             for method, template in pairs:
-                sample = re.sub(r"\{[a-z_][a-z0-9_]*\}", "42", template)
+                sample = ("/" + "a" * 32 + ".txt" if template == "/{indexnow_keyfile}"
+                          else re.sub(r"\{[a-z_][a-z0-9_]*\}", "42", template))
                 admitted.add((method, sample))
                 if method == "GET":
                     admitted.add(("HEAD", sample))

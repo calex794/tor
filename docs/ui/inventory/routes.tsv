@@ -268,6 +268,7 @@ GET	/support/messages	crates/web/src/auth/support.rs	messages	data
 GET	/support/widget	crates/web/src/auth/support.rs	widget	data	
 GET	/users/by-handle/{handle}	crates/web/src/auth.rs	public_profile::by_handle	screen	GET /users/{display_name}
 GET	/users/{display_name}	crates/web/src/auth.rs	public_profile::page	screen	GET /users/{display_name}
+GET	/{indexnow_keyfile}	crates/web/src/lib.rs	seo_http::indexnow_key::serve	service	
 PATCH	/api/v1/me	crates/web/src/auth/settings_routes.rs	profile_http::api_patch	api	
 POST	/api/v1/chapters/{id}/free-open	crates/web/src/free_reader_http.rs	confirm_open	api	
 POST	/api/v1/discovery/activate	crates/web/src/recommendation_http/mod.rs	organic::activate	api	

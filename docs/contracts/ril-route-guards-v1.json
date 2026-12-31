@@ -3585,6 +3585,13 @@
       "source": "crates/web/src/author_cover_http.rs",
       "handler": "team_media::owner_preview",
       "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/{indexnow_keyfile}",
+      "source": "crates/web/src/lib.rs",
+      "handler": "seo_http::indexnow_key::serve",
+      "policy": "public"
     }
   ]
 }
