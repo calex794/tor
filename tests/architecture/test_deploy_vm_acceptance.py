@@ -69,6 +69,17 @@ class DeploymentVMTests(unittest.TestCase):
         self.assertIn("TOR_RUST_METRICS_VM_AUTO_START_OK", hosted)
         self.assertIn("metrics installed before normal activation", hosted)
 
+    def test_dashboard_export_vm_observation_is_separate_and_read_only(self):
+        lab = (ROOT / "tests/deploy/security_companion_vm.py").read_text()
+        workflow = (ROOT / ".github/workflows/tor-deploy-vm.yml").read_text()
+        hosted = (ROOT / "tests/deploy/hosted_vm_acceptance.py").read_text()
+        for marker in ("TOR_SECURITY_DASHBOARD_VM_PREPARED", "TOR_SECURITY_DASHBOARD_VM_EXPORT_OK"):
+            self.assertIn(marker, workflow)
+        self.assertIn("TOR_SECURITY_DASHBOARD_VM_PREPARED", hosted)
+        self.assertIn("web identity can read private report", lab)
+        self.assertIn("web identity can alter dashboard reports", lab)
+        self.assertIn("TOR_SECURITY_DASHBOARD_VM_EXPORT_OK", lab)
+
     def test_pg_setup_checks_real_parser_before_unit_start(self):
         setup = (ROOT / "tests/deploy/hosted_vm_setup.sh").read_text()
         block = setup.split("<<'TOR_VM_PG_CONFIG'\n", 1)[1].split("\nTOR_VM_PG_CONFIG\n", 1)[0]

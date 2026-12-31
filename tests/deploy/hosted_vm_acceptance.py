@@ -893,6 +893,10 @@ def real_outage_acceptance(source, shas, db, credentials, book, key, signers, tr
          "automatic metrics changed unrelated configuration or exposed token")
     credentials = secrets_witness()
     print("TOR_RUST_METRICS_VM_AUTO_START_OK", flush=True)
+    need(b"TOR_SECURITY_DASHBOARD_PREPARED" in result.stdout and
+         b"TOR_SECURITY_DASHBOARD_OBSERVER_QUEUED" in result.stdout,
+         "normal signed release did not prepare isolated dashboard observation")
+    print("TOR_SECURITY_DASHBOARD_VM_PREPARED", flush=True)
     record = coordinated.Journal().load()
     need(record.mode == "normal" and record.state == "committed" and
          record.candidate == shas["H"], "normal sudo release not committed")

@@ -239,6 +239,39 @@ Path(a[a.index("--output") + 1]).write_bytes(Path("/usr/local/libexec/tor-securi
          and report["invalid_lines"] == 0 and edge["requests"] > 0
          and edge["invalid_lines"] == 0 and edge["forwarded_denials"] == 0,
          "real offline report did not consume both rotated Nginx logs")
+    # The actual unprivileged report unit must publish the sanitized dashboard
+    # export; the web identity must not read the private source or write either
+    # export directory. The root Fail2ban unit is independent of the report.
+    dashboard = Path("/var/lib/tor-security-dashboard")
+    export = dashboard / "public" / "daily.json"
+    reader = grp.getgrnam("tor-dashboard-read")
+    web = command("systemctl", "show", "tor-web.service", "--property=User", "--value").stdout.decode().strip()
+    need(web in ("tor-web", "tor-deploy"), "unexpected web identity")
+    need(set(reader.gr_mem) == {web}, "dashboard reader membership differs")
+    for path, mode in ((dashboard, 0o755), (dashboard / "public", 0o2750),
+                       (dashboard / "fail2ban", 0o750), (export, 0o640)):
+        need(path.resolve(strict=True) == path and stat.S_IMODE(path.stat().st_mode) == mode,
+             "unsafe dashboard export path or mode")
+    need(export.stat().st_gid == reader.gr_gid, "wrong dashboard export group")
+    require_ok("runuser", "-u", web, "--", "test", "-r", str(export))
+    for path in (export, dashboard / "public", dashboard / "fail2ban"):
+        need(command("runuser", "-u", web, "--", "test", "-w", str(path)).returncode != 0,
+             "web identity can alter dashboard reports")
+    need(command("runuser", "-u", web, "--", "test", "-r",
+                 str(reports / "daily-report.json")).returncode != 0,
+         "web identity can read private report")
+    need(command("runuser", "-u", "tor-security", "--", "test", "-w",
+                 str(dashboard / "fail2ban")).returncode != 0,
+         "unprivileged collector can alter root observer directory")
+    published = json.loads(export.read_text())
+    need(published["version"] == 1 and published["requests"] == report["requests"]
+         and published["edge_requests"] == edge["requests"]
+         and published["blocked"] == edge["effectiveness"]["perimeter_denied_without_upstream"]
+         and "per_minute" not in published and "organization" not in export.read_text(),
+         "dashboard did not export independent aggregate observations")
+    require_ok("systemctl", "is-enabled", "--quiet", "tor-security-dashboard-fail2ban.timer")
+    require_ok("systemctl", "is-active", "--quiet", "tor-security-dashboard-fail2ban.timer")
+    print("TOR_SECURITY_DASHBOARD_VM_EXPORT_OK", flush=True)
     candidate.write_bytes(b"corrupt")
     failed = command("systemctl", "start", "tor-security-geo.service")
     need(failed.returncode != 0 and active_db.read_bytes() == mmdb(),
