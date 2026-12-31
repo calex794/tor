@@ -74,7 +74,7 @@ fn check_ids(ids: &[i64]) -> Result<(), TeamError> {
 }
 
 impl PgTeamInvites {
-    async fn application_transaction(
+    pub(super) async fn application_transaction(
         &self,
         actor: i64,
         digest: &[u8; 32],

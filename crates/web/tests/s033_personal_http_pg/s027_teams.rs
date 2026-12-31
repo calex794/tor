@@ -91,6 +91,27 @@ async fn s027_recipient_only_invites_idempotence_and_no_book_permissions() {
     let token = token_from_html(&body(create).await);
     assert_eq!(token.len(), 43);
     let invite_url = format!("/me/teams/invites/{token}");
+    let inbox = body(send(&app, "GET", "/me/teams", &recipient, "").await).await;
+    assert!(inbox.contains("Входящие приглашения"));
+    assert!(inbox.contains(&format!("InvitationTest{stamp}")));
+    assert!(!inbox.contains(&token), "raw token must not appear in the inbox");
+    let inbox_reference = inbox
+        .split("/me/teams/invites/inbox-")
+        .nth(1)
+        .unwrap()
+        .split('/')
+        .next()
+        .unwrap();
+    let inbox_accept = format!("/me/teams/invites/inbox-{inbox_reference}/accept");
+    let other_inbox = body(send(&app, "GET", "/me/teams", &stranger, "").await).await;
+    assert!(!other_inbox.contains(&format!("InvitationTest{stamp}")));
+    assert!(!other_inbox.contains(&inbox_accept));
+    assert_eq!(
+        send(&app, "POST", &inbox_accept, &owner_cookies, &format!("csrf_token={csrf}"))
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
     assert_eq!(
         send(&app, "GET", &invite_url, &stranger, "").await.status(),
         StatusCode::NOT_FOUND,
@@ -121,11 +142,13 @@ async fn s027_recipient_only_invites_idempotence_and_no_book_permissions() {
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        send(&app, "POST", &accept_path, &recipient_cookies, &accept_form)
+        send(&app, "POST", &inbox_accept, &recipient_cookies, &accept_form)
             .await
             .status(),
         StatusCode::SEE_OTHER
     );
+    let after_inbox = body(send(&app, "GET", "/me/teams", &recipient, "").await).await;
+    assert!(!after_inbox.contains(&inbox_accept));
     assert_eq!(
         send(&app, "POST", &accept_path, &recipient_cookies, &accept_form)
             .await

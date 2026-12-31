@@ -2,10 +2,12 @@
 #![forbid(unsafe_code)]
 use super::translation_teams::TeamError;
 use sha2::{Digest, Sha256};
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 
 mod applications;
+mod inbox;
 pub use applications::{TeamApplication, TeamRecruitment};
+pub use inbox::InboxInvite;
 
 #[derive(Clone)]
 pub struct PgTeamInvites {
@@ -49,6 +51,19 @@ impl PgTeamInvites {
         recipient_email: &str,
         token: &str,
     ) -> Result<(), TeamError> {
+        let tx = self.pool.begin().await.map_err(db_error)?;
+        self.invite_in_transaction(tx, owner, team_id, recipient_email, token)
+            .await
+    }
+
+    async fn invite_in_transaction(
+        &self,
+        mut tx: Transaction<'_, Postgres>,
+        owner: i64,
+        team_id: i64,
+        recipient_email: &str,
+        token: &str,
+    ) -> Result<(), TeamError> {
         let email = recipient_email.trim().to_lowercase();
         if owner <= 0
             || team_id <= 0
@@ -60,7 +75,6 @@ impl PgTeamInvites {
             return Err(TeamError::Invalid);
         }
         let hash = digest(token).map_err(|_| TeamError::Invalid)?;
-        let mut tx = self.pool.begin().await.map_err(db_error)?;
         let team_owner: Option<i64> = sqlx::query_scalar(
             "SELECT t.owner_user_id FROM translation_teams t
              JOIN users u ON u.id=t.owner_user_id AND u.account_state='active'
@@ -213,7 +227,17 @@ impl PgTeamInvites {
             return Err(TeamError::Missing);
         }
         let hash = digest(token)?;
-        let mut tx = self.pool.begin().await.map_err(db_error)?;
+        let tx = self.pool.begin().await.map_err(db_error)?;
+        self.decide_in_transaction(tx, actor, hash, accept).await
+    }
+
+    async fn decide_in_transaction(
+        &self,
+        mut tx: Transaction<'_, Postgres>,
+        actor: i64,
+        hash: Vec<u8>,
+        accept: bool,
+    ) -> Result<i64, TeamError> {
         // Serialize invitation acceptance, application approval and roster
         // changes on the same Team before reading the mutable invite state.
         let locked_team: Option<i64> = sqlx::query_scalar(

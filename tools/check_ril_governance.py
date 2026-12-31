@@ -3075,8 +3075,18 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 history_repo = _strip_comments(_production(
                     (root / "crates/books/src/repositories/translation_team_invites/applications.rs")
                     .read_text(encoding="utf-8")))
+                inbox_http = _strip_comments(_production(
+                    (root / "crates/web/src/auth/teams/inbox.rs").read_text(encoding="utf-8")))
+                inbox_repo = _strip_comments(_production(
+                    (root / "crates/books/src/repositories/translation_team_invites/inbox.rs")
+                    .read_text(encoding="utf-8")))
                 scoped = scoped and bool(
-                    "applications::history(&s, actor, &headers, query.before, &csrf).await" in body
+                    "inbox::panel(&s, actor, &headers, query.invite_before, &csrf).await" in body
+                    and ".incoming_invites(actor,&digest,before).await" in re.sub(r"\s+", "", inbox_http)
+                    and "self.application_transaction(actor, session_digest).await?" in inbox_repo
+                    and "WHERE i.invitee_user_id=$1" in inbox_repo
+                    and "i.status='pending' AND i.expires_at>now()" in inbox_repo
+                    and "applications::history(&s, actor, &headers, query.before, &csrf).await" in body
                     and "state.cookies.session_token(headers)" in re.sub(r"\s+", "", history_http)
                     and ".outgoing(actor,&digest,before).await" in re.sub(r"\s+", "", history_http)
                     and ".outgoing_applications(actor,digest,before).await" in re.sub(r"\s+", "", service)
