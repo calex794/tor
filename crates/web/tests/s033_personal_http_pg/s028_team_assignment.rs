@@ -370,16 +370,16 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
     let selection = format!("/me/teams/{a}/books/selection");
     let ordinary = send(&app, "GET", &storefront, &owner, "").await;
     assert_eq!(ordinary.status(), StatusCode::OK);
-    assert!(
-        ordinary.headers()["content-security-policy"]
-            .to_str()
-            .unwrap()
-            .contains("script-src 'none'")
-    );
+    assert!(ordinary.headers()["content-security-policy"]
+        .to_str()
+        .unwrap()
+        .contains("script-src 'none'"));
     let dialog = send(&app, "GET", &dialog_path, &owner, "").await;
     assert_eq!(dialog.status(), StatusCode::OK);
     assert_eq!(dialog.headers()["cache-control"], "no-store");
-    let csp = dialog.headers()["content-security-policy"].to_str().unwrap();
+    let csp = dialog.headers()["content-security-policy"]
+        .to_str()
+        .unwrap();
     for directive in [
         "default-src 'none'",
         "script-src 'self'",
@@ -399,12 +399,10 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
     assert!(dialog_html.contains(&format!(r#"action="{selection}""#)));
     let denied = send(&app, "GET", &dialog_path, &other, "").await;
     assert_eq!(denied.status(), StatusCode::NOT_FOUND);
-    assert!(
-        denied.headers()["content-security-policy"]
-            .to_str()
-            .unwrap()
-            .contains("script-src 'none'")
-    );
+    assert!(denied.headers()["content-security-policy"]
+        .to_str()
+        .unwrap()
+        .contains("script-src 'none'"));
     assert!(!body(denied).await.contains("data-team-book-picker"));
     let attach = format!("csrf_token={csrf}&shown={book}%3A0&selected={book}");
     assert_eq!(
