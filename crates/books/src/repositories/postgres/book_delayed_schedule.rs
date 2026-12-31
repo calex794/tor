@@ -53,10 +53,14 @@ macro_rules! retained_ready {
     };
 }
 
+mod announcement;
 mod frontier;
+mod gap;
+mod legacy;
 mod manual;
 pub use manual::QueueHead;
 mod occurrences;
+mod preview;
 mod release;
 mod republication;
 use super::{author_delayed_template, book_guest_reading::lock_session, PgAuthoring};
@@ -66,8 +70,11 @@ use crate::services::{
         on_cadence_day, parse_publication_times, publication_time_text, BookDelayedSchedule,
     },
 };
+pub(super) use announcement::owner_queue_dates;
+pub use announcement::{DelayedPreviewPolicy, PublicDelayedChapter, PublicDelayedPage};
 pub use frontier::BookSlotFrontier;
 pub use occurrences::BookSlotClaim;
+pub use preview::QueuePreview;
 pub use release::BookSlotReleaseOutcome;
 pub use republication::RepublicationState;
 use sqlx::{Postgres, Row, Transaction};
