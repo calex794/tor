@@ -643,9 +643,8 @@ async fn legacy_checkpoint_lock_recovers_before_next_tick_and_records_failure() 
     let failed = f.runtime.queue_snapshot().failed;
     drop(lock);
 
-    let counter_sql = format!(
-        "SELECT failed_seen >= {failed} FROM flow_observation_epochs WHERE epoch={epoch}"
-    );
+    let counter_sql =
+        format!("SELECT failed_seen >= {failed} FROM flow_observation_epochs WHERE epoch={epoch}");
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {
             if f.runtime.queue_snapshot().ready && sql(&f.url, &counter_sql) == "t" {
