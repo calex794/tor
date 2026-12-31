@@ -3608,6 +3608,32 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "chapter_price_revision=$3" in price_repo):
             errors.append(f"{label}: missing session-bound price preference CAS or owner guard")
     if (entry["source"] == "crates/web/src/auth/teams.rs"
+            and admin_key in {
+                ("GET", "/me/teams/{id}/analytics", "analytics::page"),
+                ("GET", "/me/teams/{id}/analytics.csv", "analytics::export"),
+            }):
+        repo = _strip_comments(_production(
+            (root / "crates/books/src/repositories/translation_team_analytics.rs")
+            .read_text(encoding="utf-8")))
+        load = functions.get("load", "")
+        if not (
+            "load(&state, &headers, team_id, &query).await" in body
+            and "session_token_digest(&token)" in load
+            and ".active_session_user(&digest)" in load
+            and ".report(actor,&digest,team_id," in re.sub(r"\s+", "", load)
+            and "live.token_hash=$5::bytea" in repo
+            and "live.revoked_at IS NULL AND live.expires_at>now()" in repo
+            and "WHERE t.id=$1 AND (t.owner_user_id=$2 OR EXISTS (" in repo
+            and "WHERE me.team_id=t.id AND me.user_id=$2" in repo
+            and "FROM authorized t" in repo
+            and "tb.team_id=t.id AND tb.is_active" in repo
+            and "bm.user_id=b.owner_user_id AND bm.role='owner' AND bm.is_active" in repo
+            and "b.owner_user_id=tb.added_by_user_id) AS financial_included" in repo
+            and "JOIN scope s ON s.id=c.book_id AND s.financial_included" in repo
+            and "FROM authorized a CROSS JOIN boundaries w" in repo
+        ):
+            errors.append(f"{label}: Team analytics lacks exact live membership, current Book owner or financial boundary")
+    if (entry["source"] == "crates/web/src/auth/teams.rs"
             and admin_key == ("GET", "/teams", "directory::show")):
         repo = _strip_comments(_production(
             (root / "crates/books/src/repositories/translation_team_publication/directory.rs")

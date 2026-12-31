@@ -359,6 +359,19 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     for (const width of [1440,390]) {
       await inspectTeamWorkspace(alice.page,bob.context,width,`Browser team ${nonce}`);
     }
+    // TEAM-09: test native owner settings without changing the later fixture name.
+    const settingsPanel=alice.page.locator('#team-settings');
+    assert(await settingsPanel.isVisible());
+    const metadata=settingsPanel.locator('form').filter({has:alice.page.locator('[name=action][value=metadata]')});
+    await metadata.locator('[name=description]').fill('Browser acceptance: updated shared projects');
+    await Promise.all([alice.page.waitForNavigation(),metadata.getByRole('button',{name:'Сохранить название и описание'}).click()]);
+    assert.equal(await metadata.locator('[name=description]').inputValue(),'Browser acceptance: updated shared projects');
+    // Keep the address unchanged so subsequent fixture paths remain stable.
+    const detailUrl=new URL(alice.page.url());
+    await alice.page.goto(base+detailUrl.pathname+'/analytics');
+    assert(await alice.page.locator('.team-report__totals').isVisible());
+    await captureAccountState(alice.page,'teams-analytics');
+    await alice.page.goto(base+detailUrl.pathname);
     const memberInvite=await require('./enot_team_invite_audit.cjs')(alice.context,bob.context,base,shots,new URL(alice.page.url()).pathname,`b-browser-${nonce}@example.invalid`);
     const guest=await browser.newContext();
     assert.equal((await guest.request.get(`${base}/api/v1/me`)).status(),401);
