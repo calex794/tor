@@ -2795,6 +2795,30 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "session_actor(&digest)" in evidence
             )
         elif (entry["source"] == "crates/web/src/auth/teams.rs"
+              and entry["handler"] == "settings::save"
+              and entry["template"] == "/me/teams/{id}/settings"):
+            workspace = _strip_comments(_production(
+                (root / "crates/books/src/repositories/translation_teams/workspace.rs")
+                .read_text(encoding="utf-8")))
+            slugs = _strip_comments(_production(
+                (root / "crates/books/src/repositories/translation_teams/slugs.rs")
+                .read_text(encoding="utf-8")))
+            compact_body = re.sub(r"\s+", "", body)
+            scoped = (
+                policy == "owner" and entry["method"] == "POST"
+                and "s.accounts.active_session_user(&digest).await" in compact_body
+                and "session_token_digest(&token)" in body
+                and ".update_metadata(actor,&digest,team_id,&form.expected," in compact_body
+                and ".set_slug(actor,&digest,team_id,&form.expected,&slug).await" in compact_body
+                and "WHERE id=$1 AND owner_user_id=$2 FOR UPDATE" in workspace
+                and "WHERE id=$1 AND owner_user_id=$2 FOR UPDATE" in slugs
+                and "s.revoked_at IS NULL AND s.expires_at>now() FOR SHARE OF u,s" in workspace
+                and "s.revoked_at IS NULL AND s.expires_at>now() FOR SHARE OF u,s" in slugs
+                and "metadata_revision(&current.0, &current.1) != expected" in workspace
+                and "UPDATE translation_teams SET name=$3,description=$4" in workspace
+                and "if current != expected" in slugs
+            )
+        elif (entry["source"] == "crates/web/src/auth/teams.rs"
               and entry["handler"] == "applications::save"
               and entry["template"] == "/me/teams/{id}/applications"):
             # TEAM-07B: reviewed native actions dispatch to independent
@@ -3070,6 +3094,23 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and ".owned(self.actor, id)" in service
             )
             if entry["handler"] == "index":
+                workspace = _strip_comments(_production(
+                    (root / "crates/books/src/repositories/translation_teams/workspace.rs")
+                    .read_text(encoding="utf-8")))
+                scoped = bool(
+                    re.search(r"\bactor\s*\(\s*&s\s*,\s*&headers\s*\)", body)
+                    and ".active_session_user(&session_token_digest(&token))" in identity
+                    and "StatusCode::UNAUTHORIZED" in identity
+                    and ".workspace(actor,&digest,query.teams_before).await" in re.sub(r"\s+", "", body)
+                    and "session_token_digest(&token)" in body
+                    and "live.token_hash=$2::bytea" in workspace
+                    and "live.revoked_at IS NULL AND live.expires_at>now()" in workspace
+                    and "LEFT JOIN translation_team_members m ON m.team_id=t.id AND m.user_id=$1" in workspace
+                    and "WHERE (t.owner_user_id=$1 OR m.user_id=$1)" in workspace
+                    and "owner.account_state='active'" in workspace
+                    and "actor.account_state='active'" in workspace
+                    and "ORDER BY t.id DESC LIMIT $4" in workspace
+                )
                 history_http = _strip_comments(_production(
                     (root / "crates/web/src/auth/teams/applications.rs").read_text(encoding="utf-8")))
                 history_repo = _strip_comments(_production(
