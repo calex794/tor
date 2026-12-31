@@ -64,6 +64,42 @@ pub(super) fn project(
             format!("{name} предлагает вам управление группой"),
             "/mail/group-transfers".to_owned(),
         ),
+        "team.invitation.created" => (
+            "team_invite",
+            "Приглашение в команду",
+            "Вас пригласили в переводческую команду. Откройте входящие приглашения.".to_owned(),
+            "/me/teams#team-invites".to_owned(),
+        ),
+        "team.invitation.accepted" => (
+            "team_invite",
+            "Приглашение принято",
+            "Приглашённый пользователь вступил в команду.".to_owned(),
+            object_url("/me/teams/", object_id),
+        ),
+        "team.invitation.declined" => (
+            "team_invite",
+            "Приглашение отклонено",
+            "Приглашённый пользователь отклонил приглашение.".to_owned(),
+            object_url("/me/teams/", object_id),
+        ),
+        "team.application.requested" => (
+            "team_invite",
+            "Новая заявка в команду",
+            "Пользователь подал заявку на вступление. Откройте участников команды.".to_owned(),
+            object_url("/me/teams/", object_id),
+        ),
+        "team.application.accepted" => (
+            "team_invite",
+            "Заявка на вступление принята",
+            "Ваша заявка принята. Вы вступили в команду.".to_owned(),
+            "/me/teams#team-applications".to_owned(),
+        ),
+        "team.application.declined" => (
+            "team_invite",
+            "Заявка на вступление отклонена",
+            "Ваша заявка отклонена.".to_owned(),
+            "/me/teams#team-applications".to_owned(),
+        ),
         "social.friendship.requested" => (
             "friendship",
             "Новая заявка в друзья",
@@ -112,5 +148,11 @@ mod tests {
         let row = project("social.mail.created", None, None, Some(72)).unwrap();
         assert_eq!(row.3, "/mail/72");
         assert!(project("reader.continuation.requested", None, None, None).is_none());
+        let invite = project("team.invitation.created", mailbox, None, Some(72)).unwrap();
+        assert_eq!(invite.0, "team_invite");
+        assert_eq!(invite.3, "/me/teams#team-invites");
+        assert!(!invite.2.contains('@'));
+        let application = project("team.application.requested", mailbox, None, Some(72)).unwrap();
+        assert_eq!(application.3, "/me/teams/72");
     }
 }
