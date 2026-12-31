@@ -396,7 +396,7 @@ async fn s023_queue_http_worker_status_and_cancel_are_owner_scoped() {
     let status_json: Value = serde_json::from_str(&final_status.1).unwrap();
     assert_eq!(status_json["status"], "succeeded");
     assert_eq!(status_json["saved_count"], 1);
-    assert_eq!(status_json["book_url"], format!("/me/books/{book_id}"));
+    assert_eq!(status_json["book_url"], format!("/books/{book_id}"));
     assert_eq!(
         authoring
             .list_owned_chapters(owner, book_id)
