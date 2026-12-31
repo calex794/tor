@@ -4,6 +4,8 @@ After=tor-security-geo.service
 
 [Service]
 Type=oneshot
+# Exit 1 is a published diagnostic warning; allow the bounded export.
+SuccessExitStatus=1
 User=tor-security
 Group=tor-security
 SupplementaryGroups=adm
