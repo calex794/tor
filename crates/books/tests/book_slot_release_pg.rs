@@ -769,12 +769,11 @@ async fn s058_manual_release_pins_first_edition_and_preserves_next_slot() {
         author.release_bound_book_slot(&claim, &token).await,
         Err(AuthorError::Conflict)
     );
-    let still_waiting: String =
-        sqlx::query_scalar("SELECT visibility FROM chapters WHERE id=$1")
-            .bind(three)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let still_waiting: String = sqlx::query_scalar("SELECT visibility FROM chapters WHERE id=$1")
+        .bind(three)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     assert_eq!(still_waiting, "draft");
     sqlx::query("UPDATE books SET visibility='public' WHERE id=$1")
         .bind(book)
