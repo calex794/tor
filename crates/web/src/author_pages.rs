@@ -398,7 +398,9 @@ mod tests {
         let html = index(&page, &covers, "csrf", true).0;
         for id in 1..=4 {
             assert!(html.contains(&format!(r#"class="author-book-link" href="/books/{id}""#)));
-            assert!(!html.contains(&format!(r#"class="author-book-link" href="/me/books/{id}""#)));
+            assert!(!html.contains(&format!(
+                r#"class="author-book-link" href="/me/books/{id}""#
+            )));
         }
         assert!(html.contains("/books/2#book-state"));
         assert!(html.contains("/books/3#book-state"));
