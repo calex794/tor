@@ -248,6 +248,7 @@ impl PgAuthoring {
         }
         let first = sqlx::query(concat!(
             "SELECT c.id,c.visibility,c.access_level,c.price_amount,c.admin_hold,
+                    c.author_delayed_gap_slots,
                     (c.reader_released_at IS NULL
                      OR c.reader_released_at<=clock_timestamp()) AS time_allowed,
                     d.version_id AS working_version,
@@ -363,6 +364,30 @@ impl PgAuthoring {
                 chapter_id: Some(id),
                 reason,
             });
+        }
+        let gap: i32 = row
+            .try_get("author_delayed_gap_slots")
+            .map_err(|_| AuthorError::Unavailable)?;
+        if gap > 0 {
+            // Reserve this actual due slot without releasing anything.
+            // Only the elapsed slot is consumed; future gaps remain movable.
+            let changed = sqlx::query(
+                "UPDATE chapters SET author_delayed_gap_slots=author_delayed_gap_slots-1
+                 WHERE id=$1 AND book_id=$2 AND author_delayed_gap_slots=$3",
+            )
+            .bind(id)
+            .bind(claim.book_id)
+            .bind(gap)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+            if changed.rows_affected() != 1 {
+                return Err(AuthorError::Conflict);
+            }
+            finish_terminal(&mut tx, claim, token, None, "empty", None).await?;
+            advance_terminal_slot(&mut tx, claim).await?;
+            tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+            return Ok(BookSlotFrontier::Empty);
         }
         let changed = sqlx::query(
             "UPDATE book_delayed_publication_occurrences

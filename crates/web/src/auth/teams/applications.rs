@@ -57,7 +57,7 @@ pub(super) async fn offer(
         .await?;
     if let Some(id) = status.pending_id {
         return Ok(format!(
-            r#"<div class="team-roster__actions"><p>Заявка на рассмотрении.</p>{}</div>"#,
+            r#"<div class="team-roster__actions" id="team-recruitment"><p>Заявка на рассмотрении.</p>{}</div>"#,
             action_form(
                 address.team_id,
                 "withdraw",
@@ -71,10 +71,10 @@ pub(super) async fn offer(
         return Ok(String::new());
     }
     if identity.is_none() {
-        return Ok(r#"<div class="team-roster__actions"><p>Команда принимает заявки.</p><a class="ui-button" href="/login">Войти, чтобы вступить</a></div>"#.into());
+        return Ok(r#"<div class="team-roster__actions" id="team-recruitment"><p>Команда принимает заявки.</p><a class="ui-button" href="/login">Войти, чтобы вступить</a></div>"#.into());
     }
     Ok(format!(
-        r#"<div class="team-roster__actions"><p>Команда принимает заявки.</p>{}</div>"#,
+        r#"<div class="team-roster__actions" id="team-recruitment"><p>Команда принимает заявки.</p>{}</div>"#,
         action_form(address.team_id, "apply", None, "Подать заявку", csrf)
     ))
 }

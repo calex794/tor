@@ -82,8 +82,7 @@ pub(super) fn render(
         )
         .expect("String");
     }
-    // The global directory is introduced separately; do not emit a dead link.
-    html.push_str("</nav>");
+    html.push_str(r#"<a href="/teams">Другие команды</a></nav>"#);
     write!(
         html,
         r#"<header class="team-storefront__header">

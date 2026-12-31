@@ -378,6 +378,31 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
       assert.equal(await storefrontPage.locator('.team-storefront__cover').count(),1);
       assert.equal(await storefrontPage.locator('.team-storefront__banner').count(),1);
       await captureAccountState(storefrontPage,'teams-storefront');
+      // TEAM-08: a published team with no eligible projects is not listed.
+      const directoryPage=await guest.newPage();
+      try {
+        assert.equal((await directoryPage.goto(base+'/catalog')).status(),200);
+        await Promise.all([
+          directoryPage.waitForURL(base+'/teams'),
+          directoryPage.locator('.team-directory__catalog-link a').click(),
+        ]);
+        assert(await directoryPage.getByRole('heading',{name:'Команды переводчиков',exact:true}).isVisible());
+        await captureAccountState(directoryPage,'teams-directory');
+        const filter=directoryPage.locator('form.team-storefront__filters');
+        await filter.locator('[name=search]').fill('Browser team '+nonce);
+        await filter.locator('[name=view]').selectOption('table');
+        await filter.locator('[name=sort]').selectOption('books');
+        await Promise.all([directoryPage.waitForNavigation(),filter.getByRole('button',{name:'Найти',exact:true}).click()]);
+        assert.equal(await directoryPage.locator('[data-directory-team="'+teamPath.split('/').pop()+'"]').count(),0);
+        assert.equal(new URL(directoryPage.url()).searchParams.get('view'),'table');
+        assert.equal(new URL(directoryPage.url()).searchParams.get('sort'),'books');
+        assert.equal(await filter.locator('[name=view]').inputValue(),'table');
+        assert.equal(await filter.locator('[name=sort]').inputValue(),'books');
+        for(const width of [390,1440]){
+          await directoryPage.setViewportSize({width,height:900});
+          assert(await directoryPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+        }
+      } finally {await directoryPage.close();}
       for(const width of [390,1440]) {
         await storefrontPage.setViewportSize({width,height:900});
         await storefrontPage.getByRole('link',{name:'Участники',exact:true}).click();

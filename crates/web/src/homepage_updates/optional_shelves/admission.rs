@@ -95,6 +95,7 @@ mod tests {
             postgres: Some(catalog.clone()),
             reader: None,
             search: None,
+            team_directory_enabled: false,
             paid_batch_browser_enabled: false,
             paid_reader_browser_enabled: false,
             paid_checkout_browser: false,

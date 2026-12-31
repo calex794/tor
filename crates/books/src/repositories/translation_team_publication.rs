@@ -3,8 +3,12 @@
 use super::translation_teams::TeamError;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 
+mod directory;
 mod storefront;
 mod visibility;
+pub use directory::{
+    TeamDirectoryEntry, TeamDirectoryQuery, TeamDirectorySort, TEAM_DIRECTORY_PAGE_SIZE,
+};
 pub use storefront::{PublicTeamBook, TeamBookSort, TeamStorefront, TeamStorefrontQuery};
 pub use visibility::PublicTeamMember;
 

@@ -9,6 +9,7 @@ pub(super) struct Properties {
     pub(super) guest: String,
     pub(super) price: String,
     pub(super) opening: String,
+    pub(super) schedule_panel: String,
     pub(super) queue: String,
     pub(super) owner: bool,
     pub(super) team: String,

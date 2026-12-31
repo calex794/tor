@@ -167,7 +167,14 @@ pub(super) fn render(
             }
             // Only draft, scheduling and visibility information is displayed.
             // No redundant free/paid badges, lock icon or implied entitlement.
-            if entry.republishing {
+            if let Some(date) = &entry.queue_date_moscow {
+                write!(
+                    out,
+                    r#"<span class="owner-toc-status">В отложке: {} МСК (расчёт)</span>"#,
+                    escape_html(date)
+                )
+                .expect("String");
+            } else if entry.republishing || entry.in_delayed_queue {
                 out.push_str(r#"<span class="owner-toc-status">В отложке</span>"#);
             } else if let Some(utc) = &entry.scheduled_utc {
                 let status = if entry.schedule_claimed {
@@ -273,6 +280,8 @@ mod tests {
             republishing: false,
             scheduled_utc: None,
             schedule_claimed: false,
+            in_delayed_queue: id == 12,
+            queue_date_moscow: (id == 12).then(|| "01.01.2027 09:00".to_owned()),
         })
         .collect();
         let state = BookReadState::new(
@@ -303,7 +312,7 @@ mod tests {
         assert!(!html.contains("href=\"/read/paid/13"));
         assert!(html.contains("href=\"/read/paid/14?purchase_id=41\""));
         assert_eq!(html.matches("book-detail-v14__read").count(), 2);
-        assert!(html.contains(">Черновик</span>"));
+        assert!(html.contains("В отложке: 01.01.2027 09:00 МСК (расчёт)"));
         assert_eq!(html.matches("Групповые действия").count(), 1);
         assert_eq!(html.matches("id=\"owner-toc-selection\"").count(), 1);
         for obsolete in [

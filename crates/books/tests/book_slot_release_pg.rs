@@ -562,6 +562,16 @@ async fn s058_reorder_after_binding_reuses_slot_with_a_fresh_lease() {
 async fn s058_manual_release_pins_first_edition_and_preserves_next_slot() {
     let (pool, _lock) = slot_test_pool().await;
     let (author, owner, book) = fixture(&pool, "manual").await;
+    let reviewer: i64 = sqlx::query_scalar(
+        "SELECT d.reviewer_user_id FROM books b
+         JOIN book_registration_decisions d ON d.id=b.registration_approval_decision_id
+         WHERE b.id=$1 AND d.book_id=b.id AND d.outcome='approved'",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_ne!(reviewer, owner);
     let mut digest = [0x73; 32];
     digest[..8].copy_from_slice(&book.to_be_bytes());
     sqlx::query(
@@ -691,10 +701,33 @@ async fn s058_manual_release_pins_first_edition_and_preserves_next_slot() {
         .replace_book_delayed_schedule(owner, book, true, 1, &times)
         .await
         .unwrap();
+    // One deliberately reserved slot is consumed without publishing.
+    // The following occurrence uses the same edition and original history.
+    sqlx::query("UPDATE chapters SET author_delayed_gap_slots=1 WHERE id=$1")
+        .bind(three)
+        .execute(&pool)
+        .await
+        .unwrap();
+    due(&pool, book).await;
+    let token = "y".repeat(43);
+    let skipped = author.claim_due_book_slot(&token).await.unwrap().unwrap();
+    assert_eq!(skipped.book_id, book);
+    assert_eq!(
+        author.bind_book_slot_frontier(&skipped, &token).await,
+        Ok(BookSlotFrontier::Empty)
+    );
+    let waiting: (String, i32) =
+        sqlx::query_as("SELECT visibility,author_delayed_gap_slots FROM chapters WHERE id=$1")
+            .bind(three)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(waiting, ("draft".to_owned(), 0));
     due(&pool, book).await;
     let token = "z".repeat(43);
     let claim = author.claim_due_book_slot(&token).await.unwrap().unwrap();
     assert_eq!(claim.book_id, book);
+    assert_ne!(claim.slot_index, skipped.slot_index);
     assert_eq!(
         author.bind_book_slot_frontier(&claim, &token).await,
         Ok(BookSlotFrontier::Ready(three))

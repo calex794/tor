@@ -166,3 +166,4 @@ GET /odmen/audience/commerce	flow-admin-commerce-1440.png	flow-admin-commerce-39
 GET /odmen/users	book-creation-permission-desktop.png	book-creation-permission-mobile.png
 GET /teams/{slug}	teams-storefront-1440.png	teams-storefront-390.png
 GET /moderation/teams/media	enot-moderator-audit-desktop-moderation-teams-media.png	enot-moderator-audit-mobile-moderation-teams-media.png
+GET /teams	teams-directory-1440.png	teams-directory-390.png

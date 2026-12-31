@@ -21,13 +21,12 @@ enum ClaimAttempt {
     Done(Option<BookSlotClaim>),
 }
 
-/// Only a slot without an occurrence may be skipped. An existing lease,
-/// retry or blocked occurrence retains its durable identity. The caller
-/// holds Book -> settings locks throughout.
-async fn skip_unstarted_missed_cursor(
+/// Read-only recovery target shared with the author forecast. Only an
+/// unstarted missed slot is skipped; an existing occurrence stays pinned.
+pub(super) async fn missed_cursor_target(
     tx: &mut Transaction<'_, Postgres>,
     book: i64,
-) -> Result<bool, AuthorError> {
+) -> Result<Option<(String, i32)>, AuthorError> {
     let overdue: Option<(i32, i32, i32)> = sqlx::query_as(
         "SELECT (s.anchor_date - DATE '1970-01-01')::integer,
                 ((statement_timestamp() AT TIME ZONE 'Europe/Moscow')::date
@@ -48,7 +47,7 @@ async fn skip_unstarted_missed_cursor(
     .await
     .map_err(|_| AuthorError::Unavailable)?;
     let Some((anchor, today, interval)) = overdue else {
-        return Ok(false);
+        return Ok(None);
     };
     let minutes: Vec<i32> = sqlx::query_scalar(
         "SELECT minute_of_day FROM book_delayed_publication_slots
@@ -59,7 +58,17 @@ async fn skip_unstarted_missed_cursor(
     .await
     .map_err(|_| AuthorError::Unavailable)?;
     let day = super::on_cadence_day(anchor, today, interval)?;
-    let (target, index) = super::next_slot(tx, day, interval, &minutes).await?;
+    Ok(Some(super::next_slot(tx, day, interval, &minutes).await?))
+}
+
+/// The worker holds Book -> settings locks throughout recovery.
+async fn skip_unstarted_missed_cursor(
+    tx: &mut Transaction<'_, Postgres>,
+    book: i64,
+) -> Result<bool, AuthorError> {
+    let Some((target, index)) = missed_cursor_target(tx, book).await? else {
+        return Ok(false);
+    };
     let changed = sqlx::query(
         "UPDATE book_delayed_publication_settings
          SET next_slot_at=$2::text::timestamptz,next_slot_index=$3

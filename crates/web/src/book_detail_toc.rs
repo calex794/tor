@@ -134,10 +134,103 @@ pub(super) async fn attach(
     )
 }
 
+/// Optional public metadata uses its own snapshot and live reader gate.
+/// A failure hides announcements without affecting the released TOC.
+pub(super) async fn upcoming_page(
+    state: &AppState,
+    book: u64,
+    digest: Option<&[u8; 32]>,
+    offset: i64,
+) -> Option<tor_books::repositories::postgres::book_delayed_schedule::PublicDelayedPage> {
+    let catalog = state.postgres.as_ref()?;
+    let book = i64::try_from(book).ok()?;
+    tor_books::repositories::postgres::PgAuthoring::new(catalog.pool().clone())
+        .public_delayed_preview(book, digest, offset)
+        .await
+        .ok()
+        .flatten()
+}
+
+pub(super) fn attach_upcoming(
+    mut html: Html<String>,
+    book: u64,
+    offset: i64,
+    page: Option<&tor_books::repositories::postgres::book_delayed_schedule::PublicDelayedPage>,
+) -> Html<String> {
+    use std::fmt::Write as _;
+    let mut content = String::new();
+    if let Some(page) = page
+        && (!page.chapters.is_empty() || offset > 0)
+    {
+        content.push_str(r#"<section id="delayed-chapters" class="book-section-card" aria-label="Отложенные главы"><h2>Отложенные главы</h2><p>До выпуска доступны только названия. Указанные сроки расчётные.</p><ol>"#);
+        for chapter in &page.chapters {
+            let title = crate::pages::escape_html(&chapter.title);
+            write!(
+                content,
+                "<li><span>№{} · {title}</span> <small>В отложке",
+                chapter.number
+            )
+            .expect("String");
+            if let Some(date) = &chapter.release_moscow {
+                write!(content, " · {} МСК", crate::pages::escape_html(date)).expect("String");
+            }
+            content.push_str("</small></li>");
+        }
+        content.push_str("</ol>");
+        if offset > 0 {
+            write!(
+                content,
+                r#"<a class="ui-button ui-button--ghost" href="/books/{book}?upcoming_after={}#delayed-chapters">Предыдущие</a>"#,
+                offset.saturating_sub(100).max(0),
+            )
+            .expect("String");
+        }
+        if let Some(next) = page.next_offset {
+            write!(
+                content,
+                r#"<a class="ui-button ui-button--ghost" href="/books/{book}?upcoming_after={next}#delayed-chapters">Следующие</a>"#,
+            )
+            .expect("String");
+        }
+        content.push_str("</section>");
+    }
+    html.0 = html.0.replace("<!--DELAYED_CHAPTERS-->", &content);
+    html
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use tor_reading::services::PublicChapterLink;
+
+    #[test]
+    fn upcoming_titles_are_not_reader_links_or_offer_items() {
+        use tor_books::repositories::postgres::book_delayed_schedule::{
+            PublicDelayedChapter, PublicDelayedPage,
+        };
+        let page = PublicDelayedPage {
+            chapters: vec![PublicDelayedChapter {
+                number: 12,
+                title: "<secret>".into(),
+                release_moscow: Some("01.01.2027 09:00".into()),
+            }],
+            next_offset: Some(100),
+        };
+        let shell = || Html("<!--DELAYED_CHAPTERS-->".into());
+        assert_eq!(attach_upcoming(shell(), 1, 0, None).0, "");
+        let body = attach_upcoming(shell(), 1, 0, Some(&page)).0;
+        assert!(body.contains("&lt;secret&gt;"));
+        assert!(body.contains("01.01.2027 09:00 МСК"));
+        assert!(body.contains("upcoming_after=100"));
+        assert!(!body.contains("data-book-detail-chapter="));
+        assert!(!body.contains("/reader/"));
+        assert!(!body.contains("/read/paid/"));
+        assert!(!body.contains("purchase_id="));
+        let json = serde_json::to_value(&page).unwrap();
+        assert_eq!(json["chapters"][0]["number"], 12);
+        assert!(json["chapters"][0].get("chapter_id").is_none());
+        assert!(json["chapters"][0].get("price_minor").is_none());
+    }
 
     #[test]
     fn only_confirmed_visible_purchase_has_read_button() {

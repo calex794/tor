@@ -305,6 +305,7 @@ fn render(
         .replace("<!--BOOK_OWNER_COVER_END-->", "")
         .replace("<!--BATCH_PURCHASE_ACTION-->", "")
         .replace("<!--CHAPTERS-->", &chapters)
+        .replace("<!--DELAYED_CHAPTERS-->", "")
         .replace("<!--BOOK_RELATED-->", "")
         .replace("<!--BOOK_CREATOR_RANDOM-->", "")
 }
@@ -429,6 +430,7 @@ mod tests {
         assert!(!html.contains("book-hero-actions__follow"));
         assert!(!html.contains("<!--PRIMARY_ACTION-->"));
         assert!(!html.contains("<!--BOOK_DETAIL_RECOMMENDATIONS-->"));
+        assert!(!html.contains("<!--DELAYED_CHAPTERS-->"));
     }
 
     #[test]

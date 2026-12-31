@@ -8,6 +8,10 @@ pub struct OwnerTocChapter {
     /// UTC, only for the current scheduled edition or a future legacy release.
     pub scheduled_utc: Option<String>,
     pub schedule_claimed: bool,
+    /// Prepared edition in the book's shared queue, independently of its timer.
+    pub in_delayed_queue: bool,
+    /// Read-only estimate in Moscow time; absent on pause or a blocked queue.
+    pub queue_date_moscow: Option<String>,
 }
 
 pub struct OwnerTocPage {

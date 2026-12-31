@@ -3566,6 +3566,27 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "WHERE user_id=$1 AND revision=$2" in price_repo
                 and "chapter_price_revision=$3" in price_repo):
             errors.append(f"{label}: missing session-bound price preference CAS or owner guard")
+    if (entry["source"] == "crates/web/src/auth/teams.rs"
+            and admin_key == ("GET", "/teams", "directory::show")):
+        repo = _strip_comments(_production(
+            (root / "crates/books/src/repositories/translation_team_publication/directory.rs")
+            .read_text(encoding="utf-8")))
+        if not (
+            policy == "public"
+            and ".public_directory(" in body
+            and ".session_token(&headers)" in body
+            and "session_token_digest(&token)" in body
+            and "WHERE t.public_profile_enabled" in repo
+            and "owner.account_state='active'" in repo
+            and "FROM translation_team_public_books b" in repo
+            and "JOIN stats ON stats.team_id=c.id" in repo
+            and "FROM translation_team_public_members m" in repo
+            and "s.token_hash=$1::bytea" in repo
+            and "s.revoked_at IS NULL AND s.expires_at>now()" in repo
+            and "g.level='pro_adult' AND g.is_active" in repo
+            and "LIMIT $4 OFFSET $5" in repo
+        ):
+            errors.append(f"{label}: public Team directory lacks bounded public projection")
     if (entry["source"] == "crates/web/src/author_cover_http.rs"
             and admin_key == ("GET", "/covers/teams/{id}/{kind}", "team_media::public_image")):
         repo = _strip_comments(_production(

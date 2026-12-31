@@ -421,3 +421,462 @@ async fn enot_opening_pg_late_poll_and_restart_keep_exact_due_slot_and_budget() 
         .unwrap();
     unrelated_slots.rollback().await.unwrap();
 }
+
+/// The forecast is a read, not a second scheduler or a set of chapter timers.
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
+async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
+    use tor_books::services::authoring::{save_chapter, SaveChapterRequest};
+
+    let url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
+    assert!(url.ends_with("/tor_ci"), "Never run on production");
+    let pool = PgPool::connect(&url).await.unwrap();
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let owner: i64 = sqlx::query_scalar(
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES($1,'Queue forecast owner','$argon2id$test',true) RETURNING id",
+    )
+    .bind(format!("queue-preview-{nonce}@example.invalid"))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let reviewer: i64 = sqlx::query_scalar(
+        "INSERT INTO users(email_normalized,display_name,password_hash)
+         VALUES($1,'Independent test reviewer','$argon2id$test') RETURNING id",
+    )
+    .bind(format!("queue-reviewer-{nonce}@example.invalid"))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let author = PgAuthoring::new(pool.clone());
+    let request = new_book(
+        &format!("tor-ci:s058-queue-preview:{nonce}"),
+        "ru",
+        &format!("Queue preview {nonce}"),
+        &format!("{nonce:043x}"),
+    )
+    .unwrap();
+    let book = author.create_owned_book(owner, &request).await.unwrap();
+    for number in 1..=4 {
+        let request = save_chapter(SaveChapterRequest {
+            book_id: book as u64,
+            chapter_id: None,
+            number,
+            expected_revision: 0,
+            title: "Queue preview chapter",
+            body: "Test content",
+            access: "free",
+            price_amount: 0,
+            command_key: &format!("{:043x}", ((book as u128) << 32) | number as u128),
+        })
+        .unwrap();
+        if number == 1 {
+            author.create_free_chapter(owner, &request).await.unwrap();
+            author.release_book(owner, book).await.unwrap();
+            sqlx::query(
+                "WITH approval AS (
+                     INSERT INTO book_registration_decisions
+                        (book_id,reviewer_user_id,outcome,expected_visibility_revision,
+                         resulting_visibility_revision)
+                     SELECT id,$2,'approved',visibility_status_revision,visibility_status_revision+1
+                     FROM books WHERE id=$1 AND visibility_status='pending_moderation'
+                     RETURNING id,book_id,resulting_visibility_revision
+                 )
+                 UPDATE books b SET visibility_status='active',
+                     visibility_status_revision=approval.resulting_visibility_revision,
+                     registration_approval_decision_id=approval.id
+                 FROM approval WHERE b.id=approval.book_id",
+            )
+            .bind(book)
+            .bind(reviewer)
+            .execute(&pool)
+            .await
+            .unwrap();
+        } else {
+            author
+                .create_pending_free_chapter(owner, &request)
+                .await
+                .unwrap();
+        }
+    }
+    let paused = author.book_queue_preview(owner, book).await.unwrap();
+    assert_eq!(paused.waiting, 3);
+    assert!(!paused.schedule.enabled && paused.next_moscow.is_none());
+
+    // Default visibility is fail-closed, even with three saved editions.
+    let mut digest = [0x79; 32];
+    digest[..8].copy_from_slice(&book.to_be_bytes());
+    sqlx::query(
+        "INSERT INTO sessions(user_id,token_hash,expires_at)
+         VALUES($1,$2,now()+interval '1 hour')",
+    )
+    .bind(owner)
+    .bind(digest.as_slice())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut policy = author
+        .owned_delayed_preview_policy(owner, book)
+        .await
+        .unwrap();
+    assert_eq!(policy.mode, "hidden");
+    assert!(author
+        .public_delayed_preview(book, None, 0)
+        .await
+        .unwrap()
+        .is_none());
+    policy.mode = "next".into();
+    policy.count = 2;
+    policy.show_dates = true;
+    assert_eq!(
+        author
+            .replace_delayed_preview_policy(reviewer, &digest, book, &policy)
+            .await,
+        Err(AuthorError::Forbidden)
+    );
+    policy = author
+        .replace_delayed_preview_policy(owner, &digest, book, &policy)
+        .await
+        .unwrap();
+    let upcoming = author
+        .public_delayed_preview(book, None, 0)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        upcoming
+            .chapters
+            .iter()
+            .map(|chapter| chapter.number)
+            .collect::<Vec<_>>(),
+        [2, 3]
+    );
+    assert!(upcoming
+        .chapters
+        .iter()
+        .all(|chapter| chapter.release_moscow.is_none()));
+    assert!(upcoming.next_offset.is_none());
+    assert_eq!(
+        author.book_queue_preview(reviewer, book).await,
+        Err(AuthorError::Missing)
+    );
+    let slots = times(&["09:00", "09:00", "18:00"]);
+    author
+        .replace_book_delayed_schedule(owner, book, true, 2, &slots)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE book_delayed_publication_settings
+         SET anchor_date=(clock_timestamp() AT TIME ZONE 'Europe/Moscow')::date+1,
+             next_slot_at=(((clock_timestamp() AT TIME ZONE 'Europe/Moscow')::date+1)
+                 +TIME '09:00') AT TIME ZONE 'Europe/Moscow',
+             next_slot_index=1 WHERE book_id=$1",
+    )
+    .bind(book)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let before = author.get_book_delayed_schedule(owner, book).await.unwrap();
+    let forecast = author.book_queue_preview(owner, book).await.unwrap();
+    assert_eq!(forecast.schedule, before);
+    assert_eq!(forecast.waiting, 3);
+    assert!(!forecast.blocked);
+    assert_eq!(forecast.reserve_days, Some(3));
+    let expected: (String, String) = sqlx::query_as(
+        "SELECT to_char(next_slot_at AT TIME ZONE 'Europe/Moscow','DD.MM.YYYY HH24:MI'),
+                to_char(anchor_date+2+TIME '09:00','DD.MM.YYYY HH24:MI')
+         FROM book_delayed_publication_settings WHERE book_id=$1",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(forecast.next_moscow.as_deref(), Some(expected.0.as_str()));
+    assert_eq!(forecast.last_moscow.as_deref(), Some(expected.1.as_str()));
+    // A paginated owner view ignores the public N-window and uses the same
+    // canonical rank even if the released first chapter occupies page one.
+    let first_page = author
+        .public_owner_toc_page(owner, book, &digest, None, 2)
+        .await
+        .unwrap();
+    assert_eq!(first_page.chapters.len(), 2);
+    assert!(!first_page.chapters[0].in_delayed_queue);
+    assert!(first_page.chapters[1].in_delayed_queue);
+    assert_eq!(
+        first_page.chapters[1].queue_date_moscow.as_deref(),
+        Some(expected.0.as_str())
+    );
+    let after = first_page
+        .next
+        .map(|cursor| (cursor, first_page.display_order_revision));
+    let second_page = author
+        .public_owner_toc_page(owner, book, &digest, after, 2)
+        .await
+        .unwrap();
+    assert_eq!(second_page.chapters.len(), 2);
+    assert_eq!(
+        second_page.chapters[1].queue_date_moscow.as_deref(),
+        Some(expected.1.as_str())
+    );
+    let upcoming = author
+        .public_delayed_preview(book, None, 0)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(upcoming.chapters.len(), 2);
+    assert_eq!(
+        upcoming.chapters[0].release_moscow.as_deref(),
+        Some(expected.0.as_str())
+    );
+    assert!(upcoming.chapters[1]
+        .release_moscow
+        .as_deref()
+        .unwrap()
+        .ends_with("18:00"));
+    let stale = policy.clone();
+    policy.mode = "all".into();
+    policy = author
+        .replace_delayed_preview_policy(owner, &digest, book, &policy)
+        .await
+        .unwrap();
+    assert_eq!(
+        author
+            .replace_delayed_preview_policy(owner, &digest, book, &stale)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    let upcoming = author
+        .public_delayed_preview(book, None, 0)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(upcoming.chapters.len(), 3);
+    assert_eq!(
+        upcoming.chapters[2].release_moscow.as_deref(),
+        Some(expected.1.as_str())
+    );
+    assert_eq!(
+        author.get_book_delayed_schedule(owner, book).await.unwrap(),
+        before
+    );
+    // Move the middle waiting chapter: the preceding slot is unchanged,
+    // the selected chapter and the suffix move together across a cadence day.
+    let target: String = sqlx::query_scalar(
+        "SELECT to_char(anchor_date+2+TIME '09:00','YYYY-MM-DD\"T\"HH24:MI')
+         FROM book_delayed_publication_settings WHERE book_id=$1",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        author
+            .move_delayed_queue_chapter(
+                reviewer,
+                &digest,
+                book,
+                3,
+                before.schedule_revision,
+                &target
+            )
+            .await,
+        Err(AuthorError::Forbidden)
+    );
+    author
+        .move_delayed_queue_chapter(owner, &digest, book, 3, before.schedule_revision, &target)
+        .await
+        .unwrap();
+    let moved = author
+        .public_delayed_preview(book, None, 0)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        moved.chapters[0].release_moscow.as_deref(),
+        Some(expected.0.as_str())
+    );
+    assert_eq!(
+        moved.chapters[1].release_moscow.as_deref(),
+        Some(expected.1.as_str())
+    );
+    assert_eq!(
+        moved.chapters[2].release_moscow.as_deref(),
+        Some(expected.1.as_str())
+    );
+    let gap: i32 = sqlx::query_scalar(
+        "SELECT author_delayed_gap_slots FROM chapters WHERE book_id=$1 AND chapter_no=3",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(gap, 1);
+    let moved_schedule = author.get_book_delayed_schedule(owner, book).await.unwrap();
+    assert_eq!(
+        moved_schedule.schedule_revision,
+        before.schedule_revision + 1
+    );
+    assert_eq!(moved_schedule.next_slot_utc, before.next_slot_utc);
+    assert_eq!(
+        author
+            .move_delayed_queue_chapter(owner, &digest, book, 3, before.schedule_revision, &target)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    let back: String = sqlx::query_scalar(
+        "SELECT to_char(anchor_date+TIME '18:00','YYYY-MM-DD\"T\"HH24:MI')
+         FROM book_delayed_publication_settings WHERE book_id=$1",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    author
+        .move_delayed_queue_chapter(
+            owner,
+            &digest,
+            book,
+            3,
+            moved_schedule.schedule_revision,
+            &back,
+        )
+        .await
+        .unwrap();
+    let restored = author
+        .public_delayed_preview(book, None, 0)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(restored, upcoming);
+    sqlx::query("UPDATE chapters SET admin_hold=TRUE WHERE book_id=$1 AND chapter_no=2")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let blocked = author.book_queue_preview(owner, book).await.unwrap();
+    assert!(blocked.blocked && blocked.next_moscow.is_none());
+    let upcoming = author
+        .public_delayed_preview(book, None, 0)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        upcoming
+            .chapters
+            .iter()
+            .map(|chapter| chapter.number)
+            .collect::<Vec<_>>(),
+        [3, 4]
+    );
+    assert!(upcoming
+        .chapters
+        .iter()
+        .all(|chapter| chapter.release_moscow.is_none()));
+    policy.mode = "hidden".into();
+    author
+        .replace_delayed_preview_policy(owner, &digest, book, &policy)
+        .await
+        .unwrap();
+    assert!(author
+        .public_delayed_preview(book, None, 0)
+        .await
+        .unwrap()
+        .is_none());
+    author
+        .replace_book_delayed_schedule(owner, book, false, 2, &slots)
+        .await
+        .unwrap();
+    let paused = author.book_queue_preview(owner, book).await.unwrap();
+    assert_eq!(paused.waiting, 3);
+    assert!(paused.next_moscow.is_none() && paused.last_moscow.is_none());
+    // Existing individual deadlines remain valid until explicit adoption.
+    sqlx::query("UPDATE chapters SET admin_hold=FALSE WHERE book_id=$1 AND chapter_no=2")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (chapter, version, revision): (i64, i64, i64) = sqlx::query_as(
+        "SELECT c.id,d.version_id,c.edit_revision FROM chapters c
+         JOIN chapter_working_drafts d ON d.chapter_id=c.id
+         WHERE c.book_id=$1 AND c.chapter_no=2",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let utc: String = sqlx::query_scalar(
+        "SELECT to_char((now()+interval '1 hour') AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    author
+        .schedule_pending_free_chapter(owner, book, chapter, revision, version, &utc)
+        .await
+        .unwrap();
+    let old = author.book_queue_preview(owner, book).await.unwrap();
+    assert_eq!(old.legacy_schedules, 1);
+    let rev = old.schedule.schedule_revision;
+    assert_eq!(
+        author
+            .adopt_legacy_delayed_schedules(reviewer, &digest, book, rev, 1)
+            .await,
+        Err(AuthorError::Forbidden)
+    );
+    assert_eq!(
+        author
+            .adopt_legacy_delayed_schedules(owner, &digest, book, rev, 2)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    sqlx::query(
+        "UPDATE chapter_scheduled_releases SET status='claimed',claim_generation=claim_generation+1,
+         lease_until=now()+interval '5 minutes' WHERE chapter_id=$1",
+    )
+    .bind(chapter)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        author
+            .adopt_legacy_delayed_schedules(owner, &digest, book, rev, 1)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    sqlx::query(
+        "UPDATE chapter_scheduled_releases SET status='pending',lease_until=NULL WHERE chapter_id=$1",
+    )
+    .bind(chapter)
+    .execute(&pool)
+    .await
+    .unwrap();
+    author
+        .adopt_legacy_delayed_schedules(owner, &digest, book, rev, 1)
+        .await
+        .unwrap();
+    let status: (String, String, i64) = sqlx::query_as(
+        "SELECT c.visibility,s.status,d.version_id FROM chapters c
+         JOIN chapter_working_drafts d ON d.chapter_id=c.id
+         JOIN chapter_scheduled_releases s ON s.chapter_id=c.id WHERE c.id=$1",
+    )
+    .bind(chapter)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(status, ("draft".into(), "cancelled".into(), version));
+    let after = author.book_queue_preview(owner, book).await.unwrap();
+    assert_eq!(after.legacy_schedules, 0);
+    assert_eq!(after.waiting, 3);
+    assert!(!after.schedule.enabled);
+    assert!(after.next_moscow.is_none());
+    assert_eq!(
+        author
+            .adopt_legacy_delayed_schedules(owner, &digest, book, rev, 1)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    pool.close().await;
+}

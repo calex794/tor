@@ -29,6 +29,7 @@ mod analytics;
 mod applications;
 mod assignment;
 mod canonical;
+mod directory;
 mod inbox;
 mod members;
 mod picker;
@@ -82,6 +83,7 @@ pub(super) fn router(accounts: PgAccounts, cookies: CookiePolicy, media_enabled:
         media_enabled,
     };
     Router::new()
+        .route("/teams", get(directory::show))
         .route("/teams/{slug}", get(canonical::show))
         .route("/me/teams", get(index).post(create))
         .route("/me/books/{id}/settings/team", post(assignment::save))
