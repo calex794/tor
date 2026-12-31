@@ -29,6 +29,8 @@ mod analytics;
 mod applications;
 mod assignment;
 mod canonical;
+mod directory;
+mod inbox;
 mod members;
 mod picker;
 mod publication;
@@ -81,6 +83,7 @@ pub(super) fn router(accounts: PgAccounts, cookies: CookiePolicy, media_enabled:
         media_enabled,
     };
     Router::new()
+        .route("/teams", get(directory::show))
         .route("/teams/{slug}", get(canonical::show))
         .route("/me/teams", get(index).post(create))
         .route("/me/books/{id}/settings/team", post(assignment::save))
@@ -168,9 +171,13 @@ async fn index(
         Ok(history) => history,
         Err(error) => return team_error(error),
     };
+    let invitations = match inbox::panel(&s, actor, &headers, query.invite_before, &csrf).await {
+        Ok(invitations) => invitations,
+        Err(error) => return team_error(error),
+    };
     page(
         "Мои команды",
-        &views::index(&teams, &joined, &csrf, &history),
+        &views::index(&teams, &joined, &csrf, &history, &invitations),
         &cookies,
     )
 }
@@ -252,7 +259,7 @@ async fn detail(
     }
 }
 
-/// Owner can share this one-time URL out of band; do not put bearer tokens in a DB or logs.
+/// The invitation appears in the recipient inbox; the legacy link is optional.
 async fn invite(
     State(s): State<TeamState>,
     Path(team_id): Path<i64>,
@@ -270,10 +277,14 @@ async fn invite(
         Ok(id) => id,
         Err(status) => return session_failure(status),
     };
+    let Some(session) = s.cookies.session_token(&headers) else {
+        return session_failure(StatusCode::UNAUTHORIZED);
+    };
+    let digest = session_token_digest(&session);
     let token = generate_session_token();
     if let Err(error) = s
         .invites
-        .invite(owner, team_id, &form.recipient_email, &token)
+        .invite_for_session(owner, &digest, team_id, &form.recipient_email, &token)
         .await
     {
         return team_error(error);
@@ -282,10 +293,11 @@ async fn invite(
     let content = format!(
         r#"<section class="book-section-card" aria-labelledby="team-invite-title">
         <h1 class="ui-page-header__title" id="team-invite-title">Приглашение создано</h1>
-        <p>Передайте ссылку адресату. Она действует семь дней и не даёт прав на книги.</p>
+        <p>Приглашение автоматически появится в разделе «Мои команды» адресата. Оно действует семь дней и не даёт прав на книги.</p>
+        <details><summary>Дополнительная ссылка приглашения</summary>
+        <a class="ui-button ui-button--ghost" rel="noreferrer" href="{}">Ссылка приглашения</a></details>
         <div class="ui-form-actions">
-        <a class="ui-button ui-button--primary" rel="noreferrer" href="{}">Ссылка приглашения</a>
-        <a class="ui-button ui-button--ghost" href="/me/teams/{team_id}">Вернуться к команде</a>
+        <a class="ui-button ui-button--primary" href="/me/teams/{team_id}">Вернуться к команде</a>
         </div></section>"#,
         escape_html(&link),
     );
@@ -361,7 +373,15 @@ async fn accept(
         Ok(id) => id,
         Err(status) => return session_failure(status),
     };
-    match s.invites.decide(recipient, &token, true).await {
+    let Some(session) = s.cookies.session_token(&headers) else {
+        return session_failure(StatusCode::UNAUTHORIZED);
+    };
+    let digest = session_token_digest(&session);
+    match s
+        .invites
+        .decide_for_session(recipient, &digest, &token, true)
+        .await
+    {
         Ok(_) => private_response(Redirect::to("/me/teams"), &[]),
         Err(error) => team_error(error),
     }
@@ -384,7 +404,15 @@ async fn decline(
         Ok(id) => id,
         Err(status) => return session_failure(status),
     };
-    match s.invites.decide(recipient, &token, false).await {
+    let Some(session) = s.cookies.session_token(&headers) else {
+        return session_failure(StatusCode::UNAUTHORIZED);
+    };
+    let digest = session_token_digest(&session);
+    match s
+        .invites
+        .decide_for_session(recipient, &digest, &token, false)
+        .await
+    {
         Ok(_) => private_response(Redirect::to("/me/teams"), &[]),
         Err(error) => team_error(error),
     }

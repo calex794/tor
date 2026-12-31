@@ -39,8 +39,7 @@ fn body(counts: pages::admin_shell::AttentionCounts) -> Html<String> {
 
 // Only the authorized dashboard may execute this exact, compiled script.
 // Keep every other directive from the standard private response unchanged.
-fn dashboard_response(counts: pages::admin_shell::AttentionCounts) -> Response {
-    let mut response = private_response(body(counts), &[]);
+fn allow_build_age_script(response: &mut Response) {
     let hash = STANDARD.encode(Sha256::digest(BUILD_AGE_SCRIPT.as_bytes()));
     let policy = response
         .headers()
@@ -48,16 +47,16 @@ fn dashboard_response(counts: pages::admin_shell::AttentionCounts) -> Response {
         .and_then(|value| value.to_str().ok())
         .filter(|value| value.matches("script-src 'none'").count() == 1)
         .and_then(|value| {
-            HeaderValue::from_str(&value.replace(
-                "script-src 'none'",
-                &format!("script-src 'sha256-{hash}'"),
-            ))
+            HeaderValue::from_str(
+                &value.replace("script-src 'none'", &format!("script-src 'sha256-{hash}'")),
+            )
             .ok()
         });
     if let Some(policy) = policy {
-        response.headers_mut().insert("content-security-policy", policy);
+        response
+            .headers_mut()
+            .insert("content-security-policy", policy);
     }
-    response
 }
 
 /// An unknown visitor and a logged-in non-admin get identical 404 responses.
@@ -106,7 +105,8 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
         Ok(_) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let mut response = dashboard_response(counts);
+    let mut response = private_response(body(counts), &[]);
+    allow_build_age_script(&mut response);
     response.headers_mut().insert(
         "x-robots-tag",
         HeaderValue::from_static("noindex, nofollow"),
@@ -138,7 +138,9 @@ mod tests {
 
     #[test]
     fn only_dashboard_authorizes_the_exact_build_age_script() {
-        let response = dashboard_response(pages::admin_shell::AttentionCounts::default());
+        let counts = pages::admin_shell::AttentionCounts::default();
+        let mut response = private_response(body(counts), &[]);
+        allow_build_age_script(&mut response);
         let ordinary = private_response(StatusCode::OK, &[]);
         let hash = STANDARD.encode(Sha256::digest(BUILD_AGE_SCRIPT.as_bytes()));
         let policy = response.headers()["content-security-policy"]
@@ -156,10 +158,12 @@ mod tests {
         assert!(body(pages::admin_shell::AttentionCounts::default())
             .0
             .contains(&format!("<script>{BUILD_AGE_SCRIPT}</script>")));
-        assert!(deny(StatusCode::NOT_FOUND).headers()["content-security-policy"]
-            .to_str()
-            .unwrap()
-            .contains("script-src 'none'"));
+        assert!(
+            deny(StatusCode::NOT_FOUND).headers()["content-security-policy"]
+                .to_str()
+                .unwrap()
+                .contains("script-src 'none'")
+        );
     }
 
     #[tokio::test]

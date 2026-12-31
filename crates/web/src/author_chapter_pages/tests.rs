@@ -219,20 +219,22 @@ fn release_form_escapes_chapter_body_and_pins_version() {
         page.0
             .matches("name=\"expected_revision\" value=\"3\"")
             .count(),
-        2
+        1
     );
     assert_eq!(
         page.0.matches("name=\"version_id\" value=\"86\"").count(),
-        2
+        1
     );
     assert_eq!(
         page.0
             .matches("name=\"csrf_token\" value=\"token\"")
             .count(),
-        2
+        1
     );
     assert!(!page.0.contains("action=\"/logout\""));
     assert!(!page.0.contains("cancel-schedule"));
+    assert!(!page.0.contains("name=\"scheduled_utc\""));
+    assert!(page.0.contains("/settings#bp-release"));
     assert!(!page.0.contains("смогут читать все"));
     for (status, label, cancellable) in [
         ("pending", "Ожидает выпуска", true),
@@ -260,7 +262,7 @@ fn release_form_escapes_chapter_body_and_pins_version() {
         assert_eq!(page.contains("/cancel-schedule"), cancellable);
         assert_eq!(
             page.matches("name=\"csrf_token\" value=\"token\"").count(),
-            if cancellable { 3 } else { 2 }
+            if cancellable { 2 } else { 1 }
         );
     }
 }

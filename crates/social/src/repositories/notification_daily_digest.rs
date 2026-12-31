@@ -48,9 +48,9 @@ impl PgNotifications {
                     AT TIME ZONE 'UTC')
                  AND {}
                ORDER BY n.id DESC LIMIT $2"#,
-            read_policy::VISIBLE
+            read_policy::VISIBLE_CHAPTER
         );
-        // Only the static read_policy::VISIBLE predicate is interpolated; values are bound.
+        // Only the static read_policy::VISIBLE_CHAPTER predicate is interpolated; values are bound.
         let rows: Vec<(i64, i64, String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
             .bind(actor)
             .bind(i64::from(limit))

@@ -23,9 +23,22 @@ async function verify(page, base, viewport) {
       await post('https://127.0.0.1/book/123456', csrf)];
   }, endpoint);
   assert.deepEqual(failed, [403, 400], viewport + ': server must refuse CSRF and invalid host');
+  const openTab = key => page.locator('[data-new-book-tab="' + key + '"]').click();
+  await openTab('origin');
   const author = fields('author_name');
   await author.fill('Автор введён вручную');
   const routeUrl = base + endpoint;
+  const coverPicker = page.locator('#new-book-cover-picker');
+  const canSelectCover = await coverPicker.count() === 1;
+  const coverBytes = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 80;
+    canvas.height = 120;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#3267a4';
+    ctx.fillRect(0, 0, 80, 120);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
   const data = {
     translation_url: 'https://tl.rulate.ru/book/123456',
     title: 'Проверочный импорт <script>window.metadataInjected=true</script>',
@@ -36,6 +49,7 @@ async function verify(page, base, viewport) {
     fandoms: ['Marvel Comics / Marvel Universe / Вселенная Марвел', 'DC', 'SCP'],
     html_taxonomy_available: true,
     cover_available: true,
+    cover_preview: { mime: 'image/png', base64: coverBytes },
   };
   let requests = 0;
   await page.route(routeUrl, async route => {
@@ -43,6 +57,7 @@ async function verify(page, base, viewport) {
     assert.equal(route.request().method(), 'POST');
     const params = new URLSearchParams(route.request().postData());
     assert(params.get('csrf_token').length > 20);
+    assert.equal(params.get('include_cover'), canSelectCover && requests === 1 ? 'true' : null);
     if (requests <= 2) {
       assert.equal(params.get('url'), data.translation_url);
       await route.fulfill({ json: requests === 1 ? data : { ...data, tags: [...data.tags, 'Тег 17'] } });
@@ -67,6 +82,17 @@ async function verify(page, base, viewport) {
     assert.equal(await fields('fandoms').inputValue(), data.fandoms.join(', '));
     assert.equal(await fields('extra_source_1').inputValue(), data.translation_url);
     assert(await panel.getByText(/Обложка найдена/).isVisible());
+    if (canSelectCover) {
+      assert.equal(await coverPicker.getAttribute('data-cover-selected'), 'import');
+      await page.waitForFunction(() => {
+        const image = document.getElementById('new-book-cover-image');
+        return image?.src.startsWith('blob:') && image.complete && image.naturalWidth > 0;
+      });
+      await page.locator('#new-book-cover-file').setInputFiles({
+        name: 'manual.png', mimeType: 'image/png', buffer: Buffer.from(coverBytes, 'base64'),
+      });
+      assert.equal(await coverPicker.getAttribute('data-cover-selected'), 'manual');
+    }
     assert.equal(await fields('tags').inputValue(), data.tags.join(', '), 'all 16 tags must fit');
     assert.equal(await author.inputValue(), 'Автор введён вручную');
     assert.equal(await panel.locator('#book-metadata-select-tags').count(), 0);
@@ -85,7 +111,9 @@ async function verify(page, base, viewport) {
     await choices.getByRole('button', { name: 'Добавить выбранные' }).click();
     assert.equal(await fields('tags').inputValue(), [...data.tags.slice(1), 'Тег 17'].join(', '));
     assert.equal(requests, 2);
+    if (canSelectCover) assert.equal(await coverPicker.getAttribute('data-cover-selected'), 'manual');
     // Switching to a different card must not populate even a currently empty field.
+    await openTab('main');
     await fields('alt_title_1').fill('');
     await panel.locator('#book-metadata-url').fill('https://tl.rulate.ru/book/123457');
     await panel.locator('#book-metadata-fetch').click();
@@ -101,10 +129,19 @@ async function verify(page, base, viewport) {
     assert.equal(requests, 4);
     // Keep imported synopsis and taxonomy for the real PG creation journey.
     // Clear only the synthetic shared identity and author fixture.
-    for (const name of ['title', 'alt_title_1', 'alt_title_2', 'extra_source_1', 'author_name']) {
+    for (const name of ['title', 'alt_title_1', 'alt_title_2']) {
       await fields(name).fill('');
     }
+    await openTab('origin');
+    for (const name of ['extra_source_1', 'author_name']) {
+      await fields(name).fill('');
+    }
+    await openTab('main');
     await panel.locator('#book-metadata-url').fill('');
+    if (canSelectCover) {
+      await page.locator('#new-book-cover-clear').click();
+      assert.equal(await coverPicker.getAttribute('data-cover-selected'), null);
+    }
     return {
       description: await fields('description').inputValue(),
       genres: await fields('genres').inputValue(),
