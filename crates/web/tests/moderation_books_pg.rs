@@ -578,8 +578,8 @@ async fn moderator_can_hold_and_release_book_without_publication_or_admin_privil
         ),
     );
     assert_eq!(events, format!("{moderator}:0:1\n{admin}:1:0"));
-    // A newly registered book is pending site review even after the author
-    // publishes its first free chapter. The Book owner cannot approve it.
+    // Saving an ordinary free chapter does not open a pending registration.
+    // The Book owner cannot approve it.
     let author = PgAuthoring::new(pool.clone());
     let registration = new_book(
         &format!("ci:moderation:fresh:{nonce}"),
@@ -623,13 +623,16 @@ async fn moderator_can_hold_and_release_book_without_publication_or_admin_privil
         .create_free_chapter(book_owner, &first)
         .await
         .unwrap();
-    author.release_book(book_owner, fresh).await.unwrap();
+    assert_eq!(
+        author.release_book(book_owner, fresh).await,
+        Err(tor_books::services::authoring::AuthorError::Conflict)
+    );
     assert_eq!(
         pg(
             &url,
             &format!("SELECT visibility||':'||visibility_status FROM books WHERE id={fresh}")
         ),
-        "public:pending_moderation"
+        "draft:pending_moderation"
     );
     assert!(PgReader::new(pool.clone())
         .public_book_page(u64::try_from(fresh).unwrap(), 10, None)
