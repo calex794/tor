@@ -284,17 +284,35 @@ async fn s027_recipient_only_invites_idempotence_and_no_book_permissions() {
     let teams = PgTranslationTeams::new(pool.clone());
     let team_id = joined[0].0;
     let owner_digest = user_id(&owner);
-    let owner_rows = teams.workspace(owner_id, &owner_digest, None).await.unwrap();
-    let member_rows = teams.workspace(recipient_id, &recipient_digest, None).await.unwrap();
+    let owner_rows = teams
+        .workspace(owner_id, &owner_digest, None)
+        .await
+        .unwrap();
+    let member_rows = teams
+        .workspace(recipient_id, &recipient_digest, None)
+        .await
+        .unwrap();
     assert_eq!(owner_rows.len(), 1);
     assert_eq!(member_rows.len(), 1);
     assert!(owner_rows[0].is_owner);
     assert!(!member_rows[0].is_owner);
     assert_eq!(owner_rows[0].slug, member_rows[0].slug);
     assert_eq!(member_rows[0].joined_on.len(), 10);
-    assert!(teams.workspace(stranger_id, &user_id(&stranger), None).await.unwrap().is_empty());
-    assert!(teams.workspace(owner_id, &[0; 32], None).await.unwrap().is_empty());
-    assert!(teams.workspace(owner_id, &owner_digest, Some(team_id)).await.unwrap().is_empty());
+    assert!(teams
+        .workspace(stranger_id, &user_id(&stranger), None)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(teams
+        .workspace(owner_id, &[0; 32], None)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(teams
+        .workspace(owner_id, &owner_digest, Some(team_id))
+        .await
+        .unwrap()
+        .is_empty());
     let previous_slug = owner_rows[0].slug.clone();
     let owner_html = body(send(&app, "GET", &team_path, &owner, "").await).await;
     assert!(owner_html.contains(r#"id="team-settings""#));
@@ -302,41 +320,75 @@ async fn s027_recipient_only_invites_idempotence_and_no_book_permissions() {
     let before = teams.owned(owner_id, team_id).await.unwrap();
     let expected = before.metadata_revision();
     let settings = format!("{team_path}/settings");
-    let metadata = |csrf: &str| format!(
+    let metadata = |csrf: &str| {
+        format!(
         "action=metadata&expected={expected}&name=Renamed{stamp}&description=New+description&csrf_token={csrf}"
-    );
+    )
+    };
     assert_eq!(
-        send(&app, "POST", &settings, &owner, &metadata(&csrf)).await.status(),
+        send(&app, "POST", &settings, &owner, &metadata(&csrf))
+            .await
+            .status(),
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        send(&app, "POST", &settings, &recipient_cookies, &metadata(&recipient_token))
-            .await.status(),
+        send(
+            &app,
+            "POST",
+            &settings,
+            &recipient_cookies,
+            &metadata(&recipient_token)
+        )
+        .await
+        .status(),
         StatusCode::NOT_FOUND
     );
     let saved = send(&app, "POST", &settings, &owner_cookies, &metadata(&csrf)).await;
     assert_eq!(saved.status(), StatusCode::SEE_OTHER);
-    assert_eq!(saved.headers()[header::LOCATION], format!("{team_path}#team-settings"));
+    assert_eq!(
+        saved.headers()[header::LOCATION],
+        format!("{team_path}#team-settings")
+    );
     let after = teams.owned(owner_id, team_id).await.unwrap();
     assert_eq!(after.name, format!("Renamed{stamp}"));
     assert_eq!(after.description, "New description");
     assert_eq!(after.owner_user_id, owner_id);
-    assert_eq!(teams.current_slug(owner_id, team_id).await.unwrap(), previous_slug);
     assert_eq!(
-        send(&app, "POST", &settings, &owner_cookies, &metadata(&csrf)).await.status(),
+        teams.current_slug(owner_id, team_id).await.unwrap(),
+        previous_slug
+    );
+    assert_eq!(
+        send(&app, "POST", &settings, &owner_cookies, &metadata(&csrf))
+            .await
+            .status(),
         StatusCode::CONFLICT
     );
     let new_slug = format!("renamed-{stamp}");
-    let slug_form = format!("action=slug&expected={previous_slug}&slug={new_slug}&csrf_token={csrf}");
+    let slug_form =
+        format!("action=slug&expected={previous_slug}&slug={new_slug}&csrf_token={csrf}");
     assert_eq!(
-        send(&app, "POST", &settings, &owner_cookies, &slug_form).await.status(),
+        send(&app, "POST", &settings, &owner_cookies, &slug_form)
+            .await
+            .status(),
         StatusCode::SEE_OTHER
     );
-    let alias = send(&app, "GET", &format!("/teams/{previous_slug}"), &recipient, "").await;
+    let alias = send(
+        &app,
+        "GET",
+        &format!("/teams/{previous_slug}"),
+        &recipient,
+        "",
+    )
+    .await;
     assert_eq!(alias.status(), StatusCode::MOVED_PERMANENTLY);
-    assert_eq!(alias.headers()[header::LOCATION], format!("/teams/{new_slug}"));
     assert_eq!(
-        send(&app, "GET", &format!("/teams/{previous_slug}"), "", "").await.status(),
+        alias.headers()[header::LOCATION],
+        format!("/teams/{new_slug}")
+    );
+    assert_eq!(
+        send(&app, "GET", &format!("/teams/{previous_slug}"), "", "")
+            .await
+            .status(),
         StatusCode::NOT_FOUND
     );
     let updated = body(send(&app, "GET", "/me/teams", &recipient, "").await).await;

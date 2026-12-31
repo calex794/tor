@@ -265,27 +265,48 @@ async fn s029_analytics_csv_matches_ui_book_period_scope_without_foreign_book_da
     let owner_digest = session_token_digest(owner.split_once('=').unwrap().1);
     let analytics = PgTeamAnalytics::new(pool.clone());
     assert!(matches!(
-        analytics.report(owner_id, &[0; 32], team_id, None, TeamPeriod::Week).await,
+        analytics
+            .report(owner_id, &[0; 32], team_id, None, TeamPeriod::Week)
+            .await,
         Err(TeamError::Missing)
     ));
-    pg(&url, &format!(
-        "UPDATE translation_team_books SET added_by_user_id={member_id}
+    pg(
+        &url,
+        &format!(
+            "UPDATE translation_team_books SET added_by_user_id={member_id}
          WHERE team_id={team_id} AND book_id={own_book_id}"
-    ));
-    let changed = analytics.report(owner_id, &owner_digest, team_id, Some(own_book_id), TeamPeriod::Week)
-        .await.unwrap();
+        ),
+    );
+    let changed = analytics
+        .report(
+            owner_id,
+            &owner_digest,
+            team_id,
+            Some(own_book_id),
+            TeamPeriod::Week,
+        )
+        .await
+        .unwrap();
     assert_eq!(changed.rows.len(), 1);
     assert_eq!(changed.rows[0].numbers.opens, 2);
     assert!(!changed.rows[0].financial_included);
     let restricted_csv = body(send(&app, "GET", &csv_path, &owner, "").await).await;
-    let restricted = restricted_csv.lines().nth(2).unwrap().split(';').collect::<Vec<_>>();
+    let restricted = restricted_csv
+        .lines()
+        .nth(2)
+        .unwrap()
+        .split(';')
+        .collect::<Vec<_>>();
     assert_eq!(restricted[5], "2");
     assert_eq!(restricted[9], "");
     assert_eq!(restricted[10], "");
-    pg(&url, &format!(
-        "UPDATE translation_team_books SET added_by_user_id={owner_id}
+    pg(
+        &url,
+        &format!(
+            "UPDATE translation_team_books SET added_by_user_id={owner_id}
          WHERE team_id={team_id} AND book_id={own_book_id}"
-    ));
+        ),
+    );
 
     // The old report silently truncated after 100 books. Attach 100 real
     // disposable draft fixtures so the original project would be omitted.
@@ -296,16 +317,29 @@ async fn s029_analytics_csv_matches_ui_book_period_scope_without_foreign_book_da
             "ru",
             &format!("Bulk {stamp} {index}"),
             &generate_session_token(),
-        ).unwrap();
+        )
+        .unwrap();
         let id = authoring.create_owned_book(owner_id, &book).await.unwrap();
         team_books.attach(owner_id, team_id, id).await.unwrap();
     }
-    let full = analytics.report(owner_id, &owner_digest, team_id, None, TeamPeriod::Week)
-        .await.unwrap();
+    let full = analytics
+        .report(owner_id, &owner_digest, team_id, None, TeamPeriod::Week)
+        .await
+        .unwrap();
     assert_eq!(full.rows.len(), 101);
     assert_eq!(full.totals.opens, 2);
     assert!(full.rows.iter().any(|book| book.id == own_book_id));
-    let all_csv = body(send(&app, "GET", &format!("{team}/analytics.csv?period=7d"), &owner, "").await).await;
+    let all_csv = body(
+        send(
+            &app,
+            "GET",
+            &format!("{team}/analytics.csv?period=7d"),
+            &owner,
+            "",
+        )
+        .await,
+    )
+    .await;
     assert_eq!(all_csv.lines().count(), 103);
     assert!(all_csv.contains(&format!(";{own_book_id};")));
     assert_eq!(
