@@ -111,9 +111,8 @@ fn identity(team: &TeamDirectoryEntry, media: bool) -> String {
 }
 
 fn previews(team: &TeamDirectoryEntry, covers: &HashSet<u64>) -> String {
-    let mut html = String::from(
-        r#"<div class="team-directory__previews" aria-label="Книги команды">"#,
-    );
+    let mut html =
+        String::from(r#"<div class="team-directory__previews" aria-label="Книги команды">"#);
     for (id, title) in &team.previews {
         let Ok(id) = u64::try_from(*id) else {
             continue;

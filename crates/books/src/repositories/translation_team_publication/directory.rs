@@ -208,9 +208,13 @@ mod tests {
             TeamDirectoryQuery {
                 search: "bad\nquery",
                 ..query
-            }.offset(),
+            }
+            .offset(),
             Err(TeamError::Invalid)
         );
-        assert_eq!(TeamDirectorySort::parse("random()"), Err(TeamError::Invalid));
+        assert_eq!(
+            TeamDirectorySort::parse("random()"),
+            Err(TeamError::Invalid)
+        );
     }
 }

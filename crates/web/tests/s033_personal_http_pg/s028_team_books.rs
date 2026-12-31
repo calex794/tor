@@ -488,7 +488,10 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     assert_eq!(daily[0].public_members, 0);
     assert_eq!(daily[0].previews.len(), 2);
     assert_eq!(
-        visibility.public_directory(None, directory_query).await.unwrap(),
+        visibility
+            .public_directory(None, directory_query)
+            .await
+            .unwrap(),
         daily
     );
     for sort in [
@@ -500,20 +503,38 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     ] {
         assert_eq!(
             visibility
-                .public_directory(None, TeamDirectoryQuery { sort, ..directory_query })
+                .public_directory(
+                    None,
+                    TeamDirectoryQuery {
+                        sort,
+                        ..directory_query
+                    }
+                )
                 .await
                 .unwrap(),
             daily
         );
     }
     assert!(visibility
-        .public_directory(None, TeamDirectoryQuery { page: 2, ..directory_query })
+        .public_directory(
+            None,
+            TeamDirectoryQuery {
+                page: 2,
+                ..directory_query
+            }
+        )
         .await
         .unwrap()
         .is_empty());
     assert_eq!(
         visibility
-            .public_directory(None, TeamDirectoryQuery { page: 0, ..directory_query })
+            .public_directory(
+                None,
+                TeamDirectoryQuery {
+                    page: 0,
+                    ..directory_query
+                }
+            )
             .await,
         Err(TeamError::Invalid)
     );
@@ -527,7 +548,9 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
         assert!(!directory.contains(&format!("TeamDraft{stamp}")));
     }
     assert_eq!(
-        send(&app, "GET", "/teams?sort=unknown", "", "").await.status(),
+        send(&app, "GET", "/teams?sort=unknown", "", "")
+            .await
+            .status(),
         StatusCode::BAD_REQUEST
     );
     let second = storefront(TeamStorefrontQuery {
@@ -733,7 +756,10 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     let restricted_page = storefront(query).await.unwrap();
     assert_eq!(restricted_page.public_books, 1);
     assert_eq!(restricted_page.public_likes, 2);
-    let guest_directory = visibility.public_directory(None, directory_query).await.unwrap();
+    let guest_directory = visibility
+        .public_directory(None, directory_query)
+        .await
+        .unwrap();
     assert_eq!(guest_directory[0].public_books, 1);
     assert_eq!(guest_directory[0].public_likes, 2);
     assert_eq!(guest_directory[0].previews[0].0, owner_book_id);
@@ -767,7 +793,11 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
         .status(),
         StatusCode::SEE_OTHER
     );
-    assert!(visibility.public_directory(None, directory_query).await.unwrap().is_empty());
+    assert!(visibility
+        .public_directory(None, directory_query)
+        .await
+        .unwrap()
+        .is_empty());
     let hidden = body(send(&app, "GET", &member_profile, "", "").await).await;
     assert!(!hidden.contains(&team_marker));
     assert_eq!(storefront(query).await, Err(TeamError::Missing));
