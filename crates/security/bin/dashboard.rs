@@ -338,6 +338,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn actual_analyzers_produce_a_valid_private_free_export() {
+        use tor_security::{
+            domain::Networks,
+            services::{intelligence::Intelligence, logs::timestamp, report::Edge, window::Window},
+        };
+        let end = timestamp("2026-12-20T12:00:00Z").unwrap();
+        let networks = Networks::default();
+        let mut security = Intelligence::new(Window::new(end, 15, 1).unwrap(), None, &networks);
+        security.ingest("ts=2026-12-20T11:59:30Z ip=192.0.2.1 method=GET status=404 route=trap limiter=- rt=0.07");
+        let mut edge = Edge::new(Window::new(end, 15, 1).unwrap()).with_effect();
+        edge.ingest(r#"{"ts":"2026-12-20T11:59:30Z","class":"scanner_candidate","route":"other","method":"GET","allowed":"0","status":"404","limit":"-","rt":"0.001","urt":"-","upstream_status":"-","bytes":"0"}"#);
+        let security = serde_json::to_value(security.finish()).unwrap();
+        let edge = serde_json::to_value(edge.finish()).unwrap();
+        let now = end.unix_timestamp().try_into().unwrap();
+        let export = build(&security, &edge, 15, now).unwrap();
+        assert_eq!(export["requests"], 1);
+        assert_eq!(export["external"], 1);
+        assert_eq!(export["blocked"], 1);
+        assert_eq!(export["matched"], true);
+        assert_eq!(export["partial"], true);
+        assert_eq!(export["sources"], 1);
+        assert!(!export.to_string().contains("192.0.2.1"));
+    }
+
+    #[test]
     fn only_fixed_safe_group_keys_are_exported() {
         let v = json!({"RU":{"requests":4,"organization":"secret"}, "US":{"requests":1}});
         let out = groups(&v, country, 5, 1).unwrap();
