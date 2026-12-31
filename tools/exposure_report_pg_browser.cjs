@@ -1,4 +1,5 @@
 'use strict';
+const { noIndexResponse: privateResponse } = require('./browser_private_response.cjs');
 // Real PostgreSQL, production server, native forms without JavaScript.
 const { registerFixture } = require('./browser_auth_fixture.cjs');
 const {chromium} = require('playwright');
@@ -19,12 +20,6 @@ assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
 function sql(statement) {
   return execFileSync('psql', ['-XAtq', '-v', 'ON_ERROR_STOP=1', '--dbname', db, '-c', statement],
     {encoding: 'utf8', env: {...process.env, PGOPTIONS: '-c statement_timeout=5000 -c lock_timeout=2000'}}).trim();
-}
-async function privateResponse(response, expected = 200) {
-  assert.equal(response.status(), expected);
-  const headers = await response.allHeaders();
-  assert.equal(headers['cache-control'], 'no-store');
-  assert.match(headers['x-robots-tag'], /noindex/);
 }
 (async () => {
   const stamp = Date.now();

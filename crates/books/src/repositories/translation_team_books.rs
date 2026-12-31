@@ -5,7 +5,9 @@ use super::translation_teams::TeamError;
 use sqlx::{PgPool, Row};
 
 mod assignment;
+mod picker;
 pub use assignment::TeamAssignmentChange;
+pub use picker::{OwnedBookTeamOptions, TeamBookChoice, TeamBookEdit, TeamBookTeamOption};
 
 #[derive(Clone, Debug)]
 pub struct TeamBookRow {

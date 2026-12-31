@@ -268,7 +268,6 @@ GET	/support/messages	crates/web/src/auth/support.rs	messages	data
 GET	/support/widget	crates/web/src/auth/support.rs	widget	data	
 GET	/users/by-handle/{handle}	crates/web/src/auth.rs	public_profile::by_handle	screen	GET /users/{display_name}
 GET	/users/{display_name}	crates/web/src/auth.rs	public_profile::page	screen	GET /users/{display_name}
-GET	/{indexnow_keyfile}	crates/web/src/lib.rs	seo_http::indexnow_key::serve	service	
 PATCH	/api/v1/me	crates/web/src/auth/settings_routes.rs	profile_http::api_patch	api	
 POST	/api/v1/chapters/{id}/free-open	crates/web/src/free_reader_http.rs	confirm_open	api	
 POST	/api/v1/discovery/activate	crates/web/src/recommendation_http/mod.rs	organic::activate	api	
@@ -512,3 +511,8 @@ GET	/teams/{slug}	crates/web/src/auth/teams.rs	canonical::show	screen	GET /teams
 POST	/me/teams/{id}/media/{kind}	crates/web/src/author_cover_http.rs	team_media::upload	action_review	
 GET	/covers/teams/{id}/{kind}	crates/web/src/author_cover_http.rs	team_media::public_image	image	
 GET	/me/teams/{id}/media/preview/{candidate_id}	crates/web/src/author_cover_http.rs	team_media::owner_preview	image	
+GET	/moderation/teams/media	crates/web/src/auth/team_media_moderation.rs	queue	screen	GET /moderation/teams/media
+GET	/moderation/teams/media/{id}/preview	crates/web/src/auth/team_media_moderation.rs	preview	image	
+POST	/moderation/teams/media/{id}/decision	crates/web/src/auth/team_media_moderation.rs	decide	action_review	
+POST	/me/teams/{id}/books/selection	crates/web/src/auth/teams.rs	picker::save	action_review	
+GET	/{indexnow_keyfile}	crates/web/src/lib.rs	seo_http::indexnow_key::serve	service	

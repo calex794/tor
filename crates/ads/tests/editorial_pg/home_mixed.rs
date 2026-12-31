@@ -330,17 +330,17 @@ async fn mixed_home_prioritizes_interests_beyond_recent_pool() {
     .fetch_all(&fixture.pool)
     .await
     .unwrap();
-    sqlx::query(
+    let weak: Vec<i64> = sqlx::query_scalar(
         "INSERT INTO books(source_identity,target_language,title,visibility,access_level,
                            owner_user_id,tags)
          SELECT $1||g::text,'ru','Weakly relevant newer book','public','basic',
                 ($2::bigint[])[1+mod(g,4)],ARRAY[$3::text]
-         FROM generate_series(0,799) g",
+         FROM generate_series(0,799) g RETURNING id",
     )
     .bind(format!("ci:editorial:{}:unrelated-", fixture.stamp))
     .bind(&fixture.extra_owners[..4])
     .bind(&weak_tag)
-    .execute(&fixture.pool)
+    .fetch_all(&fixture.pool)
     .await
     .unwrap();
     let interests = ReaderInterests::with_weighted_topics(
@@ -392,12 +392,14 @@ async fn mixed_home_prioritizes_interests_beyond_recent_pool() {
     .execute(&fixture.pool)
     .await
     .unwrap();
+    let reserved = [weak[0], weak[weak.len() - 1]];
     let cards = HomeShelf::new(&fixture.store)
-        .cards_with_interests(Some(&viewer), None, Some(&interests))
+        .cards_excluding(Some(&viewer), None, Some(&interests), &reserved)
         .await
         .unwrap();
     assert_eq!(cards.len(), 40);
     assert!(cards.iter().all(|card| !matched.contains(&card.book_id())));
+    assert!(cards.iter().all(|card| !reserved.contains(&card.book_id())));
     assert!(Editorial::new(&fixture.store)
         .cards(Some(&viewer), PromotionSlot::HomePromoStrip, None)
         .await

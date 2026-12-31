@@ -128,6 +128,9 @@ impl PgEditorial {
         // books and sweep the full positive ID range with a rotating cursor.
         // Reserve half the preferred organic budget for strongest terms using
         // predicates eligible for the existing partial taxonomy GIN indexes.
+        // Discover matching IDs before the expensive live visibility joins.
+        // Materialize only metadata IDs, never authorization or a truncated
+        // candidate pool; each selected ID still traverses eligible_organic.
         let sql = format!(
             "{VISIBLE_CTE},
              available AS NOT MATERIALIZED (
@@ -193,38 +196,52 @@ impl PgEditorial {
                SELECT lo+mod(floor(extract(epoch FROM now())/300)*$5::bigint,
                              hi::numeric-lo+1)::bigint AS id
                FROM bounds WHERE lo IS NOT NULL AND hi>=lo
-             ), strong_metadata AS NOT MATERIALIZED (
+             ), strong_metadata AS MATERIALIZED (
                SELECT id FROM books
-               WHERE visibility='public' AND NOT admin_hold AND NOT is_deleted
+               WHERE id>0 AND visibility='public' AND NOT admin_hold AND NOT is_deleted
+                 AND (cardinality($9::text[])>0 OR cardinality($10::text[])>0 OR cardinality($11::text[])>0)
                  AND (genres && $9::text[] OR tags && $10::text[] OR fandoms && $11::text[])
+               ORDER BY id
              ), strong_after AS MATERIALIZED (
                SELECT b.id,b.title,b.owner_user_id,b.relevant
-               FROM eligible_organic b JOIN strong_metadata m ON m.id=b.id
-               WHERE (cardinality($9::text[])>0 OR cardinality($10::text[])>0 OR cardinality($11::text[])>0)
-                 AND b.id>=(SELECT id FROM pivot)
-               ORDER BY b.id LIMIT (SELECT slots/4 FROM budget)
+               FROM strong_metadata m CROSS JOIN LATERAL (
+                 SELECT * FROM eligible_organic b WHERE b.id=m.id OFFSET 0
+               ) b
+               WHERE m.id>=(SELECT id FROM pivot)
+               ORDER BY m.id LIMIT (SELECT slots/4 FROM budget)
              ), strong_before AS (
                SELECT b.id,b.title,b.owner_user_id,b.relevant
-               FROM eligible_organic b JOIN strong_metadata m ON m.id=b.id
-               WHERE (cardinality($9::text[])>0 OR cardinality($10::text[])>0 OR cardinality($11::text[])>0)
-                 AND b.id<(SELECT id FROM pivot)
-               ORDER BY b.id
+               FROM strong_metadata m CROSS JOIN LATERAL (
+                 SELECT * FROM eligible_organic b WHERE b.id=m.id OFFSET 0
+               ) b
+               WHERE m.id<(SELECT id FROM pivot)
+               ORDER BY m.id
                LIMIT (SELECT slots/4-(SELECT count(*) FROM strong_after) FROM budget)
              ), strong_pool AS MATERIALIZED (
                SELECT * FROM strong_after UNION ALL SELECT * FROM strong_before
+             ), matched_metadata AS MATERIALIZED (
+               SELECT id FROM books
+               WHERE id>0 AND visibility='public' AND NOT admin_hold AND NOT is_deleted
+                 AND (cardinality($6::text[])>0 OR cardinality($7::text[])>0 OR cardinality($8::text[])>0)
+                 AND (genres && $6::text[] OR tags && $7::text[] OR fandoms && $8::text[])
+               ORDER BY id
              ), matched_after AS MATERIALIZED (
-               SELECT b.id,b.title,b.owner_user_id,b.relevant FROM eligible_organic b
-               WHERE (cardinality($6::text[])>0 OR cardinality($7::text[])>0 OR cardinality($8::text[])>0)
-                 AND b.relevant AND b.id>=(SELECT id FROM pivot)
-                 AND NOT EXISTS(SELECT 1 FROM strong_pool s WHERE s.id=b.id)
-               ORDER BY b.id
+               SELECT b.id,b.title,b.owner_user_id,b.relevant
+               FROM matched_metadata m CROSS JOIN LATERAL (
+                 SELECT * FROM eligible_organic b WHERE b.id=m.id AND b.relevant OFFSET 0
+               ) b
+               WHERE m.id>=(SELECT id FROM pivot)
+                 AND NOT EXISTS(SELECT 1 FROM strong_pool s WHERE s.id=m.id)
+               ORDER BY m.id
                LIMIT (SELECT slots/2-(SELECT count(*) FROM strong_pool) FROM budget)
              ), matched_before AS (
-               SELECT b.id,b.title,b.owner_user_id,b.relevant FROM eligible_organic b
-               WHERE (cardinality($6::text[])>0 OR cardinality($7::text[])>0 OR cardinality($8::text[])>0)
-                 AND b.relevant AND b.id<(SELECT id FROM pivot)
-                 AND NOT EXISTS(SELECT 1 FROM strong_pool s WHERE s.id=b.id)
-               ORDER BY b.id
+               SELECT b.id,b.title,b.owner_user_id,b.relevant
+               FROM matched_metadata m CROSS JOIN LATERAL (
+                 SELECT * FROM eligible_organic b WHERE b.id=m.id AND b.relevant OFFSET 0
+               ) b
+               WHERE m.id<(SELECT id FROM pivot)
+                 AND NOT EXISTS(SELECT 1 FROM strong_pool s WHERE s.id=m.id)
+               ORDER BY m.id
                LIMIT (SELECT slots/2-(SELECT count(*) FROM strong_pool)
                        -(SELECT count(*) FROM matched_after) FROM budget)
              ), preferred AS MATERIALIZED (

@@ -726,12 +726,16 @@ async function readyCover(page, bookId, viewport, scheme) {
         await verifyOwnerCoverShortcuts(page, bookId, true);
         await verifyCoverReset(page, file);
         await shot(page, viewport, scheme, 'ready');
+        if (viewport === 'desktop' && scheme === 'light') {
+          await require('./team_artwork_browser.cjs')(page, moderator, browser, base, file);
+        }
         if (scheme === 'light') {
           await require('./enot_reader_audit.cjs')(moderatorContext, base, output, viewport, width, height, [
             ['/moderation/books/alerts', '/moderation/books/alerts'],
             ['/moderation/books/control', '/moderation/books/control'],
             ['/moderation/books/reviews', '/moderation/books/reviews'],
             ['/moderation/layers/covers', '/moderation/layers/covers'],
+            ['/moderation/teams/media', '/moderation/teams/media'],
             ['/moderation/books/{id}/cover-history', '/moderation/books/' + bookId + '/cover-history'],
             ['/moderation/books/{id}/history', '/moderation/books/' + bookId + '/history'],
             ['/moderation/books/{id}/registration-history', '/moderation/books/' + bookId + '/registration-history'],

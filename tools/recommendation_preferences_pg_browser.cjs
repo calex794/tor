@@ -1,10 +1,10 @@
 'use strict';
+const { privateResponse } = require('./browser_private_response.cjs');
 const { registerFixture, loginFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
 // P2a: explicit hide/restore survives retirement of individual REC/FLOW collection.
 // This script exercises real HTML forms, A sessions, F storage and PostgreSQL.
 const {chromium} = require('playwright');
-const {execFileSync} = require('node:child_process');
 const {createHash, randomBytes} = require('node:crypto');
 const assert = require('node:assert/strict');
 
@@ -17,22 +17,11 @@ if (parsed.protocol !== 'postgresql:' || parsed.hostname !== '127.0.0.1'
   throw new Error('Preference acceptance requires disposable loopback tor_ci');
 }
 const ordinaryUA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36';
+const { sql, scalar, userId, publicBook } = require('./browser_pg_fixture.cjs')(db);
 const {assertCurrentSchema,optionalSnapshot,assertNoControls,retiredConsent} =
   require('./collection_retirement_fixtures.cjs')(sql);
 const feedbackForm = "form[action='/me/recommendations/feedback']";
 
-function sql(statement) {
-  return execFileSync('psql', ['-X','-A','-t','-q','-v','ON_ERROR_STOP=1',
-    '--dbname',db,'--command',statement], {
-    encoding:'utf8',
-    env:{...process.env, PGOPTIONS:'-c statement_timeout=5000 -c lock_timeout=2000'},
-  }).trim();
-}
-function scalar(statement) {
-  const value = sql(statement);
-  assert.match(value, /^\d+$/);
-  return Number(value);
-}
 function noSubject(user) {
   assert.equal(scalar(`SELECT count(*) FROM rec_subjects WHERE user_id=${user}`),0,
     'a hide/restore preference must not create an analytics subject');
@@ -50,16 +39,9 @@ function command(user, key) {
     FROM rec_user_preference_commands
     WHERE user_id=${user} AND command_key=decode('${digest}','hex')`));
 }
-async function privateResponse(response, status=200) {
-  assert.equal(response.status(),status);
-  const headers=await response.allHeaders();
-  assert.equal(headers['cache-control'],'no-store');
-  assert.match(headers['x-robots-tag'],/noindex/);
-  assert.match(headers['x-robots-tag'],/nofollow/);
-}
 async function register(page,email) {
   await registerFixture(page, base, email, 'PreferenceBrowserPassword2026');
-  return scalar(`SELECT id FROM users WHERE email_normalized='${email}'`);
+  return userId(email);
 }
 async function login(page,email) {
   await loginFixture(page, base, email, 'PreferenceBrowserPassword2026');
@@ -109,9 +91,7 @@ async function evidence(page,width) {
   let browser;
   try {
     assertCurrentSchema();
-    const book=scalar(`INSERT INTO books(source_identity,target_language,title,visibility,access_level)
-      VALUES('ci:preferences:browser:${run}','ru','Книга для личного выбора ${run}',
-      'public','basic') RETURNING id`);
+    const book = publicBook(`ci:preferences:browser:${run}`, `Книга для личного выбора ${run}`);
     books.push(book);
     browser=await chromium.launch({headless:true});
     const context=await browser.newContext({viewport:{width:1440,height:900},userAgent:ordinaryUA});

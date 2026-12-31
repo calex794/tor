@@ -1,4 +1,5 @@
 'use strict';
+const { privateResponse } = require('./browser_private_response.cjs');
 // Real HTTP and Chromium against the database upgraded by the migration acceptance target.
 const { registerFixture } = require('./browser_auth_fixture.cjs');
 const {chromium} = require('playwright');
@@ -33,13 +34,6 @@ const groupsPath = '/odmen/audience/groups?days=7&kind=genres';
 const email = 'retirement-browser-'+randomBytes(8).toString('hex')+'@example.invalid';
 let browser, user;
 
-async function privateResponse(response, status=200) {
-  assert.equal(response.status(), status);
-  const headers = await response.allHeaders();
-  assert.equal(headers['cache-control'], 'no-store');
-  assert.match(headers['x-robots-tag'], /noindex/);
-  assert.match(headers['x-robots-tag'], /nofollow/);
-}
 async function measurements(root, expected) {
   for (const [index,key] of keys.entries()) {
     assert.equal(await root.locator('[data-metric="'+key+'"]').innerText(), expected[index], key);
