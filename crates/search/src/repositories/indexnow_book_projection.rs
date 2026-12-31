@@ -1,7 +1,7 @@
 //! Bounded public-book metadata and notification projection. No chapter bodies.
 use super::{
-    indexnow_queue::UPSERT_PUBLIC, indexnow_reconcile::IndexNowRepairReport,
-    seo_public_from, PgSearch, SearchError,
+    indexnow_queue::UPSERT_PUBLIC, indexnow_reconcile::IndexNowRepairReport, seo_public_from,
+    PgSearch, SearchError,
 };
 use crate::domain::indexnow::IndexNowScope;
 
@@ -14,7 +14,8 @@ pub(super) const BOOK_FINGERPRINT: &str = "sha256(convert_to(jsonb_build_array(
     'public-book-v1',b.id,b.title,b.description,b.author_name,b.target_language,
     b.original_title,b.alt_titles,b.original_language,b.release_year,
     b.catalog_section,b.project_status,b.genres,b.tags,b.fandoms,
-    b.seo_book_metadata_changed_at,clock.toc_changed_at,clock.cover_changed_at,
+    extract(epoch FROM b.seo_book_metadata_changed_at),
+    extract(epoch FROM clock.toc_changed_at),extract(epoch FROM clock.cover_changed_at),
     (SELECT count(*) FROM chapters c
      JOIN chapter_publications p ON p.chapter_id=c.id
      JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id

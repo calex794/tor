@@ -228,6 +228,97 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
         .execute(&pool)
         .await
         .unwrap();
+    // Pin the book repair range to this fixture, rather than altering the
+    // visibility or notification state of other disposable test books.
+    sqlx::query(
+        "INSERT INTO seo_indexnow_checkpoint(family,after_id,through_id)
+         VALUES('book',$1-1,$1)
+         ON CONFLICT(family) DO UPDATE SET after_id=$1-1,through_id=$1",
+    )
+    .bind(book)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let baseline = search.indexnow_reconcile_books(scope).await.unwrap().unwrap();
+    assert_eq!((baseline.changed, baseline.withdrawn), (1, 0));
+    let bucket = u32::try_from((book - 1) / 10_000).unwrap();
+    let row = search
+        .seo_public_books_with_lastmod_in_bucket(bucket)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|row| row.id == book as u64)
+        .unwrap();
+    assert!(row.last_modified_epoch.is_some());
+    let before: String = sqlx::query_scalar(
+        "SELECT public.seo_book_lastmod(id,seo_book_metadata_changed_at)::text
+         FROM books WHERE id=$1",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE books SET description=description WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let after: String = sqlx::query_scalar(
+        "SELECT public.seo_book_lastmod(id,seo_book_metadata_changed_at)::text
+         FROM books WHERE id=$1",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(before, after);
+    sqlx::query(
+        "UPDATE books SET description='Edited public annotation' WHERE id=$1",
+    )
+    .bind(book)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE seo_indexnow_checkpoint SET after_id=$1-1,through_id=$1
+         WHERE family='book'",
+    )
+    .bind(book)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let changed = search.indexnow_reconcile_books(scope).await.unwrap().unwrap();
+    assert_eq!((changed.changed, changed.withdrawn), (1, 0));
+    sqlx::query("UPDATE chapters SET admin_hold=true WHERE id=$1")
+        .bind(chapter)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE seo_indexnow_checkpoint SET after_id=$1-1,through_id=$1
+         WHERE family='book'",
+    )
+    .bind(book)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let withdrawn = search.indexnow_reconcile_books(scope).await.unwrap().unwrap();
+    assert_eq!((withdrawn.changed, withdrawn.withdrawn), (0, 1));
+    assert!(!search
+        .seo_public_books_with_lastmod_in_bucket(bucket)
+        .await
+        .unwrap()
+        .iter()
+        .any(|row| row.id == book as u64));
+    sqlx::query("DELETE FROM seo_indexnow_checkpoint WHERE family='book'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM seo_indexnow_urls WHERE path=$1")
+        .bind(path.as_str())
+        .execute(&pool)
+        .await
+        .unwrap();
     sqlx::query("DELETE FROM chapter_publications WHERE chapter_id=$1")
         .bind(chapter)
         .execute(&pool)

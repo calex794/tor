@@ -65,7 +65,7 @@ fn start_inner(
         tracing::info!("chapter SEO preparation worker started");
         let mut last_cleanup = None::<Instant>;
         let mut last_indexnow_repair = None::<Instant>;
-        let mut repair_books = false;
+        let mut repair_lane = 0;
         let mut counts = Counts::default();
         loop {
             let cycle = worker_runtime::cycle(Worker::ChapterSeo);
@@ -154,14 +154,14 @@ fn start_inner(
                 if !matches!(
                     tokio::time::timeout(
                         Duration::from_secs(4),
-                        super::indexnow_projection::reconcile(&search, generation, repair_books),
+                        super::indexnow_projection::reconcile(&search, generation, repair_lane),
                     )
                     .await,
                     Ok(Ok(()))
                 ) {
                     tracing::warn!("IndexNow repair deferred");
                 }
-                repair_books = !repair_books;
+                repair_lane = (repair_lane + 1) % 3;
             }
             cycle.finish(outcome);
             tokio::time::sleep(delay).await;

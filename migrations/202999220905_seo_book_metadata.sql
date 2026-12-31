@@ -102,23 +102,31 @@ FOR EACH ROW EXECUTE FUNCTION public.seo_stamp_chapter_toc_change();
 
 CREATE FUNCTION public.seo_stamp_publication_toc_change()
 RETURNS trigger LANGUAGE plpgsql
-SET search_path = pg_catalog, public, pg_temp AS $$
-DECLARE
-    target bigint;
+SET search_path = pg_catalog, public, pg_temp AS $
 BEGIN
-    SELECT c.book_id INTO target FROM public.chapters c
-    WHERE c.id=CASE WHEN TG_OP='DELETE' THEN OLD.chapter_id ELSE NEW.chapter_id END
-      AND public.seo_toc_visible(c);
-    IF target IS NOT NULL THEN
-        PERFORM public.seo_mark_book_page_change(target,'toc');
-    END IF;
+    -- Both statement triggers give their transition table the same name.
+    -- Aggregate a batch by book and lock clock rows in ascending ID order.
+    INSERT INTO public.seo_book_page_clock(book_id,toc_changed_at)
+    SELECT DISTINCT b.id,statement_timestamp()
+    FROM seo_changed_publications p
+    JOIN public.chapters c ON c.id=p.chapter_id
+    JOIN public.books b ON b.id=c.book_id
+    WHERE public.seo_toc_visible(c)
+    ORDER BY b.id
+    ON CONFLICT(book_id) DO UPDATE SET
+        toc_changed_at=GREATEST(seo_book_page_clock.toc_changed_at,EXCLUDED.toc_changed_at);
     RETURN NULL;
 END;
-$$;
+$;
 -- Pointer changes alone are not new book TOC items.
-CREATE TRIGGER seo_stamp_publication_toc_change
-AFTER INSERT OR DELETE ON public.chapter_publications
-FOR EACH ROW EXECUTE FUNCTION public.seo_stamp_publication_toc_change();
+CREATE TRIGGER seo_stamp_publication_toc_insert
+AFTER INSERT ON public.chapter_publications
+REFERENCING NEW TABLE AS seo_changed_publications
+FOR EACH STATEMENT EXECUTE FUNCTION public.seo_stamp_publication_toc_change();
+CREATE TRIGGER seo_stamp_publication_toc_delete
+AFTER DELETE ON public.chapter_publications
+REFERENCING OLD TABLE AS seo_changed_publications
+FOR EACH STATEMENT EXECUTE FUNCTION public.seo_stamp_publication_toc_change();
 
 CREATE FUNCTION public.seo_stamp_book_cover_change()
 RETURNS trigger LANGUAGE plpgsql

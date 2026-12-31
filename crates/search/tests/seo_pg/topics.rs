@@ -2,6 +2,7 @@
 use sqlx::PgPool;
 use tor_search::{
     domain::{
+        indexnow::IndexNowScope,
         seo_analytics::{Metrics, PageMetrics, Provider, Snapshot, SourceKey},
         seo_urls::{CatalogTopic, CatalogTopicKind, TOPIC_MIN_PUBLISHED_BOOKS},
     },
@@ -91,6 +92,31 @@ async fn seo_topics_require_live_public_books_and_released_chapters() {
         }
     }
     assert_topic(&search, &kinds, &label, true).await;
+    let topic_scope = IndexNowScope::new(true, None, true).unwrap();
+    let topic = CatalogTopic::new(CatalogTopicKind::Genre, &label).unwrap();
+    let baseline = search
+        .indexnow_reconcile_topic_hint(topic_scope, &topic)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((baseline.changed, baseline.withdrawn), (1, 0));
+    let unchanged = search
+        .indexnow_reconcile_topic_hint(topic_scope, &topic)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((unchanged.changed, unchanged.withdrawn), (0, 0));
+    sqlx::query("UPDATE books SET description='Updated topic card' WHERE id=$1")
+        .bind(books[0])
+        .execute(&pool)
+        .await
+        .unwrap();
+    let edited = search
+        .indexnow_reconcile_topic_hint(topic_scope, &topic)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((edited.changed, edited.withdrawn), (1, 0));
     let analytics = PgSeoAnalytics::new(pool.clone());
     let origin = "https://flow-seo-topic-ci.test";
     sqlx::query("DELETE FROM flow_seo_sources WHERE origin=$1")
@@ -187,6 +213,12 @@ async fn seo_topics_require_live_public_books_and_released_chapters() {
         .await
         .unwrap();
     assert_topic(&search, &kinds, &label, false).await;
+    let withdrawn = search
+        .indexnow_reconcile_topic_hint(topic_scope, &topic)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((withdrawn.changed, withdrawn.withdrawn), (0, 1));
     for provider in [Provider::Google, Provider::Yandex] {
         let report = analytics.report(30, provider, None).await.unwrap();
         assert!(report.pages.is_empty());
@@ -198,6 +230,12 @@ async fn seo_topics_require_live_public_books_and_released_chapters() {
         .await
         .unwrap();
     assert_topic(&search, &kinds, &label, true).await;
+    let restored = search
+        .indexnow_reconcile_topic_hint(topic_scope, &topic)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((restored.changed, restored.withdrawn), (1, 0));
     for provider in [Provider::Google, Provider::Yandex] {
         assert_eq!(
             analytics
@@ -255,6 +293,15 @@ async fn seo_topics_require_live_public_books_and_released_chapters() {
         .await
         .unwrap();
 
+    sqlx::query("DELETE FROM seo_indexnow_urls WHERE path=$1")
+        .bind(topic.path())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM seo_indexnow_checkpoint WHERE family='topic'")
+        .execute(&pool)
+        .await
+        .unwrap();
     let mut tx = pool.begin().await.unwrap();
     sqlx::query("DELETE FROM chapter_publications WHERE chapter_id=ANY($1)")
         .bind(&chapters)

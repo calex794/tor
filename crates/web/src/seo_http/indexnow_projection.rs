@@ -1,6 +1,6 @@
 //! Reuse the existing SEO worker and ChapterPublished event cursor.
 //! Projection is explicitly opt-in and does not send anything externally.
-use super::{runtime_policy::SeoRuntimePolicy, trusted_origin};
+use super::{catalog_topic_origin, runtime_policy::SeoRuntimePolicy, trusted_origin};
 use std::time::Duration;
 use tor_search::{domain::indexnow::IndexNowScope, PgSearch, SearchError};
 
@@ -21,7 +21,11 @@ pub(super) async fn active_scope(
         .await
         .map_err(|_| SearchError::Unavailable)??
         .active;
-    Ok(IndexNowScope::new(true, Some(active), false))
+    Ok(IndexNowScope::new(
+        true,
+        Some(active),
+        catalog_topic_origin().is_some(),
+    ))
 }
 
 pub(super) async fn publication_hint(
@@ -41,13 +45,19 @@ pub(super) async fn publication_hint(
 pub(super) async fn reconcile(
     search: &PgSearch,
     configured: i64,
-    books: bool,
+    lane: u8,
 ) -> Result<(), SearchError> {
     if let Some(scope) = active_scope(search, configured).await? {
-        if books {
-            search.indexnow_reconcile_books(scope).await?;
-        } else {
-            search.indexnow_reconcile_chapters(scope).await?;
+        match lane {
+            1 => {
+                search.indexnow_reconcile_books(scope).await?;
+            }
+            2 if scope.topics_enabled() => {
+                search.indexnow_reconcile_topics(scope).await?;
+            }
+            _ => {
+                search.indexnow_reconcile_chapters(scope).await?;
+            }
         }
     }
     Ok(())

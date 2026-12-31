@@ -78,10 +78,17 @@ the already-live gate. The fixture checks known, unknown and stable dates.
 Book XML now reads a separate metadata/TOC/cover clock and time-driven
 published releases through the same live book gate. Book history is repaired
 in 64-ID pages by the existing chapter runtime, alternating with chapter
-repair; no new HTTP crawler or writer of chapter bodies. Book-only runtime
-startup and topic lastmod remain unwired. Topic dates are omitted rather
-than guessed from the time of a catalog scan. Validate the new clock writes,
-concurrency and shard-query cost before operational activation. The notification
+repair; no new HTTP crawler or writer of chapter bodies. Genre/tag/fandom notification projection now uses the existing bounded
+sitemap discovery and the live first-page topic predicate. It hashes the
+first twenty visible cards, not chapter bodies or counters of visits. A
+persistent textual cursor visits at most 32 topics per cycle, rotating kinds;
+previously observed topics remain candidates even if they fall out of the
+top-1000 map. Only a genuine negative live gate withdraws them. The existing
+runtime rotates chapter/book/topic repair within one budget, and requires
+the separate taxonomy opt-in for topics. Book-only runtime startup and
+authoritative topic lastmod remain unwired. Topic dates are omitted rather
+than guessed from the time of a catalog scan. Validate new clock writes,
+concurrency, coverage and shard-query cost before operational activation. The notification
 projection must reuse authoritative dates, not the receipt clock. Prove the
 migration and HTTP fixture on CI before claiming acceptance.
 
