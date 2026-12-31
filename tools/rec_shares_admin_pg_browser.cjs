@@ -18,6 +18,18 @@ assert.equal(parsed.port, '5432');
 assert.equal(parsed.pathname, '/tor_ci');
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
 const PAGE = '/odmen/recommendations';
+const MODERATION_ROUTES = [
+  '/moderation/books/registrations','/moderation/covers',
+  '/moderation/books/deletions','/moderation/books/control',
+  '/moderation/books/reviews','/moderation/books/alerts',
+  '/moderation/layers/covers','/moderation/teams/media',
+];
+
+async function assertModerationDestinations(links, route) {
+  const destinations=await links.evaluateAll(nodes=>nodes.map(a=>a.getAttribute('href')));
+  assert.deepEqual(destinations.sort(), [...MODERATION_ROUTES].sort(),
+    route+': every moderation destination must occur exactly once, with no admin links');
+}
 
 function sql(query) {
   return execFileSync('psql',
@@ -268,6 +280,7 @@ async function submit(page, button) {
       ['/moderation/books/reviews?kind=cover&outcome=rejected','reviews'],
       ['/moderation/books/alerts','alerts'],
       ['/moderation/layers/covers','package-covers'],
+      ['/moderation/teams/media','team-media'],
     ]) {
       const response = await page.goto(base+route);
       assert.equal(response.status(),200);
@@ -278,7 +291,7 @@ async function submit(page, button) {
       const current = workspace.locator(':is(.moderation-queues,.mod-tools) a[aria-current="page"]');
       assert.equal(await current.count(),1);
       assert.equal(await current.getAttribute('href'),route.split('?')[0]);
-      assert.equal(await workspace.locator(':is(.moderation-queues,.mod-tools) a[href]').count(),7);
+      await assertModerationDestinations(workspace.locator(':is(.moderation-queues,.mod-tools) a[href]'),route);
       if(name === 'reviews') {
         assert.equal(await workspace.locator('select[name="kind"]').inputValue(),'cover');
         assert.equal(await workspace.locator('select[name="outcome"]').inputValue(),'rejected');
@@ -372,18 +385,13 @@ async function submit(page, button) {
     assert.equal((await page.goto(base + '/me')).status(),200);
     assert.equal(await page.locator('#tor-account-menu a[href="/odmen"]').count(),0);
     assert.equal(await page.locator('.account-sidebar a[href^="/odmen"]').count(),0);
-    for (const route of ['/moderation/books/registrations','/moderation/covers',
-      '/moderation/books/deletions','/moderation/books/control','/moderation/books/reviews',
-      '/moderation/books/alerts','/moderation/layers/covers']) {
+    for (const route of MODERATION_ROUTES) {
       assert.equal((await page.goto(base+route)).status(),200,route+': remaining moderator role must retain access');
       assert.equal(await page.locator('.moderation-workspace').count(),1);
       assert.equal(await page.locator('.admin-shell__nav').count(),0,route+': admin-only navigation must disappear');
       assert.ok(await page.locator('.moderation-queues').isVisible(),route+': moderator queue navigation must remain available');
       const queueLinks=page.locator('.moderation-workspace :is(.moderation-queues,.mod-tools) a[href]');
-      assert.equal(await queueLinks.count(),7,route+': all moderator sections must remain available');
-      const destinations=await queueLinks.evaluateAll(links=>links.map(a=>a.getAttribute('href')));
-      assert.equal(new Set(destinations).size,7,route+': duplicate moderator destinations');
-      assert.ok(destinations.every(href=>href.startsWith('/moderation/')),route+': leaked admin navigation');
+      await assertModerationDestinations(queueLinks,route);
       const active=page.locator('.moderation-workspace :is(.moderation-queues,.mod-tools) a[aria-current]');
       assert.equal(await active.count(),1,route+': one active moderation destination');
       assert.equal(await active.getAttribute('href'),route);
@@ -394,7 +402,8 @@ async function submit(page, button) {
     const moderationDenied = await page.goto(base + '/moderation/books/registrations');
     assert.equal(moderationDenied.status(), 403);
     assert.equal(await page.locator('.moderation-workspace').count(),0);
-    for(const route of ['/moderation/books/reviews','/moderation/books/alerts','/moderation/layers/covers']) {
+    for(const route of ['/moderation/books/reviews','/moderation/books/alerts',
+      '/moderation/layers/covers','/moderation/teams/media']) {
       assert.equal((await page.goto(base+route)).status(),403);
       assert.equal(await page.locator('.moderation-workspace').count(),0);
     }

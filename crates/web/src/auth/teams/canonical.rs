@@ -240,5 +240,17 @@ pub(super) async fn show(
         };
         html.push_str(&dialog);
     }
-    page(&address.name, &html, &cookies)
+    let mut response = page(&address.name, &html, &cookies);
+    // Only the successfully authorized picker needs the reviewed local UI
+    // script to enhance its native open dialog. Keep other Team pages and
+    // denied responses script-free; inline scripts and framing remain denied.
+    if query.pick.unwrap_or(false) && response.status() == StatusCode::OK {
+        response.headers_mut().insert(
+            "content-security-policy",
+            HeaderValue::from_static(
+                "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+            ),
+        );
+    }
+    response
 }
