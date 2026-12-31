@@ -150,6 +150,12 @@ RUST_METRICS_MARKER = (
 )
 
 
+SECURITY_DASHBOARD_MARKER = (
+    b'# TOR_SECURITY_DASHBOARD_PAYLOAD\n'
+    b'raise SystemExit("TOR_SECURITY_DASHBOARD_NOT_EMBEDDED")\n'
+)
+
+
 MANAGED_BACKUP_MARKER = (
     b'# TOR_MANAGED_BACKUP_PAYLOAD\n'
     b'raise SystemExit("TOR_MANAGED_BACKUP_NOT_EMBEDDED")\n'
@@ -253,6 +259,22 @@ def copy_go_live(repo: Path, destination: Path):
             raise BundleError("unexpected metrics heredoc delimiter")
         compile(payload, "signed-rust-metrics", "exec")
         script = script.replace(RUST_METRICS_MARKER, payload, 1)
+    if b"# TOR_SECURITY_DASHBOARD_PAYLOAD" in script:
+        if script.count(SECURITY_DASHBOARD_MARKER) != 1:
+            raise BundleError("invalid security dashboard marker")
+        source = read_source(repo / "ops/security/dashboard-ops.py", 65536)
+        compile(source, "dashboard-ops", "exec")
+        payload = (
+            b"import base64, sys\n"
+            b"source = base64.b64decode(" + repr(base64.b64encode(source)).encode("ascii") + b")\n"
+            b"module = {'__name__': 'signed_security_dashboard'}\n"
+            b"exec(compile(source, 'dashboard-ops', 'exec'), module)\n"
+            b"raise SystemExit(module['prepare_signed'](source, sys.argv[1]))\n"
+        )
+        if b"\nTOR_SECURITY_DASHBOARD_PY\n" in payload:
+            raise BundleError("unexpected security dashboard heredoc delimiter")
+        compile(payload, "signed-security-dashboard", "exec")
+        script = script.replace(SECURITY_DASHBOARD_MARKER, payload, 1)
     if b"# TOR_MANAGED_BACKUP_PAYLOAD" in script:
         if script.count(MANAGED_BACKUP_MARKER) != 1:
             raise BundleError("invalid managed backup marker")
