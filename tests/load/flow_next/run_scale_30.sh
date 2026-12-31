@@ -90,7 +90,12 @@ run_stage() {
   TOR_FLOW_SCALE_SECONDS="$seconds" k6 run --summary-export "$out/background-k6.json" tests/load/flow_next/flow_engine_background_30.js >"$out/background.log" 2>&1 & p1=$!
   TOR_SCALE_TICKS="$seconds" node tests/load/flow_next/flow_engine_browser_30.cjs >"$out/browser.json" 2>&1 & p2=$!
   TOR_FLOW_SCALE_SECONDS="$seconds" k6 run --summary-export "$out/progress-k6.json" tests/load/flow_next/flow_engine_progress_30.js >"$out/progress.log" 2>&1 & p3=$!
-  wait "$p1" || blocked=1; wait "$p2" || blocked=1; wait "$p3" || blocked=1
+  # Preserve every child exit status while retaining the evidence from the
+  # other workers. Report only fixed labels and numeric exit codes.
+  local child_status
+  wait "$p1" || { child_status=$?; echo "FLOW_SCALE_CHILD_FAILED stage=$stage worker=background exit=$child_status" >&2; blocked=1; }
+  wait "$p2" || { child_status=$?; echo "FLOW_SCALE_CHILD_FAILED stage=$stage worker=browser exit=$child_status" >&2; blocked=1; }
+  wait "$p3" || { child_status=$?; echo "FLOW_SCALE_CHILD_FAILED stage=$stage worker=progress exit=$child_status" >&2; blocked=1; }
   stop_samples
   snapshot "$url" >"$out/after-load.json" || blocked=1
   psql_app "$url" -c "SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(),'$before')::bigint" >"$out/wal-bytes.txt" || blocked=1

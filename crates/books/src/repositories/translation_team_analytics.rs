@@ -90,6 +90,7 @@ fn parse_currency_totals(value: Option<String>) -> Result<BTreeMap<String, i64>,
 pub struct TeamAnalyticsBook {
     pub id: i64,
     pub title: String,
+    pub financial_included: bool,
     pub numbers: TeamNumbers,
 }
 #[derive(Clone, Debug)]
@@ -117,6 +118,7 @@ impl PgTeamAnalytics {
     pub async fn report(
         &self,
         actor: i64,
+        digest: &[u8; 32],
         team_id: i64,
         selected_book_id: Option<i64>,
         period: TeamPeriod,
@@ -124,44 +126,44 @@ impl PgTeamAnalytics {
         if actor <= 0 || team_id <= 0 || selected_book_id.is_some_and(|id| id <= 0) {
             return Err(TeamError::Invalid);
         }
-        let team_name: String = sqlx::query_scalar(
-            "SELECT t.name FROM translation_teams t
-             JOIN users u ON u.id=$1 AND u.account_state='active'
-             JOIN users creator ON creator.id=t.owner_user_id AND creator.account_state='active'
-             WHERE t.id=$2 AND (t.owner_user_id=$1 OR EXISTS (
-                 SELECT 1 FROM translation_team_members m WHERE m.team_id=t.id AND m.user_id=$1
-             ))",
-        )
-        .bind(actor)
-        .bind(team_id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|_| TeamError::Unavailable)?
-        .ok_or(TeamError::Missing)?;
-
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| TeamError::Unavailable)?;
+        sqlx::query("SET LOCAL statement_timeout = '3000ms'")
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| TeamError::Unavailable)?;
         let rows = sqlx::query(
-            "WITH boundaries AS (
+            "WITH authorized AS MATERIALIZED (
+                SELECT t.id,t.name,t.owner_user_id FROM translation_teams t
+                JOIN users u ON u.id=$2 AND u.account_state='active'
+                JOIN sessions live ON live.user_id=u.id AND live.token_hash=$5::bytea
+                    AND live.revoked_at IS NULL AND live.expires_at>now()
+                JOIN users creator ON creator.id=t.owner_user_id AND creator.account_state='active'
+                WHERE t.id=$1 AND (t.owner_user_id=$2 OR EXISTS (
+                    SELECT 1 FROM translation_team_members me
+                    WHERE me.team_id=t.id AND me.user_id=$2
+                ))
+             ), boundaries AS (
                 SELECT (now() AT TIME ZONE 'UTC')::DATE AS end_day,
                        (now() AT TIME ZONE 'UTC')::DATE - ($4::INT - 1) AS start_day
              ), scope AS (
-                SELECT b.id,b.title FROM translation_teams t
+                SELECT b.id,b.title,(b.owner_user_id=tb.added_by_user_id) AS financial_included
+                FROM authorized t
                 JOIN translation_team_books tb ON tb.team_id=t.id AND tb.is_active
-                JOIN books b ON b.id=tb.book_id AND b.owner_user_id=tb.added_by_user_id
-                JOIN users actor ON actor.id=$2 AND actor.account_state='active'
-                JOIN users creator ON creator.id=t.owner_user_id AND creator.account_state='active'
-                WHERE t.id=$1 AND NOT b.is_deleted AND NOT b.admin_hold
+                JOIN books b ON b.id=tb.book_id
+                WHERE NOT b.is_deleted AND NOT b.admin_hold
                   AND ($3::BIGINT IS NULL OR b.id=$3)
-                  AND (t.owner_user_id=$2 OR EXISTS (
-                    SELECT 1 FROM translation_team_members me
-                    WHERE me.team_id=t.id AND me.user_id=$2
-                  ))
+                  AND EXISTS (SELECT 1 FROM book_members bm WHERE bm.book_id=b.id
+                    AND bm.user_id=b.owner_user_id AND bm.role='owner' AND bm.is_active)
                   AND (b.owner_user_id=t.owner_user_id OR EXISTS (
                     SELECT 1 FROM translation_team_members owner_member
                     JOIN users owner_user ON owner_user.id=owner_member.user_id
                         AND owner_user.account_state='active'
                     WHERE owner_member.team_id=t.id AND owner_member.user_id=b.owner_user_id
                   ))
-                ORDER BY tb.created_at DESC,b.id DESC LIMIT 100
              ), opened AS (
                 SELECT d.book_id,
                        SUM(d.opens)::BIGINT AS opens,
@@ -180,7 +182,7 @@ impl PgTeamAnalytics {
                 SELECT c.book_id,p.currency,COUNT(*)::BIGINT AS purchases,
                        SUM(p.amount_minor)::BIGINT AS gross_minor
                 FROM chapter_purchase_facts p JOIN chapters c ON c.id=p.chapter_id
-                JOIN scope s ON s.id=c.book_id CROSS JOIN boundaries w
+                JOIN scope s ON s.id=c.book_id AND s.financial_included CROSS JOIN boundaries w
                 WHERE (p.acquired_at AT TIME ZONE 'UTC')::DATE
                   BETWEEN w.start_day AND w.end_day GROUP BY c.book_id,p.currency
              ), purchases AS (
@@ -197,7 +199,7 @@ impl PgTeamAnalytics {
              )
              SELECT TO_CHAR(w.start_day,'YYYY-MM-DD') AS from_day,
                     TO_CHAR(w.end_day,'YYYY-MM-DD') AS to_day,
-                    s.id,s.title,
+                    a.name AS team_name,s.id,s.title,s.financial_included,
                     COALESCE(o.opens,0)::BIGINT AS opens,
                     COALESCE(o.anonymous,0)::BIGINT AS anonymous,
                     COALESCE(o.firsts,0)::BIGINT AS firsts,
@@ -205,7 +207,7 @@ impl PgTeamAnalytics {
                     COALESCE(p.purchases,0)::BIGINT AS purchases,
                     p.gross_by_currency AS gross_by_currency,
                     COALESCE(th.thanks,0)::BIGINT AS thanks
-             FROM boundaries w LEFT JOIN scope s ON TRUE
+             FROM authorized a CROSS JOIN boundaries w LEFT JOIN scope s ON TRUE
              LEFT JOIN opened o ON o.book_id=s.id
              LEFT JOIN newcomers n ON n.book_id=s.id
              LEFT JOIN purchases p ON p.book_id=s.id
@@ -216,9 +218,16 @@ impl PgTeamAnalytics {
         .bind(actor)
         .bind(selected_book_id)
         .bind(period.days())
-        .fetch_all(&self.pool)
+        .bind(digest.as_slice())
+        .fetch_all(&mut *tx)
         .await
         .map_err(|_| TeamError::Unavailable)?;
+        tx.commit().await.map_err(|_| TeamError::Unavailable)?;
+        let team_name: String = rows
+            .first()
+            .ok_or(TeamError::Missing)?
+            .try_get("team_name")
+            .map_err(|_| TeamError::Unavailable)?;
         let mut books = Vec::new();
         let mut totals = TeamNumbers::default();
         let mut date_from = String::new();
@@ -254,6 +263,9 @@ impl PgTeamAnalytics {
             books.push(TeamAnalyticsBook {
                 id,
                 title: row.try_get("title").map_err(|_| TeamError::Unavailable)?,
+                financial_included: row
+                    .try_get("financial_included")
+                    .map_err(|_| TeamError::Unavailable)?,
                 numbers,
             });
         }

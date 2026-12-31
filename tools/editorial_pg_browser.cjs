@@ -1,4 +1,6 @@
 "use strict";
+const { noIndexResponse: privateResponse } = require('./browser_private_response.cjs');
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
 // Native administration, four live editorial slots, and shared observation integration.
 const {chromium}=require('playwright');
@@ -19,7 +21,6 @@ function id(query){const result=Number(sql(query));assert.ok(Number.isSafeIntege
 function sums(campaign){return sql(`SELECT coalesce(sum(opportunities),0)||'|'||coalesce(sum(rendered),0)||'|'||coalesce(sum(views),0)||'|'||coalesce(sum(clicks),0) FROM flow_observation_hourly WHERE campaign_id=${campaign}`).split('|').map(Number);}
 async function poll(assertion){let last;for(let n=0;n<40;n++){try{return assertion();}catch(error){last=error;await new Promise(r=>setTimeout(r,150));}}throw last;}
 const PAGE='/odmen/promotion/editorial';
-async function privateResponse(response,status=200){assert.equal(response.status(),status);assert.equal((await response.allHeaders())['cache-control'],'no-store');assert.match((await response.allHeaders())['x-robots-tag'],/noindex/);}
 async function submit(page,form){const [response]=await Promise.all([page.waitForResponse(r=>r.url()===base+PAGE&&r.request().method()==='POST'),form.getByRole('button').click()]);await privateResponse(response,303);await page.waitForURL(url=>url.pathname===PAGE&&url.searchParams.has('changed'));}
 async function action(page,campaign,value){await page.goto(base+PAGE);const form=page.locator(`[data-editorial-state="${campaign}"]`);await form.locator('select[name="action"]').selectOption(value);await submit(page,form);}
 
@@ -182,11 +183,8 @@ async function observedCard(page,card,campaign,before,response,events){
  try {
   browser=await chromium.launch({headless:true});
   const admin=await browser.newContext({javaScriptEnabled:false,viewport:{width:1440,height:900}});const page=await admin.newPage();
-  await page.goto(base+'/register');
   const email=`editorial-browser-${stamp}@example.invalid`;
-  await page.getByLabel('Электронная почта').fill(email);await page.getByLabel('Пароль (8–128 символов)').fill('EditorialBrowserPassword2026');
-    await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await page.getByRole('button',{name:'Создать учётную запись'}).click();await page.waitForURL('**/me');
+  await registerFixture(page, base, email, 'EditorialBrowserPassword2026');
   actor=id(`SELECT id FROM users WHERE email_normalized='${email}'`);
   await privateResponse(await page.goto(base+PAGE),403);
   sql(`INSERT INTO account_roles(user_id,role) VALUES(${actor},'administrator')`);

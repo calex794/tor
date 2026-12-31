@@ -1,0 +1,108 @@
+name: TOR isolated SEO capacity
+on:
+  schedule:
+    - cron: '23 0 * * 0'
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: 'Optional exact main SHA; defaults to the immutable dispatch SHA'
+        required: false
+        type: string
+      chapters:
+        description: 'Maximum tier; every smaller tier must pass on the same SHA'
+        type: choice
+        required: true
+        options: ['200000', '1000000', '5000000']
+        default: '200000'
+permissions:
+  contents: read
+concurrency:
+  group: tor-seo-capacity-${{ github.repository }}
+  cancel-in-progress: false
+env:
+  EXPECTED_SHA: ${{ inputs.expected_sha || github.sha }}
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  PGHOST: 127.0.0.1
+  PGPORT: 5432
+  PGUSER: postgres
+  PGDATABASE: postgres
+  PGPASSWORD: tor-ci-postgres
+  TEST_DATABASE_URL: postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_ci
+  MIGRATOR_URL: postgresql://tor_migrator:tor-ci-migrate@127.0.0.1:5432/tor_ci
+  TOR_TEST_S3_ENDPOINT: http://127.0.0.1:9000
+  TOR_TEST_S3_ACCESS_KEY: tor-chapter-ci-user
+  TOR_TEST_S3_SECRET_KEY: tor-chapter-ci-secret-only
+  TOR_INDEXNOW_ENABLED: '0'
+  TOR_INDEXNOW_SEND_ENABLED: '0'
+  TOR_INDEXNOW_KEY: ''
+  TOR_CI_NATIVE_PG_ACCOUNTING: '1'
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      max_tier: ${{ steps.select.outputs.max_tier }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Choose the weekly, monthly or manual tier
+        id: select
+        env:
+          REQUESTED_CHAPTERS: ${{ inputs.chapters }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/seo_capacity_plan.py
+      - name: Verify the exact pinned main SHA and all mandatory CI jobs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/check_one_click_release_ci.py \
+            --repo "$GITHUB_REPOSITORY" --sha "$EXPECTED_SHA" \
+            --timeout-seconds 1200 --pinned-main
+  seo-capacity:
+    needs: plan
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env:
+      SEO_CAPACITY_CHAPTERS: '200000'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run isolated SEO capacity tier
+        uses: ./.github/actions/seo-capacity-tier
+  seo-capacity-million:
+    needs: [plan, seo-capacity]
+    if: ${{ needs.plan.result == 'success' && needs.seo-capacity.result == 'success' && (needs.plan.outputs.max_tier == '1000000' || needs.plan.outputs.max_tier == '5000000') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    env:
+      SEO_CAPACITY_CHAPTERS: '1000000'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run isolated SEO capacity tier
+        uses: ./.github/actions/seo-capacity-tier
+  seo-capacity-five-million:
+    needs: [plan, seo-capacity-million]
+    if: ${{ github.event_name == 'workflow_dispatch' && needs.plan.result == 'success' && needs.seo-capacity-million.result == 'success' && needs.plan.outputs.max_tier == '5000000' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 330
+    env:
+      SEO_CAPACITY_CHAPTERS: '5000000'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run isolated SEO capacity tier
+        uses: ./.github/actions/seo-capacity-tier

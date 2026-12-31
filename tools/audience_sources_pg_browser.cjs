@@ -1,6 +1,7 @@
 'use strict';
 // Retained source totals are historical fixtures, separate from real ordinary C reading.
 // Existing enabled scopes and old process flags must not resume optional capture.
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const {chromium} = require('playwright');
 const {randomBytes} = require('node:crypto');
 const assert = require('node:assert/strict');
@@ -18,12 +19,7 @@ const metrics = ['clicks', 'book-opens', 'starts', 'completions'];
 
 const {sql,scalar,csrf,privateResponse,chapter,read} = require('./audience_report_pg_helpers.cjs')({db,base});
 async function register(page, email) {
-  await page.goto(base+'/register');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (8–128 символов)').fill('AudienceSourcesPassword2026');
-  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await page.getByRole('button', {name:'Создать учётную запись'}).click();
-  await page.waitForURL('**/me');
+  await registerFixture(page, base, email, 'AudienceSourcesPassword2026');
   return scalar(`SELECT id FROM users WHERE email_normalized='${email}'`);
 }
 const retired = require('./audience_retired_pg_helpers.cjs')({sql,scalar,base});

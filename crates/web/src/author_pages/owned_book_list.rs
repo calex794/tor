@@ -47,7 +47,10 @@ fn render_index(
         for book in &page.books {
             let has_cover = u64::try_from(book.id).is_ok_and(|id| covers.contains(&id));
             let cover = if has_cover {
-                crate::pages::book_card_parts::mini_cover(book.id, true)
+                format!(
+                    r#"<div class="book-mini-card__cover book-shimmer"><img src="/me/books/{}/cover/card.webp" alt="" loading="lazy" decoding="async" draggable="false"></div>"#,
+                    book.id
+                )
             } else {
                 concat!(
                     r#"<div class="book-mini-card__cover owner-book-cover--empty" "#,

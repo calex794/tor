@@ -219,20 +219,22 @@ fn release_form_escapes_chapter_body_and_pins_version() {
         page.0
             .matches("name=\"expected_revision\" value=\"3\"")
             .count(),
-        2
+        1
     );
     assert_eq!(
         page.0.matches("name=\"version_id\" value=\"86\"").count(),
-        2
+        1
     );
     assert_eq!(
         page.0
             .matches("name=\"csrf_token\" value=\"token\"")
             .count(),
-        2
+        1
     );
     assert!(!page.0.contains("action=\"/logout\""));
     assert!(!page.0.contains("cancel-schedule"));
+    assert!(!page.0.contains("name=\"scheduled_utc\""));
+    assert!(page.0.contains("/settings#bp-release"));
     assert!(!page.0.contains("смогут читать все"));
     for (status, label, cancellable) in [
         ("pending", "Ожидает выпуска", true),
@@ -260,7 +262,7 @@ fn release_form_escapes_chapter_body_and_pins_version() {
         assert_eq!(page.contains("/cancel-schedule"), cancellable);
         assert_eq!(
             page.matches("name=\"csrf_token\" value=\"token\"").count(),
-            if cancellable { 3 } else { 2 }
+            if cancellable { 2 } else { 1 }
         );
     }
 }
@@ -419,7 +421,8 @@ fn author_book_publishing_keeps_csrf_and_grouped_settings() {
     .0;
     assert!(html.contains("method=\"post\" action=\"/me/books/42/publish\""));
     assert!(html.contains("name=\"csrf_token\" value=\"&lt;csrf&gt;\""));
-    assert!(html.contains("src=\"/covers/42/main.webp\""));
+    assert!(html.contains("src=\"/me/books/42/cover/main.webp\""));
+    assert!(!html.contains("src=\"/covers/42/main.webp\""));
     assert!(html.contains("Бесплатная глава есть на этой странице"));
     assert!(html.contains("Описание и оформление"));
     assert!(html.contains("Публикация и доступ"));

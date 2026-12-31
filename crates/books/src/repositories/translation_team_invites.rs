@@ -2,10 +2,13 @@
 #![forbid(unsafe_code)]
 use super::translation_teams::TeamError;
 use sha2::{Digest, Sha256};
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 
 mod applications;
-pub use applications::TeamApplication;
+mod inbox;
+mod notices;
+pub use applications::{TeamApplication, TeamRecruitment};
+pub use inbox::InboxInvite;
 
 #[derive(Clone)]
 pub struct PgTeamInvites {
@@ -49,6 +52,19 @@ impl PgTeamInvites {
         recipient_email: &str,
         token: &str,
     ) -> Result<(), TeamError> {
+        let tx = self.pool.begin().await.map_err(db_error)?;
+        self.invite_in_transaction(tx, owner, team_id, recipient_email, token)
+            .await
+    }
+
+    async fn invite_in_transaction(
+        &self,
+        mut tx: Transaction<'_, Postgres>,
+        owner: i64,
+        team_id: i64,
+        recipient_email: &str,
+        token: &str,
+    ) -> Result<(), TeamError> {
         let email = recipient_email.trim().to_lowercase();
         if owner <= 0
             || team_id <= 0
@@ -60,7 +76,6 @@ impl PgTeamInvites {
             return Err(TeamError::Invalid);
         }
         let hash = digest(token).map_err(|_| TeamError::Invalid)?;
-        let mut tx = self.pool.begin().await.map_err(db_error)?;
         let team_owner: Option<i64> = sqlx::query_scalar(
             "SELECT t.owner_user_id FROM translation_teams t
              JOIN users u ON u.id=t.owner_user_id AND u.account_state='active'
@@ -120,6 +135,15 @@ impl PgTeamInvites {
         .execute(&mut *tx)
         .await
         .map_err(db_error)?;
+        notices::queue(
+            &mut tx,
+            "team.invitation.created",
+            team_id,
+            owner,
+            recipient,
+            &notices::invite_reference(&hash),
+        )
+        .await?;
         tx.commit().await.map_err(db_error)?;
         Ok(())
     }
@@ -213,13 +237,24 @@ impl PgTeamInvites {
             return Err(TeamError::Missing);
         }
         let hash = digest(token)?;
-        let mut tx = self.pool.begin().await.map_err(db_error)?;
+        let tx = self.pool.begin().await.map_err(db_error)?;
+        self.decide_in_transaction(tx, actor, hash, accept).await
+    }
+
+    async fn decide_in_transaction(
+        &self,
+        mut tx: Transaction<'_, Postgres>,
+        actor: i64,
+        hash: Vec<u8>,
+        accept: bool,
+    ) -> Result<i64, TeamError> {
         // Serialize invitation acceptance, application approval and roster
         // changes on the same Team before reading the mutable invite state.
         let locked_team: Option<i64> = sqlx::query_scalar(
             "SELECT t.id FROM translation_team_invites i
              JOIN translation_teams t ON t.id=i.team_id
-             WHERE i.token_digest=$1 AND i.invitee_user_id=$2 FOR UPDATE OF t",
+             WHERE i.token_digest=$1 AND i.invitee_user_id=$2
+               AND i.inviter_user_id=t.owner_user_id FOR UPDATE OF t",
         )
         .bind(&hash)
         .bind(actor)
@@ -237,6 +272,7 @@ impl PgTeamInvites {
              JOIN users recipient ON recipient.id=i.invitee_user_id
              JOIN users owner ON owner.id=t.owner_user_id
              WHERE i.token_digest=$1 AND i.invitee_user_id=$2
+               AND i.inviter_user_id=t.owner_user_id
                AND recipient.account_state='active' AND owner.account_state='active'
              FOR UPDATE OF i",
         )
@@ -249,6 +285,9 @@ impl PgTeamInvites {
         let team_id: i64 = row.try_get("team_id").map_err(|_| TeamError::Unavailable)?;
         let status: String = row.try_get("status").map_err(|_| TeamError::Unavailable)?;
         let live: bool = row.try_get("live").map_err(|_| TeamError::Unavailable)?;
+        let owner: i64 = row
+            .try_get("owner_user_id")
+            .map_err(|_| TeamError::Unavailable)?;
         if status == if accept { "accepted" } else { "declined" } {
             tx.commit().await.map_err(db_error)?;
             return Ok(team_id);
@@ -287,6 +326,19 @@ impl PgTeamInvites {
         .execute(&mut *tx)
         .await
         .map_err(db_error)?;
+        notices::queue(
+            &mut tx,
+            if accept {
+                "team.invitation.accepted"
+            } else {
+                "team.invitation.declined"
+            },
+            team_id,
+            actor,
+            owner,
+            &notices::invite_reference(&hash),
+        )
+        .await?;
         tx.commit().await.map_err(db_error)?;
         Ok(team_id)
     }

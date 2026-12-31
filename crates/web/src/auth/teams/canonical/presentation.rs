@@ -1,4 +1,5 @@
 //! TEAM-04B: native server-rendered Team storefront; no new ACL or write path.
+use super::artwork::Artwork;
 use crate::pages::{book_card_parts::mini_cover, escape_html};
 use std::{collections::HashSet, fmt::Write};
 use tor_books::repositories::{
@@ -42,11 +43,19 @@ pub(super) struct ViewOptions<'a> {
     pub page_size: i64,
 }
 
+#[derive(Default)]
+pub(super) struct TeamPanels<'a> {
+    pub members: Option<&'a str>,
+    pub recruitment: &'a str,
+}
+
 pub(super) fn render(
     address: &VisibleTeamAddress,
     public: Option<&TeamStorefront>,
     covers: &HashSet<u64>,
     members: &[PublicTeamMember],
+    artwork: &Artwork,
+    panels: TeamPanels<'_>,
     options: ViewOptions<'_>,
 ) -> String {
     let slug = escape_html(&address.canonical_slug);
@@ -73,18 +82,19 @@ pub(super) fn render(
         )
         .expect("String");
     }
-    // The global directory is introduced separately; do not emit a dead link.
-    html.push_str("</nav>");
+    html.push_str(r#"<a href="/teams">Другие команды</a></nav>"#);
     write!(
         html,
         r#"<header class="team-storefront__header">
 <h1>{}</h1>
 <div class="team-storefront__hero">
-<div class="team-storefront__cover" aria-label="Обложка команды не задана"><span>Нет обложки</span></div>
+{}
 <div class="team-storefront__about">
-<div class="team-storefront__banner" aria-label="Баннер команды не задан"></div>
+{}
 <p class="team-storefront__description">{}</p>"#,
         escape_html(name),
+        artwork.cover(address.team_id),
+        artwork.banner(address.team_id),
         escape_html(description)
     )
     .expect("String");
@@ -103,7 +113,7 @@ pub(super) fn render(
     if address.can_manage {
         write!(
             html,
-            r#"<div class="team-storefront__actions"><a class="ui-button ui-button--ghost" href="/me/teams/{}">Управление командой</a><a class="ui-button" href="/me/teams/{}/books">Управление книгами</a>"#,
+            r#"<div class="team-storefront__actions"><a class="ui-button ui-button--ghost" href="/me/teams/{}">Управление командой</a><a class="ui-button" href="/me/teams/{}/books">Управление книгами</a><a class="ui-button" href="/teams/{slug}?pick=true">Выбрать свои книги</a>"#,
             address.team_id, address.team_id
         )
         .expect("String");
@@ -117,16 +127,27 @@ pub(super) fn render(
         }
         html.push_str("</div>");
     }
+    html.push_str(panels.recruitment);
     html.push_str(
         r#"</header><section class="tor-public-panel" aria-label="Команда" data-team-storefront>"#,
     );
-    if let Some(view) = public {
-        match options.tab {
-            StorefrontTab::Books => render_books(&mut html, &slug, view, covers, options),
-            StorefrontTab::Members => render_members(&mut html, &slug, members, options),
-        }
+    if options.tab == StorefrontTab::Members
+        && address.is_owner
+        && let Some(panel) = panels.members
+    {
+        html.push_str(panel);
     } else {
-        html.push_str("<p>Команда пока не опубликована. Этот предварительный просмотр доступен её участникам.</p>");
+        if let Some(view) = public {
+            match options.tab {
+                StorefrontTab::Books => render_books(&mut html, &slug, view, covers, options),
+                StorefrontTab::Members => render_members(&mut html, &slug, members, options),
+            }
+        } else {
+            html.push_str("<p>Команда пока не опубликована. Этот предварительный просмотр доступен её участникам.</p>");
+        }
+        if options.tab == StorefrontTab::Members {
+            html.push_str(panels.members.unwrap_or_default());
+        }
     }
     html.push_str("</section></div></section>");
     html
@@ -328,7 +349,15 @@ mod tests {
             after: 0,
             page_size: 1,
         };
-        let html = render(&address, Some(&view), &HashSet::from([8]), &[], options);
+        let html = render(
+            &address,
+            Some(&view),
+            &HashSet::from([8]),
+            &[],
+            &Artwork::default(),
+            TeamPanels::default(),
+            options,
+        );
         assert!(html.contains("&lt;script&gt;"));
         assert!(html.contains("&lt;book&gt;"));
         assert!(html.contains("&quot;&lt;"));
@@ -347,6 +376,8 @@ mod tests {
             Some(&view),
             &HashSet::new(),
             &roster,
+            &Artwork::default(),
+            TeamPanels::default(),
             ViewOptions {
                 tab: StorefrontTab::Members,
                 ..options

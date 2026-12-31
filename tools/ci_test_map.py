@@ -132,6 +132,7 @@ ISOLATED_GATEWAY_WORKFLOWS = {"tor-vps-ingress.yml", "tor-fallback-edge.yml", "t
 ACCEPTANCE_WORKFLOWS = {
     "rec-feedback-acceptance.yml", "tor-fnd06-two-release.yml",
     "tor-binary-size-release-acceptance.yml",
+    "tor-seo-capacity.yml",
 }
 POSTGRES_SUITES = {
     "postgres", "rec_browser", "reading_analytics", "migrations", "reader_browser", "cover_browser", "cover_s3",

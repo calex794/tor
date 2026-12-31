@@ -82,7 +82,7 @@ pub(super) async fn verify_shared_owner_toc(
     let html = body_of(response).await;
     assert!(html.contains("OWNER_TOC_DRAFT"));
     assert!(html.contains("OWNER_TOC_SCHEDULE"));
-    assert!(html.contains(">Черновик</span>"));
+    assert!(html.contains(">В отложке</span>"));
     assert!(html.contains("Отложена:"));
     assert!(html.contains("Управлять отложкой"));
     assert!(html.contains("Групповые действия"));

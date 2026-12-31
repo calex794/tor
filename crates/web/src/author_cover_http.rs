@@ -5,7 +5,7 @@ use axum::{
     extract::{DefaultBodyLimit, Multipart, Path, State},
     http::{HeaderMap, StatusCode},
     response::{Redirect, Response},
-    routing::post,
+    routing::{get, post},
     Router,
 };
 use sha2::{Digest, Sha256};
@@ -31,6 +31,7 @@ use crate::auth::book_metadata_import::cover::{self, DownloadError};
 use crate::auth_cookies::{private_response, CookiePolicy};
 
 mod package_cover;
+pub(crate) mod team_media;
 
 const MAX_MULTIPART_BYTES: usize = MAX_SOURCE_BYTES + 64 * 1024;
 
@@ -77,6 +78,12 @@ pub(crate) fn router(
     Router::new()
         .route("/me/books/{id}/cover", post(upload_cover))
         .route("/me/layers/{id}/cover", post(package_cover::upload))
+        .route("/me/teams/{id}/media/{kind}", post(team_media::upload))
+        .route("/covers/teams/{id}/{kind}", get(team_media::public_image))
+        .route(
+            "/me/teams/{id}/media/preview/{candidate_id}",
+            get(team_media::owner_preview),
+        )
         .layer(DefaultBodyLimit::max(MAX_MULTIPART_BYTES))
         .with_state(state)
 }

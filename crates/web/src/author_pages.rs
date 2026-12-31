@@ -279,7 +279,7 @@ mod tests {
     }
 
     #[test]
-    fn new_book_all_metadata_is_visible_in_one_ordered_native_form() {
+    fn new_book_all_metadata_remains_in_one_native_form() {
         let html = new_book("csrf", "command", &[]).0;
         let form = html.split("action=\"/me/books\"").nth(1).unwrap();
         let form = form.split("</form>").next().unwrap();
@@ -336,12 +336,13 @@ mod tests {
             "fandoms",
             "source_url",
             "chapter_price_override_pc",
-            "team_id",
+            "guest_read_mode",
+            "guest_open_through_chapter_no",
+            "guest_preview_percent",
             "project_status",
             "project_vk_url",
             "project_telegram_url",
             "project_comment",
-            "related_book_ids",
             "opening_mode",
             "opening_enabled",
             "opening_count",
@@ -352,14 +353,32 @@ mod tests {
             "schedule_count",
             "schedule_days",
             "schedule_time",
-            "guest_read_mode",
-            "guest_open_through_chapter_no",
-            "guest_preview_percent",
+            "team_id",
+            "related_book_ids",
         ] {
             let position = form.find(&format!("name=\"{name}\"")).unwrap();
             assert!(position > previous);
             previous = position;
         }
+        let tabs = [
+            ("main", "title"),
+            ("origin", "source_url"),
+            ("access", "guest_read_mode"),
+            ("release", "schedule_time"),
+            ("team", "team_id"),
+            ("promo", "related_book_ids"),
+        ];
+        for (tab, name) in tabs {
+            assert!(form.contains(&format!("aria-controls=\"new-book-pane-{tab}\"")));
+            let pane = form
+                .split_once(&format!("data-new-book-pane=\"{tab}\""))
+                .unwrap()
+                .1;
+            let pane = pane.split("data-new-book-pane=").next().unwrap();
+            assert!(pane.contains(&format!("name=\"{name}\"")));
+        }
+        assert_eq!(form.matches("data-new-book-tab=").count(), 6);
+        assert_eq!(form.matches("data-new-book-pane=").count(), 6);
         assert!(!form.contains("<details"));
         assert!(!form.contains("book-optional-fields"));
         assert!(form.contains("value=\"login_preview\" disabled"));
@@ -405,7 +424,7 @@ mod tests {
         assert_eq!(html.matches("23.12.2026").count(), 1);
         assert!(html.contains(r#"name="before" value="1""#));
         assert!(html.contains(r#"value="&lt;search&gt;""#));
-        assert!(html.contains("/covers/3/card.webp"));
+        assert!(html.contains("/me/books/3/cover/card.webp"));
         assert_eq!(html.matches("class=\"owner-cover-action\"").count(), 4);
         for id in 1..=4 {
             assert!(html.contains(&format!(

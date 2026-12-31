@@ -14,6 +14,9 @@ mod chapter_order;
 mod delayed_publication;
 mod guest_reading;
 mod opening_pause;
+mod properties;
+mod team;
+use properties::Properties;
 use tor_books::{
     repositories::postgres::{ManagedOriginMetadata, OriginFields},
     services::authoring::{AuthorError, DiscoveryFields},
@@ -280,23 +283,6 @@ pub(super) async fn save(
     }
 }
 
-#[derive(Default)]
-struct Properties {
-    titles: String,
-    description: String,
-    origin: String,
-    sources: String,
-    cover: String,
-    guest: String,
-    price: String,
-    opening: String,
-    queue: String,
-    owner: bool,
-    age: String,
-    cover_default: bool,
-    selected_tab: Option<&'static str>,
-}
-
 /// The same header is used on properties and Promo so the tabs never move.
 pub(super) fn properties_header(id: i64, title: &str) -> String {
     format!(
@@ -343,8 +329,10 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
         guest,
         price,
         opening,
+        schedule_panel,
         queue,
         owner,
+        team,
         age,
         cover_default,
         selected_tab,
@@ -356,13 +344,7 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
     };
     let (schedule, rights, deletion) = if owner {
         (
-            format!(
-                r#"<a href="/me/books/{id}/settings/chapter-order">Порядок глав</a>
-                <a href="/me/books/{id}/settings/chapter-order#bulk-free-schedule">Отложить несколько глав</a>
-                <a href="/me/books/{id}/settings/chapter-order#bulk-schedule-change">Перенести или отменить отложку группы</a>
-                <a href="/me/books/{id}/settings/chapter-order#bulk-free-publish">Опубликовать несколько глав</a>
-                <a href="/me/books/{id}/settings/chapter-order#bulk-draft-archive">Архив черновиков</a>"#
-            ),
+            format!(r#"<a href="/me/books/{id}/settings/chapter-order">Порядок глав</a>"#),
             format!(r#"<a href="/me/books/{id}/settings/ownership">Владелец и доли доходов</a>"#),
             format!(
                 r#"<a class="bp-danger" href="/me/books/{id}/settings/delete">Удаление книги</a>"#
@@ -408,9 +390,9 @@ fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<Stri
         <section id="bp-access" class="book-section-card" aria-label="Доступ и цены">{restricted}{access}</section>
         <section id="bp-release" class="book-section-card"><h2>Публикация</h2>
         <div class="bp-links"><a href="/me/books/{id}/settings/project-status">Состояние работы</a>
-        <a href="/me/books/{id}/settings/delayed-publication">Отложенная публикация</a>{schedule}</div>{queue}{opening}</section>
+        {schedule}</div>{schedule_panel}{queue}{opening}</section>
         <section id="bp-team" class="book-section-card"><h2>Команда и права</h2>
-        <div class="bp-links"><a href="/me/teams">Мои команды</a>{rights}</div></section>
+        {team}<div class="bp-links"><a href="/me/teams">Мои команды</a>{rights}</div></section>
         <section id="bp-status" class="book-section-card"><h2>Статус и удаление</h2>
         <div class="bp-links"><a href="/me/books/{id}/settings/lifecycle">Жизненный цикл</a>{registration}{deletion}</div></section>
         </div></div></div></div></section>"##,
@@ -566,9 +548,17 @@ pub(super) async fn index(
     } else {
         String::new()
     };
+    let schedule_panel = match delayed_publication::panel(&state, actor, id, &csrf, owner).await {
+        Ok(panel) => panel,
+        Err(status) => return deny(status),
+    };
     let has_cover_editor = !cover.is_empty();
     let queue = match delayed_publication::queue_form(&state, actor, id, &csrf, owner).await {
         Ok(queue) => queue,
+        Err(status) => return deny(status),
+    };
+    let team = match team::load(&state, actor, &digest, id, owner, &csrf).await {
+        Ok(panel) => panel,
         Err(status) => return deny(status),
     };
     let data = Properties {
@@ -580,8 +570,10 @@ pub(super) async fn index(
         guest: guest_section,
         price: price_form,
         opening,
+        schedule_panel,
         queue,
         owner,
+        team,
         age,
         cover_default: cover_alias,
         selected_tab: feedback.selected_tab(),

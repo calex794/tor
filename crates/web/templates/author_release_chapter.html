@@ -4,7 +4,7 @@
     <div class="account-main">
       <header class="ui-page-header"><div class="ui-page-header__content">
         <h1 class="ui-page-header__title">Выпустить главу №<!--NUMBER--></h1>
-        <p class="ui-page-header__text">Проверьте выбранную редакцию и опубликуйте её сейчас или назначьте время выпуска.</p>
+        <p class="ui-page-header__text">Проверьте выбранную редакцию. Ручной выпуск доступен только для первой подготовленной главы общей очереди.</p>
       </div></header>
       <div class="author-editor__form">
         <section class="author-editor__panel" aria-labelledby="release-preview-heading">
@@ -25,22 +25,12 @@
           </section>
           <section class="author-editor__panel" aria-labelledby="release-schedule-heading">
             <h2 id="release-schedule-heading">Отложенный выпуск</h2>
-            <p id="release-utc-hint" class="author-editor__hint">Время указывается в UTC, а не в часовом поясе браузера.</p>
+            <p class="author-editor__hint">Дата выпуска определяется общей очередью книги. <a href="/me/books/<!--BOOK_ID-->/settings#bp-release">Настроить расписание и перенос сроков</a>.</p>
             <!--SCHEDULE_STATUS-->
-            <form class="author-release__schedule" method="post" action="/me/books/<!--BOOK_ID-->/chapters/<!--CHAPTER_ID-->/schedule">
-              <input type="hidden" name="csrf_token" value="<!--CSRF_TOKEN-->">
-              <input type="hidden" name="expected_revision" value="<!--REVISION-->">
-              <input type="hidden" name="version_id" value="<!--VERSION_ID-->">
-              <div class="author-editor__field">
-                <label for="scheduled_utc">Дата и время (UTC)</label>
-                <input class="ui-input" id="scheduled_utc" type="datetime-local" name="scheduled_utc" aria-describedby="release-utc-hint" required>
-              </div>
-              <div class="author-editor__actions"><button class="ui-button ui-button--ghost" type="submit">Запланировать или перенести выпуск</button></div>
-            </form>
             <!--CANCEL_FORM-->
           </section>
         </div>
-        <div class="author-editor__actions"><a class="ui-button ui-button--ghost" href="/me/books/<!--BOOK_ID-->">Вернуться к черновикам</a></div>
+        <div class="author-editor__actions"><a class="ui-button ui-button--ghost" href="/me/books/<!--BOOK_ID-->">Вернуться к книге</a></div>
       </div>
     </div>
   </div>

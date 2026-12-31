@@ -1,8 +1,12 @@
 //! H-07 / S026–S028: present the existing Team read models in the account shell.
+use super::{members, settings};
 use crate::pages::{account_navigation, escape_html};
 use std::fmt::Write;
 use tor_books::{
-    repositories::translation_team_books::TeamMemberRow,
+    repositories::{
+        translation_team_books::TeamMemberRow,
+        translation_teams::{WorkspaceTeam, WORKSPACE_TEAM_PAGE_SIZE},
+    },
     services::translation_teams::TranslationTeam,
 };
 
@@ -25,14 +29,6 @@ fn heading(title: &str, description: &str, action: &str) -> String {
     )
 }
 
-fn team_card(id: i64, name: &str, role: &str) -> String {
-    format!(
-        r#"<article class="author-workspace__book"><p class="author-editor__hint">{role}</p>
-<h3><a class="author-book-link" href="/me/teams/{id}">{}</a></h3></article>"#,
-        escape_html(name)
-    )
-}
-
 fn empty(title: &str, description: &str) -> String {
     format!(
         r#"<div class="ui-empty-state"><h3 class="ui-empty-state__title">{title}</h3>
@@ -40,44 +36,72 @@ fn empty(title: &str, description: &str) -> String {
     )
 }
 
-pub(super) fn index(owned: &[TranslationTeam], joined: &[(i64, String)], csrf: &str) -> String {
-    let owned_cards = if owned.is_empty() {
-        empty(
-            "У вас пока нет команд",
-            "Создайте команду, чтобы приглашать участников и объединять книги в одном месте.",
-        )
+pub(super) fn index(
+    teams: &[WorkspaceTeam],
+    before: Option<i64>,
+    csrf: &str,
+    history: &str,
+    invitations: &str,
+) -> String {
+    let mut list = String::new();
+    if teams.is_empty() {
+        let title = if before.is_none() {
+            "У вас пока нет команд"
+        } else {
+            "Нет команд на этой странице"
+        };
+        list.push_str(&empty(title, "Создайте команду или примите приглашение."));
     } else {
-        owned
-            .iter()
-            .map(|team| team_card(team.id, &team.name, "Владелец"))
-            .collect::<String>()
-    };
-    let joined_cards = if joined.is_empty() {
-        empty(
-            "Вы пока не участвуете в других командах",
-            "Здесь появятся команды, приглашения в которые вы приняли.",
+        list.push_str(r#"<table class="team-account-table"><thead><tr><th scope="col">Команда</th><th scope="col">Адрес</th><th scope="col">Роль</th><th scope="col">Дата вступления</th><th scope="col">Действия</th></tr></thead><tbody>"#);
+        for team in teams.iter().take(WORKSPACE_TEAM_PAGE_SIZE) {
+            let role = if team.is_owner {
+                "Владелец"
+            } else {
+                "Участник"
+            };
+            let actions = if team.is_owner {
+                format!(
+                    r#"<a class="ui-button ui-button--ghost" href="/me/teams/{}#team-settings">Настройки</a>"#,
+                    team.id
+                )
+            } else {
+                members::leave_control(team.id, csrf)
+            };
+            let name = escape_html(&team.name);
+            let slug = escape_html(&team.slug);
+            write!(
+                list,
+                r#"<tr data-account-team="{}"><td><a class="author-book-link" href="/me/teams/{}">{name}</a></td><td><a href="/teams/{slug}">{slug}</a></td><td><p>{role}</p></td><td>{}</td><td>{actions}</td></tr>"#,
+                team.id, team.id, escape_html(&team.joined_on)
+            )
+            .expect("String");
+        }
+        list.push_str("</tbody></table>");
+    }
+    if before.is_some() {
+        list.push_str(
+            r##"<a class="ui-button ui-button--ghost" href="/me/teams#team-list">К началу</a>"##,
+        );
+    }
+    if teams.len() > WORKSPACE_TEAM_PAGE_SIZE {
+        write!(
+            list,
+            r##"<a class="ui-button ui-button--ghost" href="/me/teams?teams_before={}#team-list">Следующие команды</a>"##,
+            teams[WORKSPACE_TEAM_PAGE_SIZE - 1].id
         )
-    } else {
-        joined
-            .iter()
-            .map(|(id, name)| team_card(*id, name, "Участник"))
-            .collect::<String>()
-    };
+        .expect("String");
+    }
     let header = heading(
         "Мои команды",
         "Управляйте переводческими командами, участниками и совместными проектами.",
         r##"<a class="ui-button" href="#create-team">Создать команду</a>"##,
     );
     let content = format!(
-        r#"{header}
-<section aria-labelledby="owned-teams-heading">
-<div class="author-workspace__list-heading"><h2 id="owned-teams-heading">Мои команды как владельца</h2>
-<span class="author-workspace__count">{}</span></div>
-<div class="me-block-grid">{owned_cards}</div></section>
-<section class="me-section" aria-labelledby="joined-teams-heading">
-<div class="author-workspace__list-heading"><h2 id="joined-teams-heading">Команды, в которых я участвую</h2>
-<span class="author-workspace__count">{}</span></div>
-<div class="me-block-grid">{joined_cards}</div></section>
+        r##"{header}
+<p><a href="/teams">Каталог команд</a> · <a href="#team-invites">Входящие приглашения</a> · <a href="#team-applications">Мои заявки</a></p>
+{invitations}
+<section class="me-section" id="team-list" aria-labelledby="team-list-heading"><h2 id="team-list-heading">Мои команды</h2>{list}</section>
+{history}
 <section class="me-section team-create-panel" id="create-team" aria-labelledby="create-team-heading">
 <form class="author-editor__form" method="post" action="/me/teams">
 <fieldset class="author-editor__panel"><legend id="create-team-heading">Создать переводческую команду</legend>
@@ -91,9 +115,7 @@ pub(super) fn index(owned: &[TranslationTeam], joined: &[(i64, String)], csrf: &
 <input type="hidden" name="csrf_token" value="{}">
 <button class="ui-button" type="submit">Создать команду</button></div></div></fieldset></form>
 <p class="author-editor__notice">Членство в команде не открывает чужие книги автоматически. Права на книги назначаются отдельно.</p>
-</section>"#,
-        owned.len(),
-        joined.len(),
+</section>"##,
         escape_html(csrf)
     );
     shell("/me/teams", csrf, &content)
@@ -154,23 +176,26 @@ pub(super) fn owner_detail(
     }
     let links = team_links(team_id);
     let storefront = storefront_link(slug);
+    let settings = settings::panel(team, slug, csrf);
     let content = format!(
         r#"{header}{storefront}<p class="author-editor__hint team-description">{description}</p>
 <div class="me-section">{links}</div>
 <section class="me-section" aria-labelledby="team-members-heading">
-<div class="author-workspace__list-heading"><h2 id="team-members-heading">Участники команды</h2></div>
+<div class="author-workspace__list-heading"><h2 id="team-members-heading">Участники команды</h2>
+<a class="ui-button ui-button--ghost" href="/teams/{}?tab=members">Управлять видимостью и участниками</a></div>
 <div class="me-block-grid">{roster}</div>
 <p class="author-editor__notice">Удаление участника из команды не изменяет книжные роли и покупки читателей.</p></section>
 <section class="me-section">
 <form class="author-editor__form" method="post" action="/me/teams/{team_id}/invites">
 <fieldset class="author-editor__panel"><legend>Пригласить участника</legend>
-<p class="author-editor__hint">Ссылка появляется один раз. Передайте её приглашённому самостоятельно.</p>
+<p class="author-editor__hint">Приглашение появится в личном кабинете адресата.</p>
 <div class="author-editor__fields">
 <div class="author-editor__field is-wide"><label for="team-invite-email">Электронная почта</label>
 <input class="ui-input" id="team-invite-email" name="recipient_email" type="email" required maxlength="320"></div>
 <div class="author-editor__actions author-editor__field is-wide">
 <input type="hidden" name="csrf_token" value="{}">
-<button class="ui-button" type="submit">Создать приглашение</button></div></div></fieldset></form></section>"#,
+<button class="ui-button" type="submit">Создать приглашение</button></div></div></fieldset></form></section>{settings}"#,
+        escape_html(slug),
         escape_html(csrf)
     );
     shell(&format!("/me/teams/{team_id}"), csrf, &content)
@@ -192,6 +217,11 @@ pub(super) fn member_detail(name: &str, team_id: i64, csrf: &str, slug: &str) ->
     shell(
         &format!("/me/teams/{team_id}"),
         csrf,
-        &format!("{header}{}{}", storefront_link(slug), team_links(team_id)),
+        &format!(
+            "{header}{}{}{}",
+            storefront_link(slug),
+            team_links(team_id),
+            members::leave_control(team_id, csrf)
+        ),
     )
 }

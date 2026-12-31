@@ -17,6 +17,17 @@ const nonce=Date.now().toString();
 const email=`a-browser-${nonce}@example.invalid`;
 const shots=process.env.TOR_COVER_BROWSER_SHOTS;
 
+async function resetCode(email) {
+  const mailbox=path.join(process.env.TOR_RESET_TEST_MAIL_DIR,createHash('sha256').update(email).digest('hex'));
+  let message='';
+  for(let attempt=0;attempt<100;attempt++) {
+    try {message=await fs.readFile(mailbox,'utf8');if(message.includes('/reset-password#'))break;}catch(error){if(error.code!=='ENOENT')throw error;}
+    await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  const match=message.match(/\/reset-password#([A-Za-z0-9_-]{43})/);assert(match,'test MTA must receive reset proof');
+  return match[1];
+}
+
 async function captureAccountState(page, name) {
   const original = page.viewportSize();
   for (const width of [390, 1440]) {
@@ -348,7 +359,23 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     for (const width of [1440,390]) {
       await inspectTeamWorkspace(alice.page,bob.context,width,`Browser team ${nonce}`);
     }
-    await require('./enot_team_invite_audit.cjs')(alice.context,bob.context,base,shots,new URL(alice.page.url()).pathname,`b-browser-${nonce}@example.invalid`);
+    // TEAM-09: test native owner settings without changing the later fixture name.
+    const settingsPanel=alice.page.locator('#team-settings');
+    assert(await settingsPanel.isVisible());
+    const metadata=settingsPanel.locator('form').filter({has:alice.page.locator('[name=action][value=metadata]')});
+    await metadata.locator('[name=description]').fill('Browser acceptance: updated shared projects');
+    await Promise.all([alice.page.waitForNavigation(),metadata.getByRole('button',{name:'Сохранить название и описание'}).click()]);
+    assert.equal(await metadata.locator('[name=description]').inputValue(),'Browser acceptance: updated shared projects');
+    // Keep the address unchanged so subsequent fixture paths remain stable.
+    const detailUrl=new URL(alice.page.url());
+    await alice.page.goto(base+detailUrl.pathname+'/analytics');
+    assert(await alice.page.locator('.team-report__totals').isVisible());
+    for(const width of [390,1440]){
+      await alice.page.setViewportSize({width,height:900});
+      assert(await alice.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    }
+    await alice.page.goto(base+detailUrl.pathname);
+    const memberInvite=await require('./enot_team_invite_audit.cjs')(alice.context,bob.context,base,shots,new URL(alice.page.url()).pathname,`b-browser-${nonce}@example.invalid`);
     const guest=await browser.newContext();
     assert.equal((await guest.request.get(`${base}/api/v1/me`)).status(),401);
     const teamPath=new URL(alice.page.url()).pathname;
@@ -367,6 +394,31 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
       assert.equal(await storefrontPage.locator('.team-storefront__cover').count(),1);
       assert.equal(await storefrontPage.locator('.team-storefront__banner').count(),1);
       await captureAccountState(storefrontPage,'teams-storefront');
+      // TEAM-08: a published team with no eligible projects is not listed.
+      const directoryPage=await guest.newPage();
+      try {
+        assert.equal((await directoryPage.goto(base+'/catalog')).status(),200);
+        await Promise.all([
+          directoryPage.waitForURL(base+'/teams'),
+          directoryPage.locator('.team-directory__catalog-link a').click(),
+        ]);
+        assert(await directoryPage.getByRole('heading',{name:'Команды переводчиков',exact:true}).isVisible());
+        await captureAccountState(directoryPage,'teams-directory');
+        const filter=directoryPage.locator('form.team-storefront__filters');
+        await filter.locator('[name=search]').fill('Browser team '+nonce);
+        await filter.locator('[name=view]').selectOption('table');
+        await filter.locator('[name=sort]').selectOption('books');
+        await Promise.all([directoryPage.waitForNavigation(),filter.getByRole('button',{name:'Найти',exact:true}).click()]);
+        assert.equal(await directoryPage.locator('[data-directory-team="'+teamPath.split('/').pop()+'"]').count(),0);
+        assert.equal(new URL(directoryPage.url()).searchParams.get('view'),'table');
+        assert.equal(new URL(directoryPage.url()).searchParams.get('sort'),'books');
+        assert.equal(await filter.locator('[name=view]').inputValue(),'table');
+        assert.equal(await filter.locator('[name=sort]').inputValue(),'books');
+        for(const width of [390,1440]){
+          await directoryPage.setViewportSize({width,height:900});
+          assert(await directoryPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+        }
+      } finally {await directoryPage.close();}
       for(const width of [390,1440]) {
         await storefrontPage.setViewportSize({width,height:900});
         await storefrontPage.getByRole('link',{name:'Участники',exact:true}).click();
@@ -380,6 +432,18 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     const unpublish=alice.page.locator('form[action="'+teamPath+'/publication"]').filter({has:alice.page.locator('[name=action][value=team_private]')});
     await Promise.all([alice.page.waitForNavigation(),unpublish.locator('button').click()]);
     assert.equal((await guest.request.get(base+canonical)).status(),404);
+    // A pending invitation is not membership. Exercise the actual native
+    // acceptance after the independent pending-invitation audit has finished.
+    assert.equal((await bob.context.request.get(base+canonical+'?pick=true')).status(),404,'pending invite must not grant picker access');
+    assert.equal((await bob.page.goto(base+memberInvite)).status(),200,'recipient can open own invitation');
+    await Promise.all([
+      bob.page.waitForURL(base+'/me/teams'),
+      bob.page.getByRole('button',{name:'Принять',exact:true}).click(),
+    ]);
+    assert.equal((await bob.context.request.get(base+canonical+'?pick=true')).status(),200,'joined member can open own picker');
+    await require('./team_book_picker_browser.cjs')(alice.page,bob.context,guest,base,canonical,teamPath,nonce);
+    await require('./team_members_browser.cjs')(alice.page,bob.page,guest,base,canonical,teamPath);
+    await require('./team_applications_browser.cjs')(alice.page,bob.page,guest,base,canonical,teamPath);
     await alice.page.goto(`${base}/me/settings`);
     await alice.page.locator('[name=display_name]').fill('Updated A reader');
     await alice.page.locator('[name=adult_enabled]').selectOption('true');
@@ -470,14 +534,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     const known=await alice.context.request.post(`${base}/forgot-password`,{headers:{Origin:base},form:{email,csrf_token:csrf}});
     const unknown=await alice.context.request.post(`${base}/forgot-password`,{headers:{Origin:base},form:{email:`missing-${nonce}@example.invalid`,csrf_token:csrf}});
     assert.equal(known.status(),200);assert.equal(unknown.status(),200);assert.equal(await known.text(),await unknown.text());
-    const mailbox=path.join(process.env.TOR_RESET_TEST_MAIL_DIR,createHash('sha256').update(email).digest('hex'));
-    let message='';
-    for(let attempt=0;attempt<100;attempt++) {
-      try {message=await fs.readFile(mailbox,'utf8');if(message.includes('/reset-password#'))break;}catch(error){if(error.code!=='ENOENT')throw error;}
-      await new Promise(resolve=>setTimeout(resolve,100));
-    }
-    const match=message.match(/\/reset-password#([A-Za-z0-9_-]{43})/);assert(match,'test MTA must receive reset proof');
-    const code=match[1];let leaked=false;
+    const code=await resetCode(email);let leaked=false;
     alice.page.on('request',request=>{if(request.url().includes(code))leaked=true;});
     await alice.page.goto(`${base}/reset-password#${code}`);
     assert.equal(new URL(alice.page.url()).hash,'');
@@ -499,6 +556,8 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     await require('./ui_shell_audit.cjs').measureRegisteredCapture(fresh.page, 'account-reset-complete.png');
     if (manualVisualReviewEnabled()) await fresh.page.screenshot({path:path.join(shots,'account-reset-complete.png'),fullPage:true});
     await captureAccountState(fresh.page, 'account-reset-complete');
+    await require('./native_account_forms.cjs').checkRecovery(browser, base,
+      `native-reset-${nonce}@example.invalid`, resetCode, emailConfirmationBrowser);
     // Blank auth forms only; no mail proof, password or reset fragment is captured.
     for (const width of [1440,390]) {
       await require('./enot_reader_audit.cjs')(guest, base, shots,

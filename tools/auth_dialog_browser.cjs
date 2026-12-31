@@ -336,6 +336,7 @@ async function openDialog(page, mobile = false) {
     const nativeProfile = await noJs.request.get(base + '/api/v1/me');
     assert.equal(nativeProfile.status(), 200);
     assert.equal((await nativeProfile.json()).handle, handle);
+    await require('./native_account_forms.cjs')(noJs, base, password, nonce, email);
     await noJs.close();
     console.log('TOR_AUTH_DIALOG_BROWSER_OK');
   } finally {

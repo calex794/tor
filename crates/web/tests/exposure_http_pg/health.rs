@@ -605,3 +605,73 @@ async fn hourly_aggregate_lock_fails_closed_then_same_collector_recovers_exactly
     );
     f.cleanup().await;
 }
+
+// A checkpoint lock timeout is different from an hourly callback lock:
+// the legacy worker must close issuance and callbacks until PostgreSQL
+// proves the epoch live again. Recovery must not wait the full 5s tick.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires disposable PostgreSQL18 tor_ci"]
+async fn legacy_checkpoint_lock_recovers_before_next_tick_and_records_failure() {
+    let f = Fixture::new().await;
+    let proof = f.proof().await;
+    let epoch = latest(&f);
+    let rendered = payload(&proof, "rendered").to_string();
+    let viewed = payload(&proof, "view").to_string();
+    private(
+        &f.send("POST", API, "", ORIGIN, &rendered).await,
+        StatusCode::NO_CONTENT,
+    );
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let failed_before = f.runtime.queue_snapshot().failed;
+    let lock = hold_table(&f.url, "flow_observation_epochs");
+    tokio::time::timeout(Duration::from_secs(7), async {
+        loop {
+            let snapshot = f.runtime.queue_snapshot();
+            if !snapshot.ready && snapshot.failed > failed_before {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the real checkpoint lock must close the legacy gate");
+    assert!(f.runtime.issuer().issue(f.card()).is_none());
+    private(
+        &f.send("POST", API, "", ORIGIN, &viewed).await,
+        StatusCode::SERVICE_UNAVAILABLE,
+    );
+    let failed = f.runtime.queue_snapshot().failed;
+    drop(lock);
+
+    let counter_sql =
+        format!("SELECT failed_seen >= {failed} FROM flow_observation_epochs WHERE epoch={epoch}");
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if f.runtime.queue_snapshot().ready && sql(&f.url, &counter_sql) == "t" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("legacy checkpoint must recover and persist failures before the normal tick");
+    assert_eq!(latest(&f), epoch);
+    private(
+        &f.send("POST", API, "", ORIGIN, &viewed).await,
+        StatusCode::NO_CONTENT,
+    );
+    private(
+        &f.send("POST", API, "", ORIGIN, &viewed).await,
+        StatusCode::NO_CONTENT,
+    );
+    let totals_sql = format!(
+        "SELECT opportunities||','||rendered||','||views||','||replayed FROM flow_observation_hourly WHERE book_id={}",
+        f.book
+    );
+    assert_eq!(sql(&f.url, &totals_sql), "1,1,1,1");
+    let health_sql = format!(
+        "SELECT coalesce(bool_or(failed),false) FROM flow_observation_health_hourly WHERE epoch={epoch}"
+    );
+    assert_eq!(sql(&f.url, &health_sql), "t");
+    f.cleanup().await;
+}

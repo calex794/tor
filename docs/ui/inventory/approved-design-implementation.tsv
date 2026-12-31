@@ -167,3 +167,5 @@ GET /books/{id}/stats/reading	Чтение и продажи книги	site	not
 GET /odmen/audience/commerce	Продажи глав и пакетов	admin	not_reviewed	P4-admin	inspected_first_viewport	Admin V1	6eec0d151f26ac6543fc17628f03eb41abe3a3dc	https://github.com/calex794/tor/actions/runs/51041794032/artifacts/17540107537	—	—	Admin V1
 GET /odmen/users	Пользователи: право создания книг	admin	not_reviewed	P4-admin	not_reverified	Admin V1			Визуальная приёмка предстоит.		Admin V1
 GET /teams/{slug}	Витрина команды	site	not_reviewed	TEAM-04	not_reverified	Team storefront V1			—	Первый срез маршрутизации	Team storefront V1
+GET /moderation/teams/media	Изображения команд	moderation	not_reviewed	TEAM-04C3B	not_reverified	Moderation V1			—	Новая очередь изображений команд	Moderation V1
+GET /teams	Каталог команд переводчиков	site	not_reviewed	TEAM-08	not_reverified	Team directory V1			Визуальная приёмка предстоит.	Таблица и плитка, публичные проекты	Team directory V1

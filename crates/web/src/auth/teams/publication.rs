@@ -1,5 +1,5 @@
 //! Publication is a separate, explicit action on the private Team books page.
-use super::{session_failure, team_error, TeamState};
+use super::{members, session_failure, team_error, TeamState};
 use crate::{auth_cookies::private_response, pages::escape_html};
 use axum::{
     extract::{Form, Path, State},
@@ -18,6 +18,7 @@ pub(super) struct PublicationForm {
     action: String,
     book_id: Option<i64>,
     member_id: Option<i64>,
+    roster_after: Option<i64>,
 }
 
 pub(super) async fn save(
@@ -38,6 +39,11 @@ pub(super) async fn save(
         Ok(None) => return session_failure(StatusCode::UNAUTHORIZED),
         Err(_) => return session_failure(StatusCode::SERVICE_UNAVAILABLE),
     };
+    if form.roster_after.is_some_and(|after| after < 0)
+        || (form.roster_after.is_some() && !form.action.starts_with("member"))
+    {
+        return private_response(StatusCode::BAD_REQUEST, &[]);
+    }
     let repo = PgTeamPublication::new(s.accounts.pool().clone());
     let result = match (form.action.as_str(), form.book_id, form.member_id) {
         (action @ ("team_public" | "team_private"), None, None) => {
@@ -66,12 +72,11 @@ pub(super) async fn save(
         }
         _ => return private_response(StatusCode::BAD_REQUEST, &[]),
     };
-    let destination = if form.action.starts_with("member") {
-        format!("/me/teams/{team_id}")
-    } else {
-        format!("/me/teams/{team_id}/books")
-    };
+    let destination = format!("/me/teams/{team_id}/books");
     match result {
+        Ok(()) if form.action.starts_with("member") => {
+            members::return_to_roster(&s, actor, team_id, form.roster_after).await
+        }
         Ok(()) => private_response(Redirect::to(&destination), &[]),
         Err(error) => team_error(error),
     }

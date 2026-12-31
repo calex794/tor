@@ -245,6 +245,10 @@ let stage = 'launch';
           ? `${config.origin}/read/${config.chapter}` : `${config.origin}/reader/${config.chapter}`);
       assert.equal(html.status(), 200);
       assert(!(await html.text()).includes(config.marker));
+      if (config.mode === 'no-js' || (config.mode === 'read' && config.width === 1440 && !config.session)) {
+        await require('../../../../tools/reader_script_failure.cjs')(browser, html, 'free',
+          '/api/v1/chapters/' + config.chapter + '/free-grant?format=source');
+      }
       if (config.admin) {
         const article = page.locator('[data-admin-content]');
         await article.filter({ hasText: config.marker }).waitFor({ timeout: 20000 });

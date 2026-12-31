@@ -69,13 +69,17 @@ async function prepare(browser, index) {
     const form = await page.request.get(origin + '/register');
     const csrf = (await form.text()).match(/name="csrf_token" value="([^"]+)"/)?.[1];
     if (form.status() !== 200 || !csrf) throw new Error('registration form unavailable');
+    // Match the native registration contract; no direct SQL session grants.
+    const password = require('node:crypto').randomBytes(20).toString('hex') + 'Z!';
     const reply = await page.request.post(origin + '/register', {
-      form: {email: 'flow-reach-' + index + '@example.invalid', display_name: 'Reach Fixture ' + index,
-        password: require('node:crypto').randomBytes(20).toString('hex') + 'Z!', csrf_token: csrf},
+      form: {email: 'flow-reach-' + index + '@example.invalid',
+        password, confirm_password: password, csrf_token: csrf},
       headers: {Origin: origin}, maxRedirects: 0,
     });
-    if (reply.status() !== 303 || !(await page.context().cookies()).some(c => c.name === 'tor-dev-session')) {
-      throw new Error('authenticated reach fixture unavailable');
+    const authenticated = (await page.context().cookies()).some(c => c.name === 'tor-dev-session');
+    if (reply.status() !== 303 || !authenticated) {
+      // Report status only, never registration data, cookies or response HTML.
+      throw new Error('authenticated reach fixture unavailable (HTTP ' + reply.status() + ')');
     }
   }
   return page;

@@ -17,6 +17,7 @@ const GROUPS: &[NavGroup] = &[
             ("/moderation/books/deletions", "Удаление книг"),
             ("/moderation/books/control", "Контроль книг"),
             ("/moderation/layers/covers", "Обложки пакетов"),
+            ("/moderation/teams/media", "Изображения команд"),
             ("/moderation/books/alerts", "Сигналы ожидания"),
             ("/moderation/books/reviews", "Журнал решений"),
         ],
@@ -174,6 +175,22 @@ fn version_markup(sha: Option<&str>) -> String {
     }
 }
 
+fn build_time_markup(value: Option<&str>, now: time::OffsetDateTime) -> String {
+    if let Some((utc, msk, seconds)) = value.and_then(|utc| {
+        let msk = crate::release_version::build_time_msk(utc)?;
+        let seconds = crate::release_version::build_age_seconds(utc, now)?;
+        Some((utc, msk, seconds))
+    }) {
+        let age = crate::release_version::build_age_text(seconds);
+        format!(
+            r#"<p class="ui-page-header__text" data-testid="admin-build-time">Собрано: <time datetime="{utc}">{msk}</time></p><p class="ui-page-header__text" data-testid="admin-build-age" data-build-age-seconds="{seconds}">{age}</p>"#
+        )
+    } else {
+        r#"<p class="ui-page-header__text" data-testid="admin-build-time">Время сборки не определено</p><p class="ui-page-header__text" data-testid="admin-build-age">Возраст сборки неизвестен</p>"#
+            .to_owned()
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct AttentionCounts {
     pub covers: Option<i64>,
@@ -191,6 +208,10 @@ fn count_markup(value: Option<i64>) -> String {
 
 pub(crate) fn landing(counts: AttentionCounts) -> String {
     let version = version_markup(crate::release_version::git_sha());
+    let build_time = build_time_markup(
+        crate::release_version::build_started_at(),
+        time::OffsetDateTime::now_utc(),
+    );
     let covers = count_markup(counts.covers);
     let registrations = count_markup(counts.registrations);
     let deletions = count_markup(counts.deletions);
@@ -198,7 +219,7 @@ pub(crate) fn landing(counts: AttentionCounts) -> String {
         r#"<header class="ui-page-header admin-dashboard-header"><div class="ui-page-header__content">
         <h1 class="ui-page-header__title">Администрирование TOR</h1>
         <p class="ui-page-header__text">Обзор платформы и рабочие очереди.</p>
-        {version}</div></header><section class="admin-dashboard-attention" aria-label="Требует внимания">
+        {version}{build_time}</div></header><section class="admin-dashboard-attention" aria-label="Требует внимания">
         <h2>Требует внимания</h2>
         <div class="admin-dashboard-attention__grid">
         <article class="book-section-card" data-testid="admin-attention-covers">
@@ -306,6 +327,7 @@ pub(crate) fn moderation_navigation(
         ),
         ("/moderation/books/alerts", "Сигналы ожидания", None),
         ("/moderation/layers/covers", "Обложки пакетов", None),
+        ("/moderation/teams/media", "Изображения команд", None),
     ];
     html.push_str(r#"<nav class="moderation-queues" aria-label="Очереди модератора">"#);
     for (index, (route, label, count)) in links.into_iter().enumerate() {
@@ -392,6 +414,26 @@ mod tests {
         assert!(
             landing(AttentionCounts::default()).contains("data-testid=\"admin-release-version\"")
         );
+    }
+
+    #[test]
+    fn build_time_shows_moscow_minute_or_explicit_unknown() {
+        let now = time::macros::datetime!(2027-01-01 00:00 UTC);
+        let known = build_time_markup(Some("2026-12-31T21:59:00Z"), now);
+        assert!(
+            known.contains(r#"data-build-age-seconds="7260">С момента сборки: 2 часа 1 минута"#)
+        );
+        assert!(known
+            .contains(r#"<time datetime="2026-12-31T21:59:00Z">01.01.2027 в 00:59 МСК</time>"#));
+        for value in [None, Some("<script>"), Some("2026-12-31T21:59:00+03:00")] {
+            let unknown = build_time_markup(value, now);
+            assert!(unknown.contains("Возраст сборки неизвестен"));
+            assert!(!unknown.contains("data-build-age-seconds"));
+            assert!(unknown.contains("Время сборки не определено"));
+            assert!(!unknown.contains("<time"));
+            assert!(!unknown.contains("<script>"));
+        }
+        assert!(landing(AttentionCounts::default()).contains("data-testid=\"admin-build-time\""));
     }
 
     #[test]

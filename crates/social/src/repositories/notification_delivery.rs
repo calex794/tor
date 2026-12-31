@@ -28,6 +28,8 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
                   'social.friendship.accepted','social.friendship.removed',
                   'social.group_mail.created',
                   'social.group_creator_transfer.proposed',
+                  'team.invitation.created','team.invitation.accepted','team.invitation.declined',
+                  'team.application.requested','team.application.accepted','team.application.declined',
                   'reader.chapter.released','reader.chapter.updated',
                   'reader.continuation.requested')
                AND NOT EXISTS (
@@ -71,6 +73,22 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
         let mut member = object_id == actor;
         if kind == "reader.continuation.requested" {
             member = owner_demand.is_some();
+        } else if kind.starts_with("team.") {
+            member = sqlx::query_scalar(concat!(
+                "SELECT EXISTS(SELECT 1 FROM outbox_events e
+                     JOIN translation_teams t ON t.id=e.aggregate_id
+                     JOIN users sender ON sender.id=$2 AND sender.account_state='active'
+                     JOIN users receiver ON receiver.id=$3 AND receiver.account_state='active'
+                     WHERE e.id=$1::uuid AND ",
+                super::team_source::team_notice_source!(),
+                ")"
+            ))
+            .bind(&event_id)
+            .bind(actor)
+            .bind(recipient)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(unavailable)?;
         } else if kind == "social.mail.created" {
             member = sqlx::query_scalar::<_, bool>(
                 "SELECT EXISTS(SELECT 1 FROM social_conversations

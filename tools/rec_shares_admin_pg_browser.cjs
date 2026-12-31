@@ -1,4 +1,6 @@
 'use strict';
+const { noIndexResponse: privateResponse } = require('./browser_private_response.cjs');
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
 const { assertShellGeometry } = require('./shared_shell_geometry.cjs');
 // Actual no-JS browser acceptance for REC/ATTN share controls and rollback.
@@ -6,6 +8,9 @@ const { assertShellGeometry } = require('./shared_shell_geometry.cjs');
 const {chromium} = require('playwright');
 const {execFileSync} = require('node:child_process');
 const assert = require('node:assert/strict');
+const {createHash} = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const db = process.env.APP_URL || '';
 const base = process.env.TOR_REC_BASE || 'http://127.0.0.1:3108';
 const parsed = new URL(db);
@@ -16,6 +21,18 @@ assert.equal(parsed.port, '5432');
 assert.equal(parsed.pathname, '/tor_ci');
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
 const PAGE = '/odmen/recommendations';
+const MODERATION_ROUTES = [
+  '/moderation/books/registrations','/moderation/covers',
+  '/moderation/books/deletions','/moderation/books/control',
+  '/moderation/books/reviews','/moderation/books/alerts',
+  '/moderation/layers/covers','/moderation/teams/media',
+];
+
+async function assertModerationDestinations(links, route) {
+  const destinations=await links.evaluateAll(nodes=>nodes.map(a=>a.getAttribute('href')));
+  assert.deepEqual(destinations.sort(), [...MODERATION_ROUTES].sort(),
+    route+': every moderation destination must occur exactly once, with no admin links');
+}
 
 function sql(query) {
   return execFileSync('psql',
@@ -29,12 +46,6 @@ function snapshot() {
   assert.equal(parts.length, 6);
   assert.ok(parts.every(Number.isSafeInteger));
   return {revision: parts[0], shares: parts.slice(1)};
-}
-async function privateResponse(response, status = 200) {
-  assert.equal(response.status(), status);
-  const headers = await response.allHeaders();
-  assert.equal(headers['cache-control'], 'no-store');
-  assert.match(headers['x-robots-tag'], /noindex/);
 }
 async function submit(page, button) {
   const [response] = await Promise.all([
@@ -58,21 +69,20 @@ async function submit(page, button) {
     assert.equal((await guestPage.goto(base + '/odmen')).status(), 404);
     assert.equal(await guestPage.locator('.admin-shell__nav').count(), 0);
     assert.equal(await guestPage.getByTestId('admin-release-version').count(), 0);
+    assert.equal(await guestPage.getByTestId('admin-build-time').count(), 0);
+    assert.equal(await guestPage.getByTestId('admin-build-age').count(), 0);
 
     const ctx = await browser.newContext({javaScriptEnabled: false, viewport: {width: 390, height: 900}});
     const page = await ctx.newPage();
-    await page.goto(base + '/register');
-    await page.getByLabel('Электронная почта').fill(email);
-    await page.getByLabel('Пароль (8–128 символов)').fill('RecommendationShareBrowser2026');
-    await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-    await page.getByRole('button', {name: 'Создать учётную запись'}).click();
-    await page.waitForURL('**/me');
+    await registerFixture(page, base, email, 'RecommendationShareBrowser2026');
     actor = Number(sql("SELECT id FROM users WHERE email_normalized='" + email + "'"));
     assert.ok(Number.isSafeInteger(actor) && actor > 0);
     await privateResponse(await page.goto(base + PAGE), 403);
     assert.equal((await page.goto(base + '/odmen')).status(), 404);
     assert.equal(await page.locator('.admin-shell__nav').count(), 0);
     assert.equal(await page.getByTestId('admin-release-version').count(), 0);
+    assert.equal(await page.getByTestId('admin-build-time').count(), 0);
+    assert.equal(await page.getByTestId('admin-build-age').count(), 0);
     assert.equal((await page.goto(base + '/me')).status(),200);
     assert.equal(await page.locator('#tor-account-menu a[href="/odmen"]').count(),0);
     sql("INSERT INTO account_roles(user_id,role) VALUES(" + actor + ",'administrator')");
@@ -109,6 +119,61 @@ async function submit(page, button) {
           assert.equal(await sha.innerText(), fullSha.slice(0, 8));
         } else {
           assert.match(await version.innerText(), /сборка не определена/);
+        }
+        const buildTime = page.getByTestId('admin-build-time');
+        assert.equal(await buildTime.count(), 1);
+        assert.ok(await buildTime.isVisible());
+        const stamp = buildTime.locator('time');
+        const expectedTime = process.env.TOR_TEST_BUILD_STARTED_AT;
+        if (expectedTime) {
+          assert.equal(await stamp.getAttribute('datetime'), expectedTime);
+          assert.equal(await buildTime.innerText(), 'Собрано: 01.01.2027 в 00:59 МСК');
+        } else if (await stamp.count()) {
+          assert.match(await stamp.getAttribute('datetime'), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/);
+          assert.match(await buildTime.innerText(), /^Собрано: \d{2}\.\d{2}\.\d{4} в \d{2}:\d{2} МСК$/);
+        } else {
+          assert.equal(await buildTime.innerText(), 'Время сборки не определено');
+        }
+        const age = page.getByTestId('admin-build-age');
+        assert.equal(await age.count(), 1);
+        assert.ok(await age.isVisible());
+        if (await stamp.count()) {
+          const seconds = await age.getAttribute('data-build-age-seconds');
+          assert.match(seconds, /^-?\d+$/);
+          assert.match(await age.innerText(), Number(seconds) < 0 ?
+            /^Дата сборки в будущем$/ : /^С момента сборки: (только что|\d+)/);
+          // The same authorized dashboard also progresses with JavaScript enabled.
+          const live = await browser.newContext({
+            storageState: await ctx.storageState(), viewport: {width: 390, height: 900}
+          });
+          try {
+            const livePage = await live.newPage();
+            await livePage.clock.install();
+            const headers = await privateResponse(await livePage.goto(base + '/odmen'));
+            const script = fs.readFileSync(path.join(__dirname, '../crates/web/assets/admin-build-age.js'), 'utf8');
+            const hash = createHash('sha256').update(script).digest('base64');
+            const directive = headers['content-security-policy'].split(';')
+              .map(value => value.trim()).find(value => value.startsWith('script-src '));
+            assert.equal(directive, "script-src 'sha256-" + hash + "'");
+            assert.equal(await livePage.locator('script:not([src])').allTextContents()
+              .then(values => values.filter(value => value === script).length), 1);
+            const liveAge = livePage.getByTestId('admin-build-age');
+            const initial = Number(await liveAge.getAttribute('data-build-age-seconds'));
+            assert.ok(Number.isSafeInteger(initial));
+            const before = await liveAge.innerText();
+            const step = initial < 0 ? -initial + 61 :
+              initial < 86400 ? 61 : initial < 604800 ? 3601 : 86401;
+            await livePage.clock.fastForward(step * 1000);
+            await livePage.clock.runFor(60000);
+            const after = await liveAge.innerText();
+            assert.notEqual(after, before, 'build age must progress without reloading');
+            assert.match(after, /^С момента сборки: /);
+          } finally {
+            await live.close();
+          }
+        } else {
+          assert.equal(await age.getAttribute('data-build-age-seconds'), null);
+          assert.equal(await age.innerText(), 'Возраст сборки неизвестен');
         }
         const attention = page.getByTestId('admin-attention-covers');
         const count = attention.locator('[data-attention-known]');
@@ -277,6 +342,7 @@ async function submit(page, button) {
       ['/moderation/books/reviews?kind=cover&outcome=rejected','reviews'],
       ['/moderation/books/alerts','alerts'],
       ['/moderation/layers/covers','package-covers'],
+      ['/moderation/teams/media','team-media'],
     ]) {
       const response = await page.goto(base+route);
       assert.equal(response.status(),200);
@@ -287,7 +353,7 @@ async function submit(page, button) {
       const current = workspace.locator(':is(.moderation-queues,.mod-tools) a[aria-current="page"]');
       assert.equal(await current.count(),1);
       assert.equal(await current.getAttribute('href'),route.split('?')[0]);
-      assert.equal(await workspace.locator(':is(.moderation-queues,.mod-tools) a[href]').count(),7);
+      await assertModerationDestinations(workspace.locator(':is(.moderation-queues,.mod-tools) a[href]'),route);
       if(name === 'reviews') {
         assert.equal(await workspace.locator('select[name="kind"]').inputValue(),'cover');
         assert.equal(await workspace.locator('select[name="outcome"]').inputValue(),'rejected');
@@ -381,18 +447,13 @@ async function submit(page, button) {
     assert.equal((await page.goto(base + '/me')).status(),200);
     assert.equal(await page.locator('#tor-account-menu a[href="/odmen"]').count(),0);
     assert.equal(await page.locator('.account-sidebar a[href^="/odmen"]').count(),0);
-    for (const route of ['/moderation/books/registrations','/moderation/covers',
-      '/moderation/books/deletions','/moderation/books/control','/moderation/books/reviews',
-      '/moderation/books/alerts','/moderation/layers/covers']) {
+    for (const route of MODERATION_ROUTES) {
       assert.equal((await page.goto(base+route)).status(),200,route+': remaining moderator role must retain access');
       assert.equal(await page.locator('.moderation-workspace').count(),1);
       assert.equal(await page.locator('.admin-shell__nav').count(),0,route+': admin-only navigation must disappear');
       assert.ok(await page.locator('.moderation-queues').isVisible(),route+': moderator queue navigation must remain available');
       const queueLinks=page.locator('.moderation-workspace :is(.moderation-queues,.mod-tools) a[href]');
-      assert.equal(await queueLinks.count(),7,route+': all moderator sections must remain available');
-      const destinations=await queueLinks.evaluateAll(links=>links.map(a=>a.getAttribute('href')));
-      assert.equal(new Set(destinations).size,7,route+': duplicate moderator destinations');
-      assert.ok(destinations.every(href=>href.startsWith('/moderation/')),route+': leaked admin navigation');
+      await assertModerationDestinations(queueLinks,route);
       const active=page.locator('.moderation-workspace :is(.moderation-queues,.mod-tools) a[aria-current]');
       assert.equal(await active.count(),1,route+': one active moderation destination');
       assert.equal(await active.getAttribute('href'),route);
@@ -403,7 +464,8 @@ async function submit(page, button) {
     const moderationDenied = await page.goto(base + '/moderation/books/registrations');
     assert.equal(moderationDenied.status(), 403);
     assert.equal(await page.locator('.moderation-workspace').count(),0);
-    for(const route of ['/moderation/books/reviews','/moderation/books/alerts','/moderation/layers/covers']) {
+    for(const route of ['/moderation/books/reviews','/moderation/books/alerts',
+      '/moderation/layers/covers','/moderation/teams/media']) {
       assert.equal((await page.goto(base+route)).status(),403);
       assert.equal(await page.locator('.moderation-workspace').count(),0);
     }

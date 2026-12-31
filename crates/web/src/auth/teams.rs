@@ -5,7 +5,7 @@ use crate::{
     pages::{escape_html, layout},
 };
 use axum::{
-    extract::{DefaultBodyLimit, Form, Path, State},
+    extract::{DefaultBodyLimit, Form, Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode},
     response::{Redirect, Response},
     routing::{get, post},
@@ -26,9 +26,15 @@ use tor_books::{
 };
 
 mod analytics;
+mod applications;
 mod assignment;
 mod canonical;
+mod directory;
+mod inbox;
+mod members;
+mod picker;
 mod publication;
+mod settings;
 mod views;
 
 #[derive(Clone)]
@@ -38,6 +44,7 @@ struct TeamState {
     invites: PgTeamInvites,
     books: PgTeamBooks,
     cookies: CookiePolicy,
+    media_enabled: bool,
 }
 
 #[derive(Deserialize)]
@@ -67,23 +74,32 @@ struct TeamBookForm {
     csrf_token: Option<String>,
 }
 
-pub(super) fn router(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
+pub(super) fn router(accounts: PgAccounts, cookies: CookiePolicy, media_enabled: bool) -> Router {
     let state = TeamState {
         teams: TeamService::new(PgTranslationTeams::new(accounts.pool().clone())),
         invites: PgTeamInvites::new(accounts.pool().clone()),
         books: PgTeamBooks::new(accounts.pool().clone()),
         accounts,
         cookies,
+        media_enabled,
     };
     Router::new()
+        .route("/teams", get(directory::show))
         .route("/teams/{slug}", get(canonical::show))
         .route("/me/teams", get(index).post(create))
         .route("/me/books/{id}/settings/team", post(assignment::save))
         .route("/me/teams/{id}", get(detail))
+        .route(
+            "/me/teams/{id}/settings",
+            post(settings::save).layer(DefaultBodyLimit::max(32 * 1024)),
+        )
         .route("/me/teams/{id}/analytics", get(analytics::page))
         .route("/me/teams/{id}/analytics.csv", get(analytics::export))
         .route("/me/teams/{id}/books", get(books_page).post(add_book))
+        .route("/me/teams/{id}/books/selection", post(picker::save))
         .route("/me/teams/{id}/publication", post(publication::save))
+        .route("/me/teams/{id}/leave", post(members::leave))
+        .route("/me/teams/{id}/applications", post(applications::save))
         .route("/me/teams/{id}/books/{book_id}/remove", post(remove_book))
         .route(
             "/me/teams/{id}/members/{member_id}/remove",
@@ -134,27 +150,38 @@ fn page(title: &str, inner: &str, cookies: &[String]) -> Response {
     );
     response
 }
-async fn index(State(s): State<TeamState>, headers: HeaderMap) -> Response {
+async fn index(
+    State(s): State<TeamState>,
+    Query(query): Query<applications::HistoryQuery>,
+    headers: HeaderMap,
+) -> Response {
     let actor = match actor(&s, &headers).await {
         Ok(id) => id,
         Err(status) => return session_failure(status),
     };
-    let owner = match s.teams.for_owner(actor) {
-        Ok(owner) => owner,
-        Err(error) => return team_error(error),
+    let Some(token) = s.cookies.session_token(&headers) else {
+        return session_failure(StatusCode::UNAUTHORIZED);
     };
-    let teams = match owner.list().await {
+    let digest = session_token_digest(&token);
+    let teams = match PgTranslationTeams::new(s.accounts.pool().clone())
+        .workspace(actor, &digest, query.teams_before)
+        .await
+    {
         Ok(teams) => teams,
         Err(error) => return team_error(error),
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
-    let joined = match s.invites.joined(actor).await {
-        Ok(teams) => teams,
+    let history = match applications::history(&s, actor, &headers, query.before, &csrf).await {
+        Ok(history) => history,
+        Err(error) => return team_error(error),
+    };
+    let invitations = match inbox::panel(&s, actor, &headers, query.invite_before, &csrf).await {
+        Ok(invitations) => invitations,
         Err(error) => return team_error(error),
     };
     page(
         "Мои команды",
-        &views::index(&teams, &joined, &csrf),
+        &views::index(&teams, query.teams_before, &csrf, &history, &invitations),
         &cookies,
     )
 }
@@ -236,7 +263,7 @@ async fn detail(
     }
 }
 
-/// Owner can share this one-time URL out of band; do not put bearer tokens in a DB or logs.
+/// The invitation appears in the recipient inbox; the legacy link is optional.
 async fn invite(
     State(s): State<TeamState>,
     Path(team_id): Path<i64>,
@@ -254,10 +281,14 @@ async fn invite(
         Ok(id) => id,
         Err(status) => return session_failure(status),
     };
+    let Some(session) = s.cookies.session_token(&headers) else {
+        return session_failure(StatusCode::UNAUTHORIZED);
+    };
+    let digest = session_token_digest(&session);
     let token = generate_session_token();
     if let Err(error) = s
         .invites
-        .invite(owner, team_id, &form.recipient_email, &token)
+        .invite_for_session(owner, &digest, team_id, &form.recipient_email, &token)
         .await
     {
         return team_error(error);
@@ -266,10 +297,11 @@ async fn invite(
     let content = format!(
         r#"<section class="book-section-card" aria-labelledby="team-invite-title">
         <h1 class="ui-page-header__title" id="team-invite-title">Приглашение создано</h1>
-        <p>Передайте ссылку адресату. Она действует семь дней и не даёт прав на книги.</p>
+        <p>Приглашение автоматически появится в разделе «Мои команды» адресата. Оно действует семь дней и не даёт прав на книги.</p>
+        <details><summary>Дополнительная ссылка приглашения</summary>
+        <a class="ui-button ui-button--ghost" rel="noreferrer" href="{}">Ссылка приглашения</a></details>
         <div class="ui-form-actions">
-        <a class="ui-button ui-button--primary" rel="noreferrer" href="{}">Ссылка приглашения</a>
-        <a class="ui-button ui-button--ghost" href="/me/teams/{team_id}">Вернуться к команде</a>
+        <a class="ui-button ui-button--primary" href="/me/teams/{team_id}">Вернуться к команде</a>
         </div></section>"#,
         escape_html(&link),
     );
@@ -345,7 +377,15 @@ async fn accept(
         Ok(id) => id,
         Err(status) => return session_failure(status),
     };
-    match s.invites.decide(recipient, &token, true).await {
+    let Some(session) = s.cookies.session_token(&headers) else {
+        return session_failure(StatusCode::UNAUTHORIZED);
+    };
+    let digest = session_token_digest(&session);
+    match s
+        .invites
+        .decide_for_session(recipient, &digest, &token, true)
+        .await
+    {
         Ok(_) => private_response(Redirect::to("/me/teams"), &[]),
         Err(error) => team_error(error),
     }
@@ -368,7 +408,15 @@ async fn decline(
         Ok(id) => id,
         Err(status) => return session_failure(status),
     };
-    match s.invites.decide(recipient, &token, false).await {
+    let Some(session) = s.cookies.session_token(&headers) else {
+        return session_failure(StatusCode::UNAUTHORIZED);
+    };
+    let digest = session_token_digest(&session);
+    match s
+        .invites
+        .decide_for_session(recipient, &digest, &token, false)
+        .await
+    {
         Ok(_) => private_response(Redirect::to("/me/teams"), &[]),
         Err(error) => team_error(error),
     }
@@ -505,7 +553,7 @@ async fn remove_member(
     State(s): State<TeamState>,
     Path((team_id, member_id)): Path<(i64, i64)>,
     headers: HeaderMap,
-    Form(form): Form<DecisionForm>,
+    Form(form): Form<members::RemoveForm>,
 ) -> Response {
     if !s.cookies.same_origin(&headers)
         || !s
@@ -518,8 +566,11 @@ async fn remove_member(
         Ok(id) => id,
         Err(status) => return session_failure(status),
     };
+    if form.roster_after.is_some_and(|after| after < 0) {
+        return team_error(TeamError::Invalid);
+    }
     match s.books.remove_member(actor, team_id, member_id).await {
-        Ok(()) => private_response(Redirect::to(&format!("/me/teams/{team_id}")), &[]),
+        Ok(()) => members::return_to_roster(&s, actor, team_id, form.roster_after).await,
         Err(error) => team_error(error),
     }
 }

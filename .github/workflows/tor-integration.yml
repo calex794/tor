@@ -36,8 +36,8 @@ env:
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'main-latest' || github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 jobs:
   select:
     uses: ./.github/workflows/ci-selection.yml
@@ -1890,3 +1890,22 @@ jobs:
           python3 tools/ui_shell_coverage.py --receipt-dir "$RUNNER_TEMP/tor-ui-shell-receipts" \
             --sha "$GITHUB_SHA" --run "$GITHUB_RUN_ID" "${args[@]}"
 
+      # Read-only comparison after the existing required gate. Never supplies
+      # selection flags or acceptance receipts. A missing report is not evidence.
+      - name: TIA shadow comparison against actual suite outcomes
+        id: tia-shadow
+        if: always() && !cancelled() && github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          TOR_TIA_BINDING: ${{ needs.select.outputs.tia_shadow }}
+          TOR_TIA_NEEDS: ${{ toJSON(needs) }}
+        run: python3 tools/ci_tia_shadow.py compare --report "$RUNNER_TEMP/tia-comparison.json"
+      - name: Retain TIA shadow comparison
+        if: always() && !cancelled() && steps.tia-shadow.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-tia-shadow-comparison
+          path: ${{ runner.temp }}/tia-comparison.json
+          if-no-files-found: error
+          retention-days: 90

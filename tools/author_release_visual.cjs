@@ -12,8 +12,12 @@ async function inspectChapterRelease(page, viewport, width, height, out) {
     kind + ': wrong parent navigation');
   const tokens = await page.locator('input[name="csrf_token"]')
     .evaluateAll(nodes => nodes.map(node => node.value));
-  assert(tokens.length >= 3 && tokens[0]
+  const release = root.locator('form[action$="/release"]');
+  assert(await release.count() === 1, kind + ': missing single release form');
+  assert(tokens.length >= 1 && tokens[0]
     && tokens.every(token => token === tokens[0]), kind + ': page actions disagree on CSRF');
+  assert(await release.locator('input[name="csrf_token"]').inputValue() === tokens[0],
+    kind + ': release form lacks its CSRF token');
   const state = () => root.locator('input, select, textarea').evaluateAll(nodes =>
     JSON.stringify(nodes.map(node => [node.id || node.name, node.value, node.disabled, node.hidden])));
   const before = await state();
@@ -26,7 +30,7 @@ async function inspectChapterRelease(page, viewport, width, height, out) {
       const layout = await root.evaluate(node => {
         const panel = node.querySelector('.author-editor__panel');
         const title = node.querySelector('h1').getBoundingClientRect();
-        const control = node.querySelector('input[type="datetime-local"]');
+        const control = node.querySelector('form[action$="/release"] button[type="submit"]');
         return {
           overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
           titleBottom: title.bottom,
@@ -67,10 +71,14 @@ async function inspectChapterRelease(page, viewport, width, height, out) {
   await page.keyboard.press('End');
   await scrollable.evaluate(node => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert(await scrollable.evaluate(node => node.scrollTop > 0), 'release preview cannot scroll by keyboard');
-  const schedule = root.locator('form[action$="/schedule"]');
-  assert(await schedule.evaluate(form => !form.checkValidity()), 'empty UTC schedule bypasses required validation');
-  assert(await root.locator('form[action$="/release"] input[name="version_id"]').inputValue()
-    === await schedule.locator('input[name="version_id"]').inputValue(), 'release/schedule pin different editions');
+  assert(await root.locator('form[action$="/schedule"], input[name="scheduled_utc"]').count() === 0,
+    'individual schedule form must not return to the release page');
+  assert(/^[1-9]\d*$/.test(await release.locator('input[name="version_id"]').inputValue()),
+    'release must pin the selected edition');
+  assert(/^[1-9]\d*$/.test(await release.locator('input[name="expected_revision"]').inputValue()),
+    'release must pin the selected revision');
+  assert(await root.getByRole('link', { name: 'Настроить расписание и перенос сроков', exact: true }).isVisible(),
+    'shared schedule link missing');
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
 }
 module.exports = { inspectChapterRelease };

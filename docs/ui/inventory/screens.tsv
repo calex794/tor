@@ -167,3 +167,5 @@ GET /books/{id}/stats/reading	Чтение и продажи книги	site	not
 GET /odmen/audience/commerce	Продажи глав и пакетов	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				Требуется визуальная приёмка.
 GET /odmen/users	Пользователи: право создания книг	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				Визуальная приёмка не выполнена.
 GET /teams/{slug}	Витрина команды	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				TEAM-02B: canonical address; full design pending
+GET /moderation/teams/media	Изображения команд	moderation	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				TEAM-04C3B: independent team image queue
+GET /teams	Каталог команд переводчиков	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				TEAM-08: directory, both modes; visual acceptance pending

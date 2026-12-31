@@ -1055,15 +1055,24 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("run: python3 tools/verify_ci_gate.py", section)
         self.assertIn("persist-credentials: false", section)
 
-    def test_pr_only_concurrency_preserves_main_and_manual_runs(self):
-        expected = (
+    def test_ci_concurrency_preserves_manual_runs_and_latest_main(self):
+        pr_only = (
             "concurrency:\n"
             "  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}\n"
             "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n"
         )
+        latest_main = (
+            "concurrency:\n"
+            "  group: ${{ github.workflow }}-${{ github.event_name == 'push' && "
+            "github.ref == 'refs/heads/main' && 'main-latest' || "
+            "github.event.pull_request.number || github.run_id }}\n"
+            "  cancel-in-progress: ${{ github.event_name == 'pull_request' || "
+            "(github.event_name == 'push' && github.ref == 'refs/heads/main') }}\n"
+        )
         for filename in (CI_WORKFLOW, "rules.yml", "flow-reading-mutations.yml", "reuse-audit.yml"):
             with self.subTest(workflow=filename):
                 text = (WORKFLOWS / filename).read_text()
+                expected = latest_main if filename in (CI_WORKFLOW, "rules.yml") else pr_only
                 self.assertIn(expected, text)
                 self.assertEqual(text.count("\nconcurrency:\n"), 1)
 
@@ -1093,6 +1102,11 @@ class WorkflowWiringTests(unittest.TestCase):
                 self.assertNotIn("  pull_request:\n", deploy)
                 self.assertNotIn("  workflow_run:\n", deploy)
                 self.assertIn("  workflow_dispatch:\n", deploy)
+                if filename == "tor-update-site.yml":
+                    self.assertIn("cron: '0 3 * * *'", deploy)
+                    self.assertIn("vars.TOR_AUTO_DEPLOY_ENABLED == 'true'", deploy)
+                else:
+                    self.assertNotIn("  schedule:", deploy)
         for filename in RELEASE_ENGINE_WORKFLOWS:
             with self.subTest(workflow=filename):
                 engine = (WORKFLOWS / filename).read_text()
@@ -1173,6 +1187,7 @@ class WorkflowWiringTests(unittest.TestCase):
             "rec-feedback-acceptance.yml",
             "tor-fnd06-two-release.yml",
             "tor-binary-size-release-acceptance.yml",
+            "tor-seo-capacity.yml",
         })
         text = (WORKFLOWS / "rec-feedback-acceptance.yml").read_text()
         self.assertIn("contents: read", text)

@@ -87,7 +87,7 @@ def run(name, status="completed", conclusion="success", sha=SHA, run_id=10):
 
 
 class OneClickReleaseTests(unittest.TestCase):
-    def test_only_explicit_main_dispatch_can_contact_vps(self):
+    def test_only_explicit_main_dispatch_or_opted_in_daily_schedule_can_contact_vps(self):
         self.assertIn('name: "TOR — Обновить сайт"', UPDATE)
         self.assertIn("on:\n  workflow_dispatch:\n", UPDATE)
         self.assertIn("on:\n  workflow_call:\n", WORKFLOW)
@@ -99,6 +99,38 @@ class OneClickReleaseTests(unittest.TestCase):
         self.assertNotIn("confirm_sha:", WORKFLOW)
         self.assertNotIn("install:\n", WORKFLOW)
         self.assertIn("actions: read", WORKFLOW)
+        self.assertIn("cron: '0 3 * * *'", UPDATE)
+        self.assertIn("vars.TOR_AUTO_DEPLOY_ENABLED == 'true'", UPDATE)
+        self.assertIn("vars.TOR_AUTO_DEPLOY_ENABLED == 'true'", WORKFLOW)
+        self.assertIn("github.event_name == 'schedule'", WORKFLOW)
+        self.assertNotIn("  schedule:", WORKFLOW)
+
+    def test_daily_same_sha_skips_all_release_mutation_and_artifacts(self):
+        import re
+        start = WORKFLOW.index('id: daily_current')
+        end = WORKFLOW.index('Получить только проверенный SHA выпуска', start)
+        probe = WORKFLOW[start:end]
+        self.assertLess(WORKFLOW.index("check_one_click_release_ci.py"), start)
+        for token in ("StrictHostKeyChecking=yes", "readlink -f /opt/tor/current",
+                      "readlink -f /var/lib/tor-edge/current", "PG_ACTIVATED",
+                      "systemctl is-active --quiet tor-web.service",
+                      'echo "skip=true"', "TOR_AUTO_DEPLOY_UNCHANGED"):
+            self.assertIn(token, probe)
+        for token in ("set -euo pipefail", "timeout 45 ssh -T -n",
+                      "test \"$(cat /var/lib/tor-release/release-format)\" = 2",
+                      "http://127.0.0.1:3000/readyz",
+                      "https://pandaolate.ru/readyz",
+                      '[[ "$active" == "/opt/tor/releases/$TARGET_SHA" ]]',
+                      'echo "skip=false"', "TOR_AUTO_DEPLOY_UPDATE"):
+            self.assertIn(token, probe)
+        self.assertNotIn("sudo ", probe)
+        self.assertNotIn("scp ", probe)
+        tail = WORKFLOW[end:]
+        steps = re.split(r"(?m)^      - (?:name:|uses:)", tail)
+        self.assertGreater(len(steps), 20)
+        for step in steps:
+            self.assertIn("steps.daily_current.outputs.skip != 'true'", step)
+        self.assertIn("cancel-in-progress: false", WORKFLOW)
 
     def test_green_checks_precede_ssh_and_execution(self):
         self.assertLess(

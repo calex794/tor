@@ -12,7 +12,9 @@ use tor_books::{
         book_members::PgBookMembers,
         postgres::PgAuthoring,
         translation_team_invites::PgTeamInvites,
-        translation_team_publication::{TeamBookSort, TeamStorefrontQuery},
+        translation_team_publication::{
+            TeamBookSort, TeamDirectoryQuery, TeamDirectorySort, TeamStorefrontQuery,
+        },
         translation_teams::TeamError,
         PgCatalog,
     },
@@ -20,6 +22,9 @@ use tor_books::{
 };
 use tor_contracts::access::BookRole;
 use tor_reading::repositories::PgReader;
+
+#[path = "s028_team_books/directory.rs"]
+mod directory;
 
 #[tokio::test]
 #[ignore = "isolated, migrated PostgreSQL tor_ci"]
@@ -396,6 +401,14 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
             .status(),
         StatusCode::SEE_OTHER
     );
+    // A published Team without named public projects remains directly
+    // accessible, but must not be discoverable in the global directory.
+    let directory_path = format!("/teams?search=TeamBooks{stamp}");
+    let directory_marker = format!(r#"data-directory-team="{team_id}""#);
+    let no_projects = send(&app, "GET", &directory_path, "", "").await;
+    assert_eq!(no_projects.status(), StatusCode::OK);
+    assert_eq!(no_projects.headers()[header::CACHE_CONTROL], "no-store");
+    assert!(!body(no_projects).await.contains(&directory_marker));
     let named = body(send(&app, "GET", &owner_profile, "", "").await).await;
     assert!(named.contains(&team_marker));
     assert!(!named.contains(&book_marker));
@@ -461,6 +474,33 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     assert_eq!(first.books.len(), 1);
     assert_eq!(first.books[0].id, owner_book_id);
     assert_eq!(first.books[0].likes, 2);
+    let directory_search = format!("TeamBooks{stamp}");
+    let directory_query = TeamDirectoryQuery {
+        search: &directory_search,
+        sort: TeamDirectorySort::Daily,
+        page: 1,
+    };
+    directory::check(
+        &app,
+        &visibility,
+        directory_query,
+        team_id,
+        owner_book_id,
+        member_book_id,
+        stamp,
+    )
+    .await;
+    directory::check_recruitment(
+        &app,
+        &visibility,
+        &invites,
+        directory_query,
+        team_id,
+        (owner_id, &id(&owner), &owner),
+        (&id(&member), &member),
+        (outsider_id, &id(&outsider), &outsider),
+    )
+    .await;
     let second = storefront(TeamStorefrontQuery {
         sort: TeamBookSort::Likes,
         offset: 1,
@@ -495,6 +535,42 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     );
 
     assert_eq!(visibility.public_member_count(team_id).await.unwrap(), 0);
+    let roster_service = tor_books::services::translation_teams::TeamMembershipService::new(
+        tor_books::repositories::translation_team_books::PgTeamBooks::new(pool.clone()),
+    );
+    let slug = tor_books::repositories::translation_teams::PgTranslationTeams::new(pool.clone())
+        .current_slug(owner_id, team_id)
+        .await
+        .unwrap();
+    let roster_path = format!("/teams/{slug}?tab=members");
+    let owner_roster = body(send(&app, "GET", &roster_path, &owner, "").await).await;
+    assert!(owner_roster.contains(&format!(r#"data-managed-member="{owner_id}""#)));
+    assert!(owner_roster.contains(&format!(r#"data-managed-member="{member_id}""#)));
+    assert!(owner_roster.contains("Показать всех"));
+    assert!(owner_roster.contains("Скрыть всех"));
+    assert!(!owner_roster.contains(&format!("{team_path}/members/{owner_id}/remove")));
+    let guest_roster = body(send(&app, "GET", &roster_path, "", "").await).await;
+    assert!(!guest_roster.contains("data-managed-member"));
+    assert!(!guest_roster.contains("Показать всех"));
+    let member_roster = body(send(&app, "GET", &roster_path, &member, "").await).await;
+    assert!(!member_roster.contains("data-managed-member"));
+    assert!(member_roster.contains("Покинуть команду"));
+    assert_eq!(
+        roster_service
+            .managed_roster(member_id, &id(&member), team_id, 0, 25)
+            .await,
+        Err(TeamError::Missing)
+    );
+    let first = roster_service
+        .managed_roster(owner_id, &id(&owner), team_id, 0, 1)
+        .await
+        .unwrap();
+    let second = roster_service
+        .managed_roster(owner_id, &id(&owner), team_id, first[0].user_id, 1)
+        .await
+        .unwrap();
+    assert_eq!(second.len(), 1);
+    assert_ne!(first[0].user_id, second[0].user_id);
     assert_eq!(
         send(
             &app,
@@ -628,6 +704,13 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     let restricted_page = storefront(query).await.unwrap();
     assert_eq!(restricted_page.public_books, 1);
     assert_eq!(restricted_page.public_likes, 2);
+    let guest_directory = visibility
+        .public_directory(None, directory_query)
+        .await
+        .unwrap();
+    assert_eq!(guest_directory[0].public_books, 1);
+    assert_eq!(guest_directory[0].public_likes, 2);
+    assert_eq!(guest_directory[0].previews[0].0, owner_book_id);
     fixture_sql(&format!(
         "UPDATE users SET adult_enabled=true WHERE id={member_id}"
     ));
@@ -637,6 +720,12 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
         .unwrap();
     assert_eq!(adult_page.public_books, 2);
     assert_eq!(adult_page.public_likes, 3);
+    let adult_directory = visibility
+        .public_directory(Some(&id(&member)), directory_query)
+        .await
+        .unwrap();
+    assert_eq!(adult_directory[0].public_books, 2);
+    assert_eq!(adult_directory[0].public_likes, 3);
     fixture_sql(&format!(
         "UPDATE books SET access_level='basic' WHERE id={member_book_id}"
     ));
@@ -652,6 +741,11 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
         .status(),
         StatusCode::SEE_OTHER
     );
+    assert!(visibility
+        .public_directory(None, directory_query)
+        .await
+        .unwrap()
+        .is_empty());
     let hidden = body(send(&app, "GET", &member_profile, "", "").await).await;
     assert!(!hidden.contains(&team_marker));
     assert_eq!(storefront(query).await, Err(TeamError::Missing));
@@ -705,6 +799,88 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     // Restore nonpublic visibility while retaining the immutable real approval.
     set_visibility("draft", "active");
 
+    // TEAM-06: withdrawal and owner exclusion share the unlink transaction.
+    let books = tor_books::repositories::translation_team_books::PgTeamBooks::new(pool.clone());
+    books
+        .attach(member_id, team_id, member_book_id)
+        .await
+        .unwrap();
+    let leave = format!("{team_path}/leave");
+    let leave_form = format!("csrf_token={member_token}&confirm=true");
+    assert_eq!(
+        send(&app, "POST", &leave, &member, &leave_form)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(
+            &app,
+            "POST",
+            &leave,
+            &owner_cookies,
+            &format!("csrf_token={csrf}&confirm=true"),
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        send(
+            &app,
+            "POST",
+            &leave,
+            &member_cookies,
+            &format!("csrf_token={member_token}&confirm=false"),
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let left = send(&app, "POST", &leave, &member_cookies, &leave_form).await;
+    assert_eq!(left.status(), StatusCode::SEE_OTHER);
+    assert_eq!(left.headers()[header::LOCATION], "/me/teams");
+    assert_eq!(
+        send(&app, "POST", &leave, &member_cookies, &leave_form)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        book_creation_fixture::sql(
+            &url,
+            &format!(
+                "SELECT count(*) FROM translation_team_books tb JOIN books b ON b.id=tb.book_id
+                 WHERE tb.team_id={team_id} AND tb.is_active AND b.owner_user_id={member_id}"
+            )
+        ),
+        "0"
+    );
+    assert_eq!(
+        book_members
+            .active_role(member_id, member_book_id)
+            .await
+            .unwrap(),
+        Some(BookRole::Owner)
+    );
+    assert_eq!(
+        send(&app, "GET", &book_path, &member, "").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    // Replaying the historical accepted invite cannot rejoin.
+    invites.decide(member_id, &token, true).await.unwrap();
+    assert!(invites.joined(member_id).await.unwrap().is_empty());
+    let rejoin = generate_session_token();
+    invites
+        .invite(owner_id, team_id, &member_email, &rejoin)
+        .await
+        .unwrap();
+    invites.decide(member_id, &rejoin, true).await.unwrap();
+    books
+        .attach(member_id, team_id, member_book_id)
+        .await
+        .unwrap();
+
     assert_eq!(
         send(
             &app,
@@ -732,6 +908,17 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     assert_eq!(
         send(&app, "GET", &book_path, &member, "").await.status(),
         StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        book_creation_fixture::sql(
+            &url,
+            &format!(
+                "SELECT count(*) FROM translation_team_books tb JOIN books b ON b.id=tb.book_id
+                 WHERE tb.team_id={team_id} AND tb.is_active AND b.owner_user_id={member_id}"
+            )
+        ),
+        "0",
+        "owner exclusion also unlinks all of the participant's Books"
     );
     assert_eq!(
         book_members

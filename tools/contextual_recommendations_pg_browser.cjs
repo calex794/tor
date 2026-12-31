@@ -1,4 +1,6 @@
 "use strict";
+const { noIndexResponse: privateResponse } = require('./browser_private_response.cjs');
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
 // Real native forms, production background builder, live F/B/A gates and no analytics.
 const {chromium}=require('playwright');
@@ -15,7 +17,6 @@ function sql(statement){return execFileSync('psql',['-XAtq','-v','ON_ERROR_STOP=
 function number(statement){const value=Number(sql(statement));assert.ok(Number.isSafeInteger(value));return value;}
 const {optionalSnapshot,assertNoControls}=require('./collection_retirement_fixtures.cjs')(sql);
 const PAGE='/odmen/recommendations/contextual',API='/api/v1/odmen/recommendations/contextual';
-async function privateResponse(response,status=200){assert.equal(response.status(),status);const h=await response.allHeaders();assert.equal(h['cache-control'],'no-store');assert.match(h['x-robots-tag'],/noindex/);}
 async function submit(page,form){const [response]=await Promise.all([page.waitForResponse(r=>r.url()===base+PAGE&&r.request().method()==='POST'),form.getByRole('button').click()]);await privateResponse(response,303);await page.waitForURL(base+PAGE);}
 async function poll(page,id,seeds){
  // The production limit is per seed, whereas this waits for the entire catalogue.
@@ -61,12 +62,8 @@ async function feed(context,seed){const response=await context.request.get(base+
   browser=await chromium.launch({headless:true});
   const admin=await browser.newContext({viewport:{width:1440,height:900},javaScriptEnabled:false});
   const page=await admin.newPage();
-  await page.goto(base+'/register');
   const email=`contextual-browser-${stamp}@tor-ci.example`;
-  await page.getByLabel('\u042d\u043b\u0435\u043a\u0442\u0440\u043e\u043d\u043d\u0430\u044f \u043f\u043e\u0447\u0442\u0430').fill(email);
-  await page.getByLabel('Пароль (8–128 символов)').fill('ContextualBrowserPassword2026');
-    await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await page.getByRole('button',{name:'\u0421\u043e\u0437\u0434\u0430\u0442\u044c \u0443\u0447\u0451\u0442\u043d\u0443\u044e \u0437\u0430\u043f\u0438\u0441\u044c'}).click();await page.waitForURL('**/me');
+  await registerFixture(page, base, email, 'ContextualBrowserPassword2026');
   actor=number(`SELECT id FROM users WHERE email_normalized='${email}'`);
   await privateResponse(await page.goto(base+PAGE),403);
   sql(`INSERT INTO account_roles(user_id,role) VALUES(${actor},'administrator')`);

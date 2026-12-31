@@ -1,3 +1,4 @@
+const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 // S035: real Chromium native forms and disposable PostgreSQL 18 checkout.
 const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
@@ -29,12 +30,7 @@ function id(sql) {
   return Number(value);
 }
 async function register(page, name, email) {
-  await page.goto(base + '/register');
-  await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (8–128 символов)').fill('S035-ci-password-2026-long');
-  await page.getByLabel('Повторите пароль', { exact: true }).fill(await page.getByLabel('Пароль (8–128 символов)', { exact: true }).inputValue());
-  await page.getByRole('button', { name: 'Создать учётную запись' }).click();
-  await page.waitForURL('**/me');
+  await registerFixture(page, base, email, 'S035-ci-password-2026-long');
   await setFixtureDisplayName(page, name);
   return id("SELECT id FROM users WHERE email_normalized='" + email + "'");
 }
@@ -210,6 +206,7 @@ async function device(browser, seller, name, width, height) {
     require('./book_creation_permission_ci.cjs').grantBookCreationForIsolatedCi('s035-ci-owner@tor-ci.example');
     assert.equal((await owner.goto(base + '/me/books/new')).status(), 200);
     await owner.getByLabel('Название книги на русском', { exact: true }).fill('S035 draft volume');
+    await owner.getByRole('tab', { name: 'Доступ и цены', exact: true }).click();
     await owner.getByLabel('Скидка за покупку от 10 глав одной книги, %').fill('12');
     const created = owner.waitForResponse(r =>
       r.url().endsWith('/me/books') && r.request().method() === 'POST');

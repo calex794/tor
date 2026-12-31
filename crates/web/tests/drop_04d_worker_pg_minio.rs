@@ -131,7 +131,11 @@ async fn drop_04d_100k_bounded_worker_import() {
         .expect("explicit load count")
         .parse()
         .unwrap();
-    assert!((1..=100_000).contains(&total));
+    if std::env::var("TOR_SEO_SCALE_DISPOSABLE").as_deref() == Ok("1") {
+        assert!(matches!(total, 200_000 | 1_000_000 | 5_000_000));
+    } else {
+        assert!((1..=100_000).contains(&total));
+    }
     let f = Fixture::new("Bounded 100k PACK load").await;
     let worker = f.worker(true);
     let rss_before = linux_rss("VmRSS:");
