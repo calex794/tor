@@ -67,6 +67,7 @@ async function submit(page, button) {
     assert.equal(await guestPage.locator('.admin-shell__nav').count(), 0);
     assert.equal(await guestPage.getByTestId('admin-release-version').count(), 0);
     assert.equal(await guestPage.getByTestId('admin-build-time').count(), 0);
+    assert.equal(await guestPage.getByTestId('admin-build-age').count(), 0);
 
     const ctx = await browser.newContext({javaScriptEnabled: false, viewport: {width: 390, height: 900}});
     const page = await ctx.newPage();
@@ -78,6 +79,7 @@ async function submit(page, button) {
     assert.equal(await page.locator('.admin-shell__nav').count(), 0);
     assert.equal(await page.getByTestId('admin-release-version').count(), 0);
     assert.equal(await page.getByTestId('admin-build-time').count(), 0);
+    assert.equal(await page.getByTestId('admin-build-age').count(), 0);
     assert.equal((await page.goto(base + '/me')).status(),200);
     assert.equal(await page.locator('#tor-account-menu a[href="/odmen"]').count(),0);
     sql("INSERT INTO account_roles(user_id,role) VALUES(" + actor + ",'administrator')");
@@ -128,6 +130,39 @@ async function submit(page, button) {
           assert.match(await buildTime.innerText(), /^Собрано: \d{2}\.\d{2}\.\d{4} в \d{2}:\d{2} МСК$/);
         } else {
           assert.equal(await buildTime.innerText(), 'Время сборки не определено');
+        }
+        const age = page.getByTestId('admin-build-age');
+        assert.equal(await age.count(), 1);
+        assert.ok(await age.isVisible());
+        if (await stamp.count()) {
+          const seconds = await age.getAttribute('data-build-age-seconds');
+          assert.match(seconds, /^-?\d+$/);
+          assert.match(await age.innerText(), Number(seconds) < 0 ?
+            /^Дата сборки в будущем$/ : /^С момента сборки: (только что|\d+)/);
+          // The same authorized dashboard also progresses with JavaScript enabled.
+          const live = await browser.newContext({
+            storageState: await ctx.storageState(), viewport: {width: 390, height: 900}
+          });
+          try {
+            const livePage = await live.newPage();
+            await livePage.clock.install();
+            await privateResponse(await livePage.goto(base + '/odmen'));
+            const liveAge = livePage.getByTestId('admin-build-age');
+            const initial = Number(await liveAge.getAttribute('data-build-age-seconds'));
+            assert.ok(Number.isSafeInteger(initial));
+            const before = await liveAge.innerText();
+            const step = initial < 0 ? -initial + 61 :
+              initial < 86400 ? 61 : initial < 604800 ? 3601 : 86401;
+            await livePage.clock.fastForward(step * 1000);
+            const after = await liveAge.innerText();
+            assert.notEqual(after, before, 'build age must progress without reloading');
+            assert.match(after, /^С момента сборки: /);
+          } finally {
+            await live.close();
+          }
+        } else {
+          assert.equal(await age.getAttribute('data-build-age-seconds'), null);
+          assert.equal(await age.innerText(), 'Возраст сборки неизвестен');
         }
         const attention = page.getByTestId('admin-attention-covers');
         const count = attention.locator('[data-attention-known]');
