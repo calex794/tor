@@ -16,7 +16,7 @@ use tor_accounts::{
 use tor_books::repositories::postgres::PgAuthoring;
 use tor_reading::repositories::PgReader;
 use tor_search::{
-    domain::{seo::SeoMode, seo_urls::TrustedSeoOrigin},
+    domain::{indexnow::IndexNowScope, seo::SeoMode, seo_urls::TrustedSeoOrigin},
     repositories::seo_rollout::SeoSwitch,
     PgSearch,
 };
@@ -181,6 +181,26 @@ async fn f_13_publication_priority_and_s060_rollback() {
         .unwrap();
     assert_eq!(pinned.revision, 1);
     assert_eq!(search.seo_rollout(SECOND).await.unwrap().active, FIRST);
+    let first_scope = IndexNowScope::new(true, Some(FIRST), false).unwrap();
+    let second_scope = IndexNowScope::new(true, Some(SECOND), false).unwrap();
+    let first_id = u64::try_from(first).unwrap();
+    let baseline = search
+        .indexnow_reconcile_chapter_hint(first_scope, first_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((baseline.changed, baseline.withdrawn), (1, 0));
+    assert!(!search
+        .indexnow_observe_verified_chapter(first_scope, first_id, true)
+        .await
+        .unwrap());
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT pending::integer FROM seo_indexnow_urls WHERE path='/reader/{first}'")
+        ),
+        "0"
+    );
     assert_eq!(control(&app, &token, "", 1, true).await.0, StatusCode::OK);
     assert_eq!(
         control(&app, &token, &activate, 1, false).await.0,
@@ -210,6 +230,12 @@ async fn f_13_publication_priority_and_s060_rollback() {
             assert_eq!(search.seo_rollout(SECOND).await.unwrap().active, FIRST);
         }
     }
+    // Preparing a different generation must not allow it to notify.
+    assert!(search
+        .indexnow_reconcile_chapter_hint(second_scope, first_id)
+        .await
+        .unwrap()
+        .is_none());
     let (one, two) = tokio::join!(
         control(&app, &token, &activate, 1, true),
         control(&app, &token, &activate, 1, true)
@@ -223,9 +249,74 @@ async fn f_13_publication_priority_and_s060_rollback() {
         StatusCode::CONFLICT
     );
     assert_eq!(search.seo_rollout(SECOND).await.unwrap().active, SECOND);
+    // Same visible text in a new renderer generation is not an edit.
+    assert!(!search
+        .indexnow_observe_verified_chapter(second_scope, first_id, true)
+        .await
+        .unwrap());
     pg(
         &url,
-        &format!("UPDATE chapters SET admin_hold=true WHERE id={second}"),
+        &format!("UPDATE chapters SET title='Changed canonical title' WHERE id={first}"),
+    );
+    let changed = search
+        .indexnow_reconcile_chapter_hint(second_scope, first_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((changed.changed, changed.withdrawn), (1, 0));
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT pending::integer FROM seo_indexnow_urls WHERE path='/reader/{first}'")
+        ),
+        "1"
+    );
+    // Receipt age alone must not produce a withdrawal. The known second
+    // URL is withdrawn only when the live chapter gate actually closes.
+    let second_id = u64::try_from(second).unwrap();
+    search
+        .indexnow_reconcile_chapter_hint(second_scope, second_id)
+        .await
+        .unwrap()
+        .unwrap();
+    pg(
+        &url,
+        &format!(
+            "UPDATE seo_chapter_delivery_evidence SET verified_at=now()-interval '8 days'
+             WHERE chapter_id={second} AND render_generation={SECOND}"
+        ),
+    );
+    let expired = search
+        .indexnow_reconcile_chapter_hint(second_scope, second_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((expired.changed, expired.withdrawn), (0, 0));
+    pg(
+        &url,
+        &format!(
+            "UPDATE chapters SET admin_hold=true WHERE id={second};
+             UPDATE seo_indexnow_checkpoint SET after_id={first}-1,through_id={second}
+             WHERE family='chapter'"
+        ),
+    );
+    let repair = search
+        .indexnow_reconcile_chapters(second_scope)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(repair.after_id, second);
+    assert!(repair.completed_pass);
+    assert_eq!(repair.withdrawn, 1);
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT (public_fingerprint IS NULL AND pending)::integer
+                 FROM seo_indexnow_urls WHERE path='/reader/{second}'"
+            )
+        ),
+        "1"
     );
     assert_eq!(
         control(&app, &token, &rollback, 2, true).await.0,
@@ -261,7 +352,9 @@ async fn f_13_publication_priority_and_s060_rollback() {
     pg(
         &url,
         &format!(
-            "DELETE FROM seo_chapter_rollout WHERE active_generation={FIRST} AND revision=3;
+            "DELETE FROM seo_indexnow_urls WHERE path IN ('/reader/{first}','/reader/{second}');
+             DELETE FROM seo_indexnow_checkpoint WHERE family='chapter';
+             DELETE FROM seo_chapter_rollout WHERE active_generation={FIRST} AND revision=3;
              DELETE FROM seo_chapter_sweep_checkpoint WHERE render_generation={FIRST};
              DELETE FROM seo_chapter_delivery_evidence WHERE render_generation IN ({FIRST},{SECOND});
              UPDATE books SET admin_hold=true WHERE id={book};

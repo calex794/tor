@@ -1,0 +1,362 @@
+//! Real PG fixture: a never-public URL cannot enter the notification queue.
+use sqlx::PgPool;
+use tor_search::{
+    domain::indexnow::{IndexNowPath, IndexNowResponse, IndexNowScope},
+    services::indexnow::{dispatch_one, IndexNowTransport},
+    PgSearch, SearchError,
+};
+
+struct MockProvider {
+    response: IndexNowResponse,
+    calls: std::sync::Mutex<Vec<Vec<IndexNowPath>>>,
+}
+
+#[async_trait::async_trait]
+impl IndexNowTransport for MockProvider {
+    async fn submit(&self, paths: &[IndexNowPath]) -> Result<IndexNowResponse, SearchError> {
+        self.calls.lock().unwrap().push(paths.to_vec());
+        Ok(self.response)
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires isolated tor_ci PostgreSQL and migrations"]
+async fn seo_scale_indexnow_live_gate_and_stale_claim() {
+    let url = std::env::var("TEST_DATABASE_URL").expect("test database URL");
+    let pool = PgPool::connect(&url).await.unwrap();
+    let db: String = sqlx::query_scalar("SELECT current_database()")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(db, "tor_ci");
+
+    let book: i64 = sqlx::query_scalar(
+        "INSERT INTO books(source_identity,target_language,title,visibility,access_level)
+         VALUES('ci:indexnow:'||gen_random_uuid()::text,'ru','IndexNow fixture','public','basic')
+         RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let path = IndexNowPath::parse(&format!("/books/{book}")).unwrap();
+    let search = PgSearch::new(pool.clone());
+    let scope = IndexNowScope::new(true, None, false).unwrap();
+    let empty = search.indexnow_diagnostics().await.unwrap();
+    assert_eq!(empty.pending_capped, 0);
+    assert_eq!(empty.due_capped, 0);
+    assert!(empty.oldest_due_seconds.is_none());
+    let epoch = search.indexnow_acquire_sender().await.unwrap().unwrap();
+    assert!(search.indexnow_acquire_sender().await.unwrap().is_none());
+    assert!(!search
+        .indexnow_observe_public(&path, 1, [1; 32], None, true)
+        .await
+        .unwrap());
+    assert!(!search.indexnow_withdraw(&path, 1).await.unwrap());
+    let chapter: i64 = sqlx::query_scalar(
+        "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level)
+         VALUES($1,1,'SEO','public','free') RETURNING id",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let version: i64 = sqlx::query_scalar(
+        "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
+         VALUES($1,1,'IndexNow fixture text') RETURNING id",
+    )
+    .bind(chapter)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO chapter_publications(chapter_id,version_id) VALUES($1,$2)")
+        .bind(chapter)
+        .bind(version)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert!(search
+        .indexnow_observe_public(&path, 1, [1; 32], None, false)
+        .await
+        .unwrap());
+    assert!(search
+        .indexnow_claim(scope, epoch, 1)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(search
+        .indexnow_observe_public(&path, 1, [2; 32], None, true)
+        .await
+        .unwrap());
+    assert!(!search
+        .indexnow_observe_public(&path, 1, [2; 32], None, true)
+        .await
+        .unwrap());
+    let claim = search
+        .indexnow_claim(scope, epoch, 1)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(claim.path, path);
+    assert!(search
+        .indexnow_claim_current(&claim, scope, epoch)
+        .await
+        .unwrap());
+    assert!(search
+        .indexnow_claim(scope, epoch, 1)
+        .await
+        .unwrap()
+        .is_empty());
+
+    sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(!search
+        .indexnow_claim_current(&claim, scope, epoch)
+        .await
+        .unwrap());
+    assert!(search.indexnow_withdraw(&path, 1).await.unwrap());
+    assert!(!search.indexnow_finish(&claim, None).await.unwrap());
+    let withdrawal = search
+        .indexnow_claim(scope, epoch, 1)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(withdrawal.path, path);
+    assert!(!withdrawal.public);
+    assert!(search
+        .indexnow_claim_current(&withdrawal, scope, epoch)
+        .await
+        .unwrap());
+    assert!(search
+        .indexnow_finish(&withdrawal, Some(120))
+        .await
+        .unwrap());
+    assert!(search
+        .indexnow_claim(scope, epoch, 1)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(!search.indexnow_finish(&withdrawal, None).await.unwrap());
+    assert!(search
+        .indexnow_release_sender(epoch, 30, None)
+        .await
+        .unwrap());
+
+    // Restore the book through an authoritative state transition. The queue
+    // has a new revision; a provider retry must pause every due batch.
+    sqlx::query("UPDATE books SET admin_hold=false WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(search
+        .indexnow_observe_public(&path, 1, [2; 32], None, true)
+        .await
+        .unwrap());
+    sqlx::query("UPDATE seo_indexnow_sender SET next_attempt_at=now() WHERE singleton")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let provider = MockProvider {
+        response: IndexNowResponse::RetryAfter {
+            seconds: 120,
+            status: Some(429),
+        },
+        calls: Default::default(),
+    };
+    assert_eq!(
+        dispatch_one(&search, &provider, IndexNowScope::default())
+            .await
+            .unwrap()
+            .submitted,
+        0
+    );
+    let report = dispatch_one(&search, &provider, scope).await.unwrap();
+    assert_eq!(report.submitted, 1);
+    assert_eq!(report.settled, 1);
+    assert_eq!(
+        provider.calls.lock().unwrap().as_slice(),
+        &[vec![path.clone()]]
+    );
+    assert!(search.indexnow_acquire_sender().await.unwrap().is_none());
+    let status: i32 =
+        sqlx::query_scalar("SELECT last_http_status FROM seo_indexnow_sender WHERE singleton")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(status, 429);
+    let diagnostics = search.indexnow_diagnostics().await.unwrap();
+    assert_eq!(diagnostics.pending_capped, 1);
+    assert_eq!(diagnostics.due_capped, 0);
+    assert_eq!(diagnostics.last_http_status, Some(429));
+    assert_eq!(diagnostics.last_outcome.as_deref(), Some("retry"));
+    assert!(diagnostics.sender_pause_seconds > 0);
+    assert_eq!(
+        dispatch_one(&search, &provider, scope)
+            .await
+            .unwrap()
+            .submitted,
+        0
+    );
+
+    // Simulate elapsed cooldown on the isolated DB; a real accepted response
+    // clears only its exact revision, and does not imply search indexing.
+    sqlx::query("UPDATE seo_indexnow_sender SET next_attempt_at=now() WHERE singleton")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE seo_indexnow_urls SET next_attempt_at=now() WHERE path=$1")
+        .bind(path.as_str())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let accepted = MockProvider {
+        response: IndexNowResponse::Accepted,
+        calls: Default::default(),
+    };
+    let report = dispatch_one(&search, &accepted, scope).await.unwrap();
+    assert_eq!(report.submitted, 1);
+    assert_eq!(report.settled, 1);
+    let pending: bool = sqlx::query_scalar("SELECT pending FROM seo_indexnow_urls WHERE path=$1")
+        .bind(path.as_str())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(!pending);
+    assert!(!search
+        .indexnow_release_sender(epoch, 30, None)
+        .await
+        .unwrap());
+
+    sqlx::query("DELETE FROM seo_indexnow_urls WHERE path=$1")
+        .bind(path.as_str())
+        .execute(&pool)
+        .await
+        .unwrap();
+    // Pin the book repair range to this fixture, rather than altering the
+    // visibility or notification state of other disposable test books.
+    sqlx::query(
+        "INSERT INTO seo_indexnow_checkpoint(family,after_id,through_id)
+         VALUES('book',$1-1,$1)
+         ON CONFLICT(family) DO UPDATE SET after_id=$1-1,through_id=$1",
+    )
+    .bind(book)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let baseline = search
+        .indexnow_reconcile_books(scope)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((baseline.changed, baseline.withdrawn), (1, 0));
+    let bucket = u32::try_from((book - 1) / 10_000).unwrap();
+    let row = search
+        .seo_public_books_with_lastmod_in_bucket(bucket)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|row| row.id == book as u64)
+        .unwrap();
+    assert!(row.last_modified_epoch.is_some());
+    let before: String = sqlx::query_scalar(
+        "SELECT public.seo_book_lastmod(id,seo_book_metadata_changed_at)::text
+         FROM books WHERE id=$1",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE books SET description=description WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let after: String = sqlx::query_scalar(
+        "SELECT public.seo_book_lastmod(id,seo_book_metadata_changed_at)::text
+         FROM books WHERE id=$1",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(before, after);
+    sqlx::query("UPDATE books SET description='Edited public annotation' WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE seo_indexnow_checkpoint SET after_id=$1-1,through_id=$1
+         WHERE family='book'",
+    )
+    .bind(book)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let changed = search
+        .indexnow_reconcile_books(scope)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((changed.changed, changed.withdrawn), (1, 0));
+    sqlx::query("UPDATE chapters SET admin_hold=true WHERE id=$1")
+        .bind(chapter)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE seo_indexnow_checkpoint SET after_id=$1-1,through_id=$1
+         WHERE family='book'",
+    )
+    .bind(book)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let withdrawn = search
+        .indexnow_reconcile_books(scope)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((withdrawn.changed, withdrawn.withdrawn), (0, 1));
+    assert!(!search
+        .seo_public_books_with_lastmod_in_bucket(bucket)
+        .await
+        .unwrap()
+        .iter()
+        .any(|row| row.id == book as u64));
+    sqlx::query("DELETE FROM seo_indexnow_checkpoint WHERE family='book'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM seo_indexnow_urls WHERE path=$1")
+        .bind(path.as_str())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM chapter_publications WHERE chapter_id=$1")
+        .bind(chapter)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM chapter_versions WHERE id=$1")
+        .bind(version)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM chapters WHERE id=$1")
+        .bind(chapter)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM books WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+}

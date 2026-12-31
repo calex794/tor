@@ -515,3 +515,4 @@ GET	/moderation/teams/media	crates/web/src/auth/team_media_moderation.rs	queue	s
 GET	/moderation/teams/media/{id}/preview	crates/web/src/auth/team_media_moderation.rs	preview	image	
 POST	/moderation/teams/media/{id}/decision	crates/web/src/auth/team_media_moderation.rs	decide	action_review	
 POST	/me/teams/{id}/books/selection	crates/web/src/auth/teams.rs	picker::save	action_review	
+GET	/{indexnow_keyfile}	crates/web/src/lib.rs	seo_http::indexnow_proof	service	

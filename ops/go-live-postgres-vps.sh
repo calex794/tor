@@ -75,6 +75,8 @@ flags = {
     "TOR_MAIL_DISPATCH_WORKER_ENABLED",
     "TOR_MAIL_CAPTURE_REGISTRATION", "TOR_MAIL_REGISTRATION_DISPATCH_ENABLED",
     "TOR_MAIL_SUPPORT_DISPATCH_ENABLED",
+    # S060: projection and external sender are independently opt-in.
+    "TOR_INDEXNOW_ENABLED", "TOR_INDEXNOW_SEND_ENABLED",
 }
 mail_capture = "TOR_MAIL_CAPTURE_REGISTRATION"
 mail_registration = "TOR_MAIL_REGISTRATION_DISPATCH_ENABLED"
@@ -107,6 +109,7 @@ allowed = flags | buckets | origins | keyring | {
     "AWS_SECRET_ACCESS_KEY", "TOR_S3_ADMIN_MASTER_KEY",
     "TOR_CONTENT_ACTIVE_KEK_ID",
     mail_key, mail_master, mail_version, mail_recipient,
+    "TOR_INDEXNOW_KEY",
 }
 
 # Report only fixed filenames, line numbers, reviewed variable names and
@@ -257,6 +260,9 @@ def validate(values, locations):
             setting(8 <= len(value) <= 128, name, "invalid-access-key-length")
         elif name == "AWS_SECRET_ACCESS_KEY":
             setting(16 <= len(value) <= 256, name, "invalid-secret-key-length")
+        elif name == "TOR_INDEXNOW_KEY":
+            setting(re.fullmatch(r"[0-9a-f]{32}", value) and value != "0" * 32,
+                    name, "invalid-indexnow-key")
         elif name == mail_key:
             setting(re.fullmatch(r"[0-9a-f]{64}", value) and value != "0" * 64,
                     name, "invalid-mail-quota-key")
@@ -297,6 +303,14 @@ def validate(values, locations):
     if book_http:
         setting(public_policy, seo_mode if explicit_scope else seo_ready,
                 "requires-public-seo-mode")
+    if values.get("TOR_INDEXNOW_ENABLED") == "1":
+        setting(public_policy and book_http, "TOR_INDEXNOW_ENABLED",
+                "requires-public-book-seo")
+    if values.get("TOR_INDEXNOW_SEND_ENABLED") == "1":
+        setting(values.get("TOR_INDEXNOW_ENABLED") == "1",
+                "TOR_INDEXNOW_SEND_ENABLED", "requires-indexnow-projection")
+        setting("TOR_INDEXNOW_KEY" in values,
+                "TOR_INDEXNOW_SEND_ENABLED", "requires-indexnow-key")
     # Chapter preparation may prewarm receipts before chapter HTTP publication.
     # This single-service VPS guard does not accept a detached worker profile:
     # publication needs a managed worker, one reviewed generation and PACK

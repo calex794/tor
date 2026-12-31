@@ -73,7 +73,7 @@ class BackgroundLaunchInventoryTests(unittest.TestCase):
 
     def test_remaining_cycles_have_actual_local_observation_sites(self):
         manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
-        self.assertEqual(len(manifest["new_cycle_sources"]), 8)
+        self.assertEqual(len(manifest["new_cycle_sources"]), 10)
         for worker, path in manifest["new_cycle_sources"].items():
             with self.subTest(worker=worker):
                 source = (ROOT / path).read_text(encoding="utf-8")

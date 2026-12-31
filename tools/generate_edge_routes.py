@@ -225,6 +225,10 @@ def route_pairs(root: Path = ROOT) -> set[tuple[str, str]]:
 
 
 def path_pattern(path: str) -> str:
+    if path == "/{indexnow_keyfile}":
+        # Explicit exception for the reviewed root proof, not a generic wildcard.
+        # Avoid unquoted PCRE quantifier braces in generated Nginx config.
+        return "/" + "[0-9a-f]" * 32 + "[.]txt"
     if path == "/":
         return path
     if not path.startswith("/"):
@@ -250,6 +254,8 @@ def public_pairs(pairs: set[tuple[str, str]]) -> set[tuple[str, str]]:
             raise ValueError("reserved edge path requires explicit review")
         if method not in METHODS:
             raise ValueError("method requires explicit edge review: " + method)
+        if path == "/{indexnow_keyfile}" and method != "GET":
+            raise ValueError("IndexNow ownership proof is read-only")
         if path.startswith("/internal/") and (method, path) != RELAY:
             raise ValueError("new internal route requires explicit edge policy")
         if path.startswith(("/_fallback/", "/_tor-fallback/", "/__bp_honeypot/")):

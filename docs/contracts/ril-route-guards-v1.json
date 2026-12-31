@@ -3613,6 +3613,13 @@
       "source": "crates/web/src/auth/teams.rs",
       "handler": "picker::save",
       "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/{indexnow_keyfile}",
+      "source": "crates/web/src/lib.rs",
+      "handler": "seo_http::indexnow_proof",
+      "policy": "public"
     }
   ]
 }
