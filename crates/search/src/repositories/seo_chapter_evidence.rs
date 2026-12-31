@@ -126,8 +126,7 @@ pub struct SeoSitemapChapter {
 }
 
 // The semantic publication clock is independent from source-proof refresh.
-pub(super) const CHAPTER_LASTMOD: &str =
-    "CASE WHEN p.seo_content_changed_at IS NOT NULL THEN
+pub(super) const CHAPTER_LASTMOD: &str = "CASE WHEN p.seo_content_changed_at IS NOT NULL THEN
         GREATEST(p.seo_content_changed_at,c.seo_reader_changed_at,
                  b.seo_reader_changed_at,c.reader_released_at)
      END";
@@ -447,13 +446,15 @@ impl PgSearch {
             .await
             .map_err(|_| SearchError::Unavailable)?;
         rows.into_iter()
-            .map(|(chapter, book, version, revision, facts, last_modified_epoch)| {
-                let identity = decode((chapter, book, version, revision, facts))?;
-                Ok(SeoSitemapChapter {
-                    candidate: identity.candidate,
-                    last_modified_epoch,
-                })
-            })
+            .map(
+                |(chapter, book, version, revision, facts, last_modified_epoch)| {
+                    let identity = decode((chapter, book, version, revision, facts))?;
+                    Ok(SeoSitemapChapter {
+                        candidate: identity.candidate,
+                        last_modified_epoch,
+                    })
+                },
+            )
             .collect()
     }
 }

@@ -10,6 +10,7 @@ pub mod chapter_refresh;
 #[cfg(feature = "s3-free")]
 pub mod chapter_runtime;
 pub mod chapter_sitemap;
+mod indexnow_projection;
 pub(crate) mod reader_activity;
 pub mod runtime_policy;
 mod topic_sitemap;

@@ -27,10 +27,22 @@ retry; 202 remains pending. The cycle and PG mock-provider fixture are not
 yet runtime registration or production activation. The chapter projection
 now derives the semantic fingerprint and lastmod in one SQL statement from
 the active live verified edition (body SHA and reader-visible metadata).
-The rollout PG fixture exercises silent baseline, generation fencing and
-actual title change. It is not yet attached to the committed publication
-event/reconciliation scheduler. Book/topic producers, key route, managed
-startup and end-to-end acceptance still need wiring.
+The rollout PG fixture exercises silent baseline, generation fencing,
+title change, expired evidence and authoritative withdrawal. The existing
+ChapterPublished cursor now supplies exact hints to the same transactional
+projection as a durable 256-ID keyset repair pass; its cursor is committed
+with the queue. Known physically removed IDs are covered by the history
+index. Historical first observations are silent unless authoritative
+lastmod is after the persisted start; changes/restoration of previously
+observed pages are eligible. Missing proof alone never withdraws a page.
+The existing chapter SEO runtime calls the repair at most every five
+seconds with pool/reader priority and a four-second deadline, only for
+explicit TOR_INDEXNOW_ENABLED=1 and actual public chapter scope. Hints
+share the original event budget; failures are repaired by the sweep.
+There is no network egress in this producer path. Initial baseline is not
+proof that a never-observed, already-removed historical URL was public.
+Book/topic producers, key route, managed sender startup and end-to-end
+acceptance still need wiring; no operational activation until complete.
 
 Before runtime activation:
 - Attach producers to committed ChapterPublished and all actual public metadata,

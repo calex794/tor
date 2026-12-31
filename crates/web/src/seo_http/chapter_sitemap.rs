@@ -98,7 +98,11 @@ fn xml_for_chapters(
         if let Some(lastmod) = row
             .last_modified_epoch
             .and_then(|seconds| time::OffsetDateTime::from_unix_timestamp(seconds).ok())
-            .and_then(|stamp| stamp.format(&time::format_description::well_known::Rfc3339).ok())
+            .and_then(|stamp| {
+                stamp
+                    .format(&time::format_description::well_known::Rfc3339)
+                    .ok()
+            })
         {
             write!(xml, "<lastmod>{lastmod}</lastmod>").expect("String");
         }

@@ -47,9 +47,10 @@ pub async fn dispatch_one(
     if !scope.books_enabled() {
         return Ok(IndexNowDispatchReport::default());
     }
-    let Some(epoch) = tokio::time::timeout(Duration::from_secs(4), search.indexnow_acquire_sender())
-        .await
-        .map_err(|_| SearchError::Unavailable)??
+    let Some(epoch) =
+        tokio::time::timeout(Duration::from_secs(4), search.indexnow_acquire_sender())
+            .await
+            .map_err(|_| SearchError::Unavailable)??
     else {
         return Ok(IndexNowDispatchReport::default());
     };
@@ -93,15 +94,19 @@ async fn dispatch_leased(
         return Err(SearchError::Unavailable);
     }
     let paths: Vec<_> = current.iter().map(|claim| claim.path.clone()).collect();
-    let response = match tokio::time::timeout(Duration::from_secs(15), provider.submit(&paths)).await
-    {
-        Ok(Ok(response)) => response,
-        _ => IndexNowResponse::RetryAfter {
-            seconds: 60,
-            status: None,
-        },
-    };
-    let attempts = current.iter().map(|claim| claim.attempts).max().unwrap_or(1);
+    let response =
+        match tokio::time::timeout(Duration::from_secs(15), provider.submit(&paths)).await {
+            Ok(Ok(response)) => response,
+            _ => IndexNowResponse::RetryAfter {
+                seconds: 60,
+                status: None,
+            },
+        };
+    let attempts = current
+        .iter()
+        .map(|claim| claim.attempts)
+        .max()
+        .unwrap_or(1);
     let retry = retry_seconds(response, attempts);
     report.response = Some(response);
     report.submitted = paths.len();

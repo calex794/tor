@@ -6,6 +6,7 @@ mod discovery_match;
 mod indexnow_chapter_projection;
 pub mod indexnow_client;
 pub mod indexnow_queue;
+pub mod indexnow_reconcile;
 mod indexnow_sender;
 pub mod public_pages;
 mod query_correction;

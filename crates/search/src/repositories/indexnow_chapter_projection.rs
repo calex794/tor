@@ -8,7 +8,7 @@ use super::{
 };
 use crate::domain::indexnow::{IndexNowPath, IndexNowScope};
 
-const SEMANTIC_FINGERPRINT: &str = "sha256(convert_to(jsonb_build_array(
+pub(super) const SEMANTIC_FINGERPRINT: &str = "sha256(convert_to(jsonb_build_array(
     'public-reader-content-v1',c.id,b.id,c.title,c.chapter_no,b.title,
     b.lifecycle_status='completed',encode(evidence.body_sha256,'hex')
 )::text,'UTF8'))";

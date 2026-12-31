@@ -64,6 +64,7 @@ fn start_inner(
     tokio::spawn(async move {
         tracing::info!("chapter SEO preparation worker started");
         let mut last_cleanup = None::<Instant>;
+        let mut last_indexnow_repair = None::<Instant>;
         let mut counts = Counts::default();
         loop {
             let cycle = worker_runtime::cycle(Worker::ChapterSeo);
@@ -140,6 +141,25 @@ fn start_inner(
                 );
                 counts = Counts::default();
                 last_cleanup = Some(Instant::now());
+            }
+            // A bounded metadata-only repair pass uses the existing task,
+            // not a second SEO crawler. Leave interactive traffic priority.
+            if super::indexnow_projection::requested()
+                && last_indexnow_repair.is_none_or(|at| at.elapsed() >= Duration::from_secs(5))
+                && search.seo_sweep_has_capacity()
+                && !super::reader_activity::READERS.concurrent()
+            {
+                last_indexnow_repair = Some(Instant::now());
+                if !matches!(
+                    tokio::time::timeout(
+                        Duration::from_secs(4),
+                        super::indexnow_projection::reconcile(&search, generation),
+                    )
+                    .await,
+                    Ok(Ok(()))
+                ) {
+                    tracing::warn!("chapter IndexNow repair deferred");
+                }
             }
             cycle.finish(outcome);
             tokio::time::sleep(delay).await;
