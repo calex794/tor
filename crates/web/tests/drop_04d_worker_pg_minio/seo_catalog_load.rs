@@ -213,6 +213,36 @@ pub(super) async fn check(f: &Fixture, total: usize) {
     }
     assert_eq!(real_urls, samples);
 
+    if total > 100_000 {
+        // Explicit isolated tiers only. The first 256 additional real
+        // deliveries overlap live TOC reads; dense receipts never count.
+        let started = Instant::now();
+        for &id in &ids[1..=256] {
+            let (step, page) = tokio::join!(
+                refresh_with_store(
+                    &search,
+                    &reader,
+                    SeoMode::Public,
+                    &origin,
+                    SeoEvidenceWindow {
+                        render_generation: REAL,
+                        after: id - 1,
+                        through: id,
+                    },
+                    &author,
+                ),
+                reader.public_book_page(f.book as u64, 100, None),
+            );
+            let step = step.unwrap();
+            assert_eq!(step.scan.chapter_id, Some(id));
+            assert_eq!(step.outcome, RefreshOutcome::Stored);
+            assert_eq!(page.unwrap().unwrap().chapters.len(), 100);
+        }
+        let rate = 256.0 / started.elapsed().as_secs_f64();
+        let needed = total as f64 / (3.0 * 86400.0);
+        println!("SEO_MIXED_SAMPLE rows={total} verified=256 rate={rate:.4} needed={needed:.4}");
+    }
+
     // Reject a short stale tail without overlooking a lower exact receipt.
     if total > 3 {
         pg(

@@ -1,4 +1,5 @@
 //! Read-only worker evidence behind the existing independent operator password.
+mod indexnow;
 mod maintenance;
 use crate::worker_runtime::{self, Observation, Status, Worker};
 use std::{
@@ -20,6 +21,7 @@ pub(super) struct Queues {
     import_wait_seconds: Option<Option<i64>>,
     schedule: Option<ScheduleDiagnostics>,
     guest: Option<i64>,
+    indexnow: Option<tor_search::repositories::indexnow_diagnostics::IndexNowDiagnostics>,
 }
 
 pub(super) struct Snapshot {
@@ -47,13 +49,15 @@ pub(super) async fn queues(catalog: &PgCatalog, timeout: Duration) -> Queues {
     let accounts = PgAccounts::from_pool(pool.clone());
     let imports = PgImportJobs::new(pool.clone());
     let author = PgAuthoring::new(pool.clone());
-    let prefixes = PgGuestPrefix::new(pool);
-    let (moderation, import, import_wait, schedule, guest) = tokio::join!(
+    let prefixes = PgGuestPrefix::new(pool.clone());
+    let search = tor_search::PgSearch::new(pool);
+    let (moderation, import, import_wait, schedule, guest, indexnow) = tokio::join!(
         tokio::time::timeout(timeout, accounts.diagnostic_overdue_count()),
         tokio::time::timeout(timeout, imports.diagnostic_pending_count()),
         tokio::time::timeout(timeout, imports.diagnostic_oldest_queued_age_seconds()),
         tokio::time::timeout(timeout, author.diagnostic_schedule_counts()),
         tokio::time::timeout(timeout, prefixes.diagnostic_pending_count()),
+        tokio::time::timeout(timeout, search.indexnow_diagnostics()),
     );
     Queues {
         moderation: moderation.ok().and_then(Result::ok),
@@ -61,6 +65,7 @@ pub(super) async fn queues(catalog: &PgCatalog, timeout: Duration) -> Queues {
         import_wait_seconds: import_wait.ok().and_then(Result::ok),
         schedule: schedule.ok().and_then(Result::ok),
         guest: guest.ok().and_then(Result::ok),
+        indexnow: indexnow.ok().and_then(Result::ok),
     }
 }
 
@@ -327,6 +332,20 @@ pub(super) fn render(snapshot: &Snapshot) -> String {
                 180,
                 "Запись наблюдения не подтверждает доступность всех проверенных страниц.".to_owned(),
             ),
+            Worker::IndexNow => (
+                "indexnow",
+                "Подготовка уведомлений IndexNow",
+                "Явное включение, PostgreSQL, публичный SEO; для глав — проверенный источник",
+                90,
+                "Сверка публичных изменений; внешняя доставка учитывается отдельно.".to_owned(),
+            ),
+            Worker::IndexNowSender => (
+                "indexnow-sender",
+                "Доставка уведомлений IndexNow",
+                "Отдельное включение, точный HTTPS-ключ, публичный SEO и очередь",
+                120,
+                indexnow::summary(snapshot.queues.indexnow.as_ref()),
+            ),
             Worker::ChapterSeo => (
                 "chapter-seo",
                 "Подготовка индексации глав",
@@ -408,7 +427,7 @@ mod tests {
         });
         assert!(text.contains("Готовность фоновых обработчиков"));
         assert_eq!(text.matches("data-worker=").count(), Worker::ALL.len());
-        assert!(text.contains("Нет свидетельства: 25"));
+        assert!(text.contains(&format!("Нет свидетельства: {}", Worker::ALL.len())));
         assert!(!text.contains("user_id"));
         assert!(text.contains("Нет локального свидетельства запуска"));
     }

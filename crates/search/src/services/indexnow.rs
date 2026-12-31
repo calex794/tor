@@ -1,0 +1,169 @@
+//! Bounded IndexNow delivery cycle. H supplies a reviewed runtime scope.
+//! Production startup must remain opt-in; this module does not start a task.
+use crate::{
+    domain::indexnow::{IndexNowPath, IndexNowResponse, IndexNowScope},
+    PgSearch, SearchError,
+};
+use async_trait::async_trait;
+use std::time::Duration;
+
+const CYCLE_BATCH: usize = 32;
+
+#[async_trait]
+pub trait IndexNowTransport: Send + Sync {
+    async fn submit(&self, paths: &[IndexNowPath]) -> Result<IndexNowResponse, SearchError>;
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct IndexNowDispatchReport {
+    pub claimed: usize,
+    pub deferred: usize,
+    pub submitted: usize,
+    pub settled: usize,
+    pub stale: usize,
+    pub response: Option<IndexNowResponse>,
+}
+
+fn retry_seconds(response: IndexNowResponse, attempts: i64) -> Option<i64> {
+    let exponent = u32::try_from(attempts.saturating_sub(1).clamp(0, 10)).unwrap_or(0);
+    let backoff = 60_i64.saturating_mul(1_i64 << exponent).min(86_400);
+    match response {
+        IndexNowResponse::Accepted => None,
+        IndexNowResponse::KeyPending | IndexNowResponse::KeyUnavailable => Some(backoff.max(900)),
+        IndexNowResponse::RetryAfter { seconds, .. } => {
+            Some(backoff.max(i64::try_from(seconds.clamp(60, 86_400)).unwrap_or(86_400)))
+        }
+        IndexNowResponse::Rejected(_) => Some(86_400),
+    }
+}
+
+/// One lease, one small batch, at most one external request. The 45-second
+/// deadline is shorter than both leases. A timeout leaves work retryable.
+pub async fn dispatch_one(
+    search: &PgSearch,
+    provider: &dyn IndexNowTransport,
+    scope: IndexNowScope,
+) -> Result<IndexNowDispatchReport, SearchError> {
+    if !scope.books_enabled() {
+        return Ok(IndexNowDispatchReport::default());
+    }
+    let Some(epoch) =
+        tokio::time::timeout(Duration::from_secs(4), search.indexnow_acquire_sender())
+            .await
+            .map_err(|_| SearchError::Unavailable)??
+    else {
+        return Ok(IndexNowDispatchReport::default());
+    };
+    tokio::time::timeout(
+        Duration::from_secs(45),
+        dispatch_leased(search, provider, scope, epoch),
+    )
+    .await
+    .map_err(|_| SearchError::Unavailable)?
+}
+
+async fn dispatch_leased(
+    search: &PgSearch,
+    provider: &dyn IndexNowTransport,
+    scope: IndexNowScope,
+    epoch: i64,
+) -> Result<IndexNowDispatchReport, SearchError> {
+    let claims = search.indexnow_claim(scope, epoch, CYCLE_BATCH).await?;
+    let mut report = IndexNowDispatchReport {
+        claimed: claims.len(),
+        ..Default::default()
+    };
+    let mut current = Vec::new();
+    for claim in claims {
+        if search.indexnow_claim_current(&claim, scope, epoch).await? {
+            current.push(claim);
+        } else {
+            report.deferred += 1;
+            if !search.indexnow_finish(&claim, Some(60)).await? {
+                report.stale += 1;
+            }
+        }
+    }
+    if current.is_empty() {
+        if !search.indexnow_release_sender(epoch, 30, None).await? {
+            return Err(SearchError::Unavailable);
+        }
+        return Ok(report);
+    }
+    if !search.indexnow_sender_current(epoch).await? {
+        return Err(SearchError::Unavailable);
+    }
+    let paths: Vec<_> = current.iter().map(|claim| claim.path.clone()).collect();
+    let response =
+        match tokio::time::timeout(Duration::from_secs(15), provider.submit(&paths)).await {
+            Ok(Ok(response)) => response,
+            _ => IndexNowResponse::RetryAfter {
+                seconds: 60,
+                status: None,
+            },
+        };
+    let attempts = current
+        .iter()
+        .map(|claim| claim.attempts)
+        .max()
+        .unwrap_or(1);
+    let retry = retry_seconds(response, attempts);
+    report.response = Some(response);
+    report.submitted = if response == IndexNowResponse::KeyUnavailable {
+        0
+    } else {
+        paths.len()
+    };
+    // Global pause is durable before per-URL settlement; no external request
+    // occurs from a second worker simply because another URL is due.
+    if !search
+        .indexnow_release_sender(epoch, retry.unwrap_or(30), Some(response))
+        .await?
+    {
+        return Err(SearchError::Unavailable);
+    }
+    for claim in current {
+        if search.indexnow_finish(&claim, retry).await? {
+            report.settled += 1;
+        } else {
+            report.stale += 1;
+        }
+    }
+    Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn response_backoff_is_bounded_and_pending_key_is_not_success() {
+        assert_eq!(retry_seconds(IndexNowResponse::Accepted, 1), None);
+        assert_eq!(retry_seconds(IndexNowResponse::KeyPending, 1), Some(900));
+        assert_eq!(
+            retry_seconds(IndexNowResponse::KeyUnavailable, 1),
+            Some(900)
+        );
+        assert_eq!(
+            retry_seconds(IndexNowResponse::Rejected(403), 1),
+            Some(86_400)
+        );
+        let retry = IndexNowResponse::RetryAfter {
+            seconds: 120,
+            status: Some(429),
+        };
+        assert_eq!(retry_seconds(retry, 1), Some(120));
+        assert_eq!(retry_seconds(retry, 4), Some(480));
+        assert_eq!(retry_seconds(retry, i64::MAX), Some(61_440));
+        assert_eq!(
+            retry_seconds(
+                IndexNowResponse::RetryAfter {
+                    seconds: u64::MAX,
+                    status: Some(503),
+                },
+                1,
+            ),
+            Some(86_400)
+        );
+    }
+}

@@ -527,6 +527,45 @@ stat() {
                         self.assertIn("reason=requires-public-seo-mode", result.stderr)
                     self.assertEqual(self.runtime.read_bytes(), original)
 
+    def test_indexnow_guard_requires_explicit_public_book_scope(self):
+        for config, reason in (
+            ("TOR_INDEXNOW_ENABLED=0\n", None),
+            ("TOR_INDEXNOW_ENABLED=1\n", "requires-public-book-seo"),
+            ("TOR_INDEXNOW_ENABLED=true\n", "expected-boolean-01"),
+            ("TOR_SEO_MODE=public\nTOR_INDEXNOW_ENABLED=1\n", "requires-public-book-seo"),
+            ("TOR_SEO_MODE=public-books\nTOR_INDEXNOW_ENABLED=1\n", None),
+            ("TOR_SEO_MODE=public\nTOR_SEO_HTTP_READY=1\nTOR_INDEXNOW_ENABLED=1\n", None),
+        ):
+            with self.subTest(config=config):
+                self.install(config)
+                result = self.guard(diagnostic=True)
+                self.assertEqual(result.returncode == 0, reason is None, result.stderr)
+                if reason:
+                    self.assertIn("reason=" + reason, result.stderr)
+
+    def test_indexnow_sender_requires_separate_approval_and_key(self):
+        scope = "TOR_SEO_MODE=public-books\n"
+        projection = "TOR_INDEXNOW_ENABLED=1\n"
+        send = "TOR_INDEXNOW_SEND_ENABLED=1\n"
+        key = "TOR_INDEXNOW_KEY=" + "a" * 32 + "\n"
+        for config, reason in (
+            (scope + "TOR_INDEXNOW_SEND_ENABLED=0\n", None),
+            (scope + send + key, "requires-indexnow-projection"),
+            (scope + projection + send, "requires-indexnow-key"),
+            (scope + projection + key, None),
+            (scope + projection + send + key, None),
+            (scope + projection + "TOR_INDEXNOW_KEY=bad\n", "invalid-indexnow-key"),
+            (scope + projection + "TOR_INDEXNOW_KEY=" + "0" * 32 + "\n",
+             "invalid-indexnow-key"),
+        ):
+            with self.subTest(reason=reason):
+                self.install(config)
+                result = self.guard(diagnostic=True)
+                self.assertEqual(result.returncode == 0, reason is None, result.stderr)
+                if reason:
+                    self.assertIn("reason=" + reason, result.stderr)
+                self.assertNotIn("a" * 32, result.stdout + result.stderr)
+
     def test_book_seo_refuses_invalid_values_duplicates_and_origin_override(self):
         for config, reason in (
             ("TOR_SEO_MODE=PUBLIC\n", "invalid-seo-mode"),
