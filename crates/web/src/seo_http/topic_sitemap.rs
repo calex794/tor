@@ -27,18 +27,15 @@ pub(super) fn append_index(mut xml: String, origin: Option<&TrustedSeoOrigin>) -
     xml
 }
 
-fn xml_for_topics(origin: &TrustedSeoOrigin, topics: &[CatalogTopic]) -> String {
+fn xml_for_topics(origin: &TrustedSeoOrigin, topics: &[(CatalogTopic, Option<i64>)]) -> String {
     let mut xml = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
     );
-    for topic in topics {
+    for (topic, epoch) in topics {
         // Canonical component encoding permits no raw XML metacharacters.
-        writeln!(
-            xml,
-            "  <url><loc>{}</loc></url>",
-            origin.catalog_topic_url(topic)
-        )
-        .expect("String");
+        write!(xml, "  <url><loc>{}</loc>", origin.catalog_topic_url(topic)).expect("String");
+        super::append_lastmod(&mut xml, *epoch);
+        xml.push_str("</url>\n");
     }
     xml.push_str("</urlset>\n");
     xml
@@ -57,7 +54,7 @@ pub(crate) async fn sitemap_topics(
     let Some(search) = state.search.as_ref() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
-    match tokio::time::timeout(Duration::from_secs(4), search.seo_catalog_topics(kind)).await {
+    match tokio::time::timeout(Duration::from_secs(4), search.seo_catalog_topic_rows(kind)).await {
         Ok(Ok(topics)) if topics.len() <= TOPIC_SITEMAP_LIMIT => {
             xml_response(xml_for_topics(&origin, &topics))
         }
@@ -80,7 +77,9 @@ mod tests {
             assert!(index.contains(&format!("/sitemaps/topics/{kind}</loc>")));
         }
         let topic = CatalogTopic::new(CatalogTopicKind::Tag, "a & b / <c>").unwrap();
-        let xml = xml_for_topics(&origin, &[topic]);
+        let xml = xml_for_topics(&origin, &[(topic.clone(), Some(1))]);
+        assert!(xml.contains("<lastmod>1970-01-01T00:00:01Z</lastmod>"));
+        assert!(!xml_for_topics(&origin, &[(topic, None)]).contains("lastmod"));
         assert!(xml.contains("/catalog?tag=a%20%26%20b%20%2F%20%3Cc%3E</loc>"));
         assert!(!xml.contains("<c>"));
     }

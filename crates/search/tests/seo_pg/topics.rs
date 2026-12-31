@@ -92,6 +92,10 @@ async fn seo_topics_require_live_public_books_and_released_chapters() {
         }
     }
     assert_topic(&search, &kinds, &label, true).await;
+    for kind in kinds {
+        let dates = search.seo_catalog_topic_rows(kind).await.unwrap();
+        assert!(dates.iter().any(|(t, date)| t.name() == label && date.is_some()));
+    }
     let topic_scope = IndexNowScope::new(true, None, true).unwrap();
     let topic = CatalogTopic::new(CatalogTopicKind::Genre, &label).unwrap();
     let baseline = search
@@ -273,6 +277,21 @@ async fn seo_topics_require_live_public_books_and_released_chapters() {
         3
     );
 
+    // Losing the sixth card leaves five live published books.
+    sqlx::query("UPDATE books SET tags=ARRAY[]::text[] WHERE id=$1")
+        .bind(*books.last().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let stamp: i64 = sqlx::query_scalar(
+        "SELECT floor(extract(epoch FROM changed_at))::bigint FROM seo_topic_departures WHERE kind='tag' AND name=$1",
+    )
+    .bind(&label)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let dates = search.seo_catalog_topic_rows(CatalogTopicKind::Tag).await.unwrap();
+    assert!(dates.iter().any(|(t, date)| t.name() == label && *date == Some(stamp)));
     sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1")
         .bind(books[0])
         .execute(&pool)

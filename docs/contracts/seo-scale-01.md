@@ -111,8 +111,14 @@ previously observed topics remain candidates even if they fall out of the
 top-1000 map. Only a genuine negative live gate withdraws them. The existing
 runtime rotates chapter/book/topic repair within one budget, and requires
 the separate taxonomy opt-in for topics. Book-only startup is independent
-of chapter preparation. Authoritative topic lastmod remains unwired. Topic dates are omitted rather
-than guessed from the time of a catalog scan. Validate new clock writes,
+of chapter preparation. Topic XML combines live first-page metadata, cover, TOC and effective release
+clocks with the latest public facet departure. The departure trigger covers
+membership removal, deletion and loss of visibility even after the removed
+card has disappeared from the join. It records only the facet and time.
+Unknown dates are omitted. An edit outside the current first page can change
+facet membership and its departure clock. Both projection and XML use the
+same clock inputs. The transport fixture uses loopback HTTP under cfg(test)
+and keeps both production endpoints on HTTPS. Validate new clock writes,
 concurrency, coverage and shard-query cost before operational activation. The notification
 projection must reuse authoritative dates, not the receipt clock. Prove the
 migration and HTTP fixture on CI before claiming acceptance.

@@ -47,6 +47,8 @@ pub struct IndexNowClient {
     http: reqwest::Client,
     origin: TrustedSeoOrigin,
     key: String,
+    #[cfg(test)]
+    fixture: Option<String>,
 }
 
 impl IndexNowClient {
@@ -65,6 +67,8 @@ impl IndexNowClient {
             http,
             origin,
             key: key.to_owned(),
+            #[cfg(test)]
+            fixture: None,
         })
     }
 
@@ -73,6 +77,11 @@ impl IndexNowClient {
     async fn key_verified(&self) -> bool {
         let Some(location) = key_location(&self.origin, &self.key) else {
             return false;
+        };
+        #[cfg(test)]
+        let location = match &self.fixture {
+            Some(base) => format!("{base}/{}.txt", self.key),
+            None => location,
         };
         let check = async {
             let Ok(mut response) = self.http.get(location).send().await else {
@@ -117,7 +126,13 @@ impl IndexNowClient {
         if !self.key_verified().await {
             return Ok(IndexNowResponse::KeyUnavailable);
         }
-        let response = match self.http.post(ENDPOINT).json(&body).send().await {
+        #[cfg(test)]
+        let endpoint = self.fixture.as_ref().map(|base| format!("{base}/indexnow"));
+        #[cfg(test)]
+        let endpoint = endpoint.as_deref().unwrap_or(ENDPOINT);
+        #[cfg(not(test))]
+        let endpoint = ENDPOINT;
+        let response = match self.http.post(endpoint).json(&body).send().await {
             Ok(response) => response,
             Err(_) => {
                 return Ok(IndexNowResponse::RetryAfter {
@@ -171,6 +186,74 @@ mod tests {
         assert_eq!(retry_after_seconds(Some(&date), now), 180);
         for status in [301, 400, 403, 422] {
             assert_eq!(classify(status, None), IndexNowResponse::Rejected(status));
+        }
+    }
+}
+
+#[cfg(test)]
+mod transport_tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+
+    const KEY: &str = "1234567890abcdef1234567890abcdef";
+
+    #[tokio::test]
+    async fn exact_ingress_proof_precedes_every_post() {
+        for (code, proof, expected) in [
+            (200, KEY, IndexNowResponse::KeyPending),
+            (200, "wrong", IndexNowResponse::KeyUnavailable),
+            (302, KEY, IndexNowResponse::KeyUnavailable),
+        ] {
+            let socket = TcpListener::bind("127.0.0.1:0").unwrap();
+            let origin = TrustedSeoOrigin::from_config("https://pandaolate.ru").unwrap();
+            let mut client = IndexNowClient::new(origin, KEY).unwrap();
+            client.http = reqwest::Client::builder()
+                .no_proxy()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_secs(3))
+                .build()
+                .unwrap();
+            client.fixture = Some(format!("http://{}", socket.local_addr().unwrap()));
+            let server = std::thread::spawn(move || {
+                let mut requests = Vec::new();
+                for step in 0..=usize::from(expected == IndexNowResponse::KeyPending) {
+                    let (mut stream, _) = socket.accept().unwrap();
+                    stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+                    let mut reader = BufReader::new(&stream);
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    requests.push(line.clone());
+                    let mut len = 0;
+                    loop {
+                        line.clear();
+                        assert!(reader.read_line(&mut line).unwrap() > 0);
+                        if line == "\r\n" {
+                            break;
+                        }
+                        if let Some(size) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                            len = size.trim().parse::<usize>().unwrap();
+                        }
+                    }
+                    if step == 0 {
+                        write!(stream, "HTTP/1.1 {code} Proof\r\nConnection: close\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{proof}", proof.len()).unwrap();
+                    } else {
+                        let mut bytes = vec![0; len];
+                        reader.read_exact(&mut bytes).unwrap();
+                        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                        assert_eq!(body["urlList"][0], "https://pandaolate.ru/books/1");
+                        stream.write_all(b"HTTP/1.1 202 Pending\r\nContent-Length: 0\r\n\r\n").unwrap();
+                    }
+                }
+                requests
+            });
+            let path = IndexNowPath::parse("/books/1").unwrap();
+            assert_eq!(client.send(&[path]).await.unwrap(), expected);
+            let requests = server.join().unwrap();
+            assert_eq!(requests[0], format!("GET /{KEY}.txt HTTP/1.1\r\n"));
+            if expected == IndexNowResponse::KeyPending {
+                assert_eq!(requests[1], "POST /indexnow HTTP/1.1\r\n");
+            }
         }
     }
 }

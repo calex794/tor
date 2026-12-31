@@ -199,15 +199,16 @@ async fn project_topics(
     // First twenty live BASIC cards, same order and publication requirement
     // as seo_catalog_topics and flow_seo_topic_live. Significant visible
     // metadata only. Never hash entire rows, private text or user activity.
-    // The card clock is a new-work hint; it is NOT a topic lastmod.
+    // Include departures: the latest changed card may no longer be present.
     let sql = format!(
         "WITH input AS MATERIALIZED (
              SELECT name,path FROM unnest($1::text[],$2::text[]) t(name,path)
          ), eligible AS MATERIALIZED (
              SELECT i.path,sha256(convert_to(jsonb_build_array(
                   'public-topic-v1',$3,i.name,page.cards)::text,'UTF8')) AS fingerprint,
-                  page.modified
+                  GREATEST(page.modified,d.changed_at) AS modified
              FROM input i
+             LEFT JOIN seo_topic_departures d ON d.kind=$3 AND d.name=i.name
              CROSS JOIN LATERAL (
                  SELECT jsonb_agg(card.facts ORDER BY card.id) AS cards,
                         max(card.modified) AS modified
@@ -240,7 +241,7 @@ async fn project_topics(
              WHERE public.flow_seo_topic_live($3,i.name)
          ), changed AS (
              INSERT INTO seo_indexnow_urls(path,public_fingerprint,last_modified_at,pending)
-             SELECT e.path,e.fingerprint,NULL,
+             SELECT e.path,e.fingerprint,CASE WHEN e.modified<=now() THEN e.modified END,
                     (h.path IS NOT NULL OR checkpoint.completed_passes>0
                      OR COALESCE(e.modified>=checkpoint.started_at AND e.modified<=now(),false))
              FROM eligible e LEFT JOIN seo_indexnow_urls h ON h.path=e.path
