@@ -516,14 +516,19 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     assert!(!member_roster.contains("data-managed-member"));
     assert!(member_roster.contains("Покинуть команду"));
     assert_eq!(
-        roster_service.managed_roster(member_id, &id(&member), team_id, 0, 25).await,
+        roster_service
+            .managed_roster(member_id, &id(&member), team_id, 0, 25)
+            .await,
         Err(TeamError::Missing)
     );
-    let first = roster_service.managed_roster(owner_id, &id(&owner), team_id, 0, 1)
-        .await.unwrap();
+    let first = roster_service
+        .managed_roster(owner_id, &id(&owner), team_id, 0, 1)
+        .await
+        .unwrap();
     let second = roster_service
         .managed_roster(owner_id, &id(&owner), team_id, first[0].user_id, 1)
-        .await.unwrap();
+        .await
+        .unwrap();
     assert_eq!(second.len(), 1);
     assert_ne!(first[0].user_id, second[0].user_id);
     assert_eq!(
@@ -747,16 +752,26 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     );
     assert_eq!(
         send(
-            &app, "POST", &leave, &owner_cookies,
-            &format!("csrf_token={csrf}&confirm=true")
-        ).await.status(),
+            &app,
+            "POST",
+            &leave,
+            &owner_cookies,
+            &format!("csrf_token={csrf}&confirm=true"),
+        )
+        .await
+        .status(),
         StatusCode::NOT_FOUND
     );
     assert_eq!(
         send(
-            &app, "POST", &leave, &member_cookies,
-            &format!("csrf_token={member_token}&confirm=false")
-        ).await.status(),
+            &app,
+            "POST",
+            &leave,
+            &member_cookies,
+            &format!("csrf_token={member_token}&confirm=false"),
+        )
+        .await
+        .status(),
         StatusCode::BAD_REQUEST
     );
     let left = send(&app, "POST", &leave, &member_cookies, &leave_form).await;
@@ -777,7 +792,10 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
         "0"
     );
     assert_eq!(
-        book_members.active_role(member_id, member_book_id).await.unwrap(),
+        book_members
+            .active_role(member_id, member_book_id)
+            .await
+            .unwrap(),
         Some(BookRole::Owner)
     );
     assert_eq!(
@@ -788,7 +806,10 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     invites.decide(member_id, &token, true).await.unwrap();
     assert!(invites.joined(member_id).await.unwrap().is_empty());
     let rejoin = generate_session_token();
-    invites.invite(owner_id, team_id, &member_email, &rejoin).await.unwrap();
+    invites
+        .invite(owner_id, team_id, &member_email, &rejoin)
+        .await
+        .unwrap();
     invites.decide(member_id, &rejoin, true).await.unwrap();
     books.attach(member_id, team_id, member_book_id).await.unwrap();
 
@@ -819,6 +840,17 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     assert_eq!(
         send(&app, "GET", &book_path, &member, "").await.status(),
         StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        book_creation_fixture::sql(
+            &url,
+            &format!(
+                "SELECT count(*) FROM translation_team_books tb JOIN books b ON b.id=tb.book_id
+                 WHERE tb.team_id={team_id} AND tb.is_active AND b.owner_user_id={member_id}"
+            )
+        ),
+        "0",
+        "owner exclusion also unlinks all of the participant's Books"
     );
     assert_eq!(
         book_members

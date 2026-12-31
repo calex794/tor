@@ -213,3 +213,48 @@ pub(super) async fn leave(
         Err(error) => team_error(error),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn owner_roster_contains_hidden_members_and_never_removes_owner() {
+        let address = VisibleTeamAddress {
+            team_id: 3,
+            canonical_slug: "ink".into(),
+            name: "Team".into(),
+            description: String::new(),
+            published: false,
+            can_manage: true,
+            is_owner: true,
+        };
+        let rows = [
+            ManagedTeamMember {
+                user_id: 7,
+                display_name: "Owner".into(),
+                is_owner: true,
+                is_public: false,
+                is_active: true,
+            },
+            ManagedTeamMember {
+                user_id: 8,
+                display_name: "<hidden>".into(),
+                is_owner: false,
+                is_public: true,
+                is_active: false,
+            },
+        ];
+        let html = render(&address, &rows, 0, "a&b");
+        assert!(html.contains("data-managed-member=\"7\""));
+        assert!(html.contains("data-managed-member=\"8\""));
+        assert!(html.contains("&lt;hidden&gt;"));
+        assert!(html.contains("a&amp;b"));
+        assert!(html.contains("aria-checked=\"false\""));
+        assert!(html.contains("aria-checked=\"true\""));
+        assert!(html.contains("Аккаунт неактивен"));
+        assert!(html.contains("/me/teams/3/members/8/remove"));
+        assert!(!html.contains("/me/teams/3/members/7/remove"));
+        assert!(!html.contains("/me/teams/3/leave"));
+    }
+}

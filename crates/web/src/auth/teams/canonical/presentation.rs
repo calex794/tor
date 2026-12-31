@@ -125,8 +125,11 @@ pub(super) fn render(
     html.push_str(
         r#"</header><section class="tor-public-panel" aria-label="Команда" data-team-storefront>"#,
     );
-    if options.tab == StorefrontTab::Members && address.is_owner && member_panel.is_some() {
-        html.push_str(member_panel.unwrap_or_default());
+    if options.tab == StorefrontTab::Members
+        && address.is_owner
+        && let Some(panel) = member_panel
+    {
+        html.push_str(panel);
     } else {
         if let Some(view) = public {
             match options.tab {

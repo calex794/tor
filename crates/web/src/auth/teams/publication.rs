@@ -72,11 +72,7 @@ pub(super) async fn save(
         }
         _ => return private_response(StatusCode::BAD_REQUEST, &[]),
     };
-    let destination = if form.action.starts_with("member") {
-        format!("/me/teams/{team_id}")
-    } else {
-        format!("/me/teams/{team_id}/books")
-    };
+    let destination = format!("/me/teams/{team_id}/books");
     match result {
         Ok(()) if form.action.starts_with("member") => {
             members::return_to_roster(&s, actor, team_id, form.roster_after).await
