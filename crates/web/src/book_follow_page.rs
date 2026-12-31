@@ -7,8 +7,8 @@ use std::fmt::Write as _;
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
 use tor_social::services::follow::PgCreatorFollows;
 
-mod owner_toc;
 pub(super) mod owner_preview;
+mod owner_toc;
 
 #[derive(Clone)]
 pub(super) struct FollowBookControl {

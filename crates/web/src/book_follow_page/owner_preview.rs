@@ -48,13 +48,25 @@ fn notice(book: i64, view: &OwnerBookView, retry: Option<i64>, csrf: &str) -> St
     let (label, explanation) = if view.lifecycle == "ordinary_deleted" {
         ("Книга удалена", "Произведение недоступно читателям.")
     } else if view.lifecycle == "pending_deletion" {
-        ("Книга ожидает удаления", "Заявка на удаление рассматривается модерацией.")
+        (
+            "Книга ожидает удаления",
+            "Заявка на удаление рассматривается модерацией.",
+        )
     } else if view.held || view.visibility_status == "blocked" {
-        ("Книга заблокирована", "На книгу действуют административные ограничения.")
+        (
+            "Книга заблокирована",
+            "На книгу действуют административные ограничения.",
+        )
     } else if view.registration == "pending" {
-        ("Ожидает модерации", "После одобрения книга станет доступна читателям.")
+        (
+            "Ожидает модерации",
+            "После одобрения книга станет доступна читателям.",
+        )
     } else if view.registration == "rejected" {
-        ("Регистрация отклонена", "Исправьте замечания и отправьте книгу повторно.")
+        (
+            "Регистрация отклонена",
+            "Исправьте замечания и отправьте книгу повторно.",
+        )
     } else if view.visibility_status == "hidden" {
         ("Книга скрыта", "Произведение недоступно читателям.")
     } else {
@@ -66,8 +78,12 @@ fn notice(book: i64, view: &OwnerBookView, retry: Option<i64>, csrf: &str) -> St
     if view.registration == "rejected"
         && let Some(reason) = view.rejection_reason.as_deref()
     {
-        write!(html, "<p><strong>Причина отказа:</strong> {}</p>", escape_html(reason))
-            .expect("String");
+        write!(
+            html,
+            "<p><strong>Причина отказа:</strong> {}</p>",
+            escape_html(reason)
+        )
+        .expect("String");
     }
     if let Some(revision) = retry {
         write!(
@@ -78,8 +94,11 @@ fn notice(book: i64, view: &OwnerBookView, retry: Option<i64>, csrf: &str) -> St
         .expect("String");
     }
     if view.lifecycle == "pending_deletion" || view.lifecycle == "ordinary_deleted" {
-        write!(html, r#"<a href="/me/books/{book}/settings/delete">Статус удаления</a>"#)
-            .expect("String");
+        write!(
+            html,
+            r#"<a href="/me/books/{book}/settings/delete">Статус удаления</a>"#
+        )
+        .expect("String");
     }
     html.push_str("</section>");
     html
@@ -161,7 +180,10 @@ pub(crate) async fn private_book_response(
         false
     };
     let retry = if can_manage && view.registration == "rejected" {
-        match authoring.owner_registration_retry_revision(actor, book).await {
+        match authoring
+            .owner_registration_retry_revision(actor, book)
+            .await
+        {
             Ok(revision) => revision,
             Err(e) => return Some(error(e)),
         }
@@ -175,7 +197,15 @@ pub(crate) async fn private_book_response(
         Err(e) => return Some(error(e)),
     }
     let (csrf, cookies) = control.cookies.csrf_for_page(headers);
-    let content = render(book, &view, &toc, has_cover, control.cover_upload_available, retry, &csrf);
+    let content = render(
+        book,
+        &view,
+        &toc,
+        has_cover,
+        control.cover_upload_available,
+        retry,
+        &csrf,
+    );
     let html = pages::private_account_layout(&view.title, "Закрытая страница книги", &content);
     let html = crate::book_detail_shell::decorate(html, uri);
     let html = crate::cover_http::book_appearance_from_cookie(html, headers, true);
@@ -198,7 +228,9 @@ fn render(
 ) -> String {
     let title = escape_html(&view.title);
     let preview = if has_cover {
-        format!(r#"<img class="book-cover-xl" src="/me/books/{book}/cover/main.webp" alt="Обложка книги «{title}»">"#)
+        format!(
+            r#"<img class="book-cover-xl" src="/me/books/{book}/cover/main.webp" alt="Обложка книги «{title}»">"#
+        )
     } else {
         r#"<div class="book-cover-xl"><span>Нет обложки</span></div>"#.to_owned()
     };
@@ -238,7 +270,11 @@ fn render(
         "<!--BOOK_READER_ACTIONS_START-->",
         "<!--BOOK_READER_ACTIONS_END-->",
     );
-    let body = remove_section(body, "<!--BOOK_PUBLIC_SIDEBAR_START-->", "<!--BOOK_PUBLIC_SIDEBAR_END-->");
+    let body = remove_section(
+        body,
+        "<!--BOOK_PUBLIC_SIDEBAR_START-->",
+        "<!--BOOK_PUBLIC_SIDEBAR_END-->",
+    );
     body.replace("<!--BOOK_STATE_NOTICE-->", &notice(book, view, retry, csrf))
         .replace("<!--BOOK_TITLE-->", &title)
         .replace("<!--BOOK_COVER-->", &cover)

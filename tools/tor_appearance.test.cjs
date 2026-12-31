@@ -221,7 +221,7 @@ test("UI-08: compact author surfaces keep all server actions and safeguards", ()
     "../crates/web/src/author_pages/owned_book_list.rs"), "utf8");
   for (const marker of ['name="q"', 'name="status"', 'name="before"',
     'owner-book-date', '/chapters/new', '/chapters/import', '/settings/delete',
-    '/registration-status', 'escape_html(&book.title)', 'escape_html(&page.search)'])
+    '/books/{}#book-state', 'escape_html(&book.title)', 'escape_html(&page.search)'])
     assert(ownerList.includes(marker), "missing owner list contract: " + marker);
   assert(!ownerList.includes("Управлять книгой"));
   assert(books.includes("<!--CREATE_BOOK_ACTION-->"));
