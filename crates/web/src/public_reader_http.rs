@@ -16,6 +16,13 @@ mod encrypted_free;
 mod paid_destination;
 pub(crate) use encrypted_free::EncryptedFreeShell;
 
+type ReaderRouteSources = (
+    OriginalUri,
+    Option<axum::Extension<crate::author_chapter_http::FreeContent>>,
+    Option<axum::Extension<EncryptedFreeShell>>,
+    Option<axum::Extension<AdminReaderOrigin>>,
+);
+
 pub(super) async fn routed_reader_page(
     State(state): State<AppState>,
     Path(id): Path<u64>,
@@ -23,12 +30,7 @@ pub(super) async fn routed_reader_page(
     headers: HeaderMap,
     method: Method,
     observation: crate::editorial_http::display::Issuer,
-    (OriginalUri(uri), source, cipher_reader, admin_origin): (
-        OriginalUri,
-        Option<axum::Extension<crate::author_chapter_http::FreeContent>>,
-        Option<axum::Extension<EncryptedFreeShell>>,
-        Option<axum::Extension<AdminReaderOrigin>>,
-    ),
+    (OriginalUri(uri), source, cipher_reader, admin_origin): ReaderRouteSources,
 ) -> Response {
     query.canonical_navigation = uri.query().is_none();
     let publication = ChapterPublication::configured(&state, source.map(|source| source.0))
