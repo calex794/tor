@@ -13,7 +13,8 @@ fn remove_between(html: &mut String, start: &str, end: &str, keep_end: bool) {
 }
 
 pub(crate) fn render(book: &PublicBookPage, limit: u16, batch_enabled: bool) -> Html<String> {
-    let mut html = super::book_detail_with_chapters_cover_internal(book, limit, false, batch_enabled);
+    let mut html =
+        super::book_detail_with_chapters_cover_internal(book, limit, false, batch_enabled);
     html.0 = html.0.replace(
         "<!--BOOK_STATE_NOTICE-->",
         r#"<section id="book-state" class="book-section-card" aria-label="Состояние книги"><h2 class="book-section-card__title">Книга ожидает удаления</h2><p>Заявка рассматривается модерацией.</p></section>"#,

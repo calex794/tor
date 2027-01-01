@@ -46,9 +46,10 @@ pub(super) async fn response(
         Err(error) => return Some(auth_cookies::private_response(reading_status(error), &[])),
     }
     let mut response = auth_cookies::private_response(html, &[]);
-    response
-        .headers_mut()
-        .insert("x-robots-tag", HeaderValue::from_static("noindex, nofollow"));
+    response.headers_mut().insert(
+        "x-robots-tag",
+        HeaderValue::from_static("noindex, nofollow"),
+    );
     response
         .headers_mut()
         .insert(header::VARY, HeaderValue::from_static("Cookie"));

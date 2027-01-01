@@ -123,7 +123,7 @@ class S020CrossSurfaceCoverage(unittest.TestCase):
                 "reader_library_items",
             ),
             "crates/web/src/auth/library_actions.rs": (
-                "public_book_page_for_session",
+                "direct_book_page_for_session(id, 1, None, digest.as_ref())",
                 "session_token_digest",
             ),
             "crates/recommendations/src/repositories/postgres.rs": (
@@ -155,6 +155,39 @@ class S020CrossSurfaceCoverage(unittest.TestCase):
             for token in tokens:
                 with self.subTest(path=path, token=token):
                     self.assertIn(token, content)
+
+    def test_direct_book_prompt_preserves_public_and_pending_age_gates(self):
+        # STATE-02 permits verified pending Books only on authenticated direct
+        # operations. The adapter must keep using the same scoped reader gates.
+        source = self.read("crates/reading/src/repositories/postgres.rs")
+        direct = source.split("pub async fn direct_book_page_for_session(", 1)[1]
+        direct = direct.split("async fn book_page_in_scope(", 1)[0]
+        self.assertIn(
+            ".public_book_page_for_session(id, limit, after, session_digest)", direct
+        )
+        self.assertIn(
+            ".pending_book_page_for_session(id, limit, after, session_digest)", direct
+        )
+        pending = source.split("pub async fn pending_book_page_for_session(", 1)[1]
+        pending = pending.split("pub async fn direct_book_page_for_session(", 1)[0]
+        self.assertIn("if session_digest.is_none()", pending)
+        self.assertIn("return Ok(None);", pending)
+        self.assertIn("self.book_page_in_scope(id, limit, after, session_digest, true)", pending)
+        scoped = source.split("async fn book_page_in_scope(", 1)[1]
+        for gate in (
+            "tor_book_direct_current_eligible(",
+            "b.visibility_status='active'",
+            "NOT b.admin_hold",
+            "NOT b.is_deleted",
+            "sess.revoked_at IS NULL",
+            "sess.expires_at>now()",
+            "acct.account_state='active'",
+            "b.access_level='adult' AND acct.adult_enabled",
+            "b.access_level='pro_adult'",
+            "ag.is_active",
+        ):
+            with self.subTest(gate=gate):
+                self.assertGreaterEqual(scoped.count(gate), 2)
 
     def test_source_contract_marks_this_as_coverage_not_final_signoff(self):
         report = self.read("docs/acceptance/s020-age-boundary-matrix.md")

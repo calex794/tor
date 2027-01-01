@@ -686,20 +686,16 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
         call(&app, "GET", &paid, "", "").await.status(),
         StatusCode::NOT_FOUND
     );
-    assert!(
-        reader
-            .public_book_page(book as u64, 10, None)
-            .await
-            .unwrap()
-            .is_none()
-    );
-    assert!(
-        reader
-            .public_paid_chapter_preview(chapter as u64)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(reader
+        .public_book_page(book as u64, 10, None)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(reader
+        .public_paid_chapter_preview(chapter as u64)
+        .await
+        .unwrap()
+        .is_none());
 
     let response = call(&app, "GET", &direct, &cookie, "").await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -718,14 +714,7 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
     assert_eq!(response.headers()["x-robots-tag"], "noindex, nofollow");
     assert!(!body(response).await.contains("PRIVATE PAID BODY STATE02"));
 
-    let prompt = call(
-        &app,
-        "GET",
-        &format!("/me/library/add/{book}"),
-        &cookie,
-        "",
-    )
-    .await;
+    let prompt = call(&app, "GET", &format!("/me/library/add/{book}"), &cookie, "").await;
     assert_eq!(prompt.status(), StatusCode::OK);
     assert!(body(prompt).await.contains("Pending direct book"));
     let payload = format!("csrf_token={csrf}");
@@ -758,12 +747,10 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
         &url,
         &format!("UPDATE books SET visibility_status='active' WHERE id={book}"),
     );
-    assert!(
-        accounts
-            .revoke_session(&session_token_digest(&reader_token))
-            .await
-            .unwrap()
-    );
+    assert!(accounts
+        .revoke_session(&session_token_digest(&reader_token))
+        .await
+        .unwrap());
     assert_eq!(
         call(&app, "GET", &direct, &cookie, "").await.status(),
         StatusCode::NOT_FOUND
