@@ -33,6 +33,36 @@ module.exports = async function accountLibraryNavigation(page, base, label) {
     assert(await back.isVisible(),label+': mobile return hidden when collapsed');
   }
   await openMenu();
+  assert.equal(await libraryNav.getByRole('link').count(),7);
+  assert.equal(await libraryNav.locator('a[href*="shelf_state="], a[href*="shelf_favorite="]').count(),0);
+  const saved = libraryNav.getByRole('link',{name:'Сохранённые книги',exact:true});
+  await saved.click();
+  await page.waitForURL('**/me/library?view=saved');
+  const filter = page.getByRole('form',{name:'Фильтры сохранённых книг'});
+  const disclosure = page.locator('.library-v10__filter-panel');
+  if (!await disclosure.getAttribute('open') && !await filter.isVisible()) {
+    await disclosure.locator('summary').click();
+  }
+  const state = filter.locator('select[name="shelf_state"]');
+  const favorite = filter.locator('input[name="shelf_favorite"]');
+  assert.deepEqual(await state.locator('option').evaluateAll(nodes=>nodes.map(node=>node.value)),
+    ['', 'reading','planned','read','paused','dropped']);
+  await state.selectOption('planned');
+  await favorite.check();
+  await filter.getByRole('button',{name:'Найти',exact:true}).click();
+  await page.waitForURL(url=>url.searchParams.get('view')==='saved' &&
+    url.searchParams.get('shelf_state')==='planned' && url.searchParams.get('shelf_favorite')==='1');
+  assert.equal(await state.inputValue(),'planned');
+  assert.equal(await favorite.isChecked(),true);
+  await openMenu();
+  assert.equal(await saved.getAttribute('aria-current'),'page');
+  assert.equal(await libraryNav.locator('[aria-current="page"]').count(),1);
+  assert.equal(await libraryNav.locator('a[href*="shelf_state="], a[href*="shelf_favorite="]').count(),0);
+  await filter.getByRole('link',{name:'Сбросить',exact:true}).click();
+  await page.waitForURL('**/me/library?view=saved');
+  assert.equal(await state.inputValue(),'');
+  assert.equal(await favorite.isChecked(),false);
+  await openMenu();
   await friends.click();
   await page.waitForURL('**/library/shared');
   await assertShellGeometry(page,label+'/friends','.library-shell',start);

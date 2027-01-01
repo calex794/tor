@@ -257,7 +257,7 @@ fn my_library_inner(
         _ => "reading",
     };
     let selected = requested;
-    let nav = navigation::render(selected, shelf.map(|view| view.filter));
+    let nav = navigation::render(selected);
     let shelf_controls = if selected == "saved" {
         shelf.map_or_else(String::new, shelf_ui::filter_form)
     } else {
