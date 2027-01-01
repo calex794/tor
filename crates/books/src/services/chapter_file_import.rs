@@ -3,6 +3,8 @@
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 
+pub mod structured;
+
 pub const MAX_IMPORT_BYTES: usize = 700_000;
 // Physical one-PACK transport policy, never a logical import limit.
 // Larger batches remain eligible for SINGLE object storage.
