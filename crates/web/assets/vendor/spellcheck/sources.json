@@ -1,0 +1,56 @@
+{
+  "nspell": {
+    "repository": "wooorm/nspell",
+    "commit": "9f57ccdedb53f4e0b498db55474443dbbfc4bd8a",
+    "version": "2.1.5",
+    "license": "MIT"
+  },
+  "isBuffer": {
+    "repository": "feross/is-buffer",
+    "ref": "v2.0.5",
+    "version": "2.0.5",
+    "license": "MIT"
+  },
+  "dictionary": {
+    "repository": "wooorm/dictionaries",
+    "commit": "8cfea406b505e4d7df52d5a19bce525df98c54ab",
+    "package": "dictionary-ru@3.0.0",
+    "license": "BSD-3-Clause",
+    "entries": 146269,
+    "files": {
+      "index.dic": "e5cfd3614c2303be12da481198b5d914e592da9c",
+      "index.aff": "b6bef6d261914c579542b59c89dd03b83ae5927c",
+      "license": "4620b48a8a37d8f3f29dda667ea0aacc992bd26c"
+    }
+  },
+  "modules": {
+    "lib/index.js": "ea05353ce6414e9fe25ec523745839160b9586f7",
+    "lib/correct.js": "7f4b439ad3ae65e49cb67e60ce1db37c7980bc29",
+    "lib/dictionary.js": "8190a94b2493fec1cb82c6fba6fd0653c7c6818c",
+    "lib/spell.js": "68455c4bb080a7ce21f7740f3faa54da801aec70",
+    "lib/add.js": "bec47abd9b43111b16c5f7a749259686cbe681e3",
+    "lib/remove.js": "34537b8fdfbf1d264ee8bb8d5d1c78131e1166da",
+    "lib/word-characters.js": "7cb7b296b9ad1286f1d6ce51abf41fb8479aa1dd",
+    "lib/personal.js": "5514e8816cefd9d60af2e415dade240b11b69ba6",
+    "lib/util/affix.js": "b954b3b22b51f67da771d432de4d26e09c64ed5c",
+    "lib/suggest.js": "70e71c546d15c6f952ee253ade2d82aa12d30a87",
+    "lib/util/rule-codes.js": "ae06b9546c334193e9eab3c343c0f01e0ba29149",
+    "lib/util/form.js": "fa377fdd02604496d647d9c3bf64d7dbba85fe96",
+    "lib/util/casing.js": "0074ca35253f1cfd1b54adffda6cf5afa4b12142",
+    "lib/util/normalize.js": "5dcdbde7a5d9358aaea9c46fe5470552daaab544",
+    "lib/util/flag.js": "24839f0966b665654accea57e46aeaeff3cf5772",
+    "lib/util/add.js": "3b29833cf012e1ec948a60c9cec01d34435f59e5",
+    "lib/util/dictionary.js": "38d6326781d197cc48ad8de959e45c7db85c85c3",
+    "lib/util/exact.js": "0dbe9f322b28208c80a8821763d451b44756f0d7",
+    "lib/util/apply.js": "258a6c2634566aea8633a5efdf0c9731ffc70d8d",
+    "is-buffer": "da9bfdd7dc14e3c6717a876a1d27ac72b69a6c81"
+  },
+  "chunks": [
+    "loader.js",
+    "modules-1.js",
+    "modules-2.js",
+    "modules-3.js",
+    "modules-4.js",
+    "modules-5.js"
+  ]
+}
