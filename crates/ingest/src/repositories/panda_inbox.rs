@@ -46,7 +46,11 @@ impl PgPandaInbox {
     }
 
     pub async fn claim(&self, digest: &[u8; 32], expected: Scope) -> Result<Cursor, InboxError> {
-        let mut tx = self.pool.begin().await.map_err(|_| InboxError::Unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| InboxError::Unavailable)?;
         Self::fenced_principal(&mut tx, digest, expected).await?;
         let row: Option<(i64, i64)> =
             sqlx::query_as("SELECT epoch,poll_offset FROM public.panda_claim_poll($1,$2,$3)")
@@ -72,21 +76,24 @@ impl PgPandaInbox {
         ids: &[i64],
         envelopes: &[Vec<u8>],
     ) -> Result<Cursor, InboxError> {
-        let mut tx = self.pool.begin().await.map_err(|_| InboxError::Unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| InboxError::Unavailable)?;
         Self::fenced_principal(&mut tx, digest, cursor.scope).await?;
-        let next: Option<i64> = sqlx::query_scalar(
-            "SELECT public.panda_commit_poll($1,$2,$3,$4,$5,$6,$7)",
-        )
-        .bind(cursor.scope.bot_id)
-        .bind(cursor.scope.profile)
-        .bind(cursor.scope.stage)
-        .bind(cursor.generation)
-        .bind(cursor.offset)
-        .bind(ids)
-        .bind(envelopes)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(database_error)?;
+        let next: Option<i64> =
+            sqlx::query_scalar("SELECT public.panda_commit_poll($1,$2,$3,$4,$5,$6,$7)")
+                .bind(cursor.scope.bot_id)
+                .bind(cursor.scope.profile)
+                .bind(cursor.scope.stage)
+                .bind(cursor.generation)
+                .bind(cursor.offset)
+                .bind(ids)
+                .bind(envelopes)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(database_error)?;
         let offset = next.ok_or(InboxError::Conflict)?;
         tx.commit().await.map_err(|_| InboxError::Unavailable)?;
         Ok(Cursor { offset, ..cursor })
@@ -99,7 +106,11 @@ fn scope(row: Option<(i64, String, String)>) -> Result<Scope, InboxError> {
 }
 
 fn database_error(error: sqlx::Error) -> InboxError {
-    match error.as_database_error().and_then(|db| db.code()).as_deref() {
+    match error
+        .as_database_error()
+        .and_then(|db| db.code())
+        .as_deref()
+    {
         Some("22023") => InboxError::Invalid,
         Some("23505") => InboxError::Conflict,
         _ => InboxError::Unavailable,

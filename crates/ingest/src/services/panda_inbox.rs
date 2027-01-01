@@ -1,6 +1,6 @@
 //! Authenticated, bounded intake; no Telegram action or user rights granted.
 use crate::domain::panda_inbox::{
-    Cursor, InboxError, MAX_BATCH, MAX_UPDATES, Scope, validated_event,
+    validated_event, Cursor, InboxError, Scope, MAX_BATCH, MAX_UPDATES,
 };
 use crate::repositories::panda_inbox::PgPandaInbox;
 use serde_json::Value;
@@ -70,9 +70,8 @@ impl PandaInbox {
                 return Err(InboxError::Invalid);
             }
             next = id + 1;
-            let payload = Zeroizing::new(
-                serde_json::to_vec(&validated).map_err(|_| InboxError::Invalid)?,
-            );
+            let payload =
+                Zeroizing::new(serde_json::to_vec(&validated).map_err(|_| InboxError::Invalid)?);
             let envelope = self.key.seal(principal, id, &payload)?;
             if envelope.len() > remaining {
                 return Err(InboxError::Invalid);
@@ -81,6 +80,8 @@ impl PandaInbox {
             ids.push(id);
             envelopes.push(envelope);
         }
-        self.repository.commit(digest, cursor, &ids, &envelopes).await
+        self.repository
+            .commit(digest, cursor, &ids, &envelopes)
+            .await
     }
 }

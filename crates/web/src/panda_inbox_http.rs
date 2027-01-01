@@ -1,21 +1,18 @@
 //! Private Panda routes. Never merge this router into the public site.
 use axum::{
-    Router,
     body::to_bytes,
     extract::{Request, State},
-    http::{StatusCode, header},
+    http::{header, StatusCode},
     response::{IntoResponse, Response},
     routing::post,
+    Router,
 };
 use std::{sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
 use tor_ingest::{
-    domain::panda_inbox::{InboxError, MAX_HTTP_BODY, credential_digest},
+    domain::panda_inbox::{credential_digest, InboxError, MAX_HTTP_BODY},
     services::panda_inbox::PandaInbox,
 };
-
-const CLAIM: &str = "/internal/panda/v1/inbox/claim";
-const COMMIT: &str = "/internal/panda/v1/inbox/commit";
 
 #[derive(Clone)]
 struct InboxState {
@@ -25,8 +22,8 @@ struct InboxState {
 
 pub fn private_router(service: PandaInbox) -> Router {
     Router::new()
-        .route(CLAIM, post(claim))
-        .route(COMMIT, post(commit))
+        .route("/internal/panda/v1/inbox/claim", post(claim))
+        .route("/internal/panda/v1/inbox/commit", post(commit))
         .with_state(InboxState {
             service,
             permits: Arc::new(Semaphore::new(2)),
@@ -86,8 +83,9 @@ async fn handle(state: InboxState, request: Request, commit: bool) -> Response {
         Ok(Err(InboxError::Invalid)) => StatusCode::BAD_REQUEST.into_response(),
         _ => StatusCode::SERVICE_UNAVAILABLE.into_response(),
     };
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
     response
 }

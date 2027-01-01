@@ -1,5 +1,5 @@
 //! CORE-002/008. Typed scope and bounded input, independent of transport and SQL.
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 pub const MAX_BATCH: usize = 8 * 1024 * 1024;

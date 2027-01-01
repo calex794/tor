@@ -1,5 +1,5 @@
 //! Opt-in private Unix listener on the existing bounded PostgreSQL pool.
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use std::{
     os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt},
     path::PathBuf,
@@ -60,13 +60,18 @@ fn prepare(accounts: Option<&PgAccounts>) -> Result<Option<JoinHandle<()>>, &'st
             .map_err(|_| "invalid envelope key")?,
     );
     let key = EnvelopeKey::new(
-        decoded.as_slice().try_into().map_err(|_| "invalid envelope key")?,
+        decoded
+            .as_slice()
+            .try_into()
+            .map_err(|_| "invalid envelope key")?,
     )
     .map_err(|_| "invalid envelope key")?;
     let path = PathBuf::from(
         std::env::var_os("TOR_PANDA_INBOX_SOCKET").ok_or("missing private socket path")?,
     );
-    if !path.is_absolute() || path.file_name().and_then(|name| name.to_str()) != Some("panda-inbox.sock") {
+    if !path.is_absolute()
+        || path.file_name().and_then(|name| name.to_str()) != Some("panda-inbox.sock")
+    {
         return Err("invalid private socket path");
     }
     // A trusted operator owns the directory. Group may traverse, not write;

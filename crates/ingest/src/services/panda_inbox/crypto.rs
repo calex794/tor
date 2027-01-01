@@ -2,8 +2,8 @@
 //! Separate key and AAD namespace; never use the paid-content KEK here.
 use crate::domain::panda_inbox::{InboxError, Scope};
 use aes_gcm::{
-    Aes256Gcm, KeyInit, Nonce,
     aead::{Aead, Payload},
+    Aes256Gcm, KeyInit, Nonce,
 };
 use zeroize::Zeroizing;
 
@@ -41,7 +41,9 @@ impl EnvelopeKey {
         if envelope.len() < 32 || !envelope.starts_with(MAGIC) {
             return Err(InboxError::Invalid);
         }
-        let nonce: [u8; 12] = envelope[4..16].try_into().map_err(|_| InboxError::Invalid)?;
+        let nonce: [u8; 12] = envelope[4..16]
+            .try_into()
+            .map_err(|_| InboxError::Invalid)?;
         decrypt_raw(&self.0, &nonce, &aad(scope, id), &envelope[16..]).map(Zeroizing::new)
     }
 }
