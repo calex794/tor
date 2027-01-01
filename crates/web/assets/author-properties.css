@@ -427,3 +427,15 @@ html:has(.author-new-book-page) { scrollbar-gutter: stable; overflow-anchor: non
 
 .bp .bp-schedule-visibility:not(:has(option[value=next]:checked)):not(:has(#delay-preview-count:invalid)) .author-editor__field:has(#delay-preview-count),
 .bp .bp-schedule-visibility:has(option[value=hidden]:checked) label:has(input[name=preview_dates]) { display: none; }
+
+.bp #bp-access .bp-age-options {
+  display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; padding: 0; min-width: 0; border: 0;
+}
+.bp .bp-age-options legend { padding: 0; font-size: 16px; font-weight: 700; }
+.bp #bp-access .bp-age-options label {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 44px; cursor: pointer;
+}
+.bp #bp-access .bp-age-options input[type=radio] {
+  width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--primary-color);
+}
+.bp .bp-share-actions output[data-invalid=true] { color: var(--tor-danger-ink); }

@@ -37,26 +37,34 @@ fn tier_fields(book: &ManagedBookAccessLevel, inline: bool) -> Option<String> {
     let index = tiers.iter().position(|(tier, _)| *tier == current)?;
     let mut choices = String::new();
     for (value, label) in tiers.iter().skip(index) {
-        let selected = if *value == current { " selected" } else { "" };
-        write!(
-            choices,
-            "<option value=\"{value}\"{selected}>{label}</option>"
-        )
-        .expect("String");
+        if inline {
+            let checked = if *value == current { " checked" } else { "" };
+            write!(
+                choices,
+                r#"<label><input type="radio" name="requested_level" value="{value}"{checked}>{label}</label>"#
+            )
+            .expect("String");
+        } else {
+            let selected = if *value == current { " selected" } else { "" };
+            write!(
+                choices,
+                "<option value=\"{value}\"{selected}>{label}</option>"
+            )
+            .expect("String");
+        }
     }
-    let (label, note) = if inline {
-        (
-            "Возрастное ограничение",
-            r#"<p>Уровень можно только повысить. Для перехода на 21+ нужен личный допуск.</p>
-<label class="bp-age-confirm" data-age-confirm><input type="checkbox" name="age_confirm" value="true"> Подтверждаю необратимое повышение возрастного ограничения</label>"#,
-        )
-    } else {
-        ("Возрастной уровень книги", "")
-    };
+    let expected = format!(r#"<input type="hidden" name="expected_level" value="{current}">"#);
+    if inline {
+        return Some(format!(
+            r#"{expected}<fieldset class="bp-age-options" id="book-age-tier">
+<legend>Возрастной уровень</legend>{choices}</fieldset>
+<p>Уровень можно только повысить. Для перехода на 21+ нужен личный допуск.</p>
+<label class="bp-age-confirm" data-age-confirm><input type="checkbox" name="age_confirm" value="true"> Подтверждаю необратимое повышение возрастного ограничения</label>"#
+        ));
+    }
     Some(format!(
-        r#"<input type="hidden" name="expected_level" value="{current}">
-<label for="book-age-tier">{label}</label>
-<select class="ui-select" id="book-age-tier" name="requested_level">{choices}</select>{note}"#,
+        r#"{expected}<label for="book-age-tier">Возрастной уровень книги</label>
+<select class="ui-select" id="book-age-tier" name="requested_level">{choices}</select>"#
     ))
 }
 
@@ -207,7 +215,9 @@ mod tests {
         };
         let inline = form(42, &basic, "csrf", true);
         assert!(inline.contains(r#"name="return_to_properties" value="true""#));
-        assert!(inline.contains("Возрастное ограничение"));
+        assert!(inline.contains("Возрастной уровень"));
+        assert_eq!(inline.matches(r#"type="radio""#).count(), 3);
+        assert!(inline.contains(r#"name="requested_level" value="basic" checked"#));
         assert!(inline.contains(">Сохранить</button>"));
         assert!(inline.contains("Уровень можно только повысить"));
         let html = render(42, &basic, "csrf").0;
@@ -222,6 +232,10 @@ mod tests {
             level: Some("adult".to_owned()),
             ..basic
         };
+        let inline = access_fields(&adult);
+        assert_eq!(inline.matches(r#"type="radio""#).count(), 2);
+        assert!(!inline.contains(r#"value="basic""#));
+        assert!(inline.contains(r#"name="requested_level" value="adult" checked"#));
         let html = render(42, &adult, "csrf").0;
         assert!(!html.contains("value=\"basic\""));
         assert!(html.contains("value=\"pro_adult\""));

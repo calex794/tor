@@ -160,7 +160,7 @@ fn render(
          <button type="submit" class="ui-button">Найти</button>
          </form><p>{info}</p>{options}
          <div class="bp-owner-group"><h2>Автоматические подборки</h2>
-         <h3>Другие книги переводчика — текущий предпросмотр</h3>{author}
+         <h3>Предпросмотр рекомендаций</h3><p>Другие книги переводчика</p>{author}
          <p>Автоматические подборки зависят от доступности книг для конкретного читателя.</p></div>
          </section></div></div>"#,
         header = properties_header(id, &book.title),

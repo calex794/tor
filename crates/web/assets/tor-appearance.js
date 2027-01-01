@@ -562,7 +562,7 @@ document.addEventListener("DOMContentLoaded", function () {
   if (!form) return;
   const save = form.querySelector("[data-access-save]");
   if (!save) return;
-  const age = form.querySelector("#book-age-tier");
+  const age = form.elements.namedItem("requested_level");
   const expected = form.querySelector('[name="expected_level"]');
   const confirm = form.querySelector('[name="age_confirm"]');
   const confirmation = form.querySelector("[data-age-confirm]");
@@ -638,7 +638,9 @@ document.addEventListener("DOMContentLoaded", function () {
     const sync = () => {
       const sum = inputs.reduce((n, field) => n + field.valueAsNumber, 0);
       total.textContent = Number.isFinite(sum) ? sum + "%" : "—";
-      save.disabled = sum !== 100 || inputs.some(field => !field.validity.valid);
+      const valid = sum === 100 && inputs.every(field => field.validity.valid);
+      total.dataset.invalid = String(!valid);
+      save.disabled = !valid || !inputs.some(field => field.value !== field.defaultValue);
     };
     form.addEventListener("input", sync);
     form.addEventListener("reset", () => requestAnimationFrame(sync));
@@ -660,7 +662,7 @@ document.addEventListener("DOMContentLoaded", function () {
     entry.className = "ui-input bp-tag-entry";
     entry.id = value.id;
     entry.placeholder = "Добавить через Enter или запятую";
-    entry.maxLength = 200;
+    entry.maxLength = value.maxLength;
     entry.autocomplete = "off";
     value.removeAttribute("id");
     value.hidden = true;
@@ -684,7 +686,7 @@ document.addEventListener("DOMContentLoaded", function () {
       }
     };
     const update = list => {
-      if (list.length > 16 || list.join(", ").length > value.maxLength) {
+      if (list.length > 16 || list.some(item => item.length > 200) || list.join(", ").length > value.maxLength) {
         entry.setCustomValidity("Не более 16 значений, до 200 символов каждое.");
         entry.reportValidity();
         return false;
@@ -703,11 +705,11 @@ document.addEventListener("DOMContentLoaded", function () {
       }
     };
     entry.addEventListener("keydown", event => {
-      if (event.key === "Enter") { event.preventDefault(); commit(); }
+      if (!event.isComposing && event.key === "Enter") { event.preventDefault(); commit(); }
     });
-    entry.addEventListener("input", () => {
+    entry.addEventListener("input", event => {
       entry.setCustomValidity("");
-      if (entry.value.includes(",")) commit();
+      if (!event.isComposing && entry.value.includes(",")) commit();
     });
     entry.addEventListener("blur", commit);
     value.form.addEventListener("submit", event => {

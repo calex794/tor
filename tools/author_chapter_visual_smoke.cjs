@@ -852,6 +852,17 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await inspect(page, viewport, 'book-paid-opening-settings');
       await page.goto(bookSettings + '#bp-access');
       const bookPriceForm = page.locator('form[action="/me/books/' + bookId + '/settings/chapter-price"]');
+      const levels = bookPriceForm.locator('input[type=radio][name=requested_level]');
+      assert(await levels.count() === 3 && await levels.first().isChecked(), 'wrong initial age tier');
+      await levels.nth(1).check();
+      const confirmation = bookPriceForm.locator('[name=age_confirm]');
+      assert(await confirmation.isVisible() && await confirmation.evaluate(el => el.required),
+        'age change must require confirmation');
+      await confirmation.check();
+      await bookPriceForm.locator('button[type=reset]').click();
+      await confirmation.waitFor({state: 'hidden'});
+      assert(await levels.first().isChecked() && !await confirmation.isChecked() &&
+        await bookPriceForm.locator('[data-access-save]').isDisabled(), 'age reset left pending changes');
       assert(await bookPriceForm.locator('[name="price_pc"]').inputValue() === '1,75',
         viewport + ': creation override missing');
       await bookPriceForm.locator('[name="price_pc"]').fill('');
@@ -868,7 +879,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.waitForURL(bookSettings + '/related');
       assert(await page.locator('.bp-tabs [data-bp-tab="promo"][aria-current="page"]').count() === 1 &&
         await page.locator('#bp-promo').isVisible(), 'Promo must use the shared property navigation');
-      for (const heading of ['Связанные книги', 'Автоматические подборки', 'Другие книги переводчика — текущий предпросмотр']) {
+      for (const heading of ['Связанные книги', 'Автоматические подборки', 'Предпросмотр рекомендаций']) {
         assert(await page.locator('#bp-promo').getByRole('heading', { name: heading, exact: true }).isVisible(),
           'missing Promo section: ' + heading);
       }
@@ -910,15 +921,14 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         && await page.evaluate(() => window.projectInjected === undefined),
         viewport + ': project comment was lost or rendered as markup');
       await inspect(page, viewport, 'book-project-settings');
-      await page.getByLabel('Статус перевода').selectOption('paused');
-      await page.locator('.bp-project-links > summary').click();
+      await page.getByLabel('Состояние работы').selectOption('paused');
       await page.getByLabel('Ссылка на проект ВК').fill('');
       await page.getByLabel('Ссылка на проект в Telegram').fill('https://t.me/project_updated');
       await page.getByLabel('Комментарий к состоянию проекта').fill('Выпуск приостановлен');
       await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
       await page.waitForURL(base + '/me/books/' + bookId + '/settings#bp-release');
       await page.goto(projectSettings);
-      assert(await page.getByLabel('Статус перевода').inputValue() === 'paused'
+      assert(await page.getByLabel('Состояние работы').inputValue() === 'paused'
         && await page.getByLabel('Ссылка на проект ВК').inputValue() === ''
         && await page.getByLabel('Ссылка на проект в Telegram').inputValue() === 'https://t.me/project_updated'
         && await page.getByLabel('Комментарий к состоянию проекта').inputValue() === 'Выпуск приостановлен',
