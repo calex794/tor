@@ -526,6 +526,82 @@ POSTBOX_RELAY = (
 )
 
 
+# Panda is a separate, default-off service listener, not a browser session.
+PANDA_INBOX_ROUTES = {
+    ("POST", "/internal/panda/v1/inbox/claim", "crates/web/src/panda_inbox_http.rs", "claim"): "false",
+    ("POST", "/internal/panda/v1/inbox/commit", "crates/web/src/panda_inbox_http.rs", "commit"): "true",
+}
+
+
+def _panda_inbox_policy(entry: dict[str, str], body: str,
+                        functions: dict[str, str], root: Path) -> list[str] | None:
+    binding = tuple(entry[field] for field in ("method", "template", "source", "handler"))
+    label = f'{entry["method"]} {entry["template"]} [{entry["handler"]}]'
+    if binding not in PANDA_INBOX_ROUTES:
+        return [f"{label}: Panda policy reserved for exact private inbox bindings"] if entry["policy"] == "panda_inbox" else None
+
+    def compact(source: str) -> str:
+        return re.sub(r"\s+", "", _strip_comments(_production(source)))
+
+    def read(path: str) -> str:
+        try:
+            return compact((root / path).read_text(encoding="utf-8"))
+        except OSError:
+            return ""
+
+    def ordered(code: str, *markers: str) -> bool:
+        cursor = 0
+        for marker in markers:
+            position = code.find(compact(marker), cursor)
+            if position < 0:
+                return False
+            cursor = position + len(compact(marker))
+        return True
+
+    mode = PANDA_INBOX_ROUTES[binding]
+    handler = compact(body)
+    http = compact(functions.get("handle", ""))
+    router = compact(functions.get("private_router", ""))
+    service = read("crates/ingest/src/services/panda_inbox.rs")
+    repo = read("crates/ingest/src/repositories/panda_inbox.rs")
+    runtime = read("crates/web/src/flow_runtime/panda.rs")
+    site = read("crates/web/src/lib.rs")
+    guarded = (
+        entry["policy"] == "panda_inbox"
+        and handler.endswith(f"{{handle(state,request,{mode}).await}}")
+        and "Semaphore::new(2)" in router
+        and ordered(http,
+            "state.permits.try_acquire()", "return StatusCode::SERVICE_UNAVAILABLE.into_response()",
+            "tokio::time::timeout(Duration::from_secs(4)", "get_all(header::AUTHORIZATION).iter().count() != 1",
+            "return Err(InboxError::Unauthorized)", '.strip_prefix("Bearer ")',
+            ".ok_or(InboxError::Unauthorized)?", "credential_digest(key)?",
+            "state.service.authenticate(&digest).await?", "to_bytes(request.into_body(), limit)",
+            "serde_json::from_slice(&bytes)", "state.service.commit(&digest, principal, &body).await?",
+            "state.service.claim(&digest, principal, &body).await?")
+        and "ifcommit{MAX_HTTP_BODY}else{1024}" in http
+        and "Ok(Err(InboxError::Unauthorized))=>StatusCode::UNAUTHORIZED.into_response()" in http
+        and ordered(service, "pub async fn claim(", "if Scope::parse(body)? != principal",
+            "return Err(InboxError::Unauthorized)", "self.repository.claim(digest, principal).await")
+        and ordered(service, "pub async fn commit(", "if cursor.scope != principal",
+            "return Err(InboxError::Unauthorized)", "updates.len() > MAX_UPDATES",
+            "self.key.seal(principal, id, &payload)?", ".commit(digest, cursor, &ids, &envelopes)")
+        and "WHEREp.enabledANDp.credential_sha256=$1" in repo
+        and "FORSHAREOFp" in repo
+        and ordered(repo, "async fn fenced_principal(", "FOR SHARE OF p",
+            "if scope(row)? != expected", "return Err(InboxError::Unauthorized)")
+        and ordered(repo, "pub async fn claim(", "Self::fenced_principal(&mut tx, digest, expected).await?",
+            "public.panda_claim_poll", "tx.commit().await")
+        and ordered(repo, "pub async fn commit(", "Self::fenced_principal(&mut tx, digest, cursor.scope).await?",
+            "public.panda_commit_poll", "tx.commit().await")
+        and ordered(runtime, 'std::env::var("TOR_PANDA_INBOX_ENABLED")', 'Ok("0")', "return Ok(None)",
+            'Ok("1")', 'std::env::var("TOR_AUTH_ENABLED")', '!= Ok("1")',
+            "UnixListener::bind(&path)", "Permissions::from_mode(0o660)",
+            "crate::panda_inbox_http::private_router(service)", "axum::serve(listener, app)")
+        and "panda_inbox_http::private_router" not in site
+    )
+    return [] if guarded else [f"{label}: Panda inbox missing private listener, bounded bearer guard or transactional scope fence"]
+
+
 def _system_mail_key(entry: dict[str, str]) -> tuple[str, str, str, str]:
     return tuple(entry.get(field, "") for field in ("method", "template", "source", "handler"))
 
@@ -875,82 +951,6 @@ def _system_mail_policy(entry: dict[str, str], body: str,
     if not (policy == "postbox_relay" and ordered and checked and configured):
         return [f"{label}: Postbox relay missing signature, identity, bounded ingress or default-off guard"]
     return []
-
-
-# Panda is a separate, default-off service listener, not a browser session.
-PANDA_INBOX_ROUTES = {
-    ("POST", "/internal/panda/v1/inbox/claim", "crates/web/src/panda_inbox_http.rs", "claim"): "false",
-    ("POST", "/internal/panda/v1/inbox/commit", "crates/web/src/panda_inbox_http.rs", "commit"): "true",
-}
-
-
-def _panda_inbox_policy(entry: dict[str, str], body: str,
-                        functions: dict[str, str], root: Path) -> list[str] | None:
-    binding = tuple(entry[field] for field in ("method", "template", "source", "handler"))
-    label = f'{entry["method"]} {entry["template"]} [{entry["handler"]}]'
-    if binding not in PANDA_INBOX_ROUTES:
-        return [f"{label}: Panda policy reserved for exact private inbox bindings"] if entry["policy"] == "panda_inbox" else None
-
-    def compact(source: str) -> str:
-        return re.sub(r"\s+", "", _strip_comments(_production(source)))
-
-    def read(path: str) -> str:
-        try:
-            return compact((root / path).read_text(encoding="utf-8"))
-        except OSError:
-            return ""
-
-    def ordered(code: str, *markers: str) -> bool:
-        cursor = 0
-        for marker in markers:
-            position = code.find(compact(marker), cursor)
-            if position < 0:
-                return False
-            cursor = position + len(compact(marker))
-        return True
-
-    mode = PANDA_INBOX_ROUTES[binding]
-    handler = compact(body)
-    http = compact(functions.get("handle", ""))
-    router = compact(functions.get("private_router", ""))
-    service = read("crates/ingest/src/services/panda_inbox.rs")
-    repo = read("crates/ingest/src/repositories/panda_inbox.rs")
-    runtime = read("crates/web/src/flow_runtime/panda.rs")
-    site = read("crates/web/src/lib.rs")
-    guarded = (
-        entry["policy"] == "panda_inbox"
-        and handler.endswith(f"{{handle(state,request,{mode}).await}}")
-        and "Semaphore::new(2)" in router
-        and ordered(http,
-            "state.permits.try_acquire()", "return StatusCode::SERVICE_UNAVAILABLE.into_response()",
-            "tokio::time::timeout(Duration::from_secs(4)", "get_all(header::AUTHORIZATION).iter().count() != 1",
-            "return Err(InboxError::Unauthorized)", '.strip_prefix("Bearer ")',
-            ".ok_or(InboxError::Unauthorized)?", "credential_digest(key)?",
-            "state.service.authenticate(&digest).await?", "to_bytes(request.into_body(), limit)",
-            "serde_json::from_slice(&bytes)", "state.service.commit(&digest, principal, &body).await?",
-            "state.service.claim(&digest, principal, &body).await?")
-        and "ifcommit{MAX_HTTP_BODY}else{1024}" in http
-        and "Ok(Err(InboxError::Unauthorized))=>StatusCode::UNAUTHORIZED.into_response()" in http
-        and ordered(service, "pub async fn claim(", "if Scope::parse(body)? != principal",
-            "return Err(InboxError::Unauthorized)", "self.repository.claim(digest, principal).await")
-        and ordered(service, "pub async fn commit(", "if cursor.scope != principal",
-            "return Err(InboxError::Unauthorized)", "updates.len() > MAX_UPDATES",
-            "self.key.seal(principal, id, &payload)?", ".commit(digest, cursor, &ids, &envelopes)")
-        and "WHEREp.enabledANDp.credential_sha256=$1" in repo
-        and "FORSHAREOFp" in repo
-        and ordered(repo, "async fn fenced_principal(", "FOR SHARE OF p",
-            "if scope(row)? != expected", "return Err(InboxError::Unauthorized)")
-        and ordered(repo, "pub async fn claim(", "Self::fenced_principal(&mut tx, digest, expected).await?",
-            "public.panda_claim_poll", "tx.commit().await")
-        and ordered(repo, "pub async fn commit(", "Self::fenced_principal(&mut tx, digest, cursor.scope).await?",
-            "public.panda_commit_poll", "tx.commit().await")
-        and ordered(runtime, 'std::env::var("TOR_PANDA_INBOX_ENABLED")', 'Ok("0")', "return Ok(None)",
-            'Ok("1")', 'std::env::var("TOR_AUTH_ENABLED")', '!= Ok("1")',
-            "UnixListener::bind(&path)", "Permissions::from_mode(0o660)",
-            "crate::panda_inbox_http::private_router(service)", "axum::serve(listener, app)")
-        and "panda_inbox_http::private_router" not in site
-    )
-    return [] if guarded else [f"{label}: Panda inbox missing private listener, bounded bearer guard or transactional scope fence"]
 
 
 def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root: Path = ROOT) -> list[str]:
