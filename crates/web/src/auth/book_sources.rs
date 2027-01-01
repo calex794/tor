@@ -38,6 +38,20 @@ pub(super) fn fields(book: &ManagedBookSourceLinks, revision_field: &str) -> Str
     )
 }
 
+pub(super) fn property_fields(book: &ManagedBookSourceLinks) -> String {
+    format!(
+        r#"<input type="hidden" name="source_revision" value="{}">
+        <label class="bp-float-field"><input class="ui-input" id="source-original" name="source_url" type="url" maxlength="512" placeholder=" " value="{}"><span>Ссылка на оригинал</span></label>
+        <label class="bp-float-field"><input class="ui-input" id="source-extra-1" name="extra_source_1" type="url" maxlength="512" placeholder=" " value="{}"><span>Дополнительная ссылка на произведение</span></label>
+        <label class="bp-float-field"><input class="ui-input" id="source-extra-2" name="extra_source_2" type="url" maxlength="512" placeholder=" " value="{}"><span>Ещё одна ссылка</span></label>
+        <p>Чтобы удалить дополнительную ссылку, очистите её поле. При конфликте с другой книгой изменения не сохраняются.</p>"#,
+        book.revision,
+        pages::escape_html(&book.primary),
+        pages::escape_html(book.extra.first().map_or("", String::as_str)),
+        pages::escape_html(book.extra.get(1).map_or("", String::as_str)),
+    )
+}
+
 fn form(book_id: i64, book: &ManagedBookSourceLinks, csrf: &str) -> String {
     format!(
         r#"<form class="auth-form" method="post" action="/me/books/{book_id}/settings/sources">
