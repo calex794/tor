@@ -72,7 +72,10 @@ async function inspectAccountNavigation(page,width) {
     assert(await updates.isHidden(),'empty updates must not consume space');
   }
   assert(await page.locator('.me-home-resume .me-now-item--reading').first().isVisible(),'real resume or library fallback must remain accessible');
-  if(width>800)return;
+  if(width>800) {
+    await require('./shared_shell_geometry.cjs').assertStableNavigationItems(page,'.account-sidebar .dashboard-nav','a.dashboard-nav__item','account/'+width);
+    return;
+  }
   const sidebar=page.locator('.account-sidebar');
   assert((await sidebar.boundingBox()).height<=230,'mobile navigation obscures the account');
   const resume=await page.locator('.me-home-resume .me-now-item--reading').first().boundingBox();
@@ -80,6 +83,7 @@ async function inspectAccountNavigation(page,width) {
   assert(await sidebar.locator('.dashboard-nav').isHidden(),'mobile menu must initially be compact');
   assert.equal((await sidebar.locator('.workspace-nav-toggle__current').innerText()).trim(),'Обзор');
   await openAccountNavigation(page);
+  await require('./shared_shell_geometry.cjs').assertStableNavigationItems(page,'.account-sidebar .dashboard-nav','a.dashboard-nav__item','account/'+width);
   const primary=page.locator('.account-nav-primary');
   const last=primary.locator('a').last();
   await last.focus();

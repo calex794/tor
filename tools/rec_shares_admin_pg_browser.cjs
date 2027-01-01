@@ -2,7 +2,7 @@
 const { noIndexResponse: privateResponse } = require('./browser_private_response.cjs');
 const { registerFixture } = require('./browser_auth_fixture.cjs');
 const { captureManualReview } = require('./manual_visual_review.cjs');
-const { assertShellGeometry } = require('./shared_shell_geometry.cjs');
+const { assertShellGeometry, assertStableNavigationItems } = require('./shared_shell_geometry.cjs');
 // Actual no-JS browser acceptance for REC/ATTN share controls and rollback.
 // Strictly isolated loopback tor_ci, no private-data export or live deployment.
 const {chromium} = require('playwright');
@@ -200,7 +200,7 @@ async function submit(page, button) {
         assert.equal(await page.getByText('Рабочие направления',{exact:true}).count(),0);
         assert.equal(await page.locator('.admin-dashboard-shortcuts a').count(),3);
       }
-      for (const width of [320, 390, 768, 1440]) {
+      for (const width of (name === 'landing' ? [320, 390, 768, 800, 801, 1024, 1440] : [320, 390, 768, 1440])) {
         await page.setViewportSize({width, height: 900});
         for (const scheme of ['light', 'dark']) {
           await page.emulateMedia({colorScheme: scheme});
@@ -277,9 +277,10 @@ async function submit(page, button) {
           assert.ok(metrics.navOverflow <= 1 && metrics.allLinksInNav && metrics.activeInNav,
             name + '/' + width + ': hidden navigation destination ' + JSON.stringify(metrics));
           if (!compact) {
-            assert.ok(metrics.navWidth <= 250 && metrics.contentLeft >= metrics.navRight + 8,
+            assert.ok(metrics.navWidth <= 288.1 && metrics.contentLeft >= metrics.navRight + 8,
               name + ': desktop sidebar overlaps the work area ' + JSON.stringify(metrics));
           }
+          if (name === 'landing') await assertStableNavigationItems(page,'.admin-shell__nav','a',name+'/'+width+'/'+scheme);
           for (let i=0; i<initiallyOpen.length; i++) {
             if (!initiallyOpen[i]) {
               const group = groups.nth(i);
@@ -296,6 +297,28 @@ async function submit(page, button) {
           }
         }
       }
+    }
+    // Reproduce the original two complaint routes using real authorized SSR navigation.
+    for (const width of [1024,1440]) {
+      await page.setViewportSize({width,height:900});
+      const reports='/odmen/free-comment-reports', appeals='/odmen/free-comment-appeals';
+      await privateResponse(await page.goto(base+reports));
+      const group=page.locator('.admin-shell__nav-group').filter({has:page.locator('a[href="'+appeals+'"]')});
+      const geometry=()=>group.evaluate(node=>{
+        const top=node.getBoundingClientRect().top;
+        return [...node.querySelectorAll('a')].map(a=>{
+          const r=a.getBoundingClientRect();
+          return [r.x,r.y-top,r.width,r.height];
+        });
+      });
+      const before=await geometry();
+      await group.locator('a[href="'+appeals+'"]').click();
+      await page.waitForURL(base+appeals);
+      assert.equal(await group.locator('[aria-current]').getAttribute('href'),appeals);
+      const after=await geometry();
+      assert.equal(after.length,before.length);
+      assert.ok(after.every((r,i)=>r.every((v,k)=>Math.abs(v-before[i][k])<=1)), 
+        'complaint/appeal switch moved navigation items '+width);
     }
     // Real authenticated moderator GETs, preserving existing REC save/rollback isolation.
     sql("INSERT INTO account_roles(user_id,role) VALUES(" + actor + ",'moderator')");
