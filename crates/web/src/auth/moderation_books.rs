@@ -400,6 +400,7 @@ pub(super) async fn deletion_queue(
         cover_count,
         deletion_count,
         DeletionQueueFilters {
+            administrator,
             search: query.q.as_deref(),
             level: query.level.as_deref(),
             wait: query.wait.as_deref(),
@@ -524,6 +525,7 @@ mod deletion_queue_tests {
             2,
             3,
             DeletionQueueFilters {
+                administrator: false,
                 search: None,
                 level: None,
                 wait: None,
