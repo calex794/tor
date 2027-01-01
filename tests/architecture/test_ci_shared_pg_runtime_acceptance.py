@@ -154,7 +154,7 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
 
     def test_all_three_shards_keep_counts_order_timing_and_feature_flags(self):
         cases = (
-            ("foundation", 63, 63, "ril_rollups_pg", "paid_assets_pg",
+            ("foundation", 64, 64, "ril_rollups_pg", "paid_assets_pg",
              ("traffic_storage_catalog", "books_import_authoring")),
             ("reading", 57, 57, "postgres_reading", "book_comments_http_pg",
              ("reading_library", "referrals_recommendations_social")),
@@ -250,7 +250,7 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                     self.assertEqual(tuple(actual[-len(commands):]), commands)
                     self.assertIn("test -p tor-discussions --test text_issues_pg", actual[-len(commands) - 1])
         self.assertEqual(sum(len(self.invoke(shard)[1])
-                             for shard in ("foundation", "reading", "commerce")), 179)
+                             for shard in ("foundation", "reading", "commerce")), 180)
 
     def test_failed_command_stops_each_path_and_invalid_shard_runs_nothing(self):
         for shard, match in (("foundation", "ril_rollups_pg"),

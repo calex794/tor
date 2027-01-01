@@ -7,6 +7,7 @@ use serde_json::Value;
 use std::sync::Arc;
 use zeroize::Zeroizing;
 
+mod consumer;
 mod crypto;
 pub use crypto::EnvelopeKey;
 
