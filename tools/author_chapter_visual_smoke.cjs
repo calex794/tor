@@ -868,7 +868,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.waitForURL(bookSettings + '/related');
       assert(await page.locator('.bp-tabs [data-bp-tab="promo"][aria-current="page"]').count() === 1 &&
         await page.locator('#bp-promo').isVisible(), 'Promo must use the shared property navigation');
-      for (const heading of ['Связанные книги', 'Другие книги переводчика', 'Книги команды']) {
+      for (const heading of ['Связанные книги', 'Автоматические подборки', 'Другие книги переводчика — текущий предпросмотр']) {
         assert(await page.locator('#bp-promo').getByRole('heading', { name: heading, exact: true }).isVisible(),
           'missing Promo section: ' + heading);
       }
@@ -884,8 +884,11 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.locator('#related-name').fill(relatedId);
       await page.locator('form[action$="/settings/related/search"]').getByRole('button', {name:'Найти',exact:true}).click();
       assert(await linked().count() === 0, 'search must not create links');
-      await page.locator('#related-target').selectOption(relatedId);
-      await page.getByRole('button', {name:'Добавить книгу',exact:true}).click();
+      const candidate = page.locator('#bp-promo form[action$="/settings/related/add"]').filter({
+        has: page.locator('input[name="target_id"][value="' + relatedId + '"]'),
+      });
+      assert(await candidate.count() === 1, 'exact ID search must expose only an explicit add action');
+      await candidate.getByRole('button', {name:'Добавить книгу',exact:true}).click();
       await page.waitForURL(bookSettings + '/related');
       assert(await linked().count() === 1, 'explicit ID selection not persisted');
       // Both navigation routes must lead to the same book, not a detached legacy editor.
@@ -907,14 +910,15 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         && await page.evaluate(() => window.projectInjected === undefined),
         viewport + ': project comment was lost or rendered as markup');
       await inspect(page, viewport, 'book-project-settings');
-      await page.getByLabel('Состояние работы').selectOption('paused');
+      await page.getByLabel('Статус перевода').selectOption('paused');
+      await page.locator('.bp-project-links > summary').click();
       await page.getByLabel('Ссылка на проект ВК').fill('');
       await page.getByLabel('Ссылка на проект в Telegram').fill('https://t.me/project_updated');
       await page.getByLabel('Комментарий к состоянию проекта').fill('Выпуск приостановлен');
       await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
       await page.waitForURL(base + '/me/books/' + bookId + '/settings#bp-release');
       await page.goto(projectSettings);
-      assert(await page.getByLabel('Состояние работы').inputValue() === 'paused'
+      assert(await page.getByLabel('Статус перевода').inputValue() === 'paused'
         && await page.getByLabel('Ссылка на проект ВК').inputValue() === ''
         && await page.getByLabel('Ссылка на проект в Telegram').inputValue() === 'https://t.me/project_updated'
         && await page.getByLabel('Комментарий к состоянию проекта').inputValue() === 'Выпуск приостановлен',
