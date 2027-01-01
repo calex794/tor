@@ -13,8 +13,14 @@ pub struct AssetQuery {
 
 pub async fn script(Query(query): Query<AssetQuery>) -> Response {
     let (source, worker) = match query.part.as_deref() {
-        None => (include_str!("../assets/newboo-chapter-import.js"), false),
-        Some("local-v1") => (include_str!("../assets/chapter-import-local-ui.js"), false),
+        None => (
+            concat!(
+                include_str!("../assets/newboo-chapter-import.js"),
+                "\n",
+                include_str!("../assets/chapter-import-local-ui.js"),
+            ),
+            false,
+        ),
         Some("worker-v1") => (
             concat!(
                 include_str!("../assets/chapter-import-local.js"),

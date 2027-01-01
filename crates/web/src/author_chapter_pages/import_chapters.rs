@@ -129,10 +129,6 @@ fn render_import_chapters(
             } else {
                 ""
             },
-        )
-        .replace(
-            "<!--IMPORT_SCRIPT_QUERY-->",
-            if local_preview { "?part=local-v1" } else { "" },
         );
     layout(
         "Импорт глав из файла",

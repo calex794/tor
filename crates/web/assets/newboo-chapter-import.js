@@ -4,7 +4,7 @@
 // No S3 key or signed URL is exposed to the browser.
 (() => {
   const root = document.getElementById('chapter-import');
-  if (!root) return;
+  if (!root || root.dataset.localPreview === 'true') return;
   const bookId = root.dataset.bookId;
   const fileInput = document.getElementById('chapter-import-file');
   const encodingInput = document.getElementById('chapter-import-encoding');

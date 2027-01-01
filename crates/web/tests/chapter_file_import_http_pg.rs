@@ -162,7 +162,7 @@ async fn owner_preview_confirm_and_registration() {
     assert_eq!(local_page.0, StatusCode::OK);
     assert!(local_page.1.contains("data-local-preview=\"true\""));
     assert!(local_page.1.contains("id=\"import-local-editor\""));
-    assert!(local_page.1.contains("/assets/chapter-import.js?part=local-v1"));
+    assert!(local_page.1.contains("/assets/chapter-import.js"));
     assert!(local_page.2.unwrap().contains("worker-src 'self'"));
     assert!(!page.1.contains("data-local-preview=\"true\""));
     let worker_asset = call(
