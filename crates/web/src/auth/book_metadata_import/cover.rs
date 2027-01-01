@@ -15,10 +15,7 @@ use tor_books::{
     },
     services::authoring::OwnedBook,
 };
-use tor_ingest::services::{
-    book_metadata::RulateBookRef,
-    image_pipeline::ImagePipelineError,
-};
+use tor_ingest::services::{book_metadata::RulateBookRef, image_pipeline::ImagePipelineError};
 
 fn source_refs<'a>(links: impl IntoIterator<Item = &'a str>) -> Vec<RulateBookRef> {
     let mut result = Vec::new();
@@ -68,16 +65,24 @@ impl ImportFeedback {
 
     fn upload_message(&self) -> &'static str {
         match self.cover_error.as_deref() {
-            Some("invalid-image") => "Не удалось обработать обложку. Поддерживаются изображения JPG, PNG и WebP.",
+            Some("invalid-image") => {
+                "Не удалось обработать обложку. Поддерживаются изображения JPG, PNG и WebP."
+            }
             Some("mime-mismatch") => "Формат файла не совпадает с его содержимым.",
             Some("image-animation") => "Анимированные обложки не поддерживаются.",
-            Some("image-dimensions") => "Размер обложки превышает 5000 пикселей по стороне или 24 млн пикселей.",
+            Some("image-dimensions") => {
+                "Размер обложки превышает 5000 пикселей по стороне или 24 млн пикселей."
+            }
             Some("image-container") => "Файл изображения повреждён или содержит лишние данные.",
             Some("image-metadata") => "Обложка содержит неподдерживаемые служебные данные.",
             Some("image-decode") => "Не удалось прочитать данные изображения.",
-            Some("image-unavailable") => "Обработка изображений временно недоступна. Повторите попытку.",
+            Some("image-unavailable") => {
+                "Обработка изображений временно недоступна. Повторите попытку."
+            }
             Some("too-large") => "Обложка пуста или превышает допустимый размер 8 МиБ.",
-            Some("invalid-link") => "Укажите прямую HTTPS-ссылку на изображение или сохранённую страницу книги.",
+            Some("invalid-link") => {
+                "Укажите прямую HTTPS-ссылку на изображение или сохранённую страницу книги."
+            }
             Some("missing-input") => "Выберите файл или вставьте ссылку на изображение.",
             _ => "",
         }

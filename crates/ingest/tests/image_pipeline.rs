@@ -228,7 +228,9 @@ fn opaque_webp_with_icc_is_normalized_without_reencoding() {
         validate_cover_source(&tagged, "image/webp"),
         Err(Error::MetadataForbidden)
     );
-    let cleaned = prepare_cover_source(&tagged, "image/webp").unwrap().unwrap();
+    let cleaned = prepare_cover_source(&tagged, "image/webp")
+        .unwrap()
+        .unwrap();
     assert_eq!(&cleaned, plain);
     assert_eq!(prepare_cover_source(&cleaned, "image/webp").unwrap(), None);
     assert_eq!(
