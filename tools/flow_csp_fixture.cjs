@@ -1,6 +1,6 @@
 // Browser acceptance of the strict public page policy. The only allowed
 // relaxation for a proof-bearing response is the exact reviewed FLOW script,
-// after the exact global UI pins when explicitly required by the caller.
+// after the exact global UI pins required on canonical book documents.
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
@@ -12,7 +12,8 @@ const flow = 'sha256-' + createHash('sha256')
 const assets = name => fs.readFileSync(path.join(__dirname, '../crates/web/assets', name));
 const sha256 = bytes => 'sha256-' + createHash('sha256').update(bytes).digest('base64');
 
-async function assertPinnedPublicCsp(response, existingHashes, label, globalUi = false) {
+async function assertPinnedPublicCsp(response, existingHashes, label,
+  globalUi = /^\/books\/[1-9][0-9]*$/.test(new URL(response.url()).pathname)) {
   const policy = response.headers()['content-security-policy'] || '';
   const html = await response.text();
   const directives = policy.split(';').map(d => d.trim()).filter(Boolean);
