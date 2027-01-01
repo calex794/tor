@@ -1,5 +1,5 @@
-use super::*;
 use super::nav::{visible_route, GROUPS};
+use super::*;
 
 #[test]
 fn authorized_report_outside_the_navigation_layer_has_a_member_header() {
@@ -69,9 +69,9 @@ fn landing_distinguishes_known_zero_from_unavailable() {
     });
     assert!(nonzero.contains(r#"data-attention-known="true">17</p>"#));
     assert!(unknown.contains("Требует внимания"));
-    assert!(unknown.contains("/odmen/finance/payouts"));
-    assert!(unknown.contains("/odmen/audience/reading"));
-    assert!(unknown.contains("/moderation/books/alerts"));
+    assert!(unknown.contains("/odmen/finance/refunds"));
+    assert!(unknown.contains("/odmen/audience"));
+    assert!(unknown.contains("/moderation/books/registrations"));
 }
 
 #[test]
@@ -81,42 +81,52 @@ fn moderation_navigation_uses_only_known_queue_counts() {
         covers: Some(0),
         deletions: None,
     };
-    let html = navigation("/moderation/covers", &counts);
+    let html = tabs("/moderation/covers", &counts);
     assert!(html.contains(r#"data-queue-count="12">12</span>"#));
-    assert!(html.contains(r#"data-queue-count="0">0</span>"#));
-    assert_eq!(html.matches("data-queue-count=").count(), 2);
+    assert!(!html.contains(r#"data-queue-count="0">0</span>"#));
+    assert_eq!(html.matches("data-queue-count=").count(), 1);
     assert_eq!(html.matches("aria-current=").count(), 1);
 }
 
 #[test]
 fn traffic_page_has_a_unique_current_section() {
     let html = render("/odmen/security/traffic", "<h1>Fixture</h1>");
-    assert_eq!(html.matches("aria-current=").count(), 1);
+    assert_eq!(html.matches("aria-current=").count(), 2);
     assert!(html.contains(r#"href="/odmen/security/traffic" aria-current="location""#));
     assert!(landing(AttentionCounts::default()).contains(r#"href="/odmen/security/traffic""#));
 }
 
 #[test]
-fn shared_navigation_keeps_all_existing_destinations_and_opens_active_group() {
-    let overview = navigation("/odmen", &AttentionCounts::default());
-    assert_eq!(overview.matches("<details ").count(), GROUPS.len());
-    assert!(!overview.contains(r#"class="admin-shell__nav-group" open"#));
+fn shared_navigation_has_eight_sections_and_all_existing_destinations_remain_reachable() {
+    let overview = navigation("/odmen");
+    assert_eq!(
+        overview.matches("class=\"admin-shell__section-link\"").count(),
+        8
+    );
+    assert!(!overview.contains("<details "));
+    assert_eq!(overview.matches("aria-current=").count(), 1);
+    assert!(tabs("/odmen", &AttentionCounts::default()).is_empty());
     for group in GROUPS {
+        let entry = format!(r#"href="{}""#, group.entry);
+        assert_eq!(overview.matches(&entry).count(), 1);
         for (route, _) in group.links {
             if !visible_route(route) {
                 continue;
             }
             let destination = format!(r#"href="{route}""#);
-            assert_eq!(overview.matches(&destination).count(), 1);
-            let current = navigation(route, &AttentionCounts::default());
+            let sidebar = navigation(route);
+            assert_eq!(sidebar.matches("aria-current=").count(), 1);
+            assert!(sidebar.contains(&format!(r#"{entry} aria-current="location""#)));
+            let current = tabs(route, &AttentionCounts::default());
             assert_eq!(current.matches("aria-current=").count(), 1);
-            assert_eq!(
-                current
-                    .matches(r#"class="admin-shell__nav-group" open"#)
-                    .count(),
-                1
-            );
-            assert!(current.contains(&format!(r#"{destination} aria-current="location""#)));
+            assert!(current.contains(&format!(r#"{destination} aria-current="page""#)));
+            for (other, _) in group.links {
+                let link = format!(r#"href="{other}""#);
+                assert_eq!(
+                    current.matches(&link).count(),
+                    if visible_route(other) { 1 } else { 0 }
+                );
+            }
         }
     }
 }
@@ -169,23 +179,26 @@ fn moderation_history_has_a_role_specific_shared_navigation() {
     assert!(!moderator.contains("href=\"/odmen/book-reports\""));
     let admin = moderation_history_layout(true, route, "Test", "Test", "<h1>History</h1>").0;
     assert!(admin.contains("admin-workspace-nav"));
-    assert!(admin.contains("href=\"/moderation/covers\" aria-current=\"location\""));
+    assert!(admin.contains("href=\"/moderation/covers\" aria-current=\"page\""));
 }
 
 #[test]
 fn current_section_is_unique_and_routes_are_preserved() {
     let html = render("/odmen/mail", "<h1>Fixture</h1>");
-    assert_eq!(html.matches("aria-current=").count(), 1);
-    assert!(html.contains(r#"href="/odmen/mail" aria-current="location""#));
+    assert_eq!(html.matches("aria-current=").count(), 2);
+    assert!(html.contains(r#"href="/odmen/users" aria-current="location""#));
+    assert!(html.contains(r#"href="/odmen/mail" aria-current="page""#));
     assert!(html.contains(r#"href="/odmen""#));
     assert!(html.contains("<h1>Fixture</h1>"));
     assert!(html.contains(r#"aria-controls="admin-workspace-nav""#));
-    assert!(html.contains(r#"class="workspace-nav-toggle__current">Личные сообщения"#));
+    assert!(html.contains(r#"class="workspace-nav-toggle__current">Пользователи"#));
     assert!(landing(AttentionCounts::default()).contains("workspace-nav-toggle__input"));
     assert!(!landing(AttentionCounts::default()).contains("Рабочие направления"));
-    assert!(html.contains(r#"<details class="admin-shell__nav-group" open>"#));
+    assert!(!html.contains(r#"<details class="admin-shell__nav-group""#));
+    assert!(!html.contains(r#"href="/odmen/storage/s3""#));
     assert_eq!(
-        html.contains(r#"href="/odmen/storage/s3""#),
+        tabs("/odmen/security/traffic", &AttentionCounts::default())
+            .contains(r#"href="/odmen/storage/s3""#),
         cfg!(feature = "s3-free")
     );
     assert!(!html.contains("<script"));
