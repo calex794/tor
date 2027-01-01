@@ -1,6 +1,7 @@
 //! MOD-REG-01: site-level Book registration queue, not chapter moderation.
 use super::{deny, AuthState};
 use crate::{auth_cookies::private_response, pages};
+use pages::admin_shell::queue_card::{self, QueueDecision};
 use axum::{
     extract::{Form, Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode},
@@ -55,6 +56,7 @@ fn error_code(e: ModerationBooksError) -> StatusCode {
 }
 
 struct RegistrationQueueFilters<'a> {
+    administrator: bool,
     search: Option<&'a str>,
     level: Option<&'a str>,
     wait: Option<&'a str>,
@@ -99,7 +101,21 @@ fn render(
     filters: RegistrationQueueFilters<'_>,
     age: &ModerationQueueAgeSummary,
 ) -> String {
-    let age_summary = render_age_summary(age);
+    let age_summary = if filters.administrator {
+        String::new()
+    } else {
+        render_age_summary(age)
+    };
+    let legacy_note = if filters.administrator {
+        ""
+    } else {
+        "<p>Одобрение регистрации не публикует авторский черновик,\n               а новые главы не проходят отдельную модерацию.</p>"
+    };
+    let legacy_control = if filters.administrator {
+        ""
+    } else {
+        r#"<p><a href="/moderation/books/control">Контроль и удержания книг</a></p>"#
+    };
     let token = pages::escape_html(csrf);
     let search = pages::escape_html(filters.search.unwrap_or(""));
     let level = filters.level.unwrap_or("");
@@ -129,6 +145,29 @@ fn render(
             ),
             None => r#"<div class="registration-cover registration-cover--empty"><span>Нет обложки</span></div>"#.to_owned(),
         };
+        if filters.administrator {
+            let note = if item.can_review {
+                ""
+            } else {
+                "<p>Заявку должен рассмотреть другой модератор.</p>"
+            };
+            let body = format!(
+                r#"<div class="registration-card-head">{cover}<div class="registration-card-copy">
+                <h2>{title}</h2><p>Книга #{book} · Владелец #{owner} · Ревизия {rev}</p>
+                <p><a href="/moderation/books/{book}/history">История решений</a></p>{note}</div></div>"#,
+                book = item.book_id,
+                rev = item.revision,
+            );
+            cards.push_str(&queue_card::render(
+                &body,
+                item.can_review.then_some(QueueDecision::Registration {
+                    book: item.book_id,
+                    revision: item.revision,
+                }),
+                csrf,
+            ));
+            continue;
+        }
         write!(
             cards,
             r#"<article class="admin-record">
@@ -220,10 +259,9 @@ fn render(
               </div><button class="ui-button" type="submit">Найти</button>
               <a class="ui-button ui-button--ghost" href="/moderation/books/registrations">Сбросить</a>
             </form>
-            <p>Одобрение регистрации не публикует авторский черновик,
-               а новые главы не проходят отдельную модерацию.</p>
+            {legacy_note}
             {cards}
-            <p><a href="/moderation/books/control">Контроль и удержания книг</a></p>
+            {legacy_control}
             </div></section>"#
     )
 }
@@ -268,9 +306,13 @@ pub(super) async fn queue(
         Ok(count) => count,
         Err(e) => return deny(error_code(e)),
     };
-    let age_summary = match state.accounts.moderation_queue_age_summary(&digest).await {
-        Ok(summary) => summary,
-        Err(error) => return deny(error_code(error)),
+    let age_summary = if administrator {
+        ModerationQueueAgeSummary::default()
+    } else {
+        match state.accounts.moderation_queue_age_summary(&digest).await {
+            Ok(summary) => summary,
+            Err(error) => return deny(error_code(error)),
+        }
     };
     let rows = match state
         .accounts
@@ -303,6 +345,7 @@ pub(super) async fn queue(
         covers_count,
         deletions_count,
         RegistrationQueueFilters {
+            administrator,
             search: query.q.as_deref(),
             level: query.level.as_deref(),
             wait: query.wait.as_deref(),
@@ -448,6 +491,7 @@ mod tests {
             2,
             3,
             RegistrationQueueFilters {
+                administrator: false,
                 search: None,
                 level: None,
                 wait: None,
