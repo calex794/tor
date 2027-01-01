@@ -47,7 +47,8 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
     assert!(empty.oldest_due_seconds.is_none());
     let epoch = search.indexnow_acquire_sender().await.unwrap().unwrap();
     assert!(search.indexnow_acquire_sender().await.unwrap().is_none());
-    assert!(!search.indexnow_pause_hour().await.unwrap());
+    assert!(search.indexnow_pause_hour().await.unwrap());
+    assert!(search.indexnow_sender_current(epoch).await.unwrap());
     assert!(!search
         .indexnow_observe_public(&path, 1, [1; 32], None, true)
         .await
@@ -166,6 +167,7 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
         .indexnow_release_sender(epoch, 30, None)
         .await
         .unwrap());
+    assert!(search.indexnow_diagnostics().await.unwrap().sender_pause_seconds > 3500);
 
     // Restore the book through an authoritative state transition. The queue
     // has a new revision; a provider retry must pause every due batch.
@@ -184,7 +186,7 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
         .unwrap();
     let provider = MockProvider {
         response: IndexNowResponse::RetryAfter {
-            seconds: 120,
+            seconds: 60,
             status: Some(429),
         },
         calls: Default::default(),
@@ -224,6 +226,8 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
         0
     );
 
+    check_sender_resilience(&pool, &search, scope, &path, &provider).await;
+
     // Simulate elapsed cooldown on the isolated DB; a real accepted response
     // clears only its exact revision, and does not imply search indexing.
     sqlx::query("UPDATE seo_indexnow_sender SET next_attempt_at=now() WHERE singleton")
@@ -248,6 +252,7 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
         .await
         .unwrap();
     assert!(!pending);
+    assert_eq!(streak(&pool).await, 0);
     assert!(!search
         .indexnow_release_sender(epoch, 30, None)
         .await
@@ -379,4 +384,151 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
         .execute(&pool)
         .await
         .unwrap();
+}
+
+async fn streak(pool: &PgPool) -> i32 {
+    sqlx::query_scalar("SELECT rate_limit_streak FROM seo_indexnow_sender WHERE singleton")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+async fn elapsed(pool: &PgPool) {
+    // Only the disposable fixture simulates time; production never bypasses
+    // a provider deadline.
+    sqlx::query("UPDATE seo_indexnow_sender SET next_attempt_at=now() WHERE singleton")
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+async fn check_sender_resilience(
+    pool: &PgPool,
+    search: &PgSearch,
+    scope: IndexNowScope,
+    first: &IndexNowPath,
+    provider: &MockProvider,
+) {
+    assert_eq!(streak(pool).await, 1);
+    // Keep the first URL deferred so the next 429 comes from a distinct,
+    // freshly observed URL with only one attempt.
+    sqlx::query(
+        "UPDATE seo_indexnow_urls SET next_attempt_at=now()+interval '1 day' WHERE path=$1",
+    )
+    .bind(first.as_str())
+    .execute(pool)
+    .await
+    .unwrap();
+    elapsed(pool).await;
+    assert_eq!(dispatch_one(search, provider, scope).await.unwrap().claimed, 0);
+    assert_eq!(streak(pool).await, 1);
+    assert_eq!(
+        search.indexnow_diagnostics().await.unwrap().last_http_status,
+        Some(429)
+    );
+
+    let book: i64 = sqlx::query_scalar(
+        "INSERT INTO books(source_identity,target_language,title,visibility,access_level)
+         VALUES('ci:indexnow:resilience:'||gen_random_uuid()::text,'ru','Retry fixture','public','basic')
+         RETURNING id",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let chapter: i64 = sqlx::query_scalar(
+        "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level)
+         VALUES($1,1,'SEO','public','free') RETURNING id",
+    )
+    .bind(book)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let version: i64 = sqlx::query_scalar(
+        "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
+         VALUES($1,1,'Retry fixture text') RETURNING id",
+    )
+    .bind(chapter)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO chapter_publications(chapter_id,version_id) VALUES($1,$2)")
+        .bind(chapter)
+        .bind(version)
+        .execute(pool)
+        .await
+        .unwrap();
+    let path = IndexNowPath::parse(&format!("/books/{book}")).unwrap();
+    assert!(search
+        .indexnow_observe_public(&path, 1, [1; 32], None, true)
+        .await
+        .unwrap());
+    elapsed(pool).await;
+    let reopened = PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    let restart = PgSearch::new(reopened.clone());
+    let report = dispatch_one(&restart, provider, scope).await.unwrap();
+    assert_eq!((report.claimed, report.submitted, report.settled), (1, 1, 1));
+    assert_eq!(
+        provider.calls.lock().unwrap().as_slice(),
+        &[vec![first.clone()], vec![path.clone()]]
+    );
+    let attempts: i64 =
+        sqlx::query_scalar("SELECT attempts FROM seo_indexnow_urls WHERE path=$1")
+            .bind(path.as_str())
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(attempts, 1);
+    assert_eq!(streak(pool).await, 2);
+    assert!(restart.indexnow_diagnostics().await.unwrap().sender_pause_seconds >= 110);
+    assert!(search.indexnow_acquire_sender().await.unwrap().is_none());
+
+    // A new revision resets URL attempts, but cannot reset a global streak.
+    // Exercise both a real 48-hour header and an overflowing numeric header.
+    for (fingerprint, seconds, expected) in [(2, 172_800, 172_790), (3, u64::MAX, i64::MAX)] {
+        assert!(search
+            .indexnow_observe_public(&path, 1, [fingerprint; 32], None, true)
+            .await
+            .unwrap());
+        elapsed(pool).await;
+        let limited = MockProvider {
+            response: IndexNowResponse::RetryAfter {
+                seconds,
+                status: Some(429),
+            },
+            calls: Default::default(),
+        };
+        let report = dispatch_one(&restart, &limited, scope).await.unwrap();
+        assert_eq!((report.submitted, report.settled), (1, 1));
+        assert!(search.indexnow_diagnostics().await.unwrap().sender_pause_seconds >= expected);
+        assert!(search.indexnow_pause_hour().await.unwrap());
+        assert!(search.indexnow_diagnostics().await.unwrap().sender_pause_seconds >= expected);
+        assert!(search.indexnow_acquire_sender().await.unwrap().is_none());
+    }
+    assert_eq!(streak(pool).await, 4);
+    // The global hold is independent of the bounded per-URL retry.
+    let bounded: bool = sqlx::query_scalar(
+        "SELECT next_attempt_at<=now()+interval '1 day' FROM seo_indexnow_urls WHERE path=$1",
+    )
+    .bind(path.as_str())
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert!(bounded);
+
+    sqlx::query("DELETE FROM seo_indexnow_urls WHERE path=$1")
+        .bind(path.as_str())
+        .execute(pool)
+        .await
+        .unwrap();
+    for (statement, id) in [
+        ("DELETE FROM chapter_publications WHERE chapter_id=$1", chapter),
+        ("DELETE FROM chapter_versions WHERE id=$1", version),
+        ("DELETE FROM chapters WHERE id=$1", chapter),
+        ("DELETE FROM books WHERE id=$1", book),
+    ] {
+        sqlx::query(statement).bind(id).execute(pool).await.unwrap();
+    }
+    reopened.close().await;
 }
