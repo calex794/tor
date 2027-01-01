@@ -158,6 +158,11 @@ pub fn start(accounts: Option<PgAccounts>, chapter_source_ready: bool) -> Option
                         Err(_) => Outcome::Timeout,
                     };
                     outcome = outcome.merge(observed);
+                    // Do not stack a daily inspection and the ordinary
+                    // analytics request for one provider in the same cycle.
+                    if observed != Outcome::Idle {
+                        continue;
+                    }
                 }
                 // Provider work owns no database connection. The durable epoch fences late results.
                 let observed = match tokio::time::timeout(

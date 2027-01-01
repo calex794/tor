@@ -122,6 +122,12 @@ pub(super) async fn check(app: &Router, url: &str, cookies: &[String], book: i64
     assert_ne!(value(&empty, "current", "clicks"), "0");
     let source:i64=pg(url,&format!("INSERT INTO flow_seo_sources(provider,property,origin) VALUES('google','https://seo-http-{stamp}.test/','https://seo-http-{stamp}.test') RETURNING id")).parse().unwrap();
     pg(url,&format!("INSERT INTO flow_seo_daily(source_id,day,status,total_clicks,total_impressions,total_position,provider_rows,omitted_rows,limit_reached) VALUES({source},(now() AT TIME ZONE 'UTC')::date-3,'available',20,100,3,1,0,false); INSERT INTO flow_seo_pages(source_id,day,path,clicks,impressions,position) VALUES({source},(now() AT TIME ZONE 'UTC')::date-3,'/books/{book}',2,10,4)"));
+    pg(url,&format!("INSERT INTO flow_seo_index_observations(provider,day,source_id,state,finished_at,observation) VALUES('google',(now() AT TIME ZONE 'UTC')::date,{source},'available',now(),jsonb_build_object('scope','google_sample','generation',1,'revision',0,'selected',5,'indexed',3,'alternate',1,'excluded',0,'unknown',1,'skipped',0))"));
+    let index = page(call(app, "GET", "/odmen/audience/seo?tab=indexing&provider=google", &cookies[0], "", "").await).await;
+    assert!(index.contains("Google: выборочные проверки глав"));
+    assert!(index.contains("В индексе по нашему canonical: 3"));
+    assert!(index.contains("не статистически репрезентативная выборка"));
+    assert!(!index.contains("Проиндексированы 3"));
     let raw_before=pg(url,"SELECT (SELECT count(*) FROM rec_subjects)||'|'||(SELECT count(*) FROM reader_chapter_completions)||'|'||(SELECT count(*) FROM outbox_events)");
     for days in [1, 7, 30, 90] {
         let response = call(
