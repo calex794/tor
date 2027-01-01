@@ -107,10 +107,6 @@ async fn homepage_with_session(
     } else {
         Vec::new()
     };
-    // Check the authorized candidate list before deduplication, not the
-    // resulting allocation. Hidden shelves must not masquerade as an empty catalogue.
-    let no_latest_candidates =
-        (visible.shows("latest") || visible.shows("genres")) && latest.is_empty();
     let mut release_details = std::collections::HashMap::new();
     let releases = if visible.shows("releases") {
         repository
@@ -306,11 +302,6 @@ async fn homepage_with_session(
         &resume_markup.unwrap_or_default(),
         1,
     );
-    let html = if no_latest_candidates && excluded.is_empty() {
-        pages::empty_home_shelves(html)
-    } else {
-        html
-    };
     Ok((Html(visible.apply(html)), excluded))
 }
 

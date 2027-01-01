@@ -193,7 +193,7 @@
 }
 [data-tor-home-blocks] .home-shelf__track::-webkit-scrollbar,
 .tor-promo-strip .tor-promo-strip__track::-webkit-scrollbar { display: none; }
-[data-tor-home-blocks] .home-shelf__track .book-mini-card--shelf,
+[data-tor-home-blocks] .home-shelf__track :is(.book-mini-card--shelf, .home-empty-book),
 .tor-promo-strip .tor-promo-strip__card {
   flex: 0 0 110.4px;
   width: 110.4px;
@@ -385,24 +385,18 @@
 .home-rec-actions form { margin-top: 3px; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 5px; padding: 3px; }
 .home-rec-actions button { padding: 4px; font-size: 10px; white-space: normal; }
 
-/* Permanent empty HOME state, separate from real cards and drag/observation selectors. */
-.home-empty-track {
-  display: flex;
-  gap: 12px;
-  min-width: 0;
-  overflow: hidden;
-  padding: 2px 2px 16px;
-  pointer-events: none;
-  user-select: none;
-}
+/* Decorative slots follow the real shelf geometry but never behave as books. */
+.home-padded-track[aria-hidden="true"] { overflow: hidden; pointer-events: none; }
 .home-empty-book {
   box-sizing: border-box;
-  flex: 0 0 110.4px;
   min-width: 0;
+  pointer-events: none;
+  user-select: none;
 }
 .home-empty-cover {
   display: grid;
   place-items: center;
+  width: 100%;
   aspect-ratio: 2 / 3;
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--text-main) 7%, var(--bg-surface));
@@ -430,23 +424,3 @@
   background: color-mix(in srgb, var(--text-main) 9%, var(--bg-surface));
 }
 .home-empty-copy span + span { width: 55%; height: 5px; }
-:root[data-tor-density] .home-empty-track { gap: var(--tor-card-gap); }
-:root[data-tor-style="library"] .home-empty-book { flex-basis: 145px; }
-:root[data-tor-style="minimal"] .home-empty-book {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  flex: 1 1 0;
-  min-height: 112px;
-  padding: 9px;
-}
-:root[data-tor-style="minimal"] .home-empty-cover {
-  flex: 0 0 60px;
-  border-radius: var(--radius-sm);
-}
-:root[data-tor-style="minimal"] .home-empty-copy { flex: 1; padding-top: 0; }
-:root[data-tor-style="minimal"] .home-empty-book:nth-child(n+3) { display: none; }
-@media (max-width: 640px) {
-  :root[data-tor-style="library"] .home-empty-book { flex-basis: 122px; }
-  :root[data-tor-style="minimal"] .home-empty-book:nth-child(n+2) { display: none; }
-}

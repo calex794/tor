@@ -224,11 +224,11 @@ const fixtureRow=(page,id)=>page.locator(`[data-home-feed-book="${id}"]`);
     try {
       const emptyPage=await emptyContext.newPage();
       assert.equal((await emptyPage.goto(base+'/')).status(),200);
-      const tracks=emptyPage.locator('.home-empty-track');
+      const tracks=emptyPage.locator('.home-padded-track');
       assert.equal(await tracks.count(),2,'two decorative empty shelves');
       assert.equal(await emptyPage.locator('.home-empty-book').count(),24);
       assert.equal(await tracks.locator('a,button,input,textarea,select,[tabindex],[data-flow-link],img').count(),0);
-      assert.equal(await emptyPage.locator('main a[href^="/books/"]').count(),0);
+      assert.equal(await tracks.locator('a[href^="/books/"]').count(),0);
       assert.equal(await tracks.first().getAttribute('aria-hidden'),'true');
       for (const width of [390,1440]) {
         await emptyPage.setViewportSize({width,height:900});
@@ -256,18 +256,62 @@ const fixtureRow=(page,id)=>page.locator(`[data-home-feed-book="${id}"]`);
       try {
         const plainEmpty=await noJs.newPage();
         assert.equal((await plainEmpty.goto(base+'/')).status(),200);
-        assert.equal(await plainEmpty.locator('.home-empty-track').count(),2);
+        assert.equal(await plainEmpty.locator('.home-padded-track').count(),2);
         await noJs.addCookies([{name:'tor-home-hidden-v1',value:'rising',url:base}]);
         assert.equal((await plainEmpty.goto(base+'/')).status(),200);
         assert.equal(await plainEmpty.locator('[data-tor-home-block="rising"]').isVisible(),false);
-        assert.equal(await plainEmpty.locator('[data-tor-home-block="latest"] .home-empty-track').isVisible(),true);
+        assert.equal(await plainEmpty.locator('[data-tor-home-block="latest"] .home-padded-track').isVisible(),true);
       } finally { await noJs.close(); }
+
+      // New, genuinely public books without chapters or ranking facts.
+      // Keep other optional allocations out of this controlled newest-shelf test.
+      await emptyContext.addCookies([{name:'tor-home-hidden-v1',
+        value:'releases.day.discovery.genres.recommendations.continue.packages.completed.collections',url:base}]);
+      const added=sql(`INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
+        SELECT 'ci:home-empty:${run}:'||n,'ru','Home empty fill '||n,'public','basic',${user}
+        FROM generate_series(1,12) n RETURNING id`).split('\n').map(number);
+      assert.equal(added.length,12);
+      books.push(...added);
+      sql(`INSERT INTO rec_book_preferences(user_id,book_id,hidden,revision)
+        SELECT ${otherUser},id,true,1 FROM books WHERE id IN(${added.join(',')});`);
+      const latest=emptyPage.locator('[data-tor-home-block="latest"] .home-shelf__track');
+      const rising=emptyPage.locator('[data-tor-home-block="rising"] .home-shelf__track');
+      for (const count of [1,3,12]) {
+        sql(`DELETE FROM rec_book_preferences WHERE user_id=${otherUser}
+          AND book_id IN(${added.slice(0,count).join(',')});`);
+        assert.equal((await emptyPage.goto(base+'/')).status(),200);
+        const actual=latest.locator('a.book-mini-card__link[href^="/books/"]');
+        assert.equal(await actual.count(),count);
+        assert.equal(await latest.locator('.home-empty-book').count(),12-count);
+        assert.equal(await rising.locator('.home-empty-book').count(),12);
+        assert.equal(await rising.locator('a[href^="/books/"]').count(),0);
+        const order=await latest.evaluate(node=>Array.from(node.children,child=>
+          child.classList.contains('home-empty-book')?'empty':'real'));
+        assert.deepEqual(order,[...Array(count).fill('real'),...Array(12-count).fill('empty')]);
+        assert.equal(await latest.locator('.home-empty-book a,.home-empty-book [data-flow-proof],.home-empty-book img,.home-empty-book [tabindex]').count(),0);
+        if(count<12) {
+          assert.equal(await latest.evaluate(node=>node.classList.contains('home-v10-loop')),false);
+          for(const style of ['showcase','library','minimal']) {
+            await emptyPage.evaluate(style=>document.documentElement.dataset.torStyle=style,style);
+            const real=await actual.first().locator('.book-mini-card__cover').boundingBox();
+            const blank=await latest.locator('.home-empty-cover').first().boundingBox();
+            assert.ok(real&&blank&&Math.abs(real.width-blank.width)<=1
+              &&Math.abs(real.height-blank.height)<=1,style+' cover geometry differs');
+          }
+        }
+      }
+      // Hide the same books again: empty slots return without reloading code or data.
+      sql(`INSERT INTO rec_book_preferences(user_id,book_id,hidden,revision)
+        SELECT ${otherUser},id,true,1 FROM books WHERE id IN(${added.join(',')});`);
+      assert.equal((await emptyPage.goto(base+'/')).status(),200);
+      assert.equal(await latest.locator('.home-empty-book').count(),12);
+      assert.equal(await latest.locator('a[href^="/books/"]').count(),0);
     } finally {
       await emptyContext.close();
       sql(`DELETE FROM rec_book_preferences WHERE user_id=${otherUser}`);
     }
     assert.equal((await other.goto(base+'/')).status(),200);
-    assert.equal(await other.locator('.home-empty-track').count(),0,'real catalogue restored');
+    assert.equal(await other.locator('[data-tor-home-block="latest"] .home-shelf__track').count(),1);
     assert.ok(await other.locator('main a[href^="/books/"]').count()>0);
 
     sql(`UPDATE sessions SET revoked_at=now() WHERE user_id=${otherUser} AND revoked_at IS NULL`);
