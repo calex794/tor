@@ -22,6 +22,7 @@ pub(super) struct Selection {
     days: Option<i32>,
     provider: Option<String>,
     after: Option<String>,
+    tab: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -50,9 +51,25 @@ pub(super) async fn page(
     let Some(provider) = Provider::parse(q.provider.as_deref().unwrap_or("google")) else {
         return secure(StatusCode::BAD_REQUEST);
     };
+    let tab = q.tab.as_deref().unwrap_or("traffic");
+    if !super::seo_panel::valid(tab) || !matches!(days, 1 | 7 | 30 | 90) {
+        return secure(StatusCode::BAD_REQUEST);
+    }
+    if !matches!(tab, "traffic" | "topics") {
+        if q.after.is_some() {
+            return secure(StatusCode::BAD_REQUEST);
+        }
+        let search = tor_search::PgSearch::new(state.accounts.pool().clone());
+        let panel = super::seo_panel::page(tab, &search, provider);
+        return match timeout_at(deadline, panel).await {
+            Ok(html) => secure(html),
+            Err(_) => secure(StatusCode::SERVICE_UNAVAILABLE),
+        };
+    }
     let store = PgSeoAnalytics::new(state.accounts.pool().clone());
-    let report = match timeout_at(deadline, store.report(days, provider, q.after.as_deref())).await
-    {
+    let topics = tab == "topics";
+    let query = store.page_report(days, provider, q.after.as_deref(), topics);
+    let report = match timeout_at(deadline, query).await {
         Ok(Ok(r)) => Some(r),
         Ok(Err(SeoAnalyticsError::Invalid)) => return secure(StatusCode::BAD_REQUEST),
         _ => None,
@@ -66,7 +83,7 @@ pub(super) async fn page(
     secure(private_response(
         (
             status,
-            super::render::seo::page(days, provider, report.as_ref(), &csrf),
+            super::render::seo::page(days, provider, report.as_ref(), &csrf, topics),
         ),
         &cookies,
     ))

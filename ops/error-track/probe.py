@@ -211,6 +211,7 @@ def cycle(state, report, send, save, clock):
     state["seen"] = seen
     observed = sorted(candidates, key=lambda p: (seen.get(p, [0])[0], -candidates[p], p))
     checked = sampled = findings = 0
+    defects = {}
     for path in observed:
         if checked >= 20 or len(times) >= 44:
             break
@@ -227,21 +228,24 @@ def cycle(state, report, send, save, clock):
         urls = locations(get(shard), False)
         if urls is not None:
             start = state["offsets"].get(shard, 0) % max(len(urls), 1)
-            suspect = set()
+            suspect = {}
             for path in urls[start:]:
                 if len(times) >= 48 or sampled >= 40:
                     break
                 _, result = classify(path, get(path))
                 sampled += 1
                 if result not in ("ok", "inconclusive"):
-                    suspect.add(path)
+                    suspect[path] = result
             if suspect:
                 # A concurrent withdrawal must never become a defect. Even
                 # surviving discrepancies are provisional without a generation.
                 active = locations(get(INDEX, True), True) or []
                 if shard in active:
                     current = locations(get(shard, True), False) or []
-                    findings = len(suspect.intersection(current))
+                    for path in suspect.keys() & set(current):
+                        reason = suspect[path]
+                        defects[reason] = defects.get(reason, 0) + 1
+                        findings += 1
             # Bound cursor state independently of the size of the catalog.
             if len(state["offsets"]) >= 4096 and shard not in state["offsets"]:
                 state["offsets"].pop(next(iter(state["offsets"])))
@@ -249,7 +253,7 @@ def cycle(state, report, send, save, clock):
         # Rotate even across empty or unavailable shards.
         state["shard"] = (state["shard"] + 1) % len(shards)
     save(state)
-    return dict(version=1, updated=now, checked=checked, sampled=sampled, findings=findings,
+    return dict(version=1, updated=now, checked=checked, sampled=sampled, findings=findings, defects=defects,
                 rows={p: v[:2] for p, v in seen.items()})
 
 

@@ -1,5 +1,5 @@
 //! Read-only worker evidence behind the existing independent operator password.
-mod indexnow;
+pub(crate) mod indexnow;
 mod maintenance;
 use crate::worker_runtime::{self, Observation, Status, Worker};
 use std::{
@@ -85,13 +85,13 @@ fn due_age(value: Option<Option<i64>>) -> String {
     }
 }
 
-fn age(now: Instant, timestamp: Option<Instant>) -> String {
+pub(crate) fn age(now: Instant, timestamp: Option<Instant>) -> String {
     timestamp
         .map(|value| format!("{} с назад", now.saturating_duration_since(value).as_secs()))
         .unwrap_or_else(|| "Нет измерения".to_owned())
 }
 
-fn stale(now: Instant, observation: &Observation, limit: u64) -> bool {
+pub(crate) fn stale(now: Instant, observation: &Observation, limit: u64) -> bool {
     observation
         .last_cycle
         .or(observation.started)
@@ -101,7 +101,7 @@ fn stale(now: Instant, observation: &Observation, limit: u64) -> bool {
             .is_some_and(|time| now.saturating_duration_since(time).as_secs() >= limit)
 }
 
-fn status_text(status: Status) -> &'static str {
+pub(crate) fn status_text(status: Status) -> &'static str {
     match status {
         Status::Unknown => "Нет локального свидетельства запуска",
         Status::StoppedByConfig => "Отключён настройкой",

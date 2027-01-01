@@ -1,7 +1,7 @@
 //! SEC-TRAFFIC: privacy-safe process-local counters for administrators.
 //! No IP, UA, path, cookie, user identity or speculative unique-bot counts.
-mod dashboard;
-mod errors;
+pub(super) mod dashboard;
+pub(super) mod errors;
 
 pub(super) async fn overview() -> String {
     dashboard::overview().await

@@ -514,3 +514,29 @@ mod tests {
         assert!(groups(&mut String::new(), "Страны", &group, 250, 1, country).is_none());
     }
 }
+
+pub(in crate::auth) async fn crawlers() -> Option<String> {
+    tokio::task::spawn_blocking(|| {
+        let now = OffsetDateTime::now_utc().unix_timestamp().try_into().ok()?;
+        let r = load(&Path::new(ROOT).join("daily.json"))?;
+        render(&r, 86400, 5400, now)?;
+        if r.partial || now - r.to > 5400 {
+            return None;
+        }
+        let mut out = format!("<p>Окно UTC {} — {}.</p>", date(r.from), date(r.to));
+        for row in &r.classes.rows {
+            if matches!(row.key.as_str(), "crawler_claimed" | "ai_crawler_claimed") {
+                let n = row.requests;
+                let label = fixed(&row.key)?;
+                write!(out, "<p>{label} · {n} запросов за сутки, {:.2} в час.</p>", n as f64 / 24.0).ok()?;
+                if r.edge_requests > 0 {
+                    write!(out, "<p>Доля запросов EDGE · {:.2}%</p>", n as f64 * 100.0 / r.edge_requests as f64).ok()?;
+                }
+            }
+        }
+        Some(out)
+    })
+    .await
+    .ok()
+    .flatten()
+}

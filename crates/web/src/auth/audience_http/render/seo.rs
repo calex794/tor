@@ -1,5 +1,6 @@
 //! Provider-reported aggregates, with explicit calendars, coverage and non-attribution.
-use crate::pages::{admin_shell::audience_layout as layout, escape_html};
+use super::super::seo_panel;
+use crate::pages::escape_html;
 use axum::response::Html;
 use std::fmt::Write;
 use tor_search::domain::{seo_analytics::*, seo_urls::encode_catalog_component};
@@ -47,8 +48,20 @@ pub(in crate::auth::audience_http) fn page(
     provider: Provider,
     report: Option<&SeoReport>,
     csrf: &str,
+    topics: bool,
 ) -> Html<String> {
-    let mut body=String::from("<section class=\"section\"><div class=\"container author-width\"><h1>SEO: поисковый трафик</h1><p>Показы и клики из поисковых кабинетов, не посещения TOR и не чтение.</p><form method=\"get\" action=\"/odmen/audience/seo\" class=\"author-form\"><label>Источник<select name=\"provider\">");
+    let tab = if topics { "topics" } else { "traffic" };
+    let mut body = seo_panel::start(tab, provider);
+    if topics {
+        body.push_str("<h2>Жанры, теги и фэндомы</h2><p>Только доступные канонические темы с поисковыми данными. Для индексации требуется не менее пяти опубликованных книг на первой странице. Итоги периодов относятся ко всему сайту.</p>");
+    } else {
+        body.push_str("<h2>SEO: поисковый трафик</h2>");
+    }
+    body.push_str(r#"<p>Показы и клики из поисковых кабинетов, не посещения TOR и не чтение.</p><form method="get" action="/odmen/audience/seo" class="author-form">"#);
+    if topics {
+        body.push_str(r#"<input type="hidden" name="tab" value="topics">"#);
+    }
+    body.push_str(r#"<label>Источник<select name="provider">"#);
     for (value, label) in [
         (Provider::Google, "Google Search Console"),
         (Provider::Yandex, "Яндекс Вебмастер"),
@@ -104,13 +117,13 @@ pub(in crate::auth::audience_http) fn page(
             );
         }
         if let Some(next) = &r.next {
-            write!(body,"<a class=\"button\" data-testid=\"seo-next\" href=\"/odmen/audience/seo?provider={}&amp;days={days}&amp;after={}\">Далее</a>",provider.key(),encode_catalog_component(next)).unwrap();
+            write!(body,"<a class=\"button\" data-testid=\"seo-next\" href=\"/odmen/audience/seo?provider={}&amp;tab={tab}&amp;days={days}&amp;after={}\">Далее</a>",provider.key(),encode_catalog_component(next)).unwrap();
         }
     } else {
         body.push_str("<p role=\"alert\" data-testid=\"seo-unavailable\">Источник временно недоступен. Нули не подставляются.</p>");
     }
     body.push_str("<section class=\"book-section-card\"><h2>Границы измерения</h2><p>Google и Яндекс не складываются. Итоги сайта и строки URL имеют разную агрегацию. Лимиты провайдера могут скрывать строки. Нет связи клика с отдельным читателем, покупкой или чтением. Текущая дата и две предыдущие не включены из-за задержки источника.</p></section><p><a href=\"/odmen/audience\">Аудитория</a></p></div></section>");
-    layout("SEO", "Закрытая поисковая аналитика", &body)
+    seo_panel::layout(&body)
 }
 
 #[cfg(test)]
@@ -118,7 +131,7 @@ mod tests {
     use super::*;
     #[test]
     fn unavailable_is_not_zero_and_partial_periods_are_not_comparable() {
-        let html = page(7, Provider::Google, None, "safe").0;
+        let html = page(7, Provider::Google, None, "safe", false).0;
         assert!(html.contains("seo-unavailable"));
         assert!(!html.contains("data-metric="));
         let p = PeriodTotals {
@@ -149,7 +162,7 @@ mod tests {
             next: Some("/catalog?tag=a%20%26%20b".into()),
             measured_at: "2026-11-11T00:00:00Z".into(),
         };
-        let html = page(7, Provider::Google, Some(&report), "safe").0;
+        let html = page(7, Provider::Google, Some(&report), "safe", false).0;
         assert!(html.contains("seo-comparison-unavailable"));
         assert!(html.contains("data-metric=\"clicks\">0"));
         assert!(html.contains("3.25"));

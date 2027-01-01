@@ -6,6 +6,16 @@ impl PgSeoAnalytics {
         provider: Provider,
         after: Option<&str>,
     ) -> Result<SeoReport, E> {
+        self.page_report(days, provider, after, false).await
+    }
+
+    pub async fn page_report(
+        &self,
+        days: i32,
+        provider: Provider,
+        after: Option<&str>,
+        topics_only: bool,
+    ) -> Result<SeoReport, E> {
         if !matches!(days, 1 | 7 | 30 | 90)
             || after.is_some_and(|s| {
                 s.len() > crate::domain::seo_urls::MAX_TOPIC_PATH_BYTES
@@ -62,6 +72,7 @@ impl PgSeoAnalytics {
             .bind(&current.from)
             .bind(&current.until)
             .bind(after.unwrap_or(""))
+            .bind(topics_only)
             .fetch_all(&mut *tx)
             .await
             .map_err(|_| E::Unavailable)?;

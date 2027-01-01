@@ -41,6 +41,8 @@ pub async fn newboo_stylesheet() -> impl IntoResponse {
         css.push_str(include_str!("../../assets/reader-surface.css"));
         css.push('\n');
         css.push_str(include_str!("../../assets/team-storefront.css"));
+        css.push('\n');
+        css.push_str(include_str!("../../assets/admin-seo.css"));
         css
     });
     (
