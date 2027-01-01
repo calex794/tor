@@ -990,6 +990,15 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         assert(await page.locator('#bp-promo').getByRole('heading', { name: heading, exact: true }).isVisible(),
           'missing Promo section: ' + heading);
       }
+      const assertPromoPolicy = response => {
+        assert(response.status() === 200, viewport + ': Promo response failed');
+        const headers = response.headers();
+        const csp = headers['content-security-policy'] || '';
+        assert(headers['cache-control'] === 'no-store' &&
+          csp.includes("script-src 'self';") && csp.includes("frame-ancestors 'none'") &&
+          !/unsafe-inline|unsafe-eval|blob:/.test(csp), viewport + ': wrong Promo editor CSP');
+      };
+      assertPromoPolicy(await context.request.get(bookSettings + '/related'));
       const creator = page.locator('#bp-promo [data-creator-promo]');
       const creatorMode = creator.locator('select[name=mode]');
       const creatorSave = creator.locator('[data-property-save]');
@@ -1001,6 +1010,8 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await creatorPool.isVisible(), viewport + ': pool not available');
       await creatorPool.locator('summary').click();
       const poolQuery = creatorPool.getByRole('searchbox');
+      await poolQuery.waitFor({state: 'visible', timeout: 5000});
+      assert(await creatorSave.isEnabled(), viewport + ': changing creator mode did not enable save');
       const poolCards = creatorPool.locator('[data-pool-cards] > div');
       const initialCount = await poolCards.count();
       const available = creatorPool.locator('[data-pool-row]:visible').first();
@@ -1043,7 +1054,16 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       const scope = page.locator('#bp-promo input[name=scope]');
       assert(await scope.count() === 3 && await scope.first().isChecked(), 'missing promo scope');
       await page.locator('#related-name').fill(relatedId);
-      await page.locator('form[action$="/settings/related/search"]').getByRole('button', {name:'Найти',exact:true}).click();
+      const [searchResponse] = await Promise.all([
+        page.waitForResponse(r => r.url() === bookSettings + '/related/search' &&
+          r.request().method() === 'POST'),
+        page.locator('form[action$="/settings/related/search"]').getByRole('button', {name:'Найти',exact:true}).click(),
+      ]);
+      assertPromoPolicy(searchResponse);
+      await creatorMode.selectOption('pool');
+      await creatorPool.locator('summary').click();
+      await poolQuery.waitFor({state: 'visible', timeout: 5000});
+      await creator.locator('button[type=reset]').click();
       assert(await linked().count() === 0, 'search must not create links');
       assert(await page.locator('#related-name').inputValue() === String(relatedId),
         'search lost the original query');

@@ -207,6 +207,18 @@ fn render(
     )
 }
 
+// Only successful owner pages with the real creator editor need the
+// existing local UI script. Other members, redirects and errors keep the
+// default script-free private policy. No blob or external script permission.
+fn promo_response(html: Html<String>, cookies: &[String], creator_editor: bool) -> Response {
+    let response = private_response(html, cookies);
+    if creator_editor {
+        super::book_description::with_description_counter(response, false)
+    } else {
+        response
+    }
+}
+
 pub(super) async fn page(
     State(state): State<AuthState>,
     Path(id): Path<i64>,
@@ -229,9 +241,10 @@ pub(super) async fn page(
         Err(error) => return error_response(error),
     };
     let shelves = automatic_shelves(&state, actor, id).await;
-    private_response(
+    promo_response(
         render(id, &book, &csrf, &[], "", None, (shelves.as_ref(), &editor)),
         &set_cookies,
+        !editor.is_empty(),
     )
 }
 
@@ -284,7 +297,7 @@ pub(super) async fn search(
         Err(error) => return error_response(error),
     };
     let shelves = automatic_shelves(&state, actor, id).await;
-    private_response(
+    promo_response(
         render(
             id,
             &book,
@@ -295,6 +308,7 @@ pub(super) async fn search(
             (shelves.as_ref(), &editor),
         ),
         &cookies,
+        !editor.is_empty(),
     )
 }
 
@@ -363,6 +377,29 @@ pub(super) async fn remove(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn s020_promo_script_permission_is_owner_editor_only() {
+        for editor in [false, true] {
+            let response = promo_response(Html(String::new()), &[], editor);
+            let headers = response.headers();
+            let csp = headers["content-security-policy"].to_str().unwrap();
+            assert_eq!(headers["cache-control"], "no-store");
+            assert!(csp.contains(if editor {
+                "script-src 'self';"
+            } else {
+                "script-src 'none';"
+            }));
+            assert!(csp.contains("frame-ancestors 'none'"));
+            assert!(csp.contains("form-action 'self'"));
+            assert!(csp.contains("default-src 'none'"));
+            assert!(!csp.contains("unsafe-inline"));
+            assert!(!csp.contains("unsafe-eval"));
+            assert!(!csp.contains("blob:"));
+            assert!(!csp.contains("connect-src"));
+        }
+    }
+
     #[test]
     fn s020_related_book_page_never_interpolates_private_html() {
         let example = ManagedRelatedBooks {
