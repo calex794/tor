@@ -147,7 +147,7 @@ async function measureTarget(page, target, write) {
     })();
     const columns = Boolean(sr&&cr&&workspace&&(width<=800
       ? Math.abs(sr.x-cr.x)<=1&&Math.abs(sr.width-cr.width)<=1
-      : Math.abs(sr.width-(width<=1100?215:238))<=1&&
+      : Math.abs(sr.width-(width<=1100?272:288))<=1&&
         Math.abs(sr.x-workspace.x)<=1&&Math.abs(cr.x+cr.width-workspace.x-workspace.width)<=1&&
         Math.abs(cr.x-sr.x-sr.width-(width<=1100?16:24))<=1));
     const shape={

@@ -252,11 +252,11 @@ mod tests {
     use tor_books::services::owned_book_list::{OwnedBookListRow, OwnedBooksPage};
 
     #[test]
-    fn new_book_selects_creation_and_escapes_csrf_for_creation_form() {
+    fn new_book_selects_parent_and_escapes_csrf_for_creation_form() {
         let html = new_book("<csrf>", "<command>", &[(7, "<script>".to_owned())]).0;
-        assert!(html.contains("href=\"/me/books/new\" aria-current=\"page\""));
-        assert_eq!(html.matches("aria-current=\"page\"").count(), 1);
-        assert!(!html.contains("aria-current=\"location\""));
+        assert!(html.contains("href=\"/me/books\" aria-current=\"location\""));
+        assert_eq!(html.matches("aria-current=\"location\"").count(), 1);
+        assert!(!html.contains("aria-current=\"page\""));
         assert_eq!(
             html.matches("name=\"csrf_token\" value=\"&lt;csrf&gt;\"")
                 .count(),

@@ -6,6 +6,7 @@ pub struct IndexNowDiagnostics {
     pub pending_capped: i64,
     pub due_capped: i64,
     pub oldest_due_seconds: Option<i64>,
+    /// i64::MAX represents an indefinite, fail-closed provider restriction.
     pub sender_pause_seconds: i64,
     pub last_http_status: Option<i32>,
     pub last_outcome: Option<String>,
@@ -32,7 +33,10 @@ impl PgSearch {
                  (SELECT floor(extract(epoch FROM now()-next_attempt_at))::bigint
                     FROM seo_indexnow_urls WHERE pending AND next_attempt_at<=now()
                     ORDER BY next_attempt_at,path LIMIT 1),
-                 GREATEST(0,ceil(extract(epoch FROM next_attempt_at-now())))::bigint,
+                 CASE WHEN next_attempt_at='infinity'::timestamptz
+                      THEN 9223372036854775807::bigint
+                      WHEN next_attempt_at<=now() THEN 0::bigint
+                      ELSE ceil(extract(epoch FROM next_attempt_at-now()))::bigint END,
                  last_http_status,last_outcome
              FROM seo_indexnow_sender WHERE singleton",
         )
