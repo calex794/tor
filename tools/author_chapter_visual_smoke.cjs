@@ -892,9 +892,13 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await linked().getByRole('button', { name: 'Удалить связь' }).click();
       await page.waitForURL(bookSettings + '/related');
       assert(await linked().count() === 0, 'manual removal not persisted');
+      const scope = page.locator('#bp-promo input[name=scope]');
+      assert(await scope.count() === 3 && await scope.first().isChecked(), 'missing promo scope');
       await page.locator('#related-name').fill(relatedId);
       await page.locator('form[action$="/settings/related/search"]').getByRole('button', {name:'Найти',exact:true}).click();
       assert(await linked().count() === 0, 'search must not create links');
+      assert(await page.locator('#related-name').inputValue() === String(relatedId),
+        'search lost the original query');
       const candidate = page.locator('#bp-promo form[action$="/settings/related/add"]').filter({
         has: page.locator('input[name="target_id"][value="' + relatedId + '"]'),
       });
@@ -921,14 +925,15 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         && await page.evaluate(() => window.projectInjected === undefined),
         viewport + ': project comment was lost or rendered as markup');
       await inspect(page, viewport, 'book-project-settings');
-      await page.getByLabel('Состояние работы').selectOption('paused');
+      await page.getByLabel('Статус перевода').selectOption('paused');
+      await page.locator('.bp-project-links > summary').click();
       await page.getByLabel('Ссылка на проект ВК').fill('');
       await page.getByLabel('Ссылка на проект в Telegram').fill('https://t.me/project_updated');
       await page.getByLabel('Комментарий к состоянию проекта').fill('Выпуск приостановлен');
       await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
       await page.waitForURL(base + '/me/books/' + bookId + '/settings#bp-release');
       await page.goto(projectSettings);
-      assert(await page.getByLabel('Состояние работы').inputValue() === 'paused'
+      assert(await page.getByLabel('Статус перевода').inputValue() === 'paused'
         && await page.getByLabel('Ссылка на проект ВК').inputValue() === ''
         && await page.getByLabel('Ссылка на проект в Telegram').inputValue() === 'https://t.me/project_updated'
         && await page.getByLabel('Комментарий к состоянию проекта').inputValue() === 'Выпуск приостановлен',

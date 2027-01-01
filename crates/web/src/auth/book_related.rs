@@ -27,6 +27,7 @@ use tor_recommendations::repositories::{
 #[serde(deny_unknown_fields)]
 pub(super) struct SearchForm {
     title: String,
+    scope: Option<String>,
     csrf_token: Option<String>,
 }
 
@@ -91,6 +92,7 @@ fn render(
     csrf: &str,
     candidates: &[RelatedBookCard],
     info: &str,
+    search: Option<&SearchForm>,
     shelves: Option<&BookPageShelves>,
 ) -> Html<String> {
     let mut current = String::new();
@@ -145,6 +147,21 @@ fn render(
         }
         None => "<p>Автоматическая подборка сейчас недоступна.</p>".to_owned(),
     };
+    let scope = search.and_then(|form| form.scope.as_deref()).unwrap_or("all");
+    let query = pages::escape_html(search.map_or("", |form| form.title.as_str()));
+    let mut filters = String::new();
+    for (key, label) in [
+        ("all", "Все книги"),
+        ("mine", "Мои книги"),
+        ("team", "Книги команды"),
+    ] {
+        let checked = if scope == key { " checked" } else { "" };
+        write!(
+            filters,
+            r#"<label><input type="radio" name="scope" value="{key}"{checked}>{label}</label>"#
+        )
+        .expect("String");
+    }
     let tabs = properties_tabs(id, true);
     let content = format!(
         r#"{header}
@@ -156,9 +173,10 @@ fn render(
          <form method="post" class="auth-form bp-promo-search"
                action="/me/books/{id}/settings/related/search">
          <input type="hidden" name="csrf_token" value="{csrf}">
-         <label class="bp-float-field"><input id="related-name" name="title" maxlength="200" required class="ui-input" placeholder=" "><span>Полное название или ID публичной книги</span></label>
+         <label class="bp-float-field"><input id="related-name" name="title" value="{query}" maxlength="200" required class="ui-input" placeholder=" "><span>Название, ID или ссылка на книгу</span></label>
          <button type="submit" class="ui-button">Найти</button>
-         </form><p>{info}</p>{options}
+         <fieldset class="bp-promo-filters" aria-label="Область поиска">{filters}</fieldset>
+         </form><div aria-live="polite"><p>{info}</p>{options}</div>
          <div class="bp-owner-group"><h2>Автоматические подборки</h2>
          <h3>Предпросмотр рекомендаций</h3><p>Другие книги переводчика</p>{author}
          <p>Автоматические подборки зависят от доступности книг для конкретного читателя.</p></div>
@@ -197,7 +215,7 @@ pub(super) async fn page(
     let (csrf, set_cookies) = state.cookies.csrf_for_page(&headers);
     let shelves = automatic_shelves(&state, actor, id).await;
     private_response(
-        render(id, &book, &csrf, &[], "", shelves.as_ref()),
+        render(id, &book, &csrf, &[], "", None, shelves.as_ref()),
         &set_cookies,
     )
 }
@@ -225,9 +243,10 @@ pub(super) async fn search(
         Ok(None) => return deny(StatusCode::NOT_FOUND),
         Err(error) => return error_response(error),
     };
+    let scope = form.scope.as_deref().unwrap_or("all");
     let matches = match state
         .authoring
-        .find_related_candidates(actor, id, &form.title)
+        .find_related_candidates_scoped(actor, id, &form.title, scope)
         .await
     {
         Ok(rows) => rows,
@@ -235,7 +254,7 @@ pub(super) async fn search(
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let info = if matches.is_empty() {
-        "Публичная книга с таким названием или ID не найдена."
+        "В выбранной области книга не найдена."
     } else if matches
         .iter()
         .all(|candidate| book.linked.iter().any(|entry| entry.id == candidate.id))
@@ -246,7 +265,15 @@ pub(super) async fn search(
     };
     let shelves = automatic_shelves(&state, actor, id).await;
     private_response(
-        render(id, &book, &csrf, &matches, info, shelves.as_ref()),
+        render(
+            id,
+            &book,
+            &csrf,
+            &matches,
+            info,
+            Some(&form),
+            shelves.as_ref(),
+        ),
         &cookies,
     )
 }
@@ -336,7 +363,7 @@ mod tests {
             }],
             ..BookPageShelves::default()
         };
-        let html = render(17, &example, "secret", &[], "", Some(&shelves)).0;
+        let html = render(17, &example, "secret", &[], "", None, Some(&shelves)).0;
         assert!(html.contains("data-bp-default=\"promo\""));
         assert!(
             html.contains(
@@ -356,7 +383,15 @@ mod tests {
             id: 53,
             title: "<unsafe>".into(),
         };
-        let result = render(17, &example, "secret", &[candidate], "", None).0;
+        assert!(html.contains(r#"name="scope" value="all" checked"#));
+        let form = SearchForm {
+            title: "<unsafe>".into(),
+            scope: Some("mine".into()),
+            csrf_token: None,
+        };
+        let result = render(17, &example, "secret", &[candidate], "", Some(&form), None).0;
+        assert!(result.contains(r#"name="scope" value="mine" checked"#));
+        assert!(result.contains(r#"name="title" value="&lt;unsafe&gt;""#));
         assert!(result.contains(r#"name="target_id" value="53""#));
         assert!(result.contains(r#"href="/books/53">&lt;unsafe&gt;</a>"#));
         assert!(!result.contains("<unsafe>"));

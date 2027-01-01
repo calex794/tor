@@ -439,3 +439,17 @@ html:has(.author-new-book-page) { scrollbar-gutter: stable; overflow-anchor: non
   width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--primary-color);
 }
 .bp .bp-share-actions output[data-invalid=true] { color: var(--tor-danger-ink); }
+
+.bp #bp-promo .bp-promo-filters {
+  grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px;
+  min-width: 0; border: 0; padding: 0; margin: 0;
+}
+.bp #bp-promo .bp-promo-filters label {
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+  padding: 8px 12px; border: 1px solid var(--border-color); border-radius: 20px;
+}
+.bp #bp-promo .bp-promo-filters label:has(:checked) { border-color: var(--primary-color); }
+.bp #bp-promo .bp-promo-filters input[type=radio] {
+  margin: 0; width: 16px; height: 16px; min-height: 0; accent-color: var(--primary-color);
+}
+.bp .bp-promo-row a { overflow-wrap: anywhere; }
