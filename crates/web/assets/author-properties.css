@@ -391,3 +391,36 @@ html:has(.author-new-book-page) { scrollbar-gutter: stable; overflow-anchor: non
 .bp [data-bp-opening][data-bp-enhanced]:has(option[value=off]:checked) .bp-opening-mode { display: none; }
 .bp [data-bp-opening]:not(:has(option[value=inherit]:checked)) .bp-opening-inherited { display: none; }
 .bp [data-bp-opening]:not(:has(option[value=override]:checked)):not(:has(.bp-opening-custom :invalid)) .bp-opening-custom { display: none; }
+
+.bp #bp-origin .auth-form { grid-template-columns: minmax(0,1fr); max-width: none; }
+.bp .bp-origin-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; }
+.bp .bp-select-field select { min-height: 50px; padding: 19px 24px 6px 11px; }
+.bp .bp-origin-topics, .bp .bp-origin-sources {
+  display: grid; gap: 9px; min-width: 0; border-top: 1px solid var(--border-color); margin-top: 10px; padding-top: 16px;
+}
+.bp .bp-taxonomy-field { display: grid; gap: 6px; min-width: 0; }
+.bp .bp-tag-chips {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0;
+  padding: 7px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-surface);
+}
+.bp .bp-tag-chip {
+  display: inline-flex; gap: 5px; align-items: center; min-width: 0; max-width: 100%;
+  padding: 3px 7px; border-radius: 5px; background: var(--bg-secondary); font-size: 13px; overflow-wrap: anywhere;
+}
+.bp .bp-tag-chip button { border: 0; padding: 0 3px; background: transparent; color: var(--text-muted); cursor: pointer; }
+.bp .bp-tag-chips .bp-tag-entry { flex: 1 1 120px; min-width: 0; width: auto; min-height: 34px; padding: 4px; border: 0; }
+.bp .bp-taxonomy-field input[hidden] { display: none; }
+.bp #bp-promo .bp-promo-list { list-style: none; padding: 0; }
+.bp .bp-promo-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0;
+  padding: 10px; border: 1px solid var(--border-color); border-radius: 8px;
+}
+.bp .bp-promo-row div { display: grid; gap: 4px; min-width: 0; }
+.bp .bp-promo-row small { color: var(--text-muted); }
+.bp .bp-promo-row form { margin: 0; flex: 0 0 auto; max-width: 100%; }
+.bp #bp-promo .bp-promo-search { grid-template-columns: minmax(0,1fr) auto; align-items: end; max-width: none; }
+@media (max-width: 760px) {
+  .bp .bp-origin-grid { grid-template-columns: minmax(0,1fr); }
+  .bp .bp-promo-row { flex-wrap: wrap; }
+  .bp #bp-promo .bp-promo-search { grid-template-columns: minmax(0,1fr); }
+}
