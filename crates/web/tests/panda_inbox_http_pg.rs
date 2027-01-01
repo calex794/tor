@@ -58,6 +58,11 @@ async fn post(client: &Client, method: &str, key: &str, body: Value) -> (StatusC
 #[tokio::test]
 #[ignore = "requires disposable TEST_DATABASE_URL /tor_ci"]
 async fn scoped_inbox_http_persists_ciphertext_and_fences_revocation() {
+    exercise_inbox(BOT, "admin").await;
+    exercise_inbox(BOT + 1, "promo").await;
+}
+
+async fn exercise_inbox(bot: i64, profile: &str) {
     let url = std::env::var("TEST_DATABASE_URL").unwrap();
     let key = "a".repeat(43);
     let replacement = "b".repeat(43);
@@ -66,9 +71,9 @@ async fn scoped_inbox_http_persists_ciphertext_and_fences_revocation() {
         &url,
         &format!(
             "INSERT INTO public.panda_poll_streams(bot_id,profile,stage,enabled)
-         VALUES({BOT},'admin','test',true);
+         VALUES({bot},'{profile}','test',true);
          INSERT INTO public.panda_service_principals(bot_id,credential_sha256,enabled)
-         VALUES({BOT},decode('{digest}','hex'),true);"
+         VALUES({bot},decode('{digest}','hex'),true);"
         ),
     );
     let catalog = PgCatalog::connect(&url).await.unwrap();
@@ -76,7 +81,7 @@ async fn scoped_inbox_http_persists_ciphertext_and_fences_revocation() {
         PgPandaInbox::new(catalog.pool().clone()),
         EnvelopeKey::new([7; 32]).unwrap(),
     );
-    let path = std::env::temp_dir().join(format!("tor-panda-{}.sock", std::process::id()));
+    let path = std::env::temp_dir().join(format!("tor-panda-{}-{bot}.sock", std::process::id()));
     let listener = tokio::net::UnixListener::bind(&path).unwrap();
     let server = tokio::spawn(async move {
         axum::serve(listener, tor_web::panda_inbox_http::private_router(service))
@@ -89,8 +94,9 @@ async fn scoped_inbox_http_persists_ciphertext_and_fences_revocation() {
         .no_proxy()
         .build()
         .unwrap();
-    let claim = json!({"bot_id": BOT, "profile": "admin", "stage": "test"});
-    let foreign = json!({"bot_id": BOT, "profile": "promo", "stage": "test"});
+    let claim = json!({"bot_id": bot, "profile": profile, "stage": "test"});
+    let foreign_profile = if profile == "promo" { "admin" } else { "promo" };
+    let foreign = json!({"bot_id": bot, "profile": foreign_profile, "stage": "test"});
     assert_eq!(
         post(&client, "claim", &replacement, claim.clone()).await.0,
         StatusCode::UNAUTHORIZED
@@ -117,10 +123,29 @@ async fn scoped_inbox_http_persists_ciphertext_and_fences_revocation() {
         post(&client, "commit", &key, commit.clone()).await.0,
         StatusCode::BAD_REQUEST
     );
-    commit["updates"] = json!([{"update_id": 8, "message": {"text": "private fixture"}}]);
+    let poll = json!({
+        "update_id": 9,
+        "poll": {
+            "id": "fixture-poll",
+            "question": "Book?",
+            "options": [
+                {"text": "One", "voter_count": 2},
+                {"text": "Two", "voter_count": 3}
+            ],
+            "total_voter_count": 5,
+            "is_closed": true,
+            "is_anonymous": true,
+            "type": "regular",
+            "allows_multiple_answers": false
+        }
+    });
+    commit["updates"] = json!([
+        {"update_id": 8, "message": {"text": "private fixture"}},
+        poll.clone()
+    ]);
     let (status, receipt) = post(&client, "commit", &key, commit.clone()).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(receipt["offset"], 9);
+    assert_eq!(receipt["offset"], 10);
     assert_eq!(
         post(&client, "commit", &key, commit).await.0,
         StatusCode::CONFLICT
@@ -128,7 +153,7 @@ async fn scoped_inbox_http_persists_ciphertext_and_fences_revocation() {
     let encrypted = hex::decode(pg(
         &url,
         &format!(
-        "SELECT encode(envelope,'hex') FROM public.panda_inbox WHERE bot_id={BOT} AND update_id=8"
+        "SELECT encode(envelope,'hex') FROM public.panda_inbox WHERE bot_id={bot} AND update_id=8"
     ),
     ))
     .unwrap();
@@ -138,16 +163,37 @@ async fn scoped_inbox_http_persists_ciphertext_and_fences_revocation() {
         .any(|bytes| bytes == b"private fixture"));
     let plaintext = EnvelopeKey::new([7; 32])
         .unwrap()
-        .open(Scope::new(BOT, "admin", "test").unwrap(), 8, &encrypted)
+        .open(Scope::new(bot, profile, "test").unwrap(), 8, &encrypted)
         .unwrap();
     let event: Value = serde_json::from_slice(&plaintext).unwrap();
     assert_eq!(event["message"]["text"], "private fixture");
+    let poll_envelope = hex::decode(pg(
+        &url,
+        &format!(
+            "SELECT encode(envelope,'hex') FROM public.panda_inbox WHERE bot_id={bot} AND update_id=9"
+        ),
+    ))
+    .unwrap();
+    assert!(poll_envelope.starts_with(b"PDI1"));
+    assert!(!poll_envelope
+        .windows(b"fixture-poll".len())
+        .any(|bytes| bytes == b"fixture-poll"));
+    let plaintext = EnvelopeKey::new([7; 32])
+        .unwrap()
+        .open(Scope::new(bot, profile, "test").unwrap(), 9, &poll_envelope)
+        .unwrap();
+    let event: Value = serde_json::from_slice(&plaintext).unwrap();
+    if profile == "promo" {
+        assert_eq!(event, poll);
+    } else {
+        assert_eq!(event, json!({"update_id": 9, "panda_unhandled": true}));
+    }
     let digest = hex::encode(credential_digest(&replacement).unwrap());
     pg(
         &url,
         &format!(
             "UPDATE public.panda_service_principals SET credential_sha256=decode('{digest}','hex'),
-         changed_at=clock_timestamp() WHERE bot_id={BOT}"
+         changed_at=clock_timestamp() WHERE bot_id={bot}"
         ),
     );
     assert_eq!(
@@ -156,14 +202,14 @@ async fn scoped_inbox_http_persists_ciphertext_and_fences_revocation() {
     );
     let (status, restarted) = post(&client, "claim", &replacement, claim.clone()).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(restarted["offset"], 9);
+    assert_eq!(restarted["offset"], 10);
     pg(
         &url,
-        &format!("UPDATE public.panda_service_principals SET enabled=false WHERE bot_id={BOT}"),
+        &format!("UPDATE public.panda_service_principals SET enabled=false WHERE bot_id={bot}"),
     );
     let mut empty = claim.clone();
     empty["generation"] = restarted["generation"].clone();
-    empty["offset"] = json!(9);
+    empty["offset"] = json!(10);
     empty["updates"] = json!([]);
     assert_eq!(
         post(&client, "commit", &replacement, empty).await.0,
@@ -172,9 +218,9 @@ async fn scoped_inbox_http_persists_ciphertext_and_fences_revocation() {
     assert_eq!(
         pg(
             &url,
-            &format!("SELECT count(*) FROM public.panda_inbox WHERE bot_id={BOT}")
+            &format!("SELECT count(*) FROM public.panda_inbox WHERE bot_id={bot}")
         ),
-        "1"
+        "2"
     );
     server.abort();
     let _ = server.await;
@@ -182,9 +228,9 @@ async fn scoped_inbox_http_persists_ciphertext_and_fences_revocation() {
     pg(
         &url,
         &format!(
-            "DELETE FROM public.panda_inbox WHERE bot_id={BOT};
-         DELETE FROM public.panda_service_principals WHERE bot_id={BOT};
-         DELETE FROM public.panda_poll_streams WHERE bot_id={BOT};"
+            "DELETE FROM public.panda_inbox WHERE bot_id={bot};
+         DELETE FROM public.panda_service_principals WHERE bot_id={bot};
+         DELETE FROM public.panda_poll_streams WHERE bot_id={bot};"
         ),
     );
 }

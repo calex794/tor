@@ -120,6 +120,7 @@ pub fn validated_event(scope: Scope, event: &Value) -> Result<(i64, Value), Inbo
                     name.as_str(),
                     "chat_join_request"
                         | "chat_member"
+                        | "poll"
                         | "poll_answer"
                         | "channel_post"
                         | "edited_message"
@@ -137,6 +138,40 @@ pub fn validated_event(scope: Scope, event: &Value) -> Result<(i64, Value), Inbo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn anonymous_poll_aggregate_is_retained_only_for_promo() {
+        let event = json!({
+            "update_id": 8,
+            "poll": {
+                "id": "fixture-poll",
+                "question": "Book?",
+                "options": [
+                    {"text": "One", "voter_count": 2},
+                    {"text": "Two", "voter_count": 3}
+                ],
+                "total_voter_count": 5,
+                "is_closed": true,
+                "is_anonymous": true,
+                "type": "regular",
+                "allows_multiple_answers": false
+            }
+        });
+        let promo = Scope::new(1, "promo", "test").unwrap();
+        assert_eq!(validated_event(promo, &event).unwrap(), (8, event.clone()));
+        for profile in ["admin", "tor"] {
+            let scope = Scope::new(1, profile, "test").unwrap();
+            assert_eq!(
+                validated_event(scope, &event).unwrap(),
+                (8, json!({"update_id": 8, "panda_unhandled": true}))
+            );
+        }
+        let malformed = json!({"update_id": 8, "poll": "invalid"});
+        assert_eq!(
+            validated_event(promo, &malformed).unwrap(),
+            (8, json!({"update_id": 8, "panda_unhandled": true}))
+        );
+    }
 
     #[test]
     fn foreign_and_unknown_events_are_redacted_not_executed() {

@@ -15,6 +15,10 @@ separate disabled stream cannot claim/commit. No raw service key in PG.
 
 Events are limited to 50, ordered IDs, and a bounded HTTP body. Unknown
 or foreign event families become encrypted diagnostic markers, not actions.
+Promo admits both `poll` (aggregate updates, including anonymous results)
+and `poll_answer` (individual answer updates); the other profiles redact
+both to diagnostic markers. This only preserves the inbox event, not
+permission to consume, persist individual voters, or launch a poll.
 Known event payloads are encrypted with an independent AES-256-GCM key,
 fresh 96-bit nonce and AAD containing version, bot, profile, stage and ID.
 Envelope PDI1 = 4 byte version + 12 byte nonce + ciphertext/tag.
