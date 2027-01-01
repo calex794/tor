@@ -85,26 +85,10 @@ fn paid_book_toc(edition: &ReadablePurchase, toc: &MixedBookToc) -> String {
     } else {
         ""
     };
-    format!(
-        "<details class=\"reader-topbar__toc reader-topbar__toc--top\" data-paid-toc>
-          <summary aria-label=\"Оглавление книги\">Оглавление</summary>
-          <button type=\"button\" class=\"reader-paid__toc-backdrop\" data-paid-toc-backdrop
-            tabindex=\"-1\" aria-label=\"Закрыть оглавление\"></button>
-          <div class=\"reader-paid__toc-menu\" data-paid-toc-modal
-            role=\"dialog\" aria-modal=\"true\" aria-label=\"Оглавление книги\">
-            <div class=\"reader-paid__toc-head\">
-              <div><strong>Главы книги</strong>
-                <span>Бесплатные, купленные и закрытые</span></div>
-              <button type=\"button\" class=\"reader-paid__toc-close\" data-paid-toc-close
-                aria-label=\"Закрыть оглавление\">×</button>
-            </div>
-            <div class=\"reader-paid__toc-scroll\" data-paid-toc-scroll
-              tabindex=\"0\" aria-label=\"Прокрутка оглавления\">
-              <ol class=\"reader-paid__toc-list\">{entries}</ol>
-            </div>
-            {overflow}
-          </div>
-         </details>"
+    super::reader_shell::protected_toc(
+        &entries,
+        "Бесплатные, купленные и закрытые",
+        overflow,
     )
 }
 
@@ -167,56 +151,30 @@ pub fn paid_reader_shell(
 ) -> Html<String> {
     // D already authorized the pinned edition. Never render paid Markdown,
     // scoped S3 links, DEKs or a client-supplied title in this HTML shell.
-    let book = escape_html(&edition.book_title);
-    let chapter = escape_html(&edition.chapter_title);
-    let chapter_label = chapter;
     let (top_nav, bottom_nav) = paid_chapter_nav(edition, toc);
-    let body = format!(
-        r#"<section class="section reader-page reader-private reader-paid" data-paid-chapter-reader
-             data-chapter-id="{chapter_id}" data-purchase-id="{purchase_id}" data-csrf-token="{csrf}"
-             data-s3-origin="{s3_origin}" data-toc-revision="{display_revision}" aria-labelledby="reader-title">
-           <header class="reader-topbar" aria-label="Панель чтения">
-               <a class="reader-topbar__back" href="/me/purchases" aria-label="К приобретениям"><span aria-hidden="true">←</span><span class="reader-topbar__back-label">К приобретениям</span></a>
-               <div class="reader-topbar__title">
-                 <a class="reader-topbar__book" href="/books/{book_id}" title="{book}">{book}</a>
-               </div>
-               <div class="reader-topbar__actions">
-                 {toc_menu}
-                 <!--READER_DISPLAY_ACTIONS-->
-               </div>
-             </header>
-           <div class="container reader-width">
-             <div class="reader-page__header">
-               <h1 id="reader-title" class="reader-page__title">{chapter_label}</h1>
-               <p class="reader-page__subtitle" data-paid-status role="status">
-                 {script_hint}
-               </p>
-             </div>
-             <div class="reader-resume" data-paid-resume aria-live="polite"></div>
-             {top_nav}
-             <article class="chapter-content reader-markdown reader-paid__content"
-                 data-paid-content aria-label="Текст купленной главы"></article>
-             <div class="reader-resume reader-paid__completion" data-paid-completion
-                  aria-live="polite" hidden></div>
-             {bottom_nav}
-           </div>
-           <script type="module" src="/assets/paid-reader.mjs"></script>
-         </section>"#,
-        script_hint = crate::pages::reader_shell::SCRIPT_HINT,
-        chapter_id = edition.chapter_id,
-        purchase_id = edition.purchase_id,
-        csrf = escape_html(csrf),
-        s3_origin = escape_html(private_s3_origin),
-        book = book,
-        chapter_label = chapter_label,
-        book_id = edition.book_id,
-        toc_menu = paid_book_toc(edition, toc),
+    let attributes = format!(
+        r#"data-paid-chapter-reader data-chapter-id="{}" data-purchase-id="{}" data-csrf-token="{}" data-s3-origin="{}" data-toc-revision="{display_revision}""#,
+        edition.chapter_id,
+        edition.purchase_id,
+        escape_html(csrf),
+        escape_html(private_s3_origin),
     );
-    super::reader_shell::render(
-        &format!("{} — {}", edition.chapter_title, edition.book_title),
-        "Чтение закреплённой купленной редакции после проверки доступа.",
-        &body,
-    )
+    super::reader_shell::protected_reader(super::reader_shell::ProtectedReaderView {
+        attributes: &attributes,
+        back: r#"<a class="reader-topbar__back" href="/me/purchases" aria-label="К приобретениям"><span aria-hidden="true">←</span><span class="reader-topbar__back-label">К приобретениям</span></a>"#,
+        book_id: edition.book_id,
+        book_title: &edition.book_title,
+        chapter_title: &edition.chapter_title,
+        toc: &paid_book_toc(edition, toc),
+        header_extra: "",
+        status_attribute: "data-paid-status",
+        before_text: r#"<div class="reader-resume" data-paid-resume aria-live="polite"></div>"#,
+        top_nav: &top_nav,
+        article_attributes: r#"data-paid-content aria-label="Текст купленной главы""#,
+        after_text: r#"<div class="reader-resume reader-paid__completion" data-paid-completion aria-live="polite" hidden></div>"#,
+        bottom_nav: &bottom_nav,
+        script: "/assets/paid-reader.mjs",
+    })
 }
 
 #[cfg(test)]

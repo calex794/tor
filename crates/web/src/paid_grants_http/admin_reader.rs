@@ -1,8 +1,13 @@
-//! S065/C-12: separate, no-purchase site-administrator reader.
-//! No keys, private bytes, body or chosen version appear in this HTML.
+//! S065/C-12: administrator access to the common protected reader surface.
+//! No keys, private body or selected historical edition are exposed in HTML.
 use super::*;
-use axum::response::{Html, IntoResponse};
+use axum::response::IntoResponse;
+use tor_commerce::repositories::admin_reader_entitlements::AdminReaderView;
 
+#[derive(Clone)]
+pub(crate) struct AdminReaderOrigin(pub(crate) String);
+
+// The old URL remains a guarded compatibility alias, not a separate design.
 pub(super) async fn admin_reader(
     State(state): State<AdminReaderState>,
     Path(raw_chapter): Path<String>,
@@ -26,34 +31,59 @@ pub(super) async fn admin_reader(
         return deny(StatusCode::SERVICE_UNAVAILABLE);
     };
     let authority = PgAdministratorReaderEntitlements::new(state.accounts.pool().clone(), digest);
-    // A current unsealed working draft takes precedence over a previously
-    // sealed publication; its text is requested separately with live CSRF.
-    // Do not fall back to stale sealed content when a draft exists but fails.
-    let unsealed = match authority
-        .unsealed_version(Actor { user_id: actor_id }, chapter_id)
-        .await
+    match authorized_view(
+        &authority,
+        Actor { user_id: actor_id },
+        chapter_id,
+        &state.cookies,
+        &headers,
+        s3_origin,
+    )
+    .await
     {
-        Ok(Some(_)) => true,
-        Ok(None) => false,
-        Err(error) => return deny(status(error)),
-    };
-    if !unsealed {
-        // A sealed chapter still requires a configured S3 browser. Do not
-        // offer a fake encrypted reader when the private origin is absent.
-        if s3_origin.is_none() {
-            return deny(StatusCode::NOT_FOUND);
-        }
-        match authority
-            .resolve_entitlement(Actor { user_id: actor_id }, chapter_id, None)
-            .await
-        {
-            Ok(EntitlementDecision::Allowed { pinned }) if pinned.chapter_id == chapter_id => {}
-            Ok(EntitlementDecision::Allowed { .. }) => return deny(StatusCode::CONFLICT),
-            Ok(EntitlementDecision::Denied { .. }) => return deny(StatusCode::FORBIDDEN),
-            Err(error) => return deny(status(error)),
-        }
+        Ok(Some(response)) => response,
+        Ok(None) if s3_origin.is_none() => deny(StatusCode::NOT_FOUND),
+        Ok(None) => deny(StatusCode::FORBIDDEN),
+        Err(error) => deny(error),
     }
-    let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+}
+
+pub(crate) async fn authorized_view(
+    authority: &PgAdministratorReaderEntitlements,
+    actor: Actor,
+    chapter_id: PositiveId,
+    cookies: &CookiePolicy,
+    headers: &HeaderMap,
+    s3_origin: Option<&str>,
+) -> Result<Option<Response>, StatusCode> {
+    // Preserve the current working draft precedence and existing entitlement.
+    let (pinned, unsealed) = match authority
+        .unsealed_version(actor, chapter_id)
+        .await
+        .map_err(status)?
+    {
+        Some(pinned) => (pinned, true),
+        None if s3_origin.is_some() => match authority
+            .resolve_entitlement(actor, chapter_id, None)
+            .await
+            .map_err(status)?
+        {
+            EntitlementDecision::Allowed { pinned } if pinned.chapter_id == chapter_id => {
+                (pinned, false)
+            }
+            EntitlementDecision::Allowed { .. } => return Err(StatusCode::CONFLICT),
+            EntitlementDecision::Denied { .. } => return Ok(None),
+        },
+        None => return Ok(None),
+    };
+    let Some(view) = authority
+        .current_reader_view(actor, pinned, s3_origin.is_some())
+        .await
+        .map_err(status)?
+    else {
+        return Err(StatusCode::CONFLICT);
+    };
+    let (csrf, cookies) = cookies.csrf_for_page(headers);
     let s3_origin = s3_origin.unwrap_or("");
     let free_origin = if cfg!(feature = "s3-free") {
         std::env::var("TOR_FREE_S3_PUBLIC_ORIGIN").unwrap_or_default()
@@ -61,53 +91,10 @@ pub(super) async fn admin_reader(
         String::new()
     };
     if !free_origin.is_empty() && !valid_reader_s3_origin(&free_origin) {
-        return deny(StatusCode::SERVICE_UNAVAILABLE);
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
     }
-    let content = format!(
-        r#"<section class="section reader-page reader-private reader-paid"
-                     data-admin-chapter-reader data-chapter-id="{chapter}"
-                     data-admin-unsealed="{unsealed}"
-                     data-csrf-token="{csrf}" data-s3-origin="{origin}"
-                     data-free-s3-origin="{free_origin}"
-                     aria-labelledby="admin-reader-title">
-             <header class="reader-topbar">
-               <a class="reader-topbar__back" href="/me/account">← Личный кабинет</a>
-               <div class="reader-topbar__title">
-                 <span class="reader-topbar__book">Административный просмотр</span>
-                 <span class="reader-topbar__chapter">Глава {chapter}</span>
-               </div>
-             </header>
-             <div class="container reader-width">
-               <div class="reader-page__header">
-                 <p class="reader-page__meta">Чтение без покупки — по действующей роли администратора</p>
-                 <h1 class="reader-page__title" id="admin-reader-title">Глава {chapter}</h1>
-                 <p class="reader-page__subtitle" data-admin-status role="status">
-                   {script_hint}
-                 </p>
-               </div>
-               <article class="chapter-content reader-markdown reader-paid__content"
-                        data-admin-content aria-label="Административное чтение главы"></article>
-             </div>
-             <script type="module" src="/assets/odmen-reader.mjs"></script>
-           </section>"#,
-        script_hint = crate::pages::reader_shell::SCRIPT_HINT,
-        chapter = chapter_id.get(),
-        unsealed = unsealed,
-        csrf = crate::pages::escape_html(&csrf),
-        origin = crate::pages::escape_html(s3_origin),
-        free_origin = crate::pages::escape_html(&free_origin),
-    );
-    let html = include_str!("../../templates/reader_layout.html")
-        .replace(
-            "<!--PAGE_TITLE-->",
-            &format!("Глава {} — Администратор", chapter_id.get()),
-        )
-        .replace(
-            "<!--PAGE_DESCRIPTION-->",
-            "Приватный административный просмотр главы.",
-        )
-        .replace("<!--PAGE_CONTENT-->", &content);
-    let mut response = private_response(Html(html), &cookies);
+    let html = reader_view(&view, chapter_id, unsealed, &csrf, s3_origin, &free_origin);
+    let mut response = private_response(html, &cookies);
     let optional_s3 = if s3_origin.is_empty() {
         String::new()
     } else {
@@ -123,7 +110,7 @@ pub(super) async fn admin_reader(
          connect-src 'self'{optional_s3}{optional_free}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
     );
     let Ok(value) = HeaderValue::from_str(&csp) else {
-        return deny(StatusCode::SERVICE_UNAVAILABLE);
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
     };
     response
         .headers_mut()
@@ -135,7 +122,82 @@ pub(super) async fn admin_reader(
     response
         .headers_mut()
         .insert("x-robots-tag", HeaderValue::from_static("noindex"));
-    response
+
+    Ok(Some(response))
+}
+
+fn reader_view(
+    view: &AdminReaderView,
+    chapter_id: PositiveId,
+    unsealed: bool,
+    csrf: &str,
+    s3_origin: &str,
+    free_origin: &str,
+) -> axum::response::Html<String> {
+    use crate::pages::{escape_html, reader_shell};
+    let id = chapter_id.get();
+    let attributes = format!(
+        r#"data-admin-chapter-reader data-chapter-id="{id}" data-admin-unsealed="{unsealed}" data-chapter-number="{}" data-csrf-token="{}" data-s3-origin="{}" data-free-s3-origin="{}""#,
+        view.chapter_number, escape_html(csrf), escape_html(s3_origin), escape_html(free_origin),
+    );
+    let back = format!(
+        r#"<a class="reader-topbar__back" href="/books/{}" aria-label="К книге"><span aria-hidden="true">←</span><span class="reader-topbar__back-label">К книге</span></a>"#,
+        view.book_id
+    );
+    let mut rows = String::new();
+    for chapter in &view.chapters {
+        use std::fmt::Write;
+        let title = escape_html(&chapter.title);
+        let destination = if chapter.id == id {
+            format!(r#"<span aria-current="page">{title}</span>"#)
+        } else {
+            format!(r#"<a href="/reader/{}">{title}</a>"#, chapter.id)
+        };
+        let current = if chapter.id == id {
+            " reader-paid__toc-row--current"
+        } else {
+            ""
+        };
+        write!(
+            rows,
+            r#"<li class="reader-paid__toc-row{current}" data-toc-id="{}" data-toc-no="{}">{destination}</li>"#,
+            chapter.id, chapter.number
+        )
+        .expect("write authorized metadata");
+    }
+    let toc = reader_shell::protected_toc(
+        &rows,
+        "Главы книги",
+        &format!(r#"<p class="reader-paid__toc-more"><a href="/books/{}#chapters">Полное оглавление книги</a></p>"#, view.book_id),
+    );
+    let nav_link = |chapter: Option<&tor_commerce::repositories::admin_reader_entitlements::AdminReaderChapter>, previous: bool| {
+        let Some(chapter) = chapter else {
+            return String::new();
+        };
+        let (rel, label) = if previous { ("prev", "Предыдущая") } else { ("next", "Следующая") };
+        format!(r#"<a rel="{rel}" href="/reader/{}" aria-label="{label} глава" title="{}">{label}</a>"#,
+            chapter.id, escape_html(&chapter.title))
+    };
+    let index = view.chapters.iter().position(|chapter| chapter.id == id);
+    let prev = nav_link(index.and_then(|i| i.checked_sub(1)).and_then(|i| view.chapters.get(i)), true);
+    let next = nav_link(index.and_then(|i| view.chapters.get(i + 1)), false);
+    let (top, bottom) = reader_shell::navigation(&prev, &next, false);
+    reader_shell::protected_reader(reader_shell::ProtectedReaderView {
+        attributes: &attributes,
+        back: &back,
+        book_id: view.book_id,
+        book_title: &view.book_title,
+        chapter_title: &view.chapter_title,
+        toc: &toc,
+        header_extra: r#"<p class="reader-page__meta">Административный просмотр</p>"#,
+        status_attribute: "data-admin-status",
+        before_text: "",
+        top_nav: &top,
+        article_attributes: r#"data-admin-content aria-label="Текст главы""#,
+        after_text: "",
+        bottom_nav: &bottom,
+        script: "/assets/odmen-reader.mjs",
+    })
 }
 
 pub(super) async fn script() -> impl IntoResponse {
@@ -145,8 +207,18 @@ pub(super) async fn script() -> impl IntoResponse {
                 header::CONTENT_TYPE,
                 "application/javascript; charset=utf-8",
             ),
-            (header::CACHE_CONTROL, "public, max-age=86400"),
+            (header::CACHE_CONTROL, "public, max-age=3600"),
         ],
-        include_str!("../../assets/newboo-admin-reader.mjs"),
+        {
+            static JS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+                let mut js = String::from(include_str!("../../assets/newboo-admin-reader.mjs"));
+                crate::pages::reader_toc_assets::append(
+                    &mut js,
+                    include_str!("../../assets/newboo-admin-toc.js"),
+                );
+                crate::pages::reader_shell::versioned_script(&js)
+            });
+            JS.as_str()
+        },
     )
 }
