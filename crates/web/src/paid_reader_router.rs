@@ -236,7 +236,10 @@ fn paid_grants_router(
         origin: public_origin.clone(),
     };
     let browser_enabled = paid.1.is_some();
-    let admin_origin = paid.1.clone().map(paid_grants_http::admin_reader::AdminReaderOrigin);
+    let admin_origin = paid
+        .1
+        .clone()
+        .map(paid_grants_http::admin_reader::AdminReaderOrigin);
     let flow = crate::recommendation_http::visits::Context::new(accounts.clone(), cookies.clone());
     let grants = if let Some(s3_origin) = paid.1 {
         paid_grants_http::router_with_reader(accounts.clone(), cookies, paid.0, s3_origin)?

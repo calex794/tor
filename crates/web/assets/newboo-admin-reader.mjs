@@ -1,16 +1,16 @@
 // S065: the site administrator's private reader. No purchase_id, direct
 // wallet progress, key, signed URL or decrypted chapter is persisted.
 import {
-  decryptPaidGrant, decryptPaidAsset, renderPaidBlocks,
+  decryptPaidGrant, decryptPaidAsset, renderPaidBlocks, loadLegacyPaidText,
 } from "/assets/paid-reader.mjs";
 
 function requireValue(value) {
   if (!value) throw new Error("Административное чтение недоступно.");
 }
 
-async function adminGrant(chapter, csrf, imageId = null) {
+async function adminAssetGrant(chapter, csrf, imageId) {
   const path = "/api/v1/reader/chapters/" + chapter +
-    (imageId ? "/assets/" + imageId : "") + "/delivery-grants";
+    "/assets/" + imageId + "/delivery-grants";
   const response = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
@@ -169,7 +169,7 @@ export async function startAdministratorReader(root) {
 
   let { versionId, text } = unsealed
     ? await adminUnsealed(chapter, csrf, freeOrigin)
-    : await decryptPaidGrant(await adminGrant(chapter, csrf), chapter, s3Origin);
+    : await loadLegacyPaidText(root, { source: "administrator" });
   if (closed) return;
 
   async function show({ frame, id, alt }) {
@@ -180,7 +180,7 @@ export async function startAdministratorReader(root) {
     try {
       const asset = historical
         ? await adminSealedHistory(chapter, csrf, atVersion, id)
-        : await adminGrant(chapter, csrf, id);
+        : await adminAssetGrant(chapter, csrf, id);
       const blob = await decryptPaidAsset(
         asset, chapter, atVersion, id, s3Origin
       );

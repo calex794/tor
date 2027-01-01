@@ -10,8 +10,9 @@ Buyer and administrator protected shells share their markup, settings,
 book link and TOC dialog. Actual titles, numbers and the nearby TOC window
 come from authorized PostgreSQL metadata in display order; database IDs
 remain routing keys only. One history selector displays chapter-local
-version_no, combining the existing bounded, role-checked lists. The old
-plaintext/encrypted history APIs, private S3 and shared paid WebCrypto
+version_no, combining the existing bounded, role-checked lists. Current sealed text uses the same loadLegacyPaidText request/decode
+function as the ordinary paid reader, with administrator provenance.
+The old plaintext/encrypted history APIs, private S3 and shared paid WebCrypto
 decoder/renderer, current draft precedence, audit, Origin/CSRF, no-store,
 noindex and no buyer progress/money effects are retained.
 
