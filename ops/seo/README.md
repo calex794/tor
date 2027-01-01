@@ -51,12 +51,12 @@ A DNS match establishes provider origin, not indexing or privileged access.
 Provision a separate tor-seo-crawler user/group (not adm, tor-security,
 postgres or tor-deploy), root-owned /var/log/tor-crawler mode 0750 group
 tor-seo-crawler, empty claims.log mode 0640 root:tor-seo-crawler.
-Use a dedicated volume of at most 40 MiB; hourly rotation of at most
+Use a dedicated mounted volume of at most 40 MiB; hourly rotation of at most
 seven plain 4 MiB rotations. Rotation is not a hard quota. Install the
 crawler-logrotate rule with an hourly execution schedule. Reject symlinks,
 extra ACLs, incorrect group membership or a non-direct-peer ingress.
 Provision /var/lib/tor-seo/crawler-private mode 0700 owned by
-tor-seo-crawler, with a separate quota of 8 MiB, and
+tor-seo-crawler, on a separate mounted volume of at most 8 MiB, and
 /var/lib/tor-seo/public/crawlers mode 2750 tor-seo-crawler:tor-seo-read.
 Install crawler_verify.py and the two units from the reviewed SHA as
 root-owned files. The web process has read access only to the summary.

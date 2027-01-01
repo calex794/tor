@@ -2,11 +2,13 @@
 """Verify claimed crawler origins off the request path; export only aggregates."""
 from collections import Counter
 import fcntl
+import grp
 import ipaddress
 import json
 import math
 import os
 from pathlib import Path
+import pwd
 import re
 import socket
 import stat
@@ -195,7 +197,7 @@ def summarize(groups, unknown, cache, now, resolve):
     rows = {p: {s: Counter() for s in STATES} for p in SUFFIXES}
     for provider, counters in unknown.items():
         rows[provider]["unknown"].update(counters)
-    # High-volume claims first, but rotate priorities among equal counts.
+    # High-volume claims first; unverified lower-volume claims remain unknown.
     keys = sorted(groups, key=lambda k: (-groups[k]["requests"], k))
     misses = [key for key in keys if key not in cache]
     for key in misses[:MAX_LOOKUPS]:
@@ -230,6 +232,36 @@ def publish(path, value, mode, limit):
         name.unlink(missing_ok=True)
 
 
+def admission(private, public, log):
+    uid = pwd.getpwnam("tor-seo-crawler").pw_uid
+    gid = grp.getgrnam("tor-seo-crawler").gr_gid
+    reader = grp.getgrnam("tor-seo-read").gr_gid
+    require(uid != 0 and os.geteuid() == uid and os.getegid() == gid, "unexpected service user")
+    for path, owner, group, mode, kind in (
+        (private, uid, gid, 0o700, stat.S_ISDIR),
+        (public, uid, reader, 0o2750, stat.S_ISDIR),
+        (log.parent, 0, gid, 0o750, stat.S_ISDIR),
+        (log, 0, gid, 0o640, stat.S_ISREG),
+    ):
+        meta = path.lstat()
+        require(path.resolve(strict=True) == path and kind(meta.st_mode)
+                and (meta.st_uid, meta.st_gid, stat.S_IMODE(meta.st_mode)) ==
+                (owner, group, mode), "unsafe collector storage")
+        require(not {"system.posix_acl_access", "system.posix_acl_default"}
+                & set(os.listxattr(path)), "unexpected access ACL")
+    # Require actual bounded filesystems, not merely logrotate preferences.
+    for path, limit in ((log.parent, 40), (private, 8)):
+        fs = os.statvfs(path)
+        require(os.path.ismount(path)
+                and 0 < fs.f_blocks * fs.f_frsize <= limit * 1024**2,
+                "unbounded private storage")
+    groups = set(os.getgroups()) | {gid}
+    web_groups = set(os.getgrouplist("tor-web", pwd.getpwnam("tor-web").pw_gid))
+    require(groups <= {gid, reader} and reader in groups
+            and uid != pwd.getpwnam("tor-web").pw_uid
+            and gid not in web_groups, "unsafe group membership")
+
+
 def main():
     if sys.argv[1:] == ["--dns"]:
         dns_child()
@@ -238,8 +270,7 @@ def main():
     private = Path("/var/lib/tor-seo/crawler-private")
     public = Path("/var/lib/tor-seo/public/crawlers")
     log = Path("/var/log/tor-crawler/claims.log")
-    for path in (private, public, log.parent):
-        require(path.resolve(strict=True) == path, "unsafe directory")
+    admission(private, public, log)
     with (private / "run.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         now = int(time.time())

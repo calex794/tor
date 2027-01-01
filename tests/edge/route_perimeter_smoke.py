@@ -100,6 +100,10 @@ def main():
             collector = (ROOT / "ops/error-track/collect.conf").read_text()
             proxy = proxy.replace("include /etc/nginx/tor-error-track-enabled/collect.con[f];",
                                   collector.replace("/var/log/tor-errors/pages.log", str(error_log)))
+            crawler_log = path / "crawler.jsonl"
+            collector = (ROOT / "ops/seo/crawler-collect.conf").read_text()
+            proxy = proxy.replace("include /etc/nginx/tor-crawler-enabled/collect.con[f];",
+                                  collector.replace("/var/log/tor-crawler/claims.log", str(crawler_log)))
             assert proxy.count("/var/log/nginx/tor-edge.log") == 1
             (path / "proxy.conf").write_text(
                 proxy.replace("/var/log/nginx/tor-edge.log", str(log))
@@ -397,6 +401,32 @@ http {{
                         ("upstream", "/books/42", ""),
                         ("edge", "", ""),
                     ]
+            # The crawler claim log excludes local diagnostic peers, private
+            # routes, unsupported agents and ambiguous multiple provider claims.
+            assert not crawler_log.read_bytes()
+            for agent in ("Googlebot/2.1", "YandexBot/3.0", "bingbot/2.0",
+                          "Googlebot/2.1 bingbot/2.0", "GPTBot/1.0", "ordinary"):
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=6,
+                                                  source_address=("127.0.0.2", 0))
+                try:
+                    conn.request("GET", "/catalog?crawler_fixture=" + SECRET,
+                                 headers={"User-Agent": agent, "Cookie": SECRET,
+                                          "X-Forwarded-For": "203.0.113.99"})
+                    response = conn.getresponse()
+                    assert response.status == 204
+                    response.read()
+                finally:
+                    conn.close()
+                logged += 1
+            crawler_raw = crawler_log.read_text()
+            assert SECRET not in crawler_raw and "203.0.113.99" not in crawler_raw
+            claims = [json.loads(line) for line in crawler_raw.splitlines()]
+            assert [(r["provider"], r["ip"], r["surface"], r["status"]) for r in claims] == [
+                ("google", "127.0.0.2", "page", 204),
+                ("yandex", "127.0.0.2", "page", 204),
+                ("bing", "127.0.0.2", "page", 204),
+            ]
+            assert all(set(r) == {"ts", "provider", "ip", "status", "surface"} for r in claims)
             # The dedicated log is unbuffered and carries no request data.
             wordpress_rows = wordpress_log.read_text(encoding="utf-8").splitlines()
             assert len(wordpress_rows) == len(wordpress_denied), wordpress_rows
