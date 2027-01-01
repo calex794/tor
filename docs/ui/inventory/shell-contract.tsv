@@ -48,7 +48,7 @@ GET /me/books/{id}/settings/project-status	account	/me/books	Signed-in account o
 GET /me/books/{id}/settings/related	account	/me/books	Signed-in account or author workspace; must retain account navigation.
 GET /me/books/{id}/settings/sources	account	/me/books	Signed-in account or author workspace; must retain account navigation.
 GET /me/books/{id}/settings/titles	account	/me/books	Signed-in account or author workspace; must retain account navigation.
-GET /me/books/new	account	/me/books/new	Signed-in account or author workspace; must retain account navigation.
+GET /me/books/new	account	/me/books	Book creation is a contextual action within My Books; must retain account navigation.
 GET /me/chapters/{id}/buy	task	/books/{id}|/read/{id}	Focused chapter checkout with a contextual return.
 GET /me/comment-appeals	account	/me/comment-appeals	Signed-in account or author workspace; must retain account navigation.
 GET /me/creators	account	/me/creators	Signed-in account or author workspace; must retain account navigation.

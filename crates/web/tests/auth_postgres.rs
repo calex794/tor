@@ -185,7 +185,7 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
     assert_eq!(csrf_set.iter().count(), 1);
     let author_csrf_cookie = cookie(&new_page, "tor-dev-csrf=");
     let new_html = body_of(new_page).await;
-    h_author_index_cases::editor_navigation(&new_html, "/me/books/new", "page");
+    h_author_index_cases::editor_navigation(&new_html, "/me/books", "location");
     let author_csrf = csrf_token(&new_html);
     let command_key = new_html
         .split("name=\"command_key\" value=\"")
