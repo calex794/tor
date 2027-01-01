@@ -92,7 +92,7 @@ async function submit(page, button) {
     // Reuse the authorized session; GET-only, no session revocation or mail reads.
     for (const [route, current, name] of [
       ['/odmen', '/odmen', 'landing'],
-      ['/odmen/security/sessions', '/odmen/security/sessions', 'sessions'],
+      ['/odmen/security/sessions', '/odmen/users', 'sessions'],
       ['/odmen/finance/refunds', '/odmen/finance/refunds', 'refunds'],
       ['/odmen/users', '/odmen/users', 'users'],
       [PAGE, PAGE, 'recommendations'],
@@ -102,6 +102,14 @@ async function submit(page, button) {
       assert.equal(await nav.count(), 1);
       assert.equal(await nav.locator('[aria-current]').count(), 1);
       assert.equal(await nav.locator('[aria-current]').getAttribute('href'), current);
+      const tabs = page.locator('.admin-shell__tabs');
+      if (name === 'landing') {
+        assert.equal(await tabs.count(), 0);
+      } else {
+        assert.equal(await tabs.count(), 1);
+        assert.equal(await tabs.locator('[aria-current="page"]').count(), 1);
+        assert.equal(await tabs.locator('[aria-current="page"]').getAttribute('href'), route);
+      }
       if (name === 'landing') {
         assert.equal(await nav.getByRole('link', {name:'Обзор', exact:true, includeHidden:true}).count(), 1);
         assert.equal(await nav.locator('.admin-shell__brand').count(), 0);
@@ -205,7 +213,7 @@ async function submit(page, button) {
         ]) {
           assert.equal(await page.getByRole('link',{name:label,exact:true}).getAttribute('href'),href);
         }
-        assert.equal(await nav.locator('summary').filter({hasText:'Инфраструктура и безопасность'}).count(),1);
+        assert.equal(await nav.getByRole('link',{name:'Система',exact:true,includeHidden:true}).count(),1);
         assert.equal(await page.getByText('Рабочие направления',{exact:true}).count(),0);
         assert.equal(await page.locator('.admin-dashboard-shortcuts a').count(),3);
       }
@@ -237,34 +245,21 @@ async function submit(page, button) {
           } else {
             assert.ok(await nav.isVisible(), 'desktop/landing navigation hidden');
           }
-          const groups = nav.locator('details.admin-shell__nav-group');
-          assert.deepEqual((await groups.locator('summary').allTextContents()).map(value=>value.trim()), [
-            'Модерация', 'Жалобы и апелляции', 'Пользователи', 'Книги и финансы',
-            'Продвижение', 'Аналитика', 'Инфраструктура и безопасность',
+          assert.equal(await nav.locator('details').count(),0);
+          const sections = nav.locator('a.admin-shell__section-link');
+          assert.deepEqual((await sections.allTextContents()).map(value=>value.trim()), [
+            'Обзор', 'Модерация', 'Жалобы и апелляции', 'Пользователи',
+            'Финансы', 'Продвижение', 'Аналитика', 'Система',
           ]);
-          const initiallyOpen = [];
-          for (let i=0; i<await groups.count(); i++) {
-            const group=groups.nth(i);
-            const open=await group.evaluate(node => node.open);
-            initiallyOpen.push(open);
-            if (!open) {
-              const summary = group.locator('summary');
-              assert.ok(await summary.isVisible(), name + ': missing disclosure');
-              // Native keyboard activation avoids unstable scroll positioning in
-              // the sticky desktop menu during the all-groups geometry sweep.
-              // Keep a representative real pointer interaction as well.
-              if (width === 1440 && scheme === 'light' && i === 0) {
-                await page.evaluate(() => {
-                  window.scrollTo({top: 0, behavior: 'instant'});
-                  document.querySelector('.admin-shell__nav').scrollTop = 0;
-                });
-                await summary.click();
-              } else {
-                await summary.press('Enter');
-              }
-              assert.ok(await group.evaluate(node => node.open), name + ': disclosure did not open');
-            }
-            assert.ok(await group.locator('a').first().isVisible(), name + ': collapsed section cannot open');
+          for (let i=0; i<await sections.count(); i++) {
+            assert.ok(await sections.nth(i).isVisible(), name + ': section is not visible');
+          }
+          if (name !== 'landing') {
+            assert.equal(await tabs.locator('[aria-current="page"]').getAttribute('href'),route);
+            assert.ok(await tabs.evaluate(node=>node.getBoundingClientRect().right<=innerWidth+1),
+              name+': tabs overflow their workspace');
+            assert.ok(await tabs.evaluate(node=>[...node.querySelectorAll('a')].every(a=>a.getBoundingClientRect().height>=43.9)),
+              name+': undersized tab');
           }
           const metrics = await nav.evaluate(node => {
             const box = node.getBoundingClientRect();
@@ -290,13 +285,6 @@ async function submit(page, button) {
               name + ': desktop sidebar overlaps the work area ' + JSON.stringify(metrics));
           }
           if (name === 'landing') await assertStableNavigationItems(page,'.admin-shell__nav','a',name+'/'+width+'/'+scheme);
-          for (let i=0; i<initiallyOpen.length; i++) {
-            if (!initiallyOpen[i]) {
-              const group = groups.nth(i);
-              await group.locator('summary').press('Enter');
-              assert.ok(!(await group.evaluate(node => node.open)), name + ': disclosure did not close');
-            }
-          }
           assert.ok(await nav.locator('[aria-current]').isVisible(), name + ': active destination must stay visible');
           if (compact) {
             await toggle.focus();
@@ -312,18 +300,19 @@ async function submit(page, button) {
       await page.setViewportSize({width,height:900});
       const reports='/odmen/free-comment-reports', appeals='/odmen/free-comment-appeals';
       await privateResponse(await page.goto(base+reports));
-      const group=page.locator('.admin-shell__nav-group').filter({has:page.locator('a[href="'+appeals+'"]')});
+      const group=page.locator('.admin-shell__tabs');
       const geometry=()=>group.evaluate(node=>{
-        const top=node.getBoundingClientRect().top;
+        const box=node.getBoundingClientRect();
         return [...node.querySelectorAll('a')].map(a=>{
           const r=a.getBoundingClientRect();
-          return [r.x,r.y-top,r.width,r.height];
+          return [r.x-box.x+node.scrollLeft,r.y-box.top,r.width,r.height];
         });
       });
       const before=await geometry();
       await group.locator('a[href="'+appeals+'"]').click();
       await page.waitForURL(base+appeals);
-      assert.equal(await group.locator('[aria-current]').getAttribute('href'),appeals);
+      assert.equal(await group.locator('[aria-current="page"]').getAttribute('href'),appeals);
+      assert.equal(await page.locator('.admin-shell__nav [aria-current]').getAttribute('href'),'/odmen/book-reports');
       const after=await geometry();
       assert.equal(after.length,before.length);
       assert.ok(after.every((r,i)=>r.every((v,k)=>Math.abs(v-before[i][k])<=1)), 
@@ -342,7 +331,10 @@ async function submit(page, button) {
       const nav = page.locator('.moderation-queues');
       const adminNav = page.locator('.admin-shell__nav');
       assert.equal(await adminNav.count(),1);
-      assert.equal(await adminNav.locator('[aria-current]').getAttribute('href'),route);
+      assert.equal(await adminNav.locator('[aria-current]').getAttribute('href'),MODERATION_ROUTES[0]);
+      const adminTabs = page.locator('.admin-shell__tabs');
+      assert.equal(await adminTabs.locator('[aria-current="page"]').getAttribute('href'),route);
+      await assertModerationDestinations(adminTabs.locator('a[href]'),route);
       assert.equal(await nav.locator('[aria-current="page"]').getAttribute('href'), route);
       assert.equal(await nav.isVisible(),false,'legacy moderation menu must not duplicate admin navigation');
       assert.equal(await page.locator('.mod-tools').isVisible(),false);
@@ -359,7 +351,18 @@ async function submit(page, button) {
             geometry.links.length===4 && geometry.links.every(h=>h===0) && geometry.controls.every(h=>h>=43.9),
             name+'/'+width+'/'+scheme+': '+JSON.stringify(geometry));
           if(name !== 'control') {
-            assert.equal(await adminNav.locator('[data-queue-count]').count(),3);
+            for (const queueRoute of MODERATION_ROUTES.slice(0,3)) {
+              const legacy = await nav.locator('a[href="'+queueRoute+'"]').textContent();
+              const expected = legacy.match(/\((\d+)\)$/);
+              assert.ok(expected,queueRoute+': missing known queue count');
+              const badge = adminTabs.locator('a[href="'+queueRoute+'"] [data-queue-count]');
+              if (Number(expected[1])>0) {
+                assert.equal(await badge.count(),1);
+                assert.equal(await badge.getAttribute('data-queue-count'),expected[1]);
+              } else {
+                assert.equal(await badge.count(),0,'zero badge must be hidden');
+              }
+            }
             assert.equal(await page.locator('.admin-report-filters select[name="level"]').inputValue(),'basic');
             assert.equal(await page.locator('.admin-report-filters select[name="wait"]').inputValue(),'lt24');
             assert.ok(await page.locator('.admin-report-empty').isVisible());
@@ -381,7 +384,10 @@ async function submit(page, button) {
       assert.equal((await response.allHeaders())['cache-control'],'no-store');
       const workspace = page.locator('.moderation-workspace');
       assert.equal(await workspace.count(),1);
-      assert.equal(await page.locator('.admin-shell__nav [aria-current]').getAttribute('href'),route.split('?')[0]);
+      assert.equal(await page.locator('.admin-shell__nav [aria-current]').getAttribute('href'),MODERATION_ROUTES[0]);
+      const adminTabs = page.locator('.admin-shell__tabs');
+      assert.equal(await adminTabs.locator('[aria-current="page"]').getAttribute('href'),route.split('?')[0]);
+      await assertModerationDestinations(adminTabs.locator('a[href]'),route);
       const current = workspace.locator(':is(.moderation-queues,.mod-tools) a[aria-current="page"]');
       assert.equal(await current.count(),1);
       assert.equal(await current.getAttribute('href'),route.split('?')[0]);
@@ -483,6 +489,7 @@ async function submit(page, button) {
       assert.equal((await page.goto(base+route)).status(),200,route+': remaining moderator role must retain access');
       assert.equal(await page.locator('.moderation-workspace').count(),1);
       assert.equal(await page.locator('.admin-shell__nav').count(),0,route+': admin-only navigation must disappear');
+      assert.equal(await page.locator('.admin-shell__tabs').count(),0,route+': admin-only tabs must disappear');
       assert.ok(await page.locator('.moderation-queues').isVisible(),route+': moderator queue navigation must remain available');
       const queueLinks=page.locator('.moderation-workspace :is(.moderation-queues,.mod-tools) a[href]');
       await assertModerationDestinations(queueLinks,route);
