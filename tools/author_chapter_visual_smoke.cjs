@@ -783,6 +783,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         assert(await form.count() === 1 && await form.locator('[name=csrf_token]').count() === 1,
           'missing protected form ' + route);
       }
+      await require('./book_taxonomy_input_contract.cjs').verify(page, base, bookId);
       const sourceForm = bookPanels.locator('#bp-origin form');
       assert(await sourceForm.count() === 1 &&
         await sourceForm.locator('button[type=submit]').count() === 1 &&

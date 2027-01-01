@@ -8,6 +8,8 @@
       </div></header>
       <!--BOOK_METADATA_IMPORT-->
       <form class="author-editor__form" id="new-book-form" method="post" action="/me/books" autocomplete="off">
+        <!-- The first disabled submit control blocks implicit Enter submission, even without JS. -->
+        <input type="submit" disabled hidden aria-hidden="true" tabindex="-1" data-explicit-submit-guard>
         <input type="hidden" name="csrf_token" value="<!--CSRF_TOKEN-->">
         <input type="hidden" name="command_key" value="<!--COMMAND_KEY-->">
         <div class="bp-tabs new-book-tabs" id="new-book-tabs" role="tablist" aria-label="Разделы создания книги" hidden>
@@ -64,15 +66,15 @@
             <div class="author-editor__fields">
               <div class="author-editor__field">
                 <label for="book-genres">Жанры через запятую (до 16)</label>
-                <input class="ui-input" id="book-genres" name="genres" type="text" maxlength="3232" placeholder="Фэнтези, Приключения">
+                <input class="ui-input" id="book-genres" name="genres" type="text" maxlength="3232" placeholder="Фэнтези, Приключения" autocomplete="off">
               </div>
               <div class="author-editor__field">
                 <label for="book-tags">Теги через запятую (до 16)</label>
-                <input class="ui-input" id="book-tags" name="tags" type="text" maxlength="3232" placeholder="Магия, Академия">
+                <input class="ui-input" id="book-tags" name="tags" type="text" maxlength="3232" placeholder="Магия, Академия" autocomplete="off">
               </div>
               <div class="author-editor__field is-wide">
                 <label for="book-fandoms">Фэндомы через запятую (до 16)</label>
-                <input class="ui-input" id="book-fandoms" name="fandoms" type="text" maxlength="3232" placeholder="Наруто, Звёздные войны">
+                <input class="ui-input" id="book-fandoms" name="fandoms" type="text" maxlength="3232" placeholder="Наруто, Звёздные войны" autocomplete="off">
               </div>
               <div class="author-editor__field is-wide">
                 <label for="book-section">Раздел каталога</label>
