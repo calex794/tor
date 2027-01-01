@@ -3,17 +3,18 @@ use crate::worker_runtime::{self, Outcome, Worker};
 use std::{sync::Arc, time::Duration};
 
 mod attempt_trace;
+mod structured;
 use attempt_trace::AttemptTrace;
 use tokio::{task::JoinHandle, time::MissedTickBehavior};
 use tor_books::{
     repositories::{postgres::PgAuthoring, PgCatalog},
-    services::{
-        authoring::AuthorError,
-        chapter_file_import::{mode_for_fingerprint, parse_text, MAX_IMPORT_BYTES},
-    },
+    services::{authoring::AuthorError, chapter_file_import::MAX_IMPORT_BYTES},
 };
 use tor_imports::{
-    domain::ChapterImportClaim,
+    domain::{
+        structured_source::{part_key, SourceManifest, MAX_MANIFEST_BYTES, SOURCE_FILENAME},
+        ChapterImportClaim,
+    },
     repositories::postgres::PgImportJobs,
     services::{ChapterImportObjectStore, ChapterImportStoreError},
 };
@@ -66,7 +67,22 @@ impl ChapterImportWorker {
             return Ok(ChapterImportWorkerResult::Idle);
         };
         let mut trace = AttemptTrace::new(&claim);
-        let result = self.run_claim(&claim, &mut trace).await;
+        let mut manifest = None;
+        let result = self.run_claim(&claim, &mut trace, &mut manifest).await;
+        // Only a terminal state written by the current lease may clean up
+        // parts. The manifest contains no user-provided storage paths.
+        if matches!(
+            &result,
+            Ok(ChapterImportWorkerResult::Completed | ChapterImportWorkerResult::Failed)
+        ) {
+            if let Some(manifest) = manifest {
+                for index in 0..manifest.parts().len() {
+                    if let Some(key) = part_key(&claim.source_key, index) {
+                        let _ = self.storage.delete(&key).await;
+                    }
+                }
+            }
+        }
         trace.finish(&result);
         result
     }
@@ -75,6 +91,7 @@ impl ChapterImportWorker {
         &self,
         claim: &ChapterImportClaim,
         trace: &mut AttemptTrace,
+        manifest: &mut Option<SourceManifest>,
     ) -> Result<ChapterImportWorkerResult, &'static str> {
         trace.enter(1); // S3 and source validation.
         let expected_hash: [u8; 32] = match claim.source_sha256.as_slice().try_into() {
@@ -83,13 +100,19 @@ impl ChapterImportWorker {
                 return self.terminal_failure(claim, "invalid_source_hash").await;
             }
         };
+        let is_structured = claim.source_filename == SOURCE_FILENAME;
+        let max_bytes = if is_structured {
+            MAX_MANIFEST_BYTES
+        } else {
+            MAX_IMPORT_BYTES
+        };
         let bytes = match self
             .storage
             .get_verified(
                 &claim.source_key,
                 claim.source_bytes,
                 &expected_hash,
-                MAX_IMPORT_BYTES,
+                max_bytes,
             )
             .await
         {
@@ -101,34 +124,32 @@ impl ChapterImportWorker {
             }
             Err(_) => return self.terminal_failure(claim, "source_object_invalid").await,
         };
-        // One worker consumes one claimed batch at a time. Keep UTF-8
-        // conversion, structural parsing and SHA-256 fingerprinting off
-        // Tokio: an imported source can be 700 KiB. A cancelled waiter cannot
-        // stop a spawn_blocking task; it has no PostgreSQL or S3 side effects.
-        // The epoch-fenced completion below remains the only place that writes.
-        trace.enter(2); // UTF-8 and structural parsing.
-        let filename = claim.source_filename.clone();
-        let expected_count = claim.expected_chapter_count;
-        let approved_fingerprint = claim.approved_fingerprint.clone();
-        let book_id = claim.book_id;
-        let parsed = tokio::task::spawn_blocking(move || {
-            let text = String::from_utf8(bytes).map_err(|_| "source_encoding_invalid")?;
-            let chapters = parse_text(&filename, &text).map_err(|_| "source_structure_invalid")?;
-            if usize::try_from(expected_count).ok() != Some(chapters.len())
-                || mode_for_fingerprint(book_id, &chapters, &approved_fingerprint).is_none()
-            {
-                return Err("preview_changed");
+        // Keep parsing and fingerprinting off Tokio. Structured jobs decode
+        // only selected records, one bounded part at a time, never headings.
+        trace.enter(2);
+        let parsed = if is_structured {
+            match SourceManifest::decode(&bytes) {
+                Ok(source) => {
+                    *manifest = Some(source);
+                    structured::read_parts(
+                        self.storage.as_ref(),
+                        claim,
+                        manifest.as_ref().expect("verified manifest"),
+                    )
+                    .await
+                }
+                Err(_) => Err(structured::LoadError::Invalid("source_manifest_invalid")),
             }
-            Ok(chapters)
-        })
-        .await;
+        } else {
+            structured::read_legacy(claim, bytes).await
+        };
         let chapters = match parsed {
-            Ok(Ok(chapters)) => chapters,
-            Ok(Err(code)) => return self.terminal_failure(claim, code).await,
-            Err(_) => {
-                return self
-                    .retryable_failure(claim, "source_parse_unavailable")
-                    .await;
+            Ok(chapters) => chapters,
+            Err(structured::LoadError::Invalid(code)) => {
+                return self.terminal_failure(claim, code).await;
+            }
+            Err(structured::LoadError::Unavailable(code)) => {
+                return self.retryable_failure(claim, code).await;
             }
         };
 
