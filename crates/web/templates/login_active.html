@@ -1,11 +1,9 @@
 <section class="section auth-section">
   <div class="container">
-    <div class="auth-card auth-card--newboo">
+    <div class="auth-card auth-card--newboo auth-card--login">
       <!--AUTH_PANDA-->
       <header class="auth-card__header">
-        <p class="auth-card__kicker">Пандаолейт</p>
-        <h1 class="auth-card__title">Вход</h1>
-        <p class="auth-card__text">Войдите, чтобы продолжить чтение и открыть личную библиотеку.</p>
+        <h1 class="auth-card__title" aria-label="Вход — Пандаолейт">Пандаолейт</h1>
       </header>
       <form class="auth-form" method="post" action="/login" autocomplete="on" novalidate>
         <input type="hidden" name="csrf_token" value="<!--CSRF_TOKEN-->">
