@@ -94,7 +94,7 @@ pub(super) fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -
         <section id="bp-origin" class="book-section-card" aria-label="Источники">
         <form class="auth-form" data-property-save-form method="post" action="/me/books/{id}/settings/origin">
         <input type="hidden" name="csrf_token" value="{csrf_value}">
-        {origin}<h3>Ссылки на источники</h3>{sources}
+        {origin}<div class="bp-origin-sources"><h2>Ссылки на источники</h2>{sources}</div>
         <div class="ui-form-actions"><button class="ui-button" type="submit" data-property-save>Сохранить</button>
         <button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button></div></form></section>
         <section id="bp-access" class="book-section-card" aria-label="Доступ и цены">{restricted}{access}</section>
