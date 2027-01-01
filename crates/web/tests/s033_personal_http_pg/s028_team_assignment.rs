@@ -140,9 +140,11 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
     let html = body(owner_settings).await;
     assert!(html.contains(&format!(r#"action="{path}""#)));
     assert!(html.contains(&format!(r#"name="expected_team_id" value="{a}""#)));
-    assert!(html.contains(&format!(r#"<option value="{a}" selected>"#)));
-    assert!(html.contains(&format!(r#"<option value="{b}""#)));
-    assert!(!html.contains(&format!(r#"<option value="{c}""#)));
+    let select = html.split(r#"name="target_team_id""#).nth(1).unwrap();
+    let options = select.split("</select>").next().unwrap();
+    assert!(options.contains(&format!(r#"<option value="{a}" selected>"#)));
+    assert!(options.contains(&format!(r#"<option value="{b}""#)));
+    assert!(!options.contains(&format!(r#"<option value="{c}""#)));
     assert!(html.contains(r#"name="confirm_transfer" value="true""#));
     assert_eq!(
         send(&app, "GET", &settings, &other, "").await.status(),
