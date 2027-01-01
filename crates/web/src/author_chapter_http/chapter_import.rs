@@ -234,6 +234,7 @@ pub(super) async fn page(
 ) -> Response {
     // The handler explicitly repeats both guards for static RIL governance.
     let metadata = query.view.as_deref() == Some("toc");
+    let local_preview = query.view.as_deref() == Some("local");
     let actor = match session_actor(&state, &headers).await {
         Ok(Some(actor)) => actor,
         Ok(None) if metadata => return deny(StatusCode::UNAUTHORIZED),
@@ -254,7 +255,9 @@ pub(super) async fn page(
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let key = generate_session_token();
-    let page = if published {
+    let page = if local_preview {
+        author_chapter_pages::import_chapters_local_preview(id, &csrf, &key, published)
+    } else if published {
         author_chapter_pages::import_chapters_for_book(id, &csrf, &key, true)
     } else {
         author_chapter_pages::import_chapters(id, &csrf, &key)
@@ -264,7 +267,7 @@ pub(super) async fn page(
     response.headers_mut().insert(
         "content-security-policy",
         HeaderValue::from_static(
-            "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+            "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
         ),
     );
     response

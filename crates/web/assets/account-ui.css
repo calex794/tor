@@ -499,6 +499,40 @@
 }
 
 
+/* S023: local preview keeps wide metadata tables inside their own scroll region. */
+.import-local-tools { min-width:0; }
+.import-local-editor { border:0; margin:var(--tor-space-4) 0 0; padding:0; min-width:0; }
+.import-local-editor legend { font-weight:700; color:var(--text-main); }
+.import-local-actions {
+  display:flex; flex-wrap:wrap; align-items:end; gap:var(--tor-space-2);
+  margin:var(--tor-space-3) 0;
+}
+.import-local-actions h3 { margin:0; flex:1 1 200px; overflow-wrap:anywhere; }
+.import-local-scroll { max-width:100%; overflow-x:auto; }
+.import-local-table { width:100%; min-width:760px; table-layout:fixed; border-collapse:collapse; }
+.import-local-table th, .import-local-table td {
+  padding:8px; border-bottom:1px solid var(--border-color); text-align:left;
+  vertical-align:top; overflow-wrap:anywhere;
+}
+.import-local-table th:nth-child(1) { width:65px; }
+.import-local-table th:nth-child(2) { width:96px; }
+.import-local-table th:nth-child(4) { width:90px; }
+.import-local-table th:nth-child(5) { width:140px; }
+.import-local-table th:nth-child(6) { width:128px; }
+.import-local-input {
+  width:100%; min-width:0; padding:8px; box-sizing:border-box;
+  background:var(--bg-surface); color:var(--text-main); border:1px solid var(--border-dark);
+  border-radius:var(--radius-sm); font:inherit;
+}
+.import-local-row-actions { display:grid; gap:6px; }
+.import-local-chapter { margin-top:var(--tor-space-4); min-width:0; }
+.import-local-lines { padding-left:25px; overflow-wrap:anywhere; }
+.import-local-lines li { margin-bottom:8px; white-space:pre-wrap; }
+.import-local-lines li .ui-button { margin-left:8px; white-space:normal; }
+.import-local-tools progress { width:100%; margin-top:var(--tor-space-3); }
+#import-local-warnings { color:var(--text-secondary); overflow-wrap:anywhere; }
+.import-local-tools [hidden], .author-import-page__editor[hidden] { display:none; }
+
 /* H/UI-14: one real cover slot inside the shared author workspace. */
 .author-covers-page .book-settings-page {
   padding:0; min-width:0;

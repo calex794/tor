@@ -16,7 +16,7 @@
         <li><span aria-hidden="true">3</span><strong>Подтвердите запись</strong></li>
       </ol>
 
-      <div id="chapter-import" class="author-import-page__workspace" data-book-id="<!--BOOK_ID-->">
+      <div id="chapter-import" class="author-import-page__workspace" data-book-id="<!--BOOK_ID-->"<!--LOCAL_PREVIEW_ATTR-->>
         <input id="chapter-import-csrf" type="hidden" value="<!--CSRF_TOKEN-->">
         <input id="chapter-import-command" type="hidden" value="<!--COMMAND_KEY-->">
 
@@ -29,7 +29,7 @@
           <p class="author-import-page__help" id="author-import-file-help">Добавьте заголовок к каждой главе, например «Глава 1: Название».</p>
           <div class="author-import-page__fields">
             <div class="author-import-page__field ui-file-picker">
-              <input id="chapter-import-file" class="ui-file-input" type="file" required aria-describedby="author-import-file-help" accept=".txt,.md,.docx,.zip,text/plain,text/markdown,application/zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+              <input id="chapter-import-file" class="ui-file-input" type="file" required aria-describedby="author-import-file-help" accept="<!--IMPORT_FILE_ACCEPT-->">
               <!--FILE_PICKER_TRIGGER-->
             </div>
             <div class="author-import-page__field">
@@ -41,7 +41,7 @@
             </div>
             <!--PUBLICATION_OPTION-->
           </div>
-          <details class="author-import-page__editor">
+          <details class="author-import-page__editor"<!--LEGACY_EDITOR_ATTR-->>
             <summary>Исправить текст и ошибочные границы глав перед импортом</summary>
             <div class="author-import-page__editor-content">
               <label for="chapter-import-text">Текст выбранного файла</label>
@@ -52,7 +52,7 @@
           <details class="author-workspace__more">
             <summary>Форматы и ограничения</summary>
             <p>Для TXT и MD поддерживаются UTF-8 и Windows-1251, включая файлы внутри ZIP. Для DOCX кодировка не требуется.</p>
-            <p>Исходный файл до 1,25 МБ. В ZIP до 100 файлов TXT, MD или DOCX. После извлечения до 700 КБ UTF-8 и 500 глав.</p>
+            <p><!--IMPORT_FORMAT_HINT--></p>
           </details>
           <div class="author-import-page__panel-actions">
             <button id="chapter-import-preview" class="ui-button ui-button--primary" type="button" disabled>Проверить главы</button>
@@ -68,6 +68,7 @@
           <p class="author-import-page__help">Проверьте список и порядок. Существующие главы сохранятся.</p>
           <p id="chapter-import-status" class="author-import-page__status" role="status" aria-live="polite">Выберите файл для предварительного просмотра.</p>
           <ol id="chapter-import-results" class="author-import-page__results" aria-label="Найденные главы"></ol>
+          <!--LOCAL_PREVIEW_RESULTS-->
         </section>
 
         <section class="author-import-page__confirm" aria-labelledby="author-import-confirm-heading">
@@ -83,4 +84,4 @@
     </div>
   </div>
 </section>
-<script src="/assets/chapter-import.js" defer></script>
+<script src="/assets/chapter-import.js<!--IMPORT_SCRIPT_QUERY-->" defer></script>

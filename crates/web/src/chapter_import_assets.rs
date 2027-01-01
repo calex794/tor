@@ -1,8 +1,33 @@
-//! One CSP-safe, static chapter file import script.
-use axum::{http::header, response::IntoResponse};
+//! Same-origin chapter import scripts. The worker has no network capability.
+use axum::{
+    extract::Query,
+    http::{header, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+};
+use serde::Deserialize;
 
-pub async fn script() -> impl IntoResponse {
-    (
+#[derive(Deserialize)]
+pub struct AssetQuery {
+    part: Option<String>,
+}
+
+pub async fn script(Query(query): Query<AssetQuery>) -> Response {
+    let (source, worker) = match query.part.as_deref() {
+        None => (include_str!("../assets/newboo-chapter-import.js"), false),
+        Some("local-v1") => (include_str!("../assets/chapter-import-local-ui.js"), false),
+        Some("worker-v1") => (
+            concat!(
+                include_str!("../assets/chapter-import-local.js"),
+                "\n",
+                include_str!("../assets/chapter-import-toc.js"),
+                "\n",
+                include_str!("../assets/chapter-import-worker.js"),
+            ),
+            true,
+        ),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    let mut response = (
         [
             (
                 header::CONTENT_TYPE,
@@ -11,6 +36,14 @@ pub async fn script() -> impl IntoResponse {
             (header::CACHE_CONTROL, "public, max-age=3600"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         ],
-        include_str!("../assets/newboo-chapter-import.js"),
+        source,
     )
+        .into_response();
+    if worker {
+        response.headers_mut().insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static("default-src 'none'; script-src 'self'; connect-src 'none'"),
+        );
+    }
+    response
 }
