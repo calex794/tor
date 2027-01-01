@@ -314,13 +314,11 @@ async fn state02_pending_deletion_direct_purchases_keep_discovery_closed() {
             checkout.checkout_batch_once(&batch).await,
             Err(BatchCheckoutError::Checkout(CheckoutError::Inaccessible))
         );
-        assert!(
-            checkout
-                .selectable_batch_offers(f.buyer, f.book)
-                .await
-                .unwrap()
-                .is_empty()
-        );
+        assert!(checkout
+            .selectable_batch_offers(f.buyer, f.book)
+            .await
+            .unwrap()
+            .is_empty());
         no_partial(&f, 1_000).await;
     }
     sqlx::query("UPDATE books SET visibility_status='active',admin_hold=TRUE WHERE id=$1")
@@ -405,15 +403,14 @@ async fn state02_pending_deletion_direct_purchases_keep_discovery_closed() {
     assert_eq!(super::count(&f.pool, f.buyer, "purchase").await, 3);
     assert!(checkout.checkout_once(&single).await.unwrap().replayed);
     assert!(checkout.checkout_batch_once(&batch).await.unwrap().replayed);
-    let retained: bool =
-        sqlx::query_scalar("SELECT tor_purchase_version_readable($1,$2,$3,$4)")
-            .bind(f.buyer)
-            .bind(bought.purchase_id.get())
-            .bind(f.offers[0].edition.chapter_id.get())
-            .bind(f.offers[0].edition.version_id.get())
-            .fetch_one(&f.pool)
-            .await
-            .unwrap();
+    let retained: bool = sqlx::query_scalar("SELECT tor_purchase_version_readable($1,$2,$3,$4)")
+        .bind(f.buyer)
+        .bind(bought.purchase_id.get())
+        .bind(f.offers[0].edition.chapter_id.get())
+        .bind(f.offers[0].edition.version_id.get())
+        .fetch_one(&f.pool)
+        .await
+        .unwrap();
     assert!(retained);
     f.pool.close().await;
 }
