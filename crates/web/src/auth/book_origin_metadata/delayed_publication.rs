@@ -64,7 +64,7 @@ pub(super) fn schedule_fields(
     };
     let copy_form = template.map_or_else(String::new, |template| {
         format!(
-            r#"<form class="author-editor__form" method="post" action="/me/books/{id}/settings/delayed-publication">
+            r#"<form class="author-editor__form bp-schedule-template" method="post" action="/me/books/{id}/settings/delayed-publication">
 <fieldset class="author-editor__panel"><legend>Личный шаблон</legend>
 <p>Интервал: {days} дн. По Москве: {times}.</p>
 <p>Копирование заменит интервал и время только у этой книги. Не меняет, включён ли автоматический выпуск. Последующие правки шаблона не меняют книгу.</p>
@@ -88,10 +88,10 @@ pub(super) fn schedule_fields(
         )
     };
     format!(
-        r#"<form class="author-editor__form" method="post" action="/me/books/{id}/settings/delayed-publication">
-<fieldset class="author-editor__panel"><legend>Расписание по Москве</legend>
-<div class="author-editor__fields">
-<label class="author-editor__field is-wide author-editor__check"><input type="checkbox" name="enabled" value="on"{checked}> Автоматический выпуск отложенных глав</label>
+        r#"<form class="author-editor__form" data-bp-schedule method="post" action="/me/books/{id}/settings/delayed-publication">
+<fieldset class="author-editor__panel" aria-label="Расписание по Москве">
+<label class="bp-switch-row"><span>Отложенная публикация</span><input type="checkbox" name="enabled" value="on"{checked}><span class="bp-switch" aria-hidden="true"></span></label>
+<div class="author-editor__fields bp-schedule-fields">
 <div class="author-editor__field"><label for="schedule-interval">Каждые (дней)</label>
 <input class="ui-input" type="number" id="schedule-interval" name="interval_days" value="{}" min="1" max="3650" step="1" required></div>
 <div class="author-editor__field is-wide"><label for="schedule-times">Время выпуска глав по Москве</label>
@@ -101,6 +101,7 @@ pub(super) fn schedule_fields(
 <input type="hidden" name="expected_revision" value="{}">
 <input type="hidden" name="csrf_token" value="{}">{return_field}
 <button class="ui-button" type="submit">Сохранить расписание</button>
+<button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button>
 {back_link}
 </div></form>{copy_form}"#,
         schedule.interval_days,
@@ -127,7 +128,7 @@ pub(super) fn preview_fields(id: i64, policy: &DelayedPreviewPolicy, csrf: &str)
     let csrf = pages::escape_html(csrf);
     let checked = if policy.show_dates { " checked" } else { "" };
     format!(
-        r#"<form class="author-editor__form" method="post" action="/me/books/{id}/settings/delayed-publication">
+        r#"<form class="author-editor__form bp-schedule-visibility" method="post" action="/me/books/{id}/settings/delayed-publication">
 <fieldset class="author-editor__panel"><legend>Видимость отложенных глав</legend>
 <div class="author-editor__fields">
 <div class="author-editor__field is-wide"><label for="delay-preview-mode">Показывать читателям</label>
@@ -517,7 +518,7 @@ pub(super) async fn panel(
     } else {
         None
     };
-    let mut panel = String::from("<h3>Отложенная публикация</h3>");
+    let mut panel = String::from(r#"<div class="bp-schedule-panel">"#);
     panel.push_str(&schedule_fields(
         id,
         &preview.schedule,
@@ -541,6 +542,7 @@ pub(super) async fn panel(
         panel.push_str(&legacy_transition_fields(id, &preview, csrf));
         panel.push_str(&queue_shift_fields(id, &preview, csrf));
     }
+    panel.push_str("</div>");
     Ok(panel)
 }
 
