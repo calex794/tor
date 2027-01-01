@@ -33,7 +33,8 @@ const PUBLIC_HANDLE_SQL: &str = "SELECT u.id,
                     s.handle
              FROM account_settings s JOIN users u ON u.id=s.user_id
              WHERE s.handle=ANY($1::text[]) AND u.account_state='active'";
-const PUBLIC_ADDRESS_SQL: &str = "SELECT u.id, CASE WHEN strpos(lower(u.display_name),u.email_normalized)=0
+const PUBLIC_ADDRESS_SQL: &str =
+    "SELECT u.id, CASE WHEN strpos(lower(u.display_name),u.email_normalized)=0
                          THEN u.display_name END, s.handle
              FROM users u LEFT JOIN account_settings s ON s.user_id=u.id
              WHERE u.id=ANY($1::bigint[]) AND u.account_state='active'";
@@ -104,7 +105,9 @@ impl PgAccounts {
         handles: &[&str],
     ) -> Result<Vec<Option<i64>>, sqlx::Error> {
         if handles.len() > MAX_PROFILE_BATCH {
-            return Err(sqlx::Error::Protocol("public handle batch too large".into()));
+            return Err(sqlx::Error::Protocol(
+                "public handle batch too large".into(),
+            ));
         }
         let normalized: Vec<_> = handles
             .iter()
@@ -142,7 +145,10 @@ impl PgAccounts {
 
     /// Labels for already-authorized IDs in a private saved preference row.
     /// Not an API for arbitrary public numeric account lookup.
-    pub async fn public_profile_labels(&self, ids: &[i64]) -> Result<Vec<(i64, String)>, sqlx::Error> {
+    pub async fn public_profile_labels(
+        &self,
+        ids: &[i64],
+    ) -> Result<Vec<(i64, String)>, sqlx::Error> {
         if ids.len() > MAX_PROFILE_BATCH {
             return Err(sqlx::Error::Protocol("public label batch too large".into()));
         }

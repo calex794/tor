@@ -1,7 +1,7 @@
 //! E-02/E-03: exercise batched handle resolution and mention insertion on PG.
 use super::{CreateResult, PgPublicBookComments};
-use tor_discussions::{domain::mentions::MentionKey, repositories::mentions::PgMentions};
 use std::time::{SystemTime, UNIX_EPOCH};
+use tor_discussions::{domain::mentions::MentionKey, repositories::mentions::PgMentions};
 
 #[tokio::test]
 #[ignore = "requires isolated TEST_DATABASE_URL ending /tor_ci"]

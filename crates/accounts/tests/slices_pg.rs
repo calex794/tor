@@ -259,17 +259,17 @@ async fn a_06_claimed_handle_resolves_only_active_account() {
         missing.as_str(),
     ];
     assert_eq!(
-        accounts.public_profile_ids_by_handles(&handles).await.unwrap(),
+        accounts
+            .public_profile_ids_by_handles(&handles)
+            .await
+            .unwrap(),
         vec![Some(second), Some(user), None, Some(user), None, None]
     );
     assert!(accounts
         .public_profile_ids_by_handles(&["abc"; 201])
         .await
         .is_err());
-    assert!(accounts
-        .public_profile_labels(&[user; 201])
-        .await
-        .is_err());
+    assert!(accounts.public_profile_labels(&[user; 201]).await.is_err());
     sqlx::query("UPDATE users SET account_state='suspended' WHERE id=$1")
         .bind(user)
         .execute(accounts.pool())
@@ -286,11 +286,17 @@ async fn a_06_claimed_handle_resolves_only_active_account() {
         .unwrap()
         .is_none());
     assert_eq!(
-        accounts.public_profile_ids_by_handles(&handles).await.unwrap(),
+        accounts
+            .public_profile_ids_by_handles(&handles)
+            .await
+            .unwrap(),
         vec![Some(second), None, None, None, None, None]
     );
     assert_eq!(
-        accounts.public_profile_labels(&[user, second]).await.unwrap(),
+        accounts
+            .public_profile_labels(&[user, second])
+            .await
+            .unwrap(),
         vec![(second, format!("@{second_handle}"))]
     );
 }
