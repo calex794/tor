@@ -1,7 +1,11 @@
 //! Real PG fixture: a never-public URL cannot enter the notification queue.
 use sqlx::PgPool;
 use tor_search::{
-    domain::indexnow::{IndexNowPath, IndexNowResponse, IndexNowScope},
+    domain::{
+        indexnow::{IndexNowPath, IndexNowResponse, IndexNowScope},
+        seo_urls::{CatalogTopic, CatalogTopicKind},
+    },
+    repositories::seo_chapter_evidence::SeoDeliveryEvidence,
     services::indexnow::{dispatch_one, IndexNowTransport},
     PgSearch, SearchError,
 };
@@ -391,6 +395,8 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
         .execute(&pool)
         .await
         .unwrap();
+    // The global sender fixture must stay serialized with its earlier checks.
+    check_batched_dispatch(&pool, &search).await;
 }
 
 async fn streak(pool: &PgPool) -> i32 {
@@ -571,4 +577,219 @@ async fn check_sender_resilience(
         sqlx::query(statement).bind(id).execute(pool).await.unwrap();
     }
     reopened.close().await;
+}
+
+async fn check_batched_dispatch(pool: &PgPool, search: &PgSearch) {
+    let label: String = sqlx::query_scalar("SELECT 'seo-batch-'||gen_random_uuid()::text")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let books: Vec<i64> = sqlx::query_scalar(
+        "INSERT INTO books(source_identity,target_language,title,visibility,access_level,tags)
+         SELECT 'ci:indexnow:batch:'||gen_random_uuid()::text,'ru',
+                'Batch fixture','public','basic',ARRAY[$1::text]
+         FROM generate_series(1,30) RETURNING id",
+    )
+    .bind(&label)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let chapters: Vec<i64> = sqlx::query_scalar(
+        "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
+         SELECT id,1,'Batch chapter','public','free',0
+         FROM unnest($1::bigint[]) AS ids(id) RETURNING id",
+    )
+    .bind(&books)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
+         SELECT id,1,'Batch fixture text' FROM unnest($1::bigint[]) AS ids(id)",
+    )
+    .bind(&chapters)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO chapter_publications(chapter_id,version_id)
+         SELECT chapter_id,id FROM chapter_versions WHERE chapter_id=ANY($1)",
+    )
+    .bind(&chapters)
+    .execute(pool)
+    .await
+    .unwrap();
+
+    let generation: i64 = sqlx::query_scalar(
+        "SELECT COALESCE((SELECT active_generation FROM seo_chapter_rollout WHERE singleton),1)",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let chapter: i64 = sqlx::query_scalar("SELECT id FROM chapters WHERE book_id=$1")
+        .bind(books[29])
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let identity = search
+        .seo_delivery_identity(u64::try_from(chapter).unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    let hash: Vec<u8> = sqlx::query_scalar("SELECT sha256(convert_to('Batch fixture text','UTF8'))")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert!(search
+        .record_seo_delivery_evidence(
+            generation,
+            SeoDeliveryEvidence {
+                identity,
+                body_sha256: hash.try_into().unwrap(),
+                body_bytes: 18,
+            },
+        )
+        .await
+        .unwrap());
+
+    let scope = IndexNowScope::new(true, Some(generation), true).unwrap();
+    let books_only = IndexNowScope::new(true, None, false).unwrap();
+    let mut paths: Vec<_> = books
+        .iter()
+        .map(|id| IndexNowPath::parse(&format!("/books/{id}")).unwrap())
+        .collect();
+    let chapter_path = IndexNowPath::parse(&format!("/reader/{chapter}")).unwrap();
+    let topic = CatalogTopic::new(CatalogTopicKind::Tag, &label).unwrap();
+    paths.push(chapter_path.clone());
+    paths.push(IndexNowPath::parse(&topic.path()).unwrap());
+    for path in &paths {
+        assert!(search
+            .indexnow_observe_public(path, generation, [1; 32], None, true)
+            .await
+            .unwrap());
+    }
+    elapsed(pool).await;
+    let epoch = search.indexnow_acquire_sender().await.unwrap().unwrap();
+    let claims = search.indexnow_claim(scope, epoch, 32).await.unwrap();
+    assert_eq!(claims.len(), 32);
+    assert_eq!(
+        search
+            .indexnow_claims_current(&claims, scope, epoch)
+            .await
+            .unwrap(),
+        vec![true; 32]
+    );
+    let books_expected: Vec<_> = claims
+        .iter()
+        .map(|claim| books_only.allows(&claim.path))
+        .collect();
+    assert_eq!(
+        search
+            .indexnow_claims_current(&claims, books_only, epoch)
+            .await
+            .unwrap(),
+        books_expected
+    );
+    assert_eq!(
+        search
+            .indexnow_claims_current(&claims, scope, epoch + 1)
+            .await
+            .unwrap(),
+        vec![false; 32]
+    );
+    let duplicate = [claims[0].clone(), claims[0].clone()];
+    assert_eq!(
+        search.indexnow_claims_current(&duplicate, scope, epoch).await,
+        Err(SearchError::Invalid)
+    );
+    assert_eq!(
+        search.indexnow_finish_batch(&duplicate, None).await,
+        Err(SearchError::Invalid)
+    );
+    assert_eq!(search.indexnow_finish_batch(&[], None).await.unwrap(), 0);
+
+    // Simulate two changes after the checked batch was sent. The global
+    // response must be recorded before settling the exact URL revisions.
+    assert!(search
+        .indexnow_observe_public(&paths[0], generation, [2; 32], None, true)
+        .await
+        .unwrap());
+    sqlx::query("UPDATE seo_indexnow_urls SET lease_until=now() WHERE path=$1")
+        .bind(paths[1].as_str())
+        .execute(pool)
+        .await
+        .unwrap();
+    assert!(search
+        .indexnow_release_sender(epoch, 30, Some(IndexNowResponse::Accepted))
+        .await
+        .unwrap());
+    assert_eq!(search.indexnow_finish_batch(&claims, None).await.unwrap(), 30);
+    assert_eq!(search.indexnow_finish_batch(&claims, None).await.unwrap(), 0);
+    elapsed(pool).await;
+    let provider = MockProvider {
+        response: IndexNowResponse::Accepted,
+        calls: Default::default(),
+    };
+    let report = dispatch_one(search, &provider, scope).await.unwrap();
+    assert_eq!(
+        (report.claimed, report.submitted, report.settled, report.stale),
+        (2, 2, 2, 0)
+    );
+
+    // A held book with an unrefreshed public fingerprint must not be sent.
+    // The withdrawn chapter is a separate live (not verified) gate shape.
+    assert!(search
+        .indexnow_observe_public(&paths[0], generation, [3; 32], None, true)
+        .await
+        .unwrap());
+    sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1")
+        .bind(books[0])
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE chapters SET admin_hold=true WHERE id=$1")
+        .bind(chapter)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert!(search.indexnow_withdraw(&chapter_path, generation).await.unwrap());
+    elapsed(pool).await;
+    let provider = MockProvider {
+        response: IndexNowResponse::Accepted,
+        calls: Default::default(),
+    };
+    let report = dispatch_one(search, &provider, scope).await.unwrap();
+    assert_eq!(
+        (report.claimed, report.deferred, report.submitted, report.settled, report.stale),
+        (2, 1, 1, 1, 0)
+    );
+    assert_eq!(provider.calls.lock().unwrap().as_slice(), &[vec![chapter_path]]);
+    let deferred: bool = sqlx::query_scalar(
+        "SELECT pending AND lease_until IS NULL AND next_attempt_at>now()
+         FROM seo_indexnow_urls WHERE path=$1",
+    )
+    .bind(paths[0].as_str())
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert!(deferred);
+    let path_names: Vec<_> = paths.iter().map(IndexNowPath::as_str).collect();
+    sqlx::query("DELETE FROM seo_indexnow_urls WHERE path=ANY($1)")
+        .bind(&path_names)
+        .execute(pool)
+        .await
+        .unwrap();
+    for statement in [
+        "DELETE FROM seo_chapter_delivery_evidence WHERE chapter_id=ANY($1)",
+        "DELETE FROM chapter_publications WHERE chapter_id=ANY($1)",
+        "DELETE FROM chapter_versions WHERE chapter_id=ANY($1)",
+        "DELETE FROM chapters WHERE id=ANY($1)",
+    ] {
+        sqlx::query(statement).bind(&chapters).execute(pool).await.unwrap();
+    }
+    sqlx::query("DELETE FROM books WHERE id=ANY($1)")
+        .bind(&books)
+        .execute(pool)
+        .await
+        .unwrap();
 }
