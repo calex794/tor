@@ -577,3 +577,196 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     pg(&url, &format!("DELETE FROM books WHERE id={book}"));
     pool.close().await;
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL tor_ci"]
+async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
+    let url = std::env::var("TEST_DATABASE_URL").expect("disposable PostgreSQL");
+    assert!(url.ends_with("/tor_ci"), "no persistent database");
+    let catalog = PgCatalog::connect(&url).await.unwrap();
+    let pool = catalog.pool().clone();
+    let accounts = PgAccounts::from_pool(pool.clone());
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let owner_token = generate_session_token();
+    let reader_token = generate_session_token();
+    let csrf = generate_session_token();
+    let password = hash_password("State02Pending2027").unwrap();
+    let owner = accounts
+        .register_with_session(
+            &format!("state02-owner-{nonce}@example.invalid"),
+            "Pending owner",
+            &password,
+            &session_token_digest(&owner_token),
+            NonZeroU32::new(3600).unwrap(),
+        )
+        .await
+        .unwrap();
+    let reader_id = accounts
+        .register_with_session(
+            &format!("state02-reader-{nonce}@example.invalid"),
+            "Pending reader",
+            &password,
+            &session_token_digest(&reader_token),
+            NonZeroU32::new(3600).unwrap(),
+        )
+        .await
+        .unwrap();
+    let book: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
+             VALUES('ci:state02:direct:{nonce}','ru','Pending direct book','public','basic',{owner})
+             RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    let chapter: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
+             VALUES({book},1,'Published paid offer','public','paid',100) RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    let version: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
+             VALUES({chapter},1,'PRIVATE PAID BODY STATE02') RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    pg(
+        &url,
+        &format!(
+            "INSERT INTO chapter_publications(chapter_id,version_id) VALUES({chapter},{version});
+             INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
+             VALUES({book},2,'UNRELEASED STATE02 TITLE','draft','free',0)"
+        ),
+    );
+    let reader = PgReader::new(pool.clone());
+    let app = tor_web::router_with_postgres_reading_auth(
+        catalog,
+        reader.clone(),
+        accounts.clone(),
+        false,
+        ORIGIN.to_owned(),
+    );
+    let owner_cookie = format!("tor-dev-session={owner_token}; tor-dev-csrf={csrf}");
+    let cookie = format!("tor-dev-session={reader_token}; tor-dev-csrf={csrf}");
+    let start = format!(
+        "csrf_token={csrf}&action=start&expected_revision=1&account_password=State02Pending2027"
+    );
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/me/books/{book}/settings/delete"),
+            &owner_cookie,
+            &start,
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
+
+    let direct = format!("/books/{book}");
+    let paid = format!("/reader/{chapter}");
+    assert_eq!(
+        call(&app, "GET", &direct, "", "").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        call(&app, "GET", &paid, "", "").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert!(
+        reader
+            .public_book_page(book as u64, 10, None)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        reader
+            .public_paid_chapter_preview(chapter as u64)
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    let response = call(&app, "GET", &direct, &cookie, "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(response.headers()["x-robots-tag"], "noindex, nofollow");
+    let page = body(response).await;
+    assert!(page.contains("Книга ожидает удаления"));
+    assert!(page.contains("Published paid offer"));
+    assert!(page.contains(&format!("/me/library/add/{book}")));
+    assert!(!page.contains("UNRELEASED STATE02 TITLE"));
+    assert!(!page.contains("PRIVATE PAID BODY STATE02"));
+    assert!(!page.contains("property=\"og:title\""));
+
+    let response = call(&app, "GET", &paid, &cookie, "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["x-robots-tag"], "noindex, nofollow");
+    assert!(!body(response).await.contains("PRIVATE PAID BODY STATE02"));
+
+    let prompt = call(
+        &app,
+        "GET",
+        &format!("/me/library/add/{book}"),
+        &cookie,
+        "",
+    )
+    .await;
+    assert_eq!(prompt.status(), StatusCode::OK);
+    assert!(body(prompt).await.contains("Pending direct book"));
+    let payload = format!("csrf_token={csrf}");
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/me/library/{book}/save"),
+            &cookie,
+            &payload,
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
+    let library = PgLibrary::new(pool.clone());
+    let saved = library.list_books(reader_id, 10, None).await.unwrap();
+    assert_eq!(saved.items.len(), 1);
+    pg(
+        &url,
+        &format!("UPDATE books SET visibility_status='blocked' WHERE id={book}"),
+    );
+    for path in [&direct, &paid] {
+        assert_eq!(
+            call(&app, "GET", path, &cookie, "").await.status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+    pg(
+        &url,
+        &format!("UPDATE books SET visibility_status='active' WHERE id={book}"),
+    );
+    assert!(
+        accounts
+            .revoke_session(&session_token_digest(&reader_token))
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        call(&app, "GET", &direct, &cookie, "").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    pool.close().await;
+}

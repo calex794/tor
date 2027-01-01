@@ -7,6 +7,7 @@ use std::fmt::Write;
 mod account;
 pub(crate) mod admin_shell;
 pub(crate) mod book_detail_presentation;
+pub(crate) mod pending_book;
 mod layer_storefront;
 pub use layer_storefront::{
     offer_page as layer_offer_page, purchase_error as layer_purchase_error,

@@ -81,6 +81,27 @@ impl PgReader {
         id: u64,
         session_digest: Option<&[u8; 32]>,
     ) -> Result<Option<PublicPaidChapterPreview>, ReadingError> {
+        self.paid_chapter_preview_in_scope(id, session_digest, false)
+            .await
+    }
+
+    /// The canonical reader can offer a paid chapter during a verified
+    /// pending removal. Public API/SEO queries stay discovery-closed.
+    pub async fn direct_paid_chapter_preview_for_session(
+        &self,
+        id: u64,
+        session_digest: Option<&[u8; 32]>,
+    ) -> Result<Option<PublicPaidChapterPreview>, ReadingError> {
+        self.paid_chapter_preview_in_scope(id, session_digest, true)
+            .await
+    }
+
+    async fn paid_chapter_preview_in_scope(
+        &self,
+        id: u64,
+        session_digest: Option<&[u8; 32]>,
+        allow_pending: bool,
+    ) -> Result<Option<PublicPaidChapterPreview>, ReadingError> {
         let Ok(id) = i64::try_from(id) else {
             return Ok(None);
         };
@@ -94,7 +115,14 @@ impl PgReader {
              JOIN books b ON b.id = c.book_id \
              JOIN chapter_publications p ON p.chapter_id = c.id \
              JOIN chapter_versions v ON v.id = p.version_id AND v.chapter_id = c.id \
-             WHERE c.id = $1 AND b.visibility = 'public' AND b.visibility_status = 'active' AND NOT b.admin_hold \
+             WHERE c.id = $1 AND ((b.visibility='public' AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')) OR ($3::boolean AND b.lifecycle_status='pending_deletion' \
+               AND tor_book_direct_current_eligible(b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id) \
+               AND EXISTS ( \
+                   SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id \
+                   WHERE s.token_hash=$2::bytea AND s.revoked_at IS NULL \
+                     AND s.expires_at>now() AND u.account_state='active' \
+               ))) \
+               AND b.visibility_status='active' AND NOT b.admin_hold \
                AND NOT b.is_deleted AND c.visibility = 'public' \
                AND c.access_level = 'paid' AND NOT c.admin_hold AND NOT c.is_deleted \
                AND (c.reader_released_at IS NULL OR c.reader_released_at <= now()) \
@@ -111,6 +139,7 @@ impl PgReader {
         )
         .bind(id)
         .bind(session_digest.map(|digest| digest.as_slice()))
+        .bind(allow_pending)
         .fetch_optional(&self.pool)
         .await
         .map_err(map_db)?;
@@ -156,6 +185,55 @@ impl PgReader {
         after: Option<&str>,
         session_digest: Option<&[u8; 32]>,
     ) -> Result<Option<(PublicBookPage, PublicBookPresentation)>, ReadingError> {
+        self.book_page_in_scope(id, limit, after, session_digest, false)
+            .await
+    }
+
+    /// Direct pending-removal view, not a discovery surface. A live session
+    /// and an exact unresolved request are checked in both SQL reads.
+    pub async fn pending_book_page_for_session(
+        &self,
+        id: u64,
+        limit: u16,
+        after: Option<&str>,
+        session_digest: Option<&[u8; 32]>,
+    ) -> Result<Option<(PublicBookPage, PublicBookPresentation)>, ReadingError> {
+        if session_digest.is_none() {
+            return Ok(None);
+        }
+        self.book_page_in_scope(id, limit, after, session_digest, true)
+            .await
+    }
+
+    /// Authenticated purchase/bookmark prompts can resolve public Books or
+    /// verified pending-removal Books without restoring public visibility.
+    pub async fn direct_book_page_for_session(
+        &self,
+        id: u64,
+        limit: u16,
+        after: Option<&str>,
+        session_digest: Option<&[u8; 32]>,
+    ) -> Result<Option<PublicBookPage>, ReadingError> {
+        if let Some(book) = self
+            .public_book_page_for_session(id, limit, after, session_digest)
+            .await?
+        {
+            return Ok(Some(book));
+        }
+        Ok(self
+            .pending_book_page_for_session(id, limit, after, session_digest)
+            .await?
+            .map(|(book, _)| book))
+    }
+
+    async fn book_page_in_scope(
+        &self,
+        id: u64,
+        limit: u16,
+        after: Option<&str>,
+        session_digest: Option<&[u8; 32]>,
+        pending_only: bool,
+    ) -> Result<Option<(PublicBookPage, PublicBookPresentation)>, ReadingError> {
         if limit == 0 || limit > MAX_PAGE_SIZE {
             return Err(ReadingError::InvalidPage);
         }
@@ -184,7 +262,15 @@ impl PgReader {
                           AND m.role='owner' AND m.is_active) \
                         THEN b.owner_user_id END AS creator_user_id, \
                     b.chapter_display_order_revision FROM books b \
-             WHERE b.id = $1 AND b.visibility = 'public' AND b.visibility_status = 'active' AND NOT b.admin_hold AND NOT b.is_deleted \
+             WHERE b.id = $1 \
+               AND ((NOT $3::boolean AND (b.visibility='public' AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted'))) OR ($3::boolean AND b.lifecycle_status='pending_deletion' \
+               AND tor_book_direct_current_eligible(b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id) \
+               AND EXISTS ( \
+                   SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id \
+                   WHERE s.token_hash=$2::bytea AND s.revoked_at IS NULL \
+                     AND s.expires_at>now() AND u.account_state='active' \
+               ))) \
+               AND b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted \
              AND (b.access_level = 'basic' OR EXISTS ( \
                  SELECT 1 FROM sessions sess JOIN users acct ON acct.id=sess.user_id \
                  WHERE sess.token_hash=$2::bytea AND sess.revoked_at IS NULL \
@@ -198,6 +284,7 @@ impl PgReader {
         )
         .bind(id)
         .bind(session_digest.map(|digest| digest.as_slice()))
+        .bind(pending_only)
         .fetch_optional(&self.pool)
         .await
         .map_err(map_db)?;
@@ -222,7 +309,15 @@ impl PgReader {
              JOIN books AS b ON b.id = c.book_id \
              JOIN chapter_publications AS p ON p.chapter_id = c.id \
              JOIN chapter_versions AS v ON v.id = p.version_id AND v.chapter_id = c.id \
-             WHERE c.book_id = $1 AND b.visibility = 'public' AND b.visibility_status = 'active' AND NOT b.admin_hold \
+             WHERE c.book_id = $1 \
+               AND ((NOT $7::boolean AND (b.visibility='public' AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted'))) OR ($7::boolean AND b.lifecycle_status='pending_deletion' \
+               AND tor_book_direct_current_eligible(b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id) \
+               AND EXISTS ( \
+                   SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id \
+                   WHERE s.token_hash=$5::bytea AND s.revoked_at IS NULL \
+                     AND s.expires_at>now() AND u.account_state='active' \
+               ))) \
+               AND b.visibility_status='active' AND NOT b.admin_hold \
                AND NOT b.is_deleted AND c.visibility = 'public' \
                AND NOT c.admin_hold AND NOT c.is_deleted \
                AND (c.reader_released_at IS NULL OR c.reader_released_at <= now()) \
@@ -250,6 +345,7 @@ impl PgReader {
         .bind(i64::from(limit) + 1)
         .bind(session_digest.map(|digest| digest.as_slice()))
         .bind(revision)
+        .bind(pending_only)
         .fetch_all(&self.pool)
         .await
         .map_err(map_db)?;

@@ -97,7 +97,7 @@ pub(super) async fn show_add(
         .map(|token| session_token_digest(&token));
     let book = match state
         .reader
-        .public_book_page_for_session(id, 1, None, digest.as_ref())
+        .direct_book_page_for_session(id, 1, None, digest.as_ref())
         .await
     {
         Ok(Some(book)) => book,

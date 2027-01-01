@@ -221,7 +221,7 @@ pub(super) async fn reader_page(
                 Err(status) => return auth_cookies::private_response(status, &[]),
             }
             match reader
-                .public_paid_chapter_preview_for_session(id, digest.as_ref())
+                .direct_paid_chapter_preview_for_session(id, digest.as_ref())
                 .await
             {
                 Ok(Some(preview)) => {

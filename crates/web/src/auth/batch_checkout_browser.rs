@@ -7,7 +7,7 @@ use axum::{
     response::{Redirect, Response},
 };
 use std::{collections::HashMap, fmt::Write};
-use tor_accounts::services::security::generate_session_token;
+use tor_accounts::services::security::{generate_session_token, session_token_digest};
 use tor_commerce::{
     domain::{
         batch_checkout::{
@@ -303,7 +303,15 @@ pub(super) async fn page(
     let Ok(reader_book_id) = u64::try_from(book_id) else {
         return deny(StatusCode::NOT_FOUND);
     };
-    let book = match state.reader.public_book_page(reader_book_id, 1, None).await {
+    let digest = state
+        .cookies
+        .session_token(&headers)
+        .map(|token| session_token_digest(&token));
+    let book = match state
+        .reader
+        .direct_book_page_for_session(reader_book_id, 1, None, digest.as_ref())
+        .await
+    {
         Ok(Some(book)) => book,
         Ok(None) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
@@ -366,7 +374,15 @@ pub(super) async fn submit(
             let Ok(reader_book_id) = u64::try_from(book_id) else {
                 return deny(StatusCode::NOT_FOUND);
             };
-            let book = match state.reader.public_book_page(reader_book_id, 1, None).await {
+            let digest = state
+                .cookies
+                .session_token(&headers)
+                .map(|token| session_token_digest(&token));
+            let book = match state
+                .reader
+                .direct_book_page_for_session(reader_book_id, 1, None, digest.as_ref())
+                .await
+            {
                 Ok(Some(book)) => book,
                 Ok(None) => return deny(StatusCode::NOT_FOUND),
                 Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
