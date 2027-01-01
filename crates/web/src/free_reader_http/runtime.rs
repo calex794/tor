@@ -44,6 +44,10 @@ impl VerifiedReaderRuntime {
         Ok(self)
     }
 
+    pub fn direct_single_enabled(&self) -> bool {
+        self.hybrid.is_some()
+    }
+
     pub fn attach_configured(
         mut self,
         app: Router,

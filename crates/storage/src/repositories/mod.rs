@@ -37,4 +37,6 @@ pub mod reconciliation_schedule;
 #[cfg(feature = "pg")]
 pub mod registry;
 #[cfg(feature = "s3")]
+pub mod presign_metadata;
+#[cfg(feature = "s3")]
 pub mod s3;

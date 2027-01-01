@@ -2,8 +2,10 @@
 //! Only this free-chapter namespace is allowed; paid ciphertext is unaffected.
 use async_trait::async_trait;
 use aws_sdk_s3::{presigning::PresigningConfig, primitives::ByteStream, Client};
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use tor_contracts::paid_delivery::{validate_signed_get_ttl, SecretValue};
+
+use super::presign_metadata::{MetadataKey, PresignMetadataCache, PresignMetadataStats};
 
 use crate::{
     domain::provider::{valid_private_bucket, StorageError},
@@ -20,6 +22,7 @@ use crate::{
 pub struct S3FreeChapterStore {
     client: Client,
     bucket: String,
+    presign_metadata: Option<Arc<PresignMetadataCache>>,
 }
 
 impl S3FreeChapterStore {
@@ -30,7 +33,19 @@ impl S3FreeChapterStore {
         Ok(Self {
             client,
             bucket: private_bucket,
+            presign_metadata: None,
         })
+    }
+
+    /// Explicit reader-only opt-in. The original store, fresh HEAD/GET,
+    /// writes and reconciliation retain their uncached behavior.
+    pub fn with_cached_presign(mut self) -> Self {
+        self.presign_metadata = Some(Arc::new(PresignMetadataCache::new()));
+        self
+    }
+
+    pub fn presign_metadata_stats(&self) -> Option<PresignMetadataStats> {
+        self.presign_metadata.as_ref().map(|cache| cache.stats())
     }
 
     fn metadata_matches(
@@ -167,7 +182,18 @@ impl FreeChapterStore for S3FreeChapterStore {
         if validate_signed_get_ttl(ttl).is_err() {
             return Err(StorageError::Invalid);
         }
-        if !self.head_matches(object).await? {
+        if let Some(cache) = &self.presign_metadata {
+            cache
+                .verify(
+                    MetadataKey {
+                        key: object.key(),
+                        size: object.size_bytes(),
+                        digest: *object.sha256(),
+                    },
+                    || self.head_matches(object),
+                )
+                .await?;
+        } else if !self.head_matches(object).await? {
             return Err(StorageError::Corrupt);
         }
         // Caller must recheck B/C age, publication and moderation on EACH

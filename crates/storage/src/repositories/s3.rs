@@ -2,9 +2,11 @@
 //! inputs, public buckets, automatic creation of buckets or anonymous fallback.
 use async_trait::async_trait;
 use aws_sdk_s3::{presigning::PresigningConfig, primitives::ByteStream, Client};
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use tokio::io::AsyncReadExt;
 use tor_contracts::paid_delivery::{validate_signed_get_ttl, ObjectRef, SecretValue};
+
+use super::presign_metadata::{MetadataKey, PresignMetadataCache, PresignMetadataStats};
 
 use crate::{
     domain::{
@@ -22,6 +24,7 @@ use crate::{
 pub struct S3PrivateStore {
     client: Client,
     bucket: String,
+    presign_metadata: Option<Arc<PresignMetadataCache>>,
 }
 
 impl S3PrivateStore {
@@ -34,7 +37,19 @@ impl S3PrivateStore {
         Ok(Self {
             client,
             bucket: private_bucket,
+            presign_metadata: None,
         })
+    }
+
+    /// Explicit reader-only opt-in. The original store, fresh HEAD/GET,
+    /// writes and reconciliation retain their uncached behavior.
+    pub fn with_cached_presign(mut self) -> Self {
+        self.presign_metadata = Some(Arc::new(PresignMetadataCache::new()));
+        self
+    }
+
+    pub fn presign_metadata_stats(&self) -> Option<PresignMetadataStats> {
+        self.presign_metadata.as_ref().map(|cache| cache.stats())
     }
 
     fn key(object: &ObjectRef) -> String {
@@ -176,7 +191,20 @@ impl PrivateObjectStore for S3PrivateStore {
         if !Self::valid(object) || validate_signed_get_ttl(ttl).is_err() {
             return Err(StorageError::Invalid);
         }
-        if !self.head_verified(object).await? {
+        if let Some(cache) = &self.presign_metadata
+            && object.kind == tor_contracts::paid_delivery::EncryptedObjectKind::Chapter
+        {
+            cache
+                .verify(
+                    MetadataKey {
+                        key: Self::key(object),
+                        size: object.size_bytes,
+                        digest: object.sha256_ciphertext,
+                    },
+                    || self.head_verified(object),
+                )
+                .await?;
+        } else if !self.head_verified(object).await? {
             return Err(StorageError::Corrupt);
         }
         let config = PresigningConfig::expires_in(ttl).map_err(|_| StorageError::Invalid)?;

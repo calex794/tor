@@ -1,6 +1,6 @@
 # DIRECT-DELIVERY-01 — direct-first reader
 
-Status: guarded direct signer, opt-in hybrid reader and tariff/transport separation implemented; not production activation.
+Status: guarded direct signer, hybrid reader, tariff separation, PACK guard and bounded HEAD reuse implemented; not production activation.
 
 Keep one configured bucket, immutable editions, live C/D rights, encryption
 and the existing verified server source. Separate G physical placement
@@ -108,6 +108,35 @@ and recent confirmed first starts (30-day exploratory window, not a threshold).
 It excludes user identities. The start signal is incomplete: no repeat or
 anonymous read counts. Missing observations are labeled unknown. Do not
 derive a cutover policy or deletion eligibility from these counts.
+
+## DIRECT-06a — bounded presign metadata reuse
+
+Only the opt-in direct-first reader uses the cache. FREE reader and the
+separate guarded encrypted chapter signer each have a fixed provider/bucket
+namespace, maximum 4096 entries (64 shards of 64), and 60-second
+non-sliding positive evidence. Key = canonical object path, digest and size.
+Concurrent probes for one key share its async lock; other keys are independent.
+A full shard evicts idle entries, never in-flight ones; saturation fails closed.
+Failed probes deny for two seconds to limit same-key outage retries. The
+10-second bound covers the SDK call including retries. No new dependency,
+network service, disk cache, user identifiers, plaintext, keys or URLs.
+
+This deliberately relaxes fresh provider metadata evidence at grant issuance
+for at most 60 seconds, not authorization or byte verification. The S3 GET
+can fail after any signed grant. Browser SHA256/size/AEAD checks remain
+mandatory, placement and C/D rights are checked every grant, and signed URL
+TTL does not grow. Requires immutable private objects and correct deletion/
+retirement policy. A provider mutation or outage during the warm window can
+produce an unusable grant; after expiry no stale success is served. Never
+cache HEAD evidence for publication, audit, GC, internal sources or assets.
+
+Cache counters report logical probes, hits, failures and saturation; not
+provider-billed attempts or total GET counts. Real MinIO fixtures assert
+100 repeated signings of one valid object need one HEAD, and mismatched
+immutable identity is denied. Unit tests cover concurrent same-key probes,
+non-sliding expiry, failure cooldown, timeout and memory bounds. Production
+interval export and distinct-key admission/rate limits remain DIRECT-06b.
+No persistent storage or runtime setting is changed.
 
 ## Next slices
 

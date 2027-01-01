@@ -201,7 +201,10 @@ fn prepare_public_reader(
     }
     let origin = env::var("TOR_PAID_S3_PUBLIC_ORIGIN")
         .map_err(|_| "Missing or invalid TOR_PAID_S3_PUBLIC_ORIGIN")?;
-    Ok(readers.with_direct_single(Arc::new(PgSelectedSingleDelivery::new(signer)), origin)?)
+    let direct = Arc::new(PgSelectedSingleDelivery::new(Arc::new(
+        signer.with_cached_presign(),
+    )));
+    Ok(readers.with_direct_single(direct, origin)?)
 }
 
 #[cfg(test)]

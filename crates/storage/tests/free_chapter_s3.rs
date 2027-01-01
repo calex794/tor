@@ -132,6 +132,20 @@ async fn s349_free_markdown_signed_get_expiry_replay_and_corruption_denial() {
         "the same object remains available to the authorized store"
     );
 
+    // Real MinIO: identical immutable HEAD evidence is shared by clones.
+    // The signing TTL and the complete GET verification are unchanged.
+    let cached = store.clone().with_cached_presign();
+    for _ in 0..100 {
+        cached.clone().presign_verified(&object, ttl).await.unwrap();
+    }
+    let counts = cached.presign_metadata_stats().unwrap();
+    assert_eq!(counts.head_probes, 1);
+    assert_eq!(counts.cache_hits, 99);
+    assert!(matches!(
+        cached.presign_verified(&other, ttl).await,
+        Err(StorageError::Corrupt)
+    ));
+
     // Even a forged Content-Type and checksum metadata cannot conceal
     // wrong bytes when the B publisher requires GET verification.
     client
@@ -152,4 +166,11 @@ async fn s349_free_markdown_signed_get_expiry_replay_and_corruption_denial() {
         upload_and_verify(&store, &object, text).await.err(),
         Some(StorageError::Corrupt)
     );
+    // Cached signing must never change full GET or raw HEAD evidence.
+    assert_eq!(cached.head_matches(&object).await, Ok(false));
+    assert_eq!(
+        cached.get_verified(&object).await,
+        Err(StorageError::Corrupt)
+    );
+    println!("DIRECT_FREE_CACHED_HEAD_100_TO_1_OK");
 }

@@ -209,6 +209,25 @@ async fn g_09_private_s3_immutable_signed_get_and_integrity() {
         Err(StorageError::Corrupt)
     );
 
+    let cached = store.clone().with_cached_presign();
+    for _ in 0..100 {
+        cached
+            .clone()
+            .presign_verified(&record, Duration::from_secs(90))
+            .await
+            .unwrap();
+    }
+    let counts = cached.presign_metadata_stats().unwrap();
+    assert_eq!(counts.head_probes, 1);
+    assert_eq!(counts.cache_hits, 99);
+    assert!(matches!(
+        cached
+            .presign_verified(&forged, Duration::from_secs(90))
+            .await,
+        Err(StorageError::Corrupt)
+    ));
+    println!("DIRECT_PAID_CACHED_HEAD_100_TO_1_OK");
+
     for ttl in [
         Duration::ZERO,
         Duration::from_secs(29),

@@ -72,6 +72,20 @@ impl<S: PrivateObjectStore> PgPrivateDelivery<S> {
     }
 }
 
+#[cfg(feature = "s3")]
+impl PgPrivateDelivery<crate::repositories::s3::S3PrivateStore> {
+    /// A separate scoped signer for guarded direct chapter delivery only.
+    /// Keep the shared worker/admin signer and provider configuration intact.
+    pub fn with_cached_presign(&self) -> Self {
+        Self {
+            pool: self.pool.clone(),
+            store: self.store.clone().with_cached_presign(),
+            keyring: self.keyring.clone(),
+            private_bucket: self.private_bucket.clone(),
+        }
+    }
+}
+
 fn canonical_aad(
     aad: &[u8],
     id: &ObjectId,
