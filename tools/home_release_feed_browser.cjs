@@ -212,6 +212,64 @@ const fixtureRow=(page,id)=>page.locator(`[data-home-feed-book="${id}"]`);
     assert.equal((await rows(reader)).length,0);
     await feed(other,'/?updates=saved');
     assert.equal((await rows(other)).length,0);
+
+    // H-02/S001: a genuinely empty authorized homepage, without deleting or
+    // holding shared books. This fixture account has no continue-reading row.
+    assert.equal(sql(`SELECT count(*) FROM rec_book_preferences WHERE user_id=${otherUser}`),'0');
+    sql(`INSERT INTO rec_preference_accounts(user_id) VALUES(${otherUser}) ON CONFLICT DO NOTHING;
+      INSERT INTO rec_book_preferences(user_id,book_id,hidden,revision)
+        SELECT ${otherUser},id,true,1 FROM books WHERE visibility='public';`);
+    const emptyState = await other.context().storageState();
+    const emptyContext = await browser.newContext({storageState:emptyState,viewport:{width:1440,height:900}});
+    try {
+      const emptyPage=await emptyContext.newPage();
+      assert.equal((await emptyPage.goto(base+'/')).status(),200);
+      const tracks=emptyPage.locator('.home-empty-track');
+      assert.equal(await tracks.count(),2,'two decorative empty shelves');
+      assert.equal(await emptyPage.locator('.home-empty-book').count(),24);
+      assert.equal(await tracks.locator('a,button,input,textarea,select,[tabindex],[data-flow-link],img').count(),0);
+      assert.equal(await emptyPage.locator('main a[href^="/books/"]').count(),0);
+      assert.equal(await tracks.first().getAttribute('aria-hidden'),'true');
+      for (const width of [390,1440]) {
+        await emptyPage.setViewportSize({width,height:900});
+        for (const style of ['showcase','library','minimal']) {
+          for (const theme of ['light','dark']) {
+            await emptyPage.evaluate(({style,theme})=>{
+              document.documentElement.dataset.torStyle=style;
+              document.documentElement.dataset.torTheme=theme;
+            },{style,theme});
+            assert.ok(await tracks.first().isVisible(),`empty ${style}/${theme}/${width}`);
+            assert.ok(await emptyPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+            const cover=tracks.first().locator('.home-empty-cover').first();
+            const styleEvidence=await cover.evaluate(node=>{
+              const css=getComputedStyle(node);
+              const rect=node.getBoundingClientRect();
+              return {pointer:css.pointerEvents,animation:css.animationName,width:rect.width,height:rect.height};
+            });
+            assert.equal(styleEvidence.pointer,'none');
+            assert.equal(styleEvidence.animation,'none');
+            assert.ok(styleEvidence.width>0 && Math.abs(styleEvidence.height/styleEvidence.width-1.5)<0.02);
+          }
+        }
+      }
+      const noJs=await browser.newContext({storageState:emptyState,javaScriptEnabled:false,viewport:{width:390,height:844}});
+      try {
+        const plainEmpty=await noJs.newPage();
+        assert.equal((await plainEmpty.goto(base+'/')).status(),200);
+        assert.equal(await plainEmpty.locator('.home-empty-track').count(),2);
+        await noJs.addCookies([{name:'tor-home-hidden-v1',value:'rising',url:base}]);
+        assert.equal((await plainEmpty.goto(base+'/')).status(),200);
+        assert.equal(await plainEmpty.locator('[data-tor-home-block="rising"]').isVisible(),false);
+        assert.equal(await plainEmpty.locator('[data-tor-home-block="latest"] .home-empty-track').isVisible(),true);
+      } finally { await noJs.close(); }
+    } finally {
+      await emptyContext.close();
+      sql(`DELETE FROM rec_book_preferences WHERE user_id=${otherUser}`);
+    }
+    assert.equal((await other.goto(base+'/')).status(),200);
+    assert.equal(await other.locator('.home-empty-track').count(),0,'real catalogue restored');
+    assert.ok(await other.locator('main a[href^="/books/"]').count()>0);
+
     sql(`UPDATE sessions SET revoked_at=now() WHERE user_id=${otherUser} AND revoked_at IS NULL`);
     await feed(other,'/?updates=saved');
     assert.equal(await other.locator('[aria-label="Фильтр обновлений"]').count(),0);

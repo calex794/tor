@@ -59,7 +59,7 @@ pub use public_catalog::{
     catalog, home, home_observed, CatalogDisplay, CatalogPageQuery, PublicBookCard,
 };
 pub(crate) use public_catalog::{
-    catalog_search_observed_with_topic, completed_section, day_popularity_section,
+    catalog_search_observed_with_topic, completed_section, day_popularity_section, empty_home_shelves,
     low_exposure_section,
 };
 pub fn escape_html(value: &str) -> String {

@@ -22,7 +22,7 @@ use cards::{book_cards, catalog_cards};
 pub(crate) use day_top::{
     discovery_section as low_exposure_section, section as day_popularity_section,
 };
-pub(crate) use home_shelves::completed_section;
+pub(crate) use home_shelves::{completed_section, empty_home_shelves};
 use home_shelves::{recent_release_section, rising_section};
 use tor_contracts::exposure::{ExposureSurface, ObservationIssuer};
 type Observer<'a> = Option<(&'a dyn ObservationIssuer, ExposureSurface)>;
@@ -158,8 +158,8 @@ fn home_body(
         )
         .replace(
             "<!--PUBLIC_BOOKS-->",
-            &if latest && books.is_empty() {
-                "<p class=\"ui-empty-state\">Других подходящих новинок пока нет.</p>".to_owned()
+            &if books.is_empty() {
+                home_shelves::EMPTY_LATEST.to_owned()
             } else {
                 book_cards(books, latest, "Недавно добавленные книги", covers, observer)
             },
@@ -227,7 +227,12 @@ pub fn home_recent_with_updates(
 
 /// Demo mode cannot claim recent insertion order; only the PG projection can.
 pub fn home(books: &[PublicBookCard]) -> Html<String> {
-    home_body(books, false, &HashSet::new(), &[], &[], &[], None)
+    let html = home_body(books, false, &HashSet::new(), &[], &[], &[], None);
+    if books.is_empty() {
+        Html(empty_home_shelves(html.0))
+    } else {
+        html
+    }
 }
 
 /// F-04 read model supplies descending creation identity, never a false daily top

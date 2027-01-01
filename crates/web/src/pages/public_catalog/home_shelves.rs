@@ -4,6 +4,33 @@ use crate::pages::book_card_parts;
 use std::{collections::HashSet, fmt::Write};
 use tor_contracts::exposure::{ExposureSurface, ObservationIssuer};
 
+pub(super) const EMPTY_LATEST: &str =
+    r#"<p class="ui-empty-state">Других подходящих новинок пока нет.</p>"#;
+const EMPTY_BOOK: &str = r#"<div class="home-empty-book"><div class="home-empty-cover"></div><div class="home-empty-copy"><span></span><span></span></div></div>"#;
+
+fn empty_book_track() -> String {
+    format!(
+        r#"<p class="visually-hidden">Пока нет доступных книг.</p><div class="home-empty-track" aria-hidden="true">{}</div>"#,
+        EMPTY_BOOK.repeat(12)
+    )
+}
+
+/// Decorative empty-state only: no BookId, image, anchor, focus target or
+/// observation. The caller must establish that real homepage candidates are
+/// absent, not merely that the newest shelf lost the allocation contest.
+pub(crate) fn empty_home_shelves(html: String) -> String {
+    if !html.contains(EMPTY_LATEST) {
+        return html;
+    }
+    let track = empty_book_track();
+    let rising = rising_markup(&track);
+    html.replacen(EMPTY_LATEST, &track, 1).replacen(
+        r#"<div data-tor-home-block="rising"></div>"#,
+        &format!(r#"<div data-tor-home-block="rising">{rising}</div>"#),
+        1,
+    )
+}
+
 pub(super) fn recent_release_section(
     books: &[PublicBookCard],
     covers: &HashSet<u64>,
@@ -51,9 +78,18 @@ pub(super) fn rising_section(
     if books.is_empty() {
         return String::new();
     }
+    rising_markup(&book_cards(
+        books,
+        true,
+        "Книги с ростом числа читателей",
+        covers,
+        observer,
+    ))
+}
+
+fn rising_markup(cards: &str) -> String {
     format!(
-        "<section class=\"section home-rising-section\" aria-labelledby=\"home-rising\"><div class=\"container\"><div class=\"home-section-header-row\"><header class=\"ui-section-header\"><h2 id=\"home-rising\" class=\"ui-section-header__title\">Набирают читателей</h2></header></div>{}</div></section>",
-        book_cards(books, true, "Книги с ростом числа читателей", covers, observer)
+        r#"<section class="section home-rising-section" aria-labelledby="home-rising"><div class="container"><div class="home-section-header-row"><header class="ui-section-header"><h2 id="home-rising" class="ui-section-header__title">Набирают читателей</h2></header></div>{cards}</div></section>"#
     )
 }
 
@@ -75,4 +111,42 @@ pub(crate) fn completed_section(
             issuer.map(|issuer| (issuer, ExposureSurface::Home)),
         )
     )
+}
+
+#[cfg(test)]
+mod empty_state_tests {
+    use super::*;
+
+    #[test]
+    fn empty_home_uses_decorative_silhouettes_not_book_cards() {
+        let html = super::super::home_observed(&[], &HashSet::new(), &[], &[], &[], None);
+        let html = empty_home_shelves(html.0);
+        assert_eq!(html.matches("class=\"home-empty-track\"").count(), 2);
+        assert_eq!(html.matches("class=\"home-empty-book\"").count(), 24);
+        assert_eq!(
+            html.matches("class=\"home-empty-track\" aria-hidden=\"true\"")
+                .count(),
+            2
+        );
+        assert!(html.contains("Набирают читателей"));
+        assert!(!html.contains(EMPTY_LATEST));
+        assert!(!html.contains("href=\"/books/"));
+        assert!(!html.contains("data-flow-link"));
+        assert!(!html.contains("book-mini-card"));
+        assert!(!html.contains("src=\"/covers/"));
+    }
+
+    #[test]
+    fn real_newest_cards_are_not_replaced() {
+        let book = PublicBookCard {
+            id: 44,
+            title: "Настоящая книга".into(),
+            language: "ru".into(),
+            author_name: None,
+            genres: Vec::new(),
+        };
+        let html =
+            super::super::home_observed(&[book], &HashSet::new(), &[], &[], &[], None).0;
+        assert_eq!(empty_home_shelves(html.clone()), html);
+    }
 }
