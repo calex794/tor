@@ -12,16 +12,9 @@ use async_trait::async_trait;
 use std::{sync::Arc, time::Duration};
 use tor_contracts::paid_delivery::{
     ChapterVersionRef, ContentCodec, DeliveryError, EncryptedObjectKind, EncryptedObjectRef,
-    GrantedContent, ObjectId, PositiveId, PrivateObjectDeliveryPort,
+    GrantedContent, ObjectId, PositiveId, PrivateObjectDeliveryPort, SelectedSingleDeliveryPort,
 };
-
-/// Only trusted server code may use this placement hint. Access still belongs
-/// to C/D; the browser cannot choose an edition or physical generation.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SelectedCipherPlacement {
-    Single { generation: i64 },
-    Pack { generation: i64 },
-}
+pub use tor_contracts::paid_delivery::SelectedCipherPlacement;
 
 /// Preserve the legacy signer for its existing callers. Hybrid readers will
 /// explicitly select this adapter for direct delivery of bodyless editions.
@@ -150,6 +143,16 @@ impl<S: PrivateObjectStore> PrivateObjectDeliveryPort for PgSelectedSingleDelive
         ttl: Duration,
     ) -> Result<GrantedContent, DeliveryError> {
         self.delivery.grant_verified_admin_asset(object, ttl).await
+    }
+}
+
+#[async_trait]
+impl<S: PrivateObjectStore> SelectedSingleDeliveryPort for PgSelectedSingleDelivery<S> {
+    async fn placement(
+        &self,
+        object: &EncryptedObjectRef,
+    ) -> Result<SelectedCipherPlacement, DeliveryError> {
+        PgSelectedSingleDelivery::placement(self, object).await
     }
 }
 

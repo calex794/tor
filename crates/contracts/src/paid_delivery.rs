@@ -342,6 +342,24 @@ pub trait PrivateObjectDeliveryPort: Send + Sync {
     }
 }
 
+/// Physical placement hint for an already C/D-authorized exact edition.
+/// This is not an entitlement and must never be accepted from the browser.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SelectedCipherPlacement {
+    Single { generation: i64 },
+    Pack { generation: i64 },
+}
+
+/// One G adapter supplies both the placement hint and the guarded signer.
+/// A direct grant must independently reject PACK and recheck SINGLE generation.
+#[async_trait]
+pub trait SelectedSingleDeliveryPort: PrivateObjectDeliveryPort {
+    async fn placement(
+        &self,
+        object: &EncryptedObjectRef,
+    ) -> Result<SelectedCipherPlacement, DeliveryError>;
+}
+
 /// Server-only G source port. C resolves and revalidates the live exact
 /// reading authority before and after the call. No user-provided object key,
 /// URL or wrapping material, no browser capability, no persistent plaintext.

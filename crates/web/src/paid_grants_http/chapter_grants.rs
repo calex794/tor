@@ -91,10 +91,21 @@ pub(super) async fn grant(
     }
     // C rechecks the same D authority after signing; the ordinary browser
     // grant remains encrypted.
+    // In hybrid mode every non-admin JSON chapter grant is guarded,
+    // including a stale or hand-crafted client that asks for old SINGLE.
+    // Administrator inspection retains its independent existing policy.
+    let storage: &dyn PrivateObjectDeliveryPort =
+        if matches!(body.source, Some(GrantSource::Administrator)) {
+            state.storage.as_ref()
+        } else if let Some(direct) = source.as_ref().and_then(|value| value.0.direct()) {
+            direct
+        } else {
+            state.storage.as_ref()
+        };
     let result = issue_paid_chapter_grant(
         authority,
         versions,
-        state.storage.as_ref(),
+        storage,
         Actor { user_id: actor_id },
         chapter_id,
         purchase_id,
