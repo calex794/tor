@@ -85,11 +85,7 @@ fn paid_book_toc(edition: &ReadablePurchase, toc: &MixedBookToc) -> String {
     } else {
         ""
     };
-    super::reader_shell::protected_toc(
-        &entries,
-        "Бесплатные, купленные и закрытые",
-        overflow,
-    )
+    super::reader_shell::protected_toc(&entries, "Бесплатные, купленные и закрытые", overflow)
 }
 
 /// Render only a verified edition or a separately public free chapter.
