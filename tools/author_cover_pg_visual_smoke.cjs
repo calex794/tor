@@ -732,7 +732,7 @@ async function readyCover(page, bookId, viewport, scheme) {
           page.locator('label.book-cover-picker__frame').click(),
         ]);
         await chooser.setFiles({
-          name: 'ci-real-cover.png', mimeType: 'image/png', buffer: file,
+          name: 'ci-real-cover.png', mimeType: 'application/octet-stream', buffer: file,
         });
         await page.waitForFunction(() => {
           const image = document.querySelector('[data-cover-picker-image]');
@@ -741,6 +741,15 @@ async function readyCover(page, bookId, viewport, scheme) {
         assert(await page.locator('[data-cover-picker-filename]').innerText()
           === 'ci-real-cover.png', 'NEwBOO local preview did not update');
         await assertCoverPaste(page, file);
+        // Keep real clipboard submission covered; one matrix case sends the
+        // generic browser MIME through the native form and production server.
+        if (viewport === 'desktop' && scheme === 'light') {
+          await page.locator('[data-cover-picker-input]').setInputFiles({
+            name: 'generic-cover.png', mimeType: 'application/octet-stream', buffer: file,
+          });
+          assert(await page.locator('[data-cover-picker-filename]').innerText() === 'generic-cover.png',
+            'generic image file must not be discarded by the picker');
+        }
         await shot(page, viewport, scheme, 'selected');
 
         await page.locator('.book-covers-form').getByRole('button', { name: 'Сохранить', exact: true }).click();

@@ -4,8 +4,9 @@
   "use strict";
   const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
   const invalidMessage = "Выберите изображение JPG, PNG или WebP до 8 МиБ.";
-  const valid = file => file && file.size > 0 && file.size <= 8 * 1024 * 1024 &&
-    allowedTypes.has(file.type);
+  const genericType = type => type === "" || type === "application/octet-stream";
+  const valid = (file, bookUpload) => file && file.size > 0 && file.size <= 8 * 1024 * 1024 &&
+    (allowedTypes.has(file.type) || (bookUpload && genericType(file.type)));
   const pickers = [];
 
   for (const picker of document.querySelectorAll("[data-cover-picker]")) {
@@ -16,6 +17,8 @@
     const error = picker.querySelector("[data-cover-picker-error]");
     if (!input || !image || !placeholder || !filename || !error) continue;
     const link = input.form?.querySelector("[data-cover-import-url]");
+    // Only the book endpoint resolves generic MIME hints from the actual bytes.
+    const bookUpload = /^\/me\/books\/\d+\/cover$/.test(input.form?.getAttribute("action") || "");
     const initial = {
       src: image.getAttribute("src"),
       imageHidden: image.hidden,
@@ -45,7 +48,7 @@
         restoreInitial();
         return;
       }
-      if (!valid(file)) {
+      if (!valid(file, bookUpload)) {
         input.value = "";
         restoreInitial();
         error.textContent = invalidMessage;
@@ -64,7 +67,7 @@
     function paste(file) {
       // Reject before replacing the current selection. The same file input,
       // multipart form, server validation and moderation own all uploads.
-      if (!valid(file)) {
+      if (!valid(file, bookUpload)) {
         error.textContent = invalidMessage;
         return;
       }
@@ -101,7 +104,7 @@
       restoreInitial();
       error.textContent = "";
     });
-    pickers.push({ picker, input, error, paste });
+    pickers.push({ picker, input, error, paste, bookUpload });
     window.addEventListener("pagehide", event => {
       // A page kept in the back-forward cache still owns its preview.
       if (!event.persisted) releasePreview();
@@ -127,7 +130,8 @@
         .filter(item => item.kind === "file")
         .map(item => item.getAsFile()).filter(Boolean);
     }
-    const images = files.filter(file => file.type.startsWith("image/"));
+    const images = files.filter(file => file.type.startsWith("image/") ||
+      (active.bookUpload && genericType(file.type) && /\.(jpe?g|png|webp)$/i.test(file.name)));
     if (!images.length) return;
     event.preventDefault();
     if (images.length !== 1) {
