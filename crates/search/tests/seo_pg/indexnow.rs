@@ -167,7 +167,14 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
         .indexnow_release_sender(epoch, 30, None)
         .await
         .unwrap());
-    assert!(search.indexnow_diagnostics().await.unwrap().sender_pause_seconds > 3500);
+    assert!(
+        search
+            .indexnow_diagnostics()
+            .await
+            .unwrap()
+            .sender_pause_seconds
+            > 3500
+    );
 
     // Restore the book through an authoritative state transition. The queue
     // has a new revision; a provider retry must pause every due batch.
@@ -420,10 +427,17 @@ async fn check_sender_resilience(
     .await
     .unwrap();
     elapsed(pool).await;
-    assert_eq!(dispatch_one(search, provider, scope).await.unwrap().claimed, 0);
+    assert_eq!(
+        dispatch_one(search, provider, scope).await.unwrap().claimed,
+        0
+    );
     assert_eq!(streak(pool).await, 1);
     assert_eq!(
-        search.indexnow_diagnostics().await.unwrap().last_http_status,
+        search
+            .indexnow_diagnostics()
+            .await
+            .unwrap()
+            .last_http_status,
         Some(429)
     );
 
@@ -468,20 +482,29 @@ async fn check_sender_resilience(
         .unwrap();
     let restart = PgSearch::new(reopened.clone());
     let report = dispatch_one(&restart, provider, scope).await.unwrap();
-    assert_eq!((report.claimed, report.submitted, report.settled), (1, 1, 1));
+    assert_eq!(
+        (report.claimed, report.submitted, report.settled),
+        (1, 1, 1)
+    );
     assert_eq!(
         provider.calls.lock().unwrap().as_slice(),
         &[vec![first.clone()], vec![path.clone()]]
     );
-    let attempts: i64 =
-        sqlx::query_scalar("SELECT attempts FROM seo_indexnow_urls WHERE path=$1")
-            .bind(path.as_str())
-            .fetch_one(pool)
-            .await
-            .unwrap();
+    let attempts: i64 = sqlx::query_scalar("SELECT attempts FROM seo_indexnow_urls WHERE path=$1")
+        .bind(path.as_str())
+        .fetch_one(pool)
+        .await
+        .unwrap();
     assert_eq!(attempts, 1);
     assert_eq!(streak(pool).await, 2);
-    assert!(restart.indexnow_diagnostics().await.unwrap().sender_pause_seconds >= 110);
+    assert!(
+        restart
+            .indexnow_diagnostics()
+            .await
+            .unwrap()
+            .sender_pause_seconds
+            >= 110
+    );
     assert!(search.indexnow_acquire_sender().await.unwrap().is_none());
 
     // A new revision resets URL attempts, but cannot reset a global streak.
@@ -501,9 +524,23 @@ async fn check_sender_resilience(
         };
         let report = dispatch_one(&restart, &limited, scope).await.unwrap();
         assert_eq!((report.submitted, report.settled), (1, 1));
-        assert!(search.indexnow_diagnostics().await.unwrap().sender_pause_seconds >= expected);
+        assert!(
+            search
+                .indexnow_diagnostics()
+                .await
+                .unwrap()
+                .sender_pause_seconds
+                >= expected
+        );
         assert!(search.indexnow_pause_hour().await.unwrap());
-        assert!(search.indexnow_diagnostics().await.unwrap().sender_pause_seconds >= expected);
+        assert!(
+            search
+                .indexnow_diagnostics()
+                .await
+                .unwrap()
+                .sender_pause_seconds
+                >= expected
+        );
         assert!(search.indexnow_acquire_sender().await.unwrap().is_none());
     }
     assert_eq!(streak(pool).await, 4);
@@ -523,7 +560,10 @@ async fn check_sender_resilience(
         .await
         .unwrap();
     for (statement, id) in [
-        ("DELETE FROM chapter_publications WHERE chapter_id=$1", chapter),
+        (
+            "DELETE FROM chapter_publications WHERE chapter_id=$1",
+            chapter,
+        ),
         ("DELETE FROM chapter_versions WHERE id=$1", version),
         ("DELETE FROM chapters WHERE id=$1", chapter),
         ("DELETE FROM books WHERE id=$1", book),
