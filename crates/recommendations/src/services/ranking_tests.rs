@@ -332,7 +332,11 @@ fn cached_keys_and_lazy_positions_preserve_questions_and_skips() {
                     .unwrap();
                 assert_eq!((selected, actual_position), (question.clone(), position));
                 let (next, status) = state
-                    .answer(question.state_version, &question.comparison_id, Outcome::Skip)
+                    .answer(
+                        question.state_version,
+                        &question.comparison_id,
+                        Outcome::Skip,
+                    )
                     .unwrap();
                 assert_eq!(status, AnswerStatus::Skipped);
                 state = next;
