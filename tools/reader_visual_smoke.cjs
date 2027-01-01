@@ -690,8 +690,8 @@ async function inspect(page, name, where) {
         }
         assert(await page.locator('.library-v10__main > .library-display-controls').count() === 1,
           name + ': layout choices must be in the results toolbar');
-        assert.equal(await libraryTabs.getByRole('link').count(), 7);
-        assert.equal(await libraryTabs.locator('a[href*="shelf_state="], a[href*="shelf_favorite="]').count(), 0);
+        assert(await libraryTabs.getByRole('link').count() === 7, name + ': unexpected library sections');
+        assert(await libraryTabs.locator('a[href*="shelf_state="], a[href*="shelf_favorite="]').count() === 0, name + ': filters duplicated in navigation');
         for (const label of ['Все книги', 'Продолжить чтение', 'Сохранённые книги', 'Новые главы', 'Рекомендации друзей', 'История чтения', 'Приобретения']) {
           const tab = libraryTabs.getByRole('link', { name: label, exact: true });
           const box = await tab.boundingBox();
@@ -800,8 +800,9 @@ async function inspect(page, name, where) {
       await openLibraryMenu();
       assert(await shelfCard.isVisible() && await savedTab.getAttribute('aria-current') === 'page',
         name + ': direct state filter lost');
-      assert.equal(await shelfFilters.locator('select[name="shelf_state"]').inputValue(), 'planned');
+      assert(await shelfFilters.locator('select[name="shelf_state"]').inputValue() === 'planned', name + ': direct state filter not selected');
       await timedGoto(page, base + '/me/library?view=saved&shelf_favorite=1');
+      await openLibraryMenu();
       assert(await filterPanel.getAttribute('open') !== null && await shelfFilters.isVisible(),
         name + ': active filters must remain expanded');
       assert(await shelfCard.isVisible() && await savedTab.getAttribute('aria-current') === 'page',
