@@ -105,6 +105,11 @@ pub fn import_chapters_for_book(
         .replace("<!--BOOK_ID-->", &book_id.to_string())
         .replace("<!--CSRF_TOKEN-->", &escape_html(csrf))
         .replace("<!--COMMAND_KEY-->", &escape_html(command_key))
+        .replace(
+            "<!--FILE_PICKER_TRIGGER-->",
+            &include_str!("../templates/file_picker_trigger.html")
+                .replace("<!--FILE_INPUT_ID-->", "chapter-import-file"),
+        )
         .replace("<!--IMPORT_MODE_HINT-->", hint)
         .replace("<!--PUBLICATION_OPTION-->", publication_option)
         .replace("<!--CONFIRMATION_HINT-->", confirmation_hint);
@@ -244,9 +249,11 @@ pub fn illustrated_chapter(book_id: i64, csrf: &str, command_key: &str) -> Html<
             <input class="ui-input" id="illustrated-price" name="price_pc" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{{1,2}})?" maxlength="20" value="1" required>
             </div><div class="author-editor__field is-wide"><label for="illustrated-body">Текст главы (Markdown, до 49 500 символов)</label>
             <textarea class="ui-textarea author-editor__body" id="illustrated-body" name="body" rows="14" maxlength="49500" required></textarea>
-            </div><div class="author-editor__field is-wide"><label for="illustrated-file">Иллюстрация PNG, JPEG или WebP (до 8 МиБ)</label>
-            <input class="ui-input" id="illustrated-file" type="file" name="illustration"
+            </div><div class="author-editor__field is-wide ui-file-picker">
+            <span>Иллюстрация PNG, JPEG или WebP (до 8 МиБ)</span>
+            <input class="ui-file-input" id="illustrated-file" type="file" name="illustration"
                    accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" required>
+            {file_trigger}
             <p class="account-profile__hint">Изображение проверяется и шифруется отдельно. При потере ответа повторите отправку без изменения файла и текста.</p>
             </div><div class="author-editor__field is-wide"><div class="ui-form-actions">
             <button class="ui-button ui-button--primary" type="submit">Сохранить платную главу с иллюстрацией</button>
@@ -254,6 +261,8 @@ pub fn illustrated_chapter(book_id: i64, csrf: &str, command_key: &str) -> Html<
           </form>"#,
         escape_html(csrf),
         escape_html(command_key),
+        file_trigger = include_str!("../templates/file_picker_trigger.html")
+            .replace("<!--FILE_INPUT_ID-->", "illustrated-file"),
     );
     layout(
         "Платная глава с иллюстрацией",

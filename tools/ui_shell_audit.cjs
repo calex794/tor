@@ -51,6 +51,7 @@ async function measureTarget(page, target, write) {
   if (!viewport || viewport.width !== target.width) return;
   const spec = contract().get(target.screen);
   if (!spec) throw Error('No shell contract: '+target.screen);
+  await require('./ui_file_controls.cjs').assertFileControls(page,target.screen);
   const measure = (width, resetScroll = false) => page.evaluate(({spec,screen,width,resetScroll}) => {
     if (resetScroll) {
       // Flush the resize layout before the single scroll reset, then measure
