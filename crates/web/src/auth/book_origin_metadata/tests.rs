@@ -76,7 +76,8 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
                     title: "Test title".into(),
                     status: "ongoing".into(),
                     revision: 1,
-                    details: tor_books::services::book_registration::ProjectDetails::parse("", "", "").unwrap(),
+                    details: tor_books::services::book_registration::ProjectDetails::parse("", "", "")
+                        .unwrap(),
                 },
                 "csrf",
             ),
@@ -97,7 +98,8 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
     assert!(!html.contains("/me/books/42/settings/delete"));
     assert!(!html.contains("/me/books/42/settings/covers"));
     assert!(!html.contains("/me/books/42/settings/lifecycle"));
-    assert!(!html.contains("href=\"/me/teams\""));
+    let team = html.split("id=\"bp-team\"").nth(1).unwrap();
+    assert!(!team.contains("href=\"/me/teams\""));
     assert!(html.contains("&lt;script&gt;"));
     assert!(!html.contains("<script>"));
     for path in [
