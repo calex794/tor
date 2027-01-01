@@ -49,6 +49,10 @@ async fn promo_consumer_atomically_invalidates_and_retains_unhandled_work() {
         VALUES($1,'test',-42,$2,1234567,'verified',now()+interval '1 hour',true,true),
               ($1,'test',-43,$2,1234567,'verified',now()+interval '1 hour',true,true)")
         .bind(BOT).bind(binding).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO public.panda_community_connections
+        (bot_id,stage,chat_id,owner_binding_id,owner_telegram_id)
+        VALUES($1,'test',-44,$2,1234567)")
+        .bind(BOT).bind(binding).execute(&pool).await.unwrap();
     let service = PandaInbox::new(PgPandaInbox::new(pool.clone()), EnvelopeKey::new([7; 32]).unwrap());
     let claim = json!({"bot_id":BOT,"profile":"promo","stage":"test"});
     let cursor = service.claim(&digest, scope, &claim).await.unwrap();
@@ -60,13 +64,33 @@ async fn promo_consumer_atomically_invalidates_and_retains_unhandled_work() {
         membership(2,-99),
         {"update_id":3,"future_event":{"text":"private"}},
         {"update_id":4,"message":{"text":"book command"}},
-        membership(5,-42)
+        membership(5,-42),
+        {"update_id":6,"poll":{"id":"fixture-poll","is_anonymous":true,"total_voter_count":3}},
+        membership(7,-44)
     ]);
-    assert_eq!(service.commit(&digest, scope, &commit).await.unwrap().offset, 6);
+    assert_eq!(service.commit(&digest, scope, &commit).await.unwrap().offset, 8);
     assert_eq!(service.pending_promo_ids(scope, -1, 2).await.unwrap(), [1,2]);
-    assert_eq!(service.pending_promo_ids(scope, 2, 32).await.unwrap(), [3,4,5]);
+    assert_eq!(service.pending_promo_ids(scope, 2, 32).await.unwrap(), [3,4,5,6,7]);
     assert_eq!(service.pending_promo_ids(scope, -1, 33).await, Err(InboxError::Invalid));
     assert_eq!(service.consume_promo(Scope::new(BOT,"admin","test").unwrap(), 1).await, Err(InboxError::Unauthorized));
+    let envelope: Vec<u8> = sqlx::query_scalar(
+        "SELECT envelope FROM public.panda_inbox WHERE bot_id=$1 AND update_id=5",
+    ).bind(BOT).fetch_one(&pool).await.unwrap();
+    let wrong: Option<String> = sqlx::query_scalar(
+        "SELECT public.panda_finish_promo_event($1,'test',5,$2,'membership',-42)",
+    ).bind(BOT).bind(&[1_u8, 2][..]).fetch_one(&pool).await.unwrap();
+    assert_eq!(wrong, None);
+    let mut transaction = pool.begin().await.unwrap();
+    let outcome: Option<String> = sqlx::query_scalar(
+        "SELECT public.panda_finish_promo_event($1,'test',5,$2,'membership',-42)",
+    ).bind(BOT).bind(&envelope).fetch_one(&mut *transaction).await.unwrap();
+    assert_eq!(outcome.as_deref(), Some("invalidated"));
+    transaction.rollback().await.unwrap();
+    assert_eq!(service.pending_promo_ids(scope, 4, 1).await.unwrap(), [5]);
+    let revision: i64 = sqlx::query_scalar(
+        "SELECT revision FROM public.panda_community_connections WHERE bot_id=$1 AND chat_id=-42",
+    ).bind(BOT).fetch_one(&pool).await.unwrap();
+    assert_eq!(revision, 1);
     let (a,b) = tokio::join!(service.consume_promo(scope,5),service.consume_promo(scope,5));
     assert!(matches!((a.unwrap(),b.unwrap()),
         (Consumption::Invalidated,Consumption::Missing) | (Consumption::Missing,Consumption::Invalidated)));
@@ -75,15 +99,19 @@ async fn promo_consumer_atomically_invalidates_and_retains_unhandled_work() {
     assert_eq!(service.consume_promo(scope,2).await.unwrap(), Consumption::Ignored);
     assert_eq!(service.consume_promo(scope,3).await.unwrap(), Consumption::Diagnostic);
     assert_eq!(service.consume_promo(scope,4).await.unwrap(), Consumption::Unsupported);
-    assert_eq!(service.pending_promo_ids(scope,-1,32).await.unwrap(), [4]);
-    let rows: Vec<(i64,String,i64,bool,bool,bool,Option<i64>)> = sqlx::query_as(
+    assert_eq!(service.consume_promo(scope,6).await.unwrap(), Consumption::Unsupported);
+    assert_eq!(service.consume_promo(scope,7).await.unwrap(), Consumption::Invalidated);
+    assert_eq!(service.pending_promo_ids(scope,-1,32).await.unwrap(), [4,6]);
+    type ConnectionState = (i64, String, i64, bool, bool, bool, Option<i64>);
+    let rows: Vec<ConnectionState> = sqlx::query_as(
         "SELECT chat_id,state,revision,verified_until IS NOT NULL,guard_desired,
          autopost_desired,last_membership_update_id FROM public.panda_community_connections
          WHERE bot_id=$1 ORDER BY chat_id DESC",
     ).bind(BOT).fetch_all(&pool).await.unwrap();
     assert_eq!(rows, vec![
         (-42,"suspended".into(),2,false,true,true,Some(5)),
-        (-43,"verified".into(),1,true,true,true,None)
+        (-43,"verified".into(),1,true,true,true,None),
+        (-44,"pending".into(),2,false,false,false,Some(7))
     ]);
     // An uncertain or replayed finish never revives or repeats a completed event.
     assert_eq!(service.consume_promo(scope,5).await.unwrap(), Consumption::Missing);
