@@ -54,6 +54,10 @@ class BoundaryIndex {
     this.count = 0;
     this.totalChars = 0;
     this.occupied = new Set();
+    this.edits = new Map();
+    this.history = [];
+    this.view = null;
+    this.bomBytes = 0;
   }
 
   add(start, bodyStart, startChars, bodyChars, number) {
@@ -66,13 +70,69 @@ class BoundaryIndex {
     this.count++;
   }
 
-  range(index) {
+  record(index) {
     if (!Number.isSafeInteger(index) || index < 0 || index >= this.count) {
       throw new Error('Глава вне оглавления.');
     }
     const offset = (index % BLOCK_ROWS) * STRIDE;
-    const block = this.blocks[Math.floor(index / BLOCK_ROWS)];
-    const [start, bodyStart, , bodyChars, number] = block.subarray(offset, offset + STRIDE);
+    return this.blocks[Math.floor(index / BLOCK_ROWS)].subarray(offset, offset + STRIDE);
+  }
+
+  locate(start) {
+    if (!Number.isSafeInteger(start) || start < 0) throw new Error('Некорректная граница.');
+    let low = 0;
+    let high = this.count;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (this.record(mid)[0] < start) low = mid + 1;
+      else high = mid;
+    }
+    return { index: low, found: low < this.count && this.record(low)[0] === start };
+  }
+
+  byStart(start) {
+    const location = this.locate(start);
+    if (!location.found) throw new Error('Граница главы изменилась.');
+    return location.index;
+  }
+
+  // Shift only packed numeric blocks, not strings or one object per chapter.
+  insert(index, record) {
+    if (index < 0 || index > this.count) throw new Error('Некорректная граница.');
+    const last = this.count;
+    this.add(...record);
+    const firstBlock = Math.floor(index / BLOCK_ROWS);
+    for (let b = Math.floor(last / BLOCK_ROWS); b >= firstBlock; b--) {
+      const block = this.blocks[b];
+      const first = b === firstBlock ? index % BLOCK_ROWS : 0;
+      const end = Math.min(BLOCK_ROWS - 1, last - b * BLOCK_ROWS);
+      block.copyWithin((first + 1) * STRIDE, first * STRIDE, end * STRIDE);
+      const carry = b === firstBlock ? record : this.blocks[b - 1].subarray((BLOCK_ROWS - 1) * STRIDE);
+      block.set(carry, first * STRIDE);
+    }
+    this.view = null;
+  }
+
+  remove(index) {
+    const record = this.record(index).slice();
+    const last = this.count - 1;
+    const firstBlock = Math.floor(index / BLOCK_ROWS);
+    const lastBlock = Math.floor(last / BLOCK_ROWS);
+    for (let b = firstBlock; b <= lastBlock; b++) {
+      const block = this.blocks[b];
+      const first = b === firstBlock ? index % BLOCK_ROWS : 0;
+      const end = Math.min(BLOCK_ROWS - 1, last - b * BLOCK_ROWS);
+      block.copyWithin(first * STRIDE, (first + 1) * STRIDE, (end + 1) * STRIDE);
+      if (b < lastBlock) block.set(this.blocks[b + 1].subarray(0, STRIDE), end * STRIDE);
+    }
+    this.count--;
+    if (this.count % BLOCK_ROWS === 0) this.blocks.pop();
+    this.view = null;
+    return record;
+  }
+
+  range(index) {
+    const [start, bodyStart, , bodyChars, number] = this.record(index);
     let end = this.file.size;
     let endChars = this.totalChars;
     if (index + 1 < this.count) {
@@ -90,34 +150,70 @@ class BoundaryIndex {
       throw new Error('Некорректное оглавление книги.');
     }
     this.occupied = new Set(numbers);
+    this.view = null;
+  }
+
+  selected(row) {
+    return !this.occupied.has(row.number) && (this.edits.get(row.start)?.selected ?? row.number !== null);
   }
 
   async row(index) {
     const row = this.range(index);
-    const preamble = row.start === row.bodyStart;
-    let title = 'Начало / Предисловие';
-    if (!preamble) {
-      const raw = await this.file.slice(row.start, row.bodyStart).arrayBuffer();
-      title = cleanHeading(decoder(this.encoding).decode(raw));
+    const preamble = row.start === 0 && row.bodyStart === 0;
+    let title = this.edits.get(row.start)?.title;
+    if (title === undefined) {
+      title = 'Начало / Предисловие';
+      if (row.bodyStart > row.start) {
+        const raw = await this.file.slice(row.start, row.bodyStart).arrayBuffer();
+        title = cleanHeading(decoder(this.encoding).decode(raw));
+      }
     }
-    const conflict = this.occupied.has(row.number);
     return {
-      index, ...row, title, preamble, conflict,
-      selected: !preamble && !conflict && row.number !== null,
-      oversized: row.characters > MAX_CHAPTER_CHARS,
+      index, ...row, title, preamble, conflict: this.occupied.has(row.number),
+      selected: this.selected(row), oversized: row.characters > MAX_CHAPTER_CHARS,
     };
   }
 
-  async page(start, size) {
-    if (!Number.isSafeInteger(start) || start < 0 || start > this.count
-      || !Number.isSafeInteger(size) || size < 1 || size > 100) {
+  // A sorted/filtered view is separate from the physical chapter sequence.
+  // Cache a compact permutation, never mutate the original boundary order.
+  async page(start, size, filter = 'all', sort = 'source', descending = false) {
+    if (!Number.isSafeInteger(start) || start < 0
+      || !Number.isSafeInteger(size) || size < 1 || size > 100
+      || !['all', 'selected', 'conflict', 'excluded'].includes(filter)
+      || !['source', 'number', 'size'].includes(sort) || typeof descending !== 'boolean') {
       throw new Error('Некорректная страница оглавления.');
     }
-    const rows = [];
-    for (let i = start; i < Math.min(start + size, this.count); i++) {
-      rows.push(await this.row(i));
+    let order = null;
+    if (filter !== 'all' || sort !== 'source' || descending) {
+      const key = [filter, sort, descending].join(':');
+      if (this.view?.key !== key) {
+        const indices = new Uint32Array(this.count);
+        let count = 0;
+        for (let i = 0; i < this.count; i++) {
+          const row = this.range(i);
+          if (filter === 'all' || (filter === 'selected' && this.selected(row))
+            || (filter === 'conflict' && this.occupied.has(row.number))
+            || (filter === 'excluded' && !this.selected(row))) indices[count++] = i;
+        }
+        order = indices.subarray(0, count);
+        if (sort === 'source') {
+          if (descending) order.reverse();
+        } else {
+          const value = i => sort === 'number' ? (this.record(i)[4] || 1_000_001) : this.range(i).characters;
+          order.sort((a, b) => (descending ? -1 : 1) * (value(a) - value(b)) || a - b);
+        }
+        this.view = { key, order };
+      } else {
+        order = this.view.order;
+      }
     }
-    return { total: this.count, rows };
+    const total = order ? order.length : this.count;
+    if (start > total) throw new Error('Некорректная страница оглавления.');
+    const rows = [];
+    for (let i = start; i < Math.min(start + size, total); i++) {
+      rows.push(await this.row(order ? order[i] : i));
+    }
+    return { total, rows };
   }
 
   stats() {
@@ -126,18 +222,209 @@ class BoundaryIndex {
     let selected = 0;
     let conflicts = 0;
     let totalBodyChars = 0;
+    let invalid = 0;
+    let duplicates = 0;
+    let oversized = 0;
+    let gaps = 0;
+    let outOfOrder = 0;
+    let previous = null;
+    const seen = new Uint8Array(1_000_001);
     for (let i = 0; i < this.count; i++) {
       const row = this.range(i);
       minChars = Math.min(minChars, row.characters);
       maxChars = Math.max(maxChars, row.characters);
       totalBodyChars += row.characters;
       if (this.occupied.has(row.number)) conflicts++;
-      else if (row.number !== null) selected++;
+      if (!this.selected(row)) continue;
+      selected++;
+      if (row.characters > MAX_CHAPTER_CHARS) oversized++;
+      if (row.number === null || row.characters === 0) invalid++;
+      if (row.number !== null) {
+        if (seen[row.number]) duplicates++;
+        seen[row.number] = 1;
+        if (previous !== null) {
+          if (row.number <= previous) outOfOrder++;
+          else gaps += row.number - previous - 1;
+        }
+        previous = row.number;
+      }
     }
     return {
-      count: this.count, selected, conflicts, minChars: minChars === Infinity ? 0 : minChars,
-      maxChars, totalBodyChars,
+      count: this.count, selected, conflicts, invalid, duplicates, oversized, gaps, outOfOrder,
+      minChars: minChars === Infinity ? 0 : minChars, maxChars, totalBodyChars,
     };
+  }
+
+  edit(start, patch) {
+    const index = this.byStart(start);
+    const record = this.record(index);
+    const previous = this.edits.get(start) || {};
+    const next = { ...previous };
+    let number = record[4];
+    if (Object.hasOwn(patch, 'number')) {
+      number = patch.number === null ? 0 : patch.number;
+      if (!Number.isSafeInteger(number) || number < 0 || number > 1_000_000) {
+        throw new Error('Некорректный номер главы.');
+      }
+    }
+    if (Object.hasOwn(patch, 'title')) {
+      if (typeof patch.title !== 'string' || Array.from(patch.title).length > 200
+        || !patch.title.trim() || /[\u0000-\u001f\u007f-\u009f]/u.test(patch.title)) {
+        throw new Error('Название должно содержать от 1 до 200 символов.');
+      }
+      next.title = patch.title;
+    }
+    if (Object.hasOwn(patch, 'selected')) {
+      if (typeof patch.selected !== 'boolean') throw new Error('Некорректный выбор главы.');
+      if (patch.selected && this.occupied.has(number)) throw new Error('Номер уже занят.');
+      next.selected = patch.selected;
+    }
+    record[4] = number;
+    this.edits.set(start, next);
+    this.view = null;
+  }
+
+  renumber(first) {
+    if (!Number.isSafeInteger(first) || first < 1 || first > 1_000_000) {
+      throw new Error('Некорректный начальный номер.');
+    }
+    const selected = new Uint32Array(this.count);
+    let count = 0;
+    for (let i = 0; i < this.count; i++) {
+      if (!this.selected(this.range(i))) continue;
+      const number = first + count;
+      if (number > 1_000_000 || this.occupied.has(number)) {
+        throw new Error('Перенумерация пересекается с занятыми или недопустимыми номерами.');
+      }
+      selected[count++] = i;
+    }
+    if (!count) throw new Error('Не выбраны главы.');
+    for (let i = 0; i < count; i++) this.record(selected[i])[4] = first + i;
+    this.view = null;
+  }
+
+  merge(start) {
+    const index = this.byStart(start);
+    if (index === 0) throw new Error('Первую границу нельзя убрать.');
+    this.history.push({ action: 'merge', record: this.remove(index), edit: this.edits.get(start) });
+    this.edits.delete(start);
+  }
+
+  undo() {
+    const item = this.history.at(-1);
+    if (!item) throw new Error('Нет действий для отмены.');
+    if (item.action === 'split') {
+      this.remove(this.byStart(item.start));
+      this.edits.delete(item.start);
+    } else {
+      const start = item.record[0];
+      const location = this.locate(start);
+      if (location.found) throw new Error('Граница уже существует.');
+      this.insert(location.index, item.record);
+      if (item.edit) this.edits.set(start, item.edit);
+    }
+    this.history.pop();
+  }
+
+  async assertLineStart(offset) {
+    if (!Number.isSafeInteger(offset) || offset <= 0 || offset >= this.file.size) {
+      throw new Error('Выберите начало строки.');
+    }
+    const bytes = new Uint8Array(await this.file.slice(offset - 1, offset + 1).arrayBuffer());
+    if (bytes[0] !== 10 && (bytes[0] !== 13 || bytes[1] === 10)) {
+      throw new Error('Выберите начало строки.');
+    }
+  }
+
+  async countChars(from, to) {
+    let count = 0;
+    let previousCR = false;
+    for (let start = Math.max(from, this.bomBytes); start < to; start += CHUNK_BYTES) {
+      const bytes = new Uint8Array(await this.file.slice(start, Math.min(to, start + CHUNK_BYTES)).arrayBuffer());
+      for (const byte of bytes) {
+        if (!(previousCR && byte === 10)
+          && (this.encoding !== 'utf-8' || (byte & 0xc0) !== 0x80)) count++;
+        previousCR = byte === 13;
+      }
+    }
+    return count;
+  }
+
+  async split(parentStart, start, number, title, useLineAsHeading = false) {
+    const index = this.byStart(parentStart);
+    const parent = this.range(index);
+    if (!Number.isSafeInteger(start) || start <= parent.bodyStart || start >= parent.end) {
+      throw new Error('Граница вне выбранной главы.');
+    }
+    await this.assertLineStart(start);
+    let bodyStart = start;
+    if (useLineAsHeading) {
+      const raw = new Uint8Array(await this.file.slice(start, Math.min(parent.end, start + HEADING_BYTES + 2)).arrayBuffer());
+      const newline = raw.findIndex(byte => byte === 10 || byte === 13);
+      if (newline < 0 || newline > HEADING_BYTES) throw new Error('Слишком длинная строка заголовка.');
+      bodyStart = start + newline + (raw[newline] === 13 && raw[newline + 1] === 10 ? 2 : 1);
+    }
+    const startChars = this.record(index)[3] + await this.countChars(parent.bodyStart, start);
+    const bodyChars = startChars + await this.countChars(start, bodyStart);
+    this.insert(index + 1, [start, bodyStart, startChars, bodyChars, 0]);
+    try {
+      this.edit(start, { number, title, selected: true });
+    } catch (error) {
+      this.remove(index + 1);
+      this.edits.delete(start);
+      throw error;
+    }
+    this.history.push({ action: 'split', start });
+  }
+
+  // Bounded line previews carry physical byte offsets. Very long lines keep a
+  // short excerpt while the cursor still advances to the actual next line.
+  async lines(start, cursor, limit = 40) {
+    const row = this.range(this.byStart(start));
+    let lineStart = cursor ?? row.bodyStart;
+    if (!Number.isSafeInteger(lineStart) || lineStart < row.bodyStart || lineStart > row.end
+      || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+      throw new Error('Некорректная позиция текста.');
+    }
+    if (lineStart === row.end) return { rows: [], next: null };
+    if (lineStart !== row.bodyStart) await this.assertLineStart(lineStart);
+    const rows = [];
+    const prefix = new Uint8Array(HEADING_BYTES);
+    let length = 0;
+    let truncated = false;
+    let pendingCR = false;
+    const finish = end => {
+      let text = decoder(this.encoding).decode(prefix.subarray(0, length), { stream: truncated });
+      if (lineStart === 0) text = text.replace(/^\uFEFF/, '');
+      rows.push({ start: lineStart, end, text, truncated });
+      lineStart = end;
+      length = 0;
+      truncated = false;
+      return rows.length === limit;
+    };
+    const result = () => ({ rows, next: lineStart < row.end ? lineStart : null });
+    for (let base = lineStart; base < row.end; base += CHUNK_BYTES) {
+      const bytes = new Uint8Array(await this.file.slice(base, Math.min(row.end, base + CHUNK_BYTES)).arrayBuffer());
+      for (let i = 0; i < bytes.length; i++) {
+        const byte = bytes[i];
+        const position = base + i;
+        if (pendingCR) {
+          pendingCR = false;
+          if (byte === 10) {
+            if (finish(position + 1)) return result();
+            continue;
+          }
+          if (finish(position)) return result();
+        }
+        if (byte === 13) pendingCR = true;
+        else if (byte === 10) {
+          if (finish(position + 1)) return result();
+        } else if (length < prefix.length) prefix[length++] = byte;
+        else truncated = true;
+      }
+    }
+    if (lineStart < row.end) finish(row.end);
+    return result();
   }
 
   async body(index, previewOnly = true) {
@@ -189,6 +476,8 @@ async function scanSource(file, encoding, pattern = 'auto', progress = () => {})
     const first = new Uint8Array(await file.slice(0, 3).arrayBuffer());
     if (first[0] === 0xef && first[1] === 0xbb && first[2] === 0xbf) start = 3;
   }
+
+  index.bomBytes = start;
 
   function finishLine(end, newline) {
     if (newline) chars++;
@@ -267,10 +556,22 @@ if (typeof module !== 'undefined' && module.exports) {
         index.setOccupied(data.numbers);
         return index.stats();
       }
-      if (action === 'page') return index.page(data.start, data.size);
-      if (action === 'preview') return index.body(data.index);
-      if (action === 'chapter') return index.body(data.index, false);
-      throw new Error('Неизвестная операция.');
+      if (action === 'page') return index.page(data.start, data.size, data.filter, data.sort, data.descending);
+      if (action === 'lines') return index.lines(data.start, data.cursor, data.limit);
+      if (action === 'edit') index.edit(data.start, data.patch);
+      else if (action === 'renumber') index.renumber(data.first);
+      else if (action === 'merge') index.merge(data.start);
+      else if (action === 'undo') index.undo();
+      else if (action === 'split') {
+        await index.split(data.parentStart, data.start, data.number, data.title, data.useLineAsHeading);
+      } else if (action === 'preview') return index.body(index.byStart(data.start));
+      else if (action === 'chapter') {
+        const position = index.byStart(data.start);
+        const row = await index.row(position);
+        if (!row.selected || row.number === null) throw new Error('Глава не выбрана или номер неверен.');
+        return { number: row.number, title: row.title, ...(await index.body(position, false)) };
+      } else throw new Error('Неизвестная операция.');
+      return index.stats();
     }).then(result => self.postMessage({ id: data.id, result }))
       .catch(error => self.postMessage({ id: data.id, error: String(error.message || error) }));
   };

@@ -111,3 +111,136 @@ test('numbered prose is not a default heading and unrecognized text stays visibl
   assert.equal((await unrecognized.body(0)).text, 'No headings');
   await assert.rejects(() => scanSource(new Blob(['\r\n ']), 'utf-8'), /не содержит/);
 });
+
+function assertCoverage(index, size) {
+  let cursor = 0;
+  for (let i = 0; i < index.count; i++) {
+    const row = index.range(i);
+    assert.equal(row.start, cursor);
+    assert(row.bodyStart >= row.start && row.bodyStart <= row.end);
+    assert(row.characters >= 0);
+    cursor = row.end;
+  }
+  assert.equal(cursor, size);
+}
+
+test('sorting is a view; merging a false heading and undo preserve text and other edits', async () => {
+  const blob = new Blob(['Вступление\r\nГлава 4: Длинная\r\nНачало\nГлава 99: Ложная\rПродолжение\nГлава 5\nКонец']);
+  const index = await scanSource(blob, 'utf-8');
+  const first = index.range(1).start;
+  const fake = index.range(2).start;
+  const final = index.range(3).start;
+  index.edit(first, { title: 'Новое название' });
+  const sorted = await index.page(0, 4, 'all', 'number', true);
+  assert.equal(sorted.rows.find(row => row.number === 99).start, fake);
+  index.merge(fake);
+  assert.equal(index.count, 3);
+  assert.equal(index.range(2).start, final);
+  assert.match((await index.body(1, false)).text, /Глава 99: Ложная\nПродолжение/);
+  assert.equal((await index.row(1)).title, 'Новое название');
+  assertCoverage(index, blob.size);
+  index.undo();
+  assert.equal(index.count, 4);
+  assert.equal(index.range(2).start, fake);
+  assert.equal((await index.row(1)).title, 'Новое название');
+  assertCoverage(index, blob.size);
+  assert.throws(() => index.merge(0), /Первую/);
+});
+
+test('split uses physical CRLF/Unicode line offsets; no body text is dropped by manual title', async () => {
+  const blob = new Blob(['\uFEFFГлава 1\r\nА😀\r\nВторая часть\rТретья часть\nКонец']);
+  const index = await scanSource(blob, 'utf-8');
+  const first = await index.lines(0, undefined, 2);
+  assert.deepEqual(first.rows.map(row => row.text), ['А😀', 'Вторая часть']);
+  const start = first.rows[1].start;
+  assert.equal((await index.lines(0, first.next)).rows[0].text, 'Третья часть');
+  await assert.rejects(() => index.split(0, start - 1, 2, 'Глава 2'), /строки/);
+  await assert.rejects(() => index.split(0, start + 1, 2, 'Глава 2'), /строки/);
+  await index.split(0, start, 2, 'Глава 2');
+  assert.equal((await index.body(0, false)).text, 'А😀\n');
+  assert.equal(index.range(0).characters, 3);
+  assert.equal((await index.row(1)).title, 'Глава 2');
+  assert.equal((await index.body(1, false)).text, 'Вторая часть\nТретья часть\nКонец');
+  assertCoverage(index, blob.size);
+  index.undo();
+  assert.equal(index.count, 1);
+  assert.equal((await index.body(0, false)).text, 'А😀\nВторая часть\nТретья часть\nКонец');
+});
+
+test('split using a real heading, rejected split rolls back, undo restores prior metadata', async () => {
+  const blob = new Blob(['Глава 1\nТекст\nЭпилог\r\nПоследний текст']);
+  const index = await scanSource(blob, 'utf-8');
+  const line = (await index.lines(0)).rows[1];
+  await assert.rejects(() => index.split(0, line.start, -1, 'Эпилог', true), /номер/);
+  assert.equal(index.count, 1);
+  await index.split(0, line.start, 2, 'Эпилог', true);
+  assert.equal((await index.body(1, false)).text, 'Последний текст');
+  index.edit(line.start, { title: 'Новый эпилог', selected: false });
+  index.merge(line.start);
+  assert.match((await index.body(0, false)).text, /Эпилог\nПоследний/);
+  index.undo();
+  assert.equal((await index.row(1)).title, 'Новый эпилог');
+  assert.equal((await index.row(1)).selected, false);
+  index.undo();
+  assert.equal(index.count, 1);
+  assertCoverage(index, blob.size);
+});
+
+test('packed blocks survive split, removal and undo across allocation boundary', async () => {
+  const blob = new Blob([Array.from({ length: 4200 }, (_, i) =>
+    'Chapter ' + (i + 1) + '\nbody\nsecond line\n').join('')]);
+  const index = await scanSource(blob, 'utf-8');
+  const before = index.range(4095).start;
+  const after = index.range(4096).start;
+  const line = (await index.lines(before)).rows[1];
+  await index.split(before, line.start, 9000, 'Manual');
+  assert.equal(index.range(4096).start, line.start);
+  assert.equal(index.range(4097).start, after);
+  assertCoverage(index, blob.size);
+  index.merge(after);
+  assert.equal(index.count, 4200);
+  assertCoverage(index, blob.size);
+  index.undo();
+  index.undo();
+  assert.equal(index.count, 4200);
+  assert.equal(index.range(4096).start, after);
+  assert.equal(index.range(4199).number, 4200);
+  assertCoverage(index, blob.size);
+});
+
+test('conflicts, selected filters, gaps and atomic renumber preserve explicit exclusions', async () => {
+  const blob = new Blob(['Chapter 1\none\nChapter 2\ntwo\nChapter 4\nfour\nChapter 4\nagain\nChapter 7\nlast']);
+  const index = await scanSource(blob, 'utf-8');
+  index.setOccupied([1, 2]);
+  assert.equal(index.stats().selected, 3);
+  assert.equal(index.stats().duplicates, 1);
+  assert.equal(index.stats().gaps, 2);
+  assert.equal((await index.page(0, 10, 'conflict')).total, 2);
+  const last = index.range(4).start;
+  index.edit(last, { selected: false });
+  assert.equal((await index.page(0, 10, 'selected')).total, 2);
+  assert.throws(() => index.renumber(2), /занятыми/);
+  assert.equal(index.range(2).number, 4);
+  index.renumber(3);
+  assert.equal(index.range(2).number, 3);
+  assert.equal(index.range(3).number, 4);
+  assert.equal(index.range(4).number, 7);
+  assert.equal(index.stats().duplicates, 0);
+  assert.equal(index.stats().selected, 2);
+  assert.throws(() => index.edit(0, { selected: true }), /занят/);
+  assertCoverage(index, blob.size);
+});
+
+test('long-line previews are bounded yet advance to the next physical line', async () => {
+  const blob = new Blob(['Chapter 1\n', 'я'.repeat(CHUNK_BYTES), '\r\nNext line\nLast']);
+  const file = boundedBlob(blob);
+  const index = await scanSource(file, 'utf-8');
+  assert(index.stats().oversized);
+  const page = await index.lines(0, undefined, 1);
+  assert(page.rows[0].truncated);
+  assert(page.rows[0].text.length <= 4096);
+  assert.equal((await index.lines(0, page.next, 1)).rows[0].text, 'Next line');
+  await index.split(0, page.next, 2, 'Next chapter');
+  assert.equal((await index.body(1, false)).text, 'Next line\nLast');
+  assertCoverage(index, blob.size);
+});
