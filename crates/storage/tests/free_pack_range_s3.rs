@@ -378,3 +378,15 @@ async fn fnd02_unversioned_pack_replay_conflict_preserves_private_range() {
         "anonymous Range must never expose a private multi-book PACK"
     );
 }
+
+#[path = "pack_direct_support/mod.rs"]
+mod pack_direct_support;
+
+#[tokio::test]
+#[ignore = "requires disposable loopback MinIO only"]
+async fn pack_direct_01_minio_signed_range_capability() {
+    let (client, endpoint) = test_client();
+    const BUCKET: &str = "tor-private-pack-direct-ci";
+    client.create_bucket().bucket(BUCKET).send().await.unwrap();
+    pack_direct_support::exercise(&client, BUCKET, &endpoint).await;
+}
