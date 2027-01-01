@@ -36,6 +36,17 @@ class EdgeRouteContract(unittest.TestCase):
             sample = path.replace("{*trap_name}", "probe")
             self.assertFalse(any(p.fullmatch(f"{method}:{sample}") for p in patterns))
 
+    def test_panda_routes_are_never_public(self):
+        pairs = route_pairs()
+        patterns = expressions(render_http(pairs))
+        for route in ("/internal/panda/v1/inbox/claim", "/internal/panda/v1/inbox/commit"):
+            self.assertIn(("POST", route), pairs)
+            self.assertNotIn(("POST", route), public_pairs(pairs))
+            for method in ("GET", "HEAD", "POST"):
+                self.assertFalse(any(p.fullmatch(f"{method}:{route}") for p in patterns))
+        with self.assertRaises(ValueError):
+            public_pairs({("POST", "/internal/panda/v1/inbox/new")})
+
     def test_indexnow_root_proof_shape_is_narrow(self):
         patterns = expressions(render_http({("GET", "/{indexnow_keyfile}")}))
         good = "/" + "a" * 32 + ".txt"
