@@ -423,10 +423,7 @@ mod editor_navigation_tests {
     #[test]
     fn editor_navigation_distinguishes_last_from_unavailable_neighbor() {
         let shell = || {
-            Html(
-                "<!--AUTHOR_EDITOR_BOOK--><!--AUTHOR_EDITOR_NAV-->"
-                    .to_owned(),
-            )
+            Html("<!--AUTHOR_EDITOR_BOOK--><!--AUTHOR_EDITOR_NAV-->".to_owned())
         };
         let next = with_editor_navigation(
             shell(),

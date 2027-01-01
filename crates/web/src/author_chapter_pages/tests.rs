@@ -326,7 +326,9 @@ fn edit_form_escapes_title_and_textarea_breakout() {
     assert!(!page.0.contains("<!--TITLE_HEADING-->"));
     assert_eq!(page.0.matches("<!--AUTHOR_EDITOR_NAV-->").count(), 1);
     assert_eq!(
-        page.0.matches("class=\"author-editor__field author-editor__inset\"").count(),
+        page.0
+            .matches("class=\"author-editor__field author-editor__inset\"")
+            .count(),
         2
     );
     assert!(page.0.contains("class=\"author-editor__body-frame\""));
