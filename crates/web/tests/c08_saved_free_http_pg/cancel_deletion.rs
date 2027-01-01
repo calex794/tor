@@ -27,7 +27,10 @@ pub(super) async fn verify(
     );
     let response = call(app, "POST", &path, owner, &cancel).await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    assert_eq!(response.headers()[header::LOCATION], format!("/books/{book}"));
+    assert_eq!(
+        response.headers()[header::LOCATION],
+        format!("/books/{book}")
+    );
     assert_eq!(
         call(app, "POST", &path, owner, &cancel).await.status(),
         StatusCode::CONFLICT

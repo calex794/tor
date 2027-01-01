@@ -393,7 +393,13 @@ async fn c08_owner_step_up_cas_public_deindex_and_immutable_audit() {
     .unwrap();
     assert_eq!(
         restored,
-        ("on_hiatus".into(), "public".into(), "hidden".into(), true, 3)
+        (
+            "on_hiatus".into(),
+            "public".into(),
+            "hidden".into(),
+            true,
+            3
+        )
     );
     let withdrawals: Vec<(i64, i64, i64)> = sqlx::query_as(
         "SELECT request_revision,owner_user_id,next_revision

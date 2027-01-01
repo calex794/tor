@@ -22,10 +22,10 @@ const ORIGIN: &str = "http://127.0.0.1:3098";
 #[path = "c08_saved_free_http_pg/helpers.rs"]
 mod helpers;
 use helpers::{auth_cookie, call, html, json_call, pg};
-#[path = "c08_saved_free_http_pg/withdrawal_preview.rs"]
-mod withdrawal_preview;
 #[path = "c08_saved_free_http_pg/cancel_deletion.rs"]
 mod cancel_deletion;
+#[path = "c08_saved_free_http_pg/withdrawal_preview.rs"]
+mod withdrawal_preview;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PostgreSQL tor_ci"]
