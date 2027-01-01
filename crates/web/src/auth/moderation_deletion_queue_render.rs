@@ -2,10 +2,12 @@
 //! Kept separate from the privileged decision handlers to enforce a bounded
 //! module size as filtering and accessible UI grow.
 use crate::pages;
+use crate::pages::admin_shell::queue_card::{self, QueueDecision};
 use std::fmt::Write as _;
 use tor_accounts::repositories::moderation_books::ModerationDeletionRequest;
 
 pub(super) struct DeletionQueueFilters<'a> {
+    pub administrator: bool,
     pub search: Option<&'a str>,
     pub level: Option<&'a str>,
     pub wait: Option<&'a str>,
@@ -20,6 +22,16 @@ pub(super) fn render_deletion_queue(
     filters: DeletionQueueFilters<'_>,
 ) -> String {
     let token = pages::escape_html(csrf);
+    let legacy_note = if filters.administrator {
+        ""
+    } else {
+        "<p>Это решение не удаляет главы и не предоставляет платные права.\n                  После одобрения книга удаляется из публичного доступа сразу.\n                  Купленные и сохранённые главы остаются в личных библиотеках.</p>"
+    };
+    let legacy_control = if filters.administrator {
+        ""
+    } else {
+        r#"<p><a href="/moderation/books/control">Контроль и удержания книг</a></p>"#
+    };
     let search = pages::escape_html(filters.search.unwrap_or(""));
     let level = filters.level.unwrap_or("");
     let selected = |tier: &str| if level == tier { " selected" } else { "" };
@@ -37,6 +49,24 @@ pub(super) fn render_deletion_queue(
     let mut cards = String::new();
     for item in rows {
         let title = pages::escape_html(&item.title);
+        if filters.administrator {
+            let body = format!(
+                r#"<h2>{title}</h2><p>Книга #{book} · Владелец #{owner} · Заявка #{revision}</p>
+                <p><a href="/moderation/books/{book}/history">История решений</a></p>"#,
+                book = item.book_id,
+                owner = item.owner_user_id,
+                revision = item.request_revision,
+            );
+            cards.push_str(&queue_card::render(
+                &body,
+                Some(QueueDecision::Deletion {
+                    book: item.book_id,
+                    revision: item.request_revision,
+                }),
+                csrf,
+            ));
+            continue;
+        }
         write!(
             cards,
             r#"<article class="admin-record"><h2>{title}</h2>
@@ -113,10 +143,8 @@ pub(super) fn render_deletion_queue(
                  </div><button class="ui-button" type="submit">Найти</button>
                  <a class="ui-button ui-button--ghost" href="/moderation/books/deletions">Сбросить</a>
                </form>
-               <p>Это решение не удаляет главы и не предоставляет платные права.
-                  После одобрения книга удаляется из публичного доступа сразу.
-                  Купленные и сохранённые главы остаются в личных библиотеках.</p>
-               {cards}<p><a href="/moderation/books/control">Контроль и удержания книг</a></p>
+               {legacy_note}
+               {cards}{legacy_control}
                </div></section>"#
     )
 }
