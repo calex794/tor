@@ -189,6 +189,13 @@ pub(super) async fn page(
         .expect("notification tab");
     }
     let mut cards = String::new();
+    if query.before.is_none() && matches!(tab, "notifications" | "system") {
+        use super::book_ownership_finance::invitations;
+        match invitations::inbox(&state, actor, &csrf_token).await {
+            Ok(incoming) => cards.push_str(&incoming),
+            Err(status) => return deny(status),
+        }
+    }
     for row in &rows {
         let status = if row.is_read {
             "Прочитано"
@@ -216,7 +223,7 @@ pub(super) async fn page(
         ).expect("notification open form");
         cards.push_str("</article>");
     }
-    if rows.is_empty() {
+    if cards.is_empty() {
         let empty = if tab == "revisions" {
             "Пока нет уведомлений об обновлённых главах."
         } else if tab == "releases" {

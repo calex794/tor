@@ -30,6 +30,8 @@ use tor_books::{
     services::authoring::AuthorError,
 };
 
+pub(super) mod invitations;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TransferForm {
@@ -42,7 +44,10 @@ struct TransferForm {
 
 pub(super) fn router() -> Router<AuthState> {
     Router::new()
-        .route("/me/books/{id}/settings/ownership", get(page))
+        .route(
+            "/me/books/{id}/settings/ownership",
+            get(page).post(invitations::submit),
+        )
         .route("/me/books/{id}/settings/ownership/transfer", post(transfer))
         .route(
             "/me/books/{id}/settings/ownership/shares",
@@ -52,7 +57,12 @@ pub(super) fn router() -> Router<AuthState> {
 }
 
 /// Reuse native financial actions in the Team pane and on the compatibility URL.
-pub(super) fn ownership_fields(id: i64, view: &BookOwnershipSettings, csrf: &str) -> String {
+pub(super) fn ownership_fields(
+    id: i64,
+    view: &BookOwnershipSettings,
+    csrf: &str,
+    picker: &str,
+) -> String {
     let csrf = pages::escape_html(csrf);
     let ownership_revision = view.ownership_revision;
     let mut rows = String::new();
@@ -97,7 +107,7 @@ pub(super) fn ownership_fields(id: i64, view: &BookOwnershipSettings, csrf: &str
         String::from("<p>Историческое распределение не подтверждено. Изменение долей закрыто.</p>")
     };
     format!(
-        r#"<div class="bp-owner-group"><h2>Участники перевода</h2>{shares}</div>
+        r#"<div class="bp-owner-group"><h2>Участники перевода</h2>{picker}{shares}</div>
         <div class="bp-owner-group"><h2>Передача книги</h2>
         <form class="auth-form bp-transfer-form" method="post" action="/me/books/{id}/settings/ownership/transfer">
           <input type="hidden" name="csrf_token" value="{csrf}">
@@ -120,7 +130,7 @@ pub(super) fn ownership_fields(id: i64, view: &BookOwnershipSettings, csrf: &str
 
 fn render(id: i64, view: &BookOwnershipSettings, csrf: &str) -> Html<String> {
     let title = pages::escape_html(&view.title);
-    let fields = ownership_fields(id, view, csrf);
+    let fields = ownership_fields(id, view, csrf, "");
     let content = format!(
         r#"<div class="author-editor__panel"><h1>Владелец и доли — {title}</h1>
         {fields}<p><a href="/me/books/{id}/settings?tab=team">Все настройки книги</a></p></div>"#

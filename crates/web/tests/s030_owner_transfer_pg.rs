@@ -971,3 +971,6 @@ mod aba;
 
 #[path = "s030_owner_transfer_pg/split.rs"]
 mod split;
+
+#[path = "s030_owner_transfer_pg/invitations.rs"]
+mod invitations;

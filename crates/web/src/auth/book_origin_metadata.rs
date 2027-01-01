@@ -534,7 +534,22 @@ pub(super) async fn index(
             .settings(actor, id)
             .await
         {
-            Ok(Some(view)) => super::book_ownership_finance::ownership_fields(id, &view, &csrf),
+            Ok(Some(view)) => {
+                let picker = match super::book_ownership_finance::invitations::picker(
+                    &state,
+                    actor,
+                    id,
+                    view.ownership_revision,
+                    &csrf,
+                    feedback.participant.as_deref(),
+                )
+                .await
+                {
+                    Ok(html) => html,
+                    Err(status) => return deny(status),
+                };
+                super::book_ownership_finance::ownership_fields(id, &view, &csrf, &picker)
+            }
             Ok(None) => String::new(),
             Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
         }

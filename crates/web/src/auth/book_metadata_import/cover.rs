@@ -49,6 +49,7 @@ pub(in crate::auth) struct ImportFeedback {
     rulate_error: Option<String>,
     cover_error: Option<String>,
     tab: Option<String>,
+    pub(in crate::auth) participant: Option<String>,
 }
 
 impl ImportFeedback {

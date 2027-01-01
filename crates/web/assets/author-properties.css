@@ -453,3 +453,17 @@ html:has(.author-new-book-page) { scrollbar-gutter: stable; overflow-anchor: non
   margin: 0; width: 16px; height: 16px; min-height: 0; accent-color: var(--primary-color);
 }
 .bp .bp-promo-row a { overflow-wrap: anywhere; }
+
+.bp .bp-invite { margin-block: 12px; }
+.bp .bp-invite summary {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 48px; padding: 8px 14px; cursor: pointer; color: var(--primary-color);
+  border: 1px dashed var(--border-color); border-radius: 9px; font-weight: 650;
+}
+.bp #bp-team .bp-invite-search {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 10px;
+}
+.bp #bp-team .bp-promo-row { flex-wrap: wrap; margin-block: 10px; overflow-wrap: anywhere; }
+@media (max-width: 500px) {
+  .bp #bp-team .bp-invite-search { grid-template-columns: minmax(0,1fr); }
+}

@@ -31,7 +31,7 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
                   'team.invitation.created','team.invitation.accepted','team.invitation.declined',
                   'team.application.requested','team.application.accepted','team.application.declined',
                   'reader.chapter.released','reader.chapter.updated',
-                  'book.revenue.changed','book.owner.transferred',
+                  'book.revenue.changed','book.owner.transferred','book.translator.invited',
                   'reader.continuation.requested')
                AND NOT EXISTS (
                  SELECT 1 FROM event_deliveries d
@@ -78,6 +78,23 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
         let mut member = object_id == actor;
         if kind == "reader.continuation.requested" {
             member = owner_demand.is_some();
+        } else if kind == "book.translator.invited" {
+            member = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM book_translator_invitations i
+                 JOIN books b ON b.id=i.book_id AND b.owner_user_id=i.owner_id
+                 JOIN outbox_events e ON e.id=$4::uuid AND e.aggregate_kind='book_invitation'
+                   AND e.aggregate_id=i.id
+                 WHERE i.id=$1 AND i.owner_id=$2 AND i.recipient_id=$3 AND i.decision IS NULL
+                   AND NOT b.admin_hold AND NOT b.is_deleted
+                   AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted'))",
+            )
+            .bind(object_id)
+            .bind(actor)
+            .bind(recipient)
+            .bind(&event_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(unavailable)?;
         } else if kind.starts_with("team.") {
             member = sqlx::query_scalar(concat!(
                 "SELECT EXISTS(SELECT 1 FROM outbox_events e
@@ -190,6 +207,13 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
                     "Читатели ждут продолжения",
                     format!("Книга «{short_title}». Запросов на продолжение: {}. Подробнее — в статистике.", signal.waiting),
                     "/me/stats/continuations".to_owned(),
+                )
+            } else if kind == "book.translator.invited" {
+                (
+                    "book_invite",
+                    "Приглашение в перевод",
+                    "Вас пригласили стать переводчиком книги.".to_owned(),
+                    "/notifications".to_owned(),
                 )
             } else {
                 let (name, handle): (Option<String>, Option<String>) = sqlx::query_as(
