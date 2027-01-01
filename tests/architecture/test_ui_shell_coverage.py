@@ -42,7 +42,7 @@ def measurement(family, width):
             shape.update(workspaceColumns=True, accountAdminLinks=0, libraryResults=int(family == "library"))
             shape[family + "Sidebar"] = 1
             shape[family + "ParentCurrent"] = True
-        nav, gap = (215, 16) if width <= 1100 else (238, 24)
+        nav, gap = (272, 16) if width <= 1100 else (288, 24)
         data.update(workspace=outer,
                     sidebar=outer if mobile else dict(x=outer["x"], width=nav),
                     content=outer if mobile else dict(x=outer["x"] + nav + gap, width=span - nav - gap),

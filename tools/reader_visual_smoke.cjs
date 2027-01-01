@@ -673,6 +673,7 @@ async function inspect(page, name, where) {
       for (const checkWidth of (name === 'mobile' ? [390, 320] : [1440])) {
         await page.setViewportSize({ width: checkWidth, height });
         await openLibraryMenu();
+        await require('./shared_shell_geometry.cjs').assertStableNavigationItems(page,'.library-v10__nav-body','a.library-tab',name+'/'+checkWidth);
         const navBox = await libraryTabs.boundingBox();
         assert(navBox, name + ': missing private library tabs');
         const sidebar = await page.locator('.library-v10__sidebar').boundingBox();

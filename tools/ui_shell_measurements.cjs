@@ -21,7 +21,7 @@ function checkWorkspace(family,data,width,expected) {
   if (width<=800) {
     if (!aligned(sidebar,workspace)||!aligned(content,workspace)) issues.push('workspace-stack');
   } else {
-    const nav=width<=1100?215:238, gap=width<=1100?16:24;
+    const nav=width<=1100?272:288, gap=width<=1100?16:24;
     if (!aligned(sidebar,{x:workspace.x,width:nav})||
         !near(content.x-sidebar.x-sidebar.width,gap)||
         !near(content.x+content.width,workspace.x+workspace.width)) issues.push('workspace-grid');
