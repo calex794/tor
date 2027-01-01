@@ -890,42 +890,67 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         assert(response.status() === 303, viewport + ': property POST failed: ' + action);
       };
       await page.goto(bookSettings);
-      const alternate = mainForm.locator('[name=alt_title_3]');
-      const originalAlternate = await alternate.inputValue();
+      const alternates = mainForm.locator('[name=alt_title_1], [name=alt_title_2], [name=alt_title_3]');
+      const values = fields => fields.evaluateAll(nodes => nodes.map(node => node.value));
+      const restore = async (fields, saved) => {
+        for (let i = 0; i < saved.length; i++) await fields.nth(i).fill(saved[i]);
+      };
+      const compact = items => {
+        const result = [...new Set(items.map(item => item.trim()).filter(Boolean))];
+        return result.concat(Array(items.length - result.length).fill(''));
+      };
+      const originalAlternates = await values(alternates);
+      assert(originalAlternates.length === 3, viewport + ': missing alternative title fields');
       const changedAlternate = 'V8 alternative ' + viewport;
       const changedAnnotation = 'V8 description ' + viewport;
-      await alternate.fill(changedAlternate);
+      // The title repository stores a compact ordered list, not three
+      // independent nullable columns. Exercise a gap without assuming a slot.
+      const editedAlternates = [...originalAlternates];
+      editedAlternates[2] = changedAlternate;
+      await alternates.nth(2).fill(changedAlternate);
       await annotation.fill(changedAnnotation);
       await submitProperty(mainForm, '/titles');
       await page.goto(bookSettings);
-      assert(await alternate.inputValue() === changedAlternate &&
+      assert(JSON.stringify(await values(alternates)) === JSON.stringify(compact(editedAlternates)) &&
         await annotation.inputValue() === changedAnnotation, viewport + ': Main changes did not survive reload');
-      await alternate.fill(originalAlternate);
+      await restore(alternates, originalAlternates);
       await annotation.fill(originalAnnotation);
       await submitProperty(mainForm, '/titles');
       await page.goto(bookSettings);
-      assert(await alternate.inputValue() === originalAlternate &&
+      assert(JSON.stringify(await values(alternates)) === JSON.stringify(originalAlternates) &&
         await annotation.inputValue() === originalAnnotation, viewport + ': Main fixture restore failed');
 
       await page.goto(bookSettings + '?tab=origin');
       const originalAuthorField = sourceForm.locator('[name=author_name]');
-      const extraSourceField = sourceForm.locator('[name=extra_source_2]');
+      const primarySourceField = sourceForm.locator('[name=source_url]');
+      const extraSources = sourceForm.locator('[name=extra_source_1], [name=extra_source_2]');
       const originalAuthor = await originalAuthorField.inputValue();
-      const originalExtraSource = await extraSourceField.inputValue();
+      const originalPrimarySource = await primarySourceField.inputValue();
+      const originalExtraSources = await values(extraSources);
+      assert(originalExtraSources.length === 2, viewport + ': missing optional source fields');
       const changedAuthor = 'V8 author ' + viewport;
       const changedSource = 'https://example.com/tor-v8/' + viewport;
+      const editedSources = [...originalExtraSources];
+      editedSources[1] = changedSource;
+      // Optional sources are read ORDER BY source_url. Compare the full set,
+      // including untouched entries, regardless of sorting or empty slots.
+      const sourceSet = items => JSON.stringify(items.filter(Boolean).sort());
       await originalAuthorField.fill(changedAuthor);
-      await extraSourceField.fill(changedSource);
+      await extraSources.nth(1).fill(changedSource);
       await submitProperty(sourceForm, '/origin');
       await page.goto(bookSettings + '?tab=origin');
       assert(await originalAuthorField.inputValue() === changedAuthor &&
-        await extraSourceField.inputValue() === changedSource, viewport + ': Sources changes did not survive reload');
+        await primarySourceField.inputValue() === originalPrimarySource &&
+        sourceSet(await values(extraSources)) === sourceSet(editedSources),
+        viewport + ': Sources changes did not survive reload');
       await originalAuthorField.fill(originalAuthor);
-      await extraSourceField.fill(originalExtraSource);
+      await restore(extraSources, originalExtraSources);
       await submitProperty(sourceForm, '/origin');
       await page.goto(bookSettings + '?tab=origin');
       assert(await originalAuthorField.inputValue() === originalAuthor &&
-        await extraSourceField.inputValue() === originalExtraSource, viewport + ': Sources fixture restore failed');
+        await primarySourceField.inputValue() === originalPrimarySource &&
+        sourceSet(await values(extraSources)) === sourceSet(originalExtraSources),
+        viewport + ': Sources fixture restore failed');
       console.log('TOR_PROPERTIES_V8_MAIN_ORIGIN_PG_OK ' + viewport);
       await page.goto(bookSettings);
       await openingSettings.book(page, bookSettings, bookId);
