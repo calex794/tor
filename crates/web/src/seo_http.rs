@@ -15,6 +15,7 @@ pub mod indexnow_projection;
 mod indexnow_sender;
 pub(crate) mod reader_activity;
 pub mod runtime_policy;
+pub(crate) mod structured;
 mod topic_sitemap;
 
 use super::{auth_cookies, author_chapter_http::FreeContent, pages, AppState};
@@ -262,11 +263,12 @@ fn xml_response(xml: String) -> Response {
 /// a canonical URL. It never changes read access or private HTML.
 pub(super) async fn decorate_book(
     state: &AppState,
-    book_id: u64,
+    book: &tor_reading::services::PublicBookPage,
     canonical_request: bool,
     html: Html<String>,
 ) -> Html<String> {
-    if !canonical_request || !indexing_active() {
+    let book_id = book.id;
+    if !canonical_request || !indexing_active() || book.title.trim().is_empty() {
         return html;
     }
     let Some(search) = state.search.as_ref() else {
@@ -299,15 +301,26 @@ pub(super) async fn decorate_book(
     let Some(book_url) = BookUrl::from_exact_path(path) else {
         return html;
     };
-    let url = pages::escape_html(&origin.book_url(book_url));
+    let Some((head, _)) = html.0.split_once("</head>") else {
+        return html;
+    };
+    if head.matches("name=\"robots\"").count() != 1
+        || head.contains("rel=\"canonical\"")
+        || head.contains("property=\"og:url\"")
+    {
+        return html;
+    }
+    let canonical = origin.book_url(book_url);
+    let schema = structured::graph("Book", &book.title, &canonical, None);
+    let url = pages::escape_html(&canonical);
     let old = "<meta name=\"robots\" content=\"noindex,follow\">";
     let old_strict = "<meta name=\"robots\" content=\"noindex,nofollow\">";
     let replacement = format!(
-        "<meta name=\"robots\" content=\"index,follow\">\n<link rel=\"canonical\" href=\"{url}\">\n<meta property=\"og:url\" content=\"{url}\">",
+        "<meta name=\"robots\" content=\"index,follow\">\n<link rel=\"canonical\" href=\"{url}\">\n<meta property=\"og:url\" content=\"{url}\">{schema}",
     );
-    if html.0.contains(old) {
+    if head.contains(old) {
         Html(html.0.replacen(old, &replacement, 1))
-    } else if html.0.contains(old_strict) {
+    } else if head.contains(old_strict) {
         Html(html.0.replacen(old_strict, &replacement, 1))
     } else {
         // Do not generate a second robots tag or an unaudited canonical.

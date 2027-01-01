@@ -363,7 +363,7 @@ pub(crate) fn catalog_search_observed_with_topic(
         let content = content.replacen(
             r#"<h1 class="catalog-v5__sr-only" id="catalog-title">Каталог</h1>"#,
             &format!(
-                r#"<h1 class="catalog-topic-title" id="catalog-title">{}</h1>"#,
+                r#"<nav class="breadcrumbs" aria-label="Навигационная цепочка"><a href="/">Главная</a> · <a href="/catalog">Каталог</a></nav><h1 class="catalog-topic-title" id="catalog-title">{}</h1>"#,
                 escape_html(&topic.title)
             ),
             1,

@@ -12,7 +12,7 @@ pub(super) struct Coverage {
     measured: i64,
     pub sitemap: i64,
     pub indexed: i64,
-    previous: Option<Box<Previous>>,
+    previous: Option<Previous>,
 }
 
 #[derive(Deserialize)]

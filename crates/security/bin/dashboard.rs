@@ -149,6 +149,22 @@ fn groups(v: &Value, accept: impl Fn(&str) -> bool, total: u64, top: usize) -> O
     }))
 }
 
+fn crawler_costs(classes: &Map<String, Value>) -> Option<Value> {
+    let mut result = Map::new();
+    for key in ["crawler_claimed", "ai_crawler_claimed"] {
+        if let Some(row) = classes.get(key) {
+            let count = n(row, "requests")?;
+            let errors = n(row, "http_5xx")?;
+            let upstream = n(row, "upstream")?;
+            if errors > count || upstream > count {
+                return None;
+            }
+            result.insert(key.into(), json!([n(row, "bytes")?, errors, upstream]));
+        }
+    }
+    Some(Value::Object(result))
+}
+
 fn country(key: &str) -> bool {
     key == "UNKNOWN" || (key.len() == 2 && key.bytes().all(|b| b.is_ascii_uppercase()))
 }
@@ -258,6 +274,7 @@ fn build(s: &Value, e: &Value, length: u64, now: u64) -> Option<Value> {
         "peak_rpm": sm.iter().map(|(_, count)| *count).max().unwrap_or(0),
         "p95_ms": latency,
         "statuses": ss,
+        "crawler_costs": crawler_costs(classes)?,
         "classes": groups(&e["classes"], |key| CLASSES.contains(&key), edge_total, 7)?,
         "activity": groups(&s["by_activity"], |key| ACTIVITIES.contains(&key), external, 8)?,
         "networks": groups(&s["by_network"], |key| NETWORKS.contains(&key), external, 5)?,
@@ -368,6 +385,17 @@ mod tests {
         assert_eq!(export["partial"], true);
         assert_eq!(export["sources"], 1);
         assert!(!export.to_string().contains("192.0.2.1"));
+    }
+
+    #[test]
+    fn crawler_budget_is_aggregate_and_bounded() {
+        let mut v = json!({"crawler_claimed":{
+            "requests":3,"bytes":400,"upstream":2,"http_5xx":1,"private":"secret"
+        }});
+        let costs = crawler_costs(v.as_object().unwrap()).unwrap();
+        assert_eq!(costs, json!({"crawler_claimed":[400,1,2]}));
+        v["crawler_claimed"]["http_5xx"] = json!(4);
+        assert!(crawler_costs(v.as_object().unwrap()).is_none());
     }
 
     #[test]

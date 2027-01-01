@@ -242,9 +242,11 @@ pub(crate) fn reader_with_public_transport(
         &chapter.chapter_title,
         chapter.version_no,
     );
+    let title = format!("{} — {}", chapter.chapter_title, chapter.book_title);
+    let description = format!("Бесплатная глава книги «{}».", chapter.book_title);
     reader_shell::public_with_head(
-        &chapter.chapter_title,
-        "Опубликованная бесплатная глава.",
+        &title,
+        &description,
         &html,
         &seo,
     )
