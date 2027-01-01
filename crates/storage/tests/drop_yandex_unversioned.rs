@@ -28,6 +28,8 @@ use tor_storage::{
 
 #[path = "drop_yandex_unversioned/overwrite.rs"]
 mod overwrite;
+#[path = "fixtures/pack_direct_signed_range.rs"]
+mod signed_range;
 
 const ENDPOINT: &str = "https://storage.yandexcloud.net";
 const RANGES: usize = 24;
@@ -182,6 +184,34 @@ fn assert_anonymous_denied(bucket: &str, key: &str, range: Option<&str>) {
         response.stdout, b"403",
         "anonymous object read must be denied"
     );
+}
+
+#[tokio::test]
+#[ignore = "MANUAL only: dedicated new empty nonversioned private Yandex bucket"]
+async fn pack_direct_01_yandex_signed_range_is_exact() {
+    let bucket = disposable_bucket();
+    let client = probe_client();
+    let versioning = client
+        .get_bucket_versioning()
+        .bucket(&bucket)
+        .send()
+        .await
+        .unwrap_or_else(|_| panic!("read-only bucket versioning inspection failed"));
+    assert!(
+        versioning.status().is_none(),
+        "requires never-versioned disposable bucket"
+    );
+    let listing = client
+        .list_objects_v2()
+        .bucket(&bucket)
+        .max_keys(1)
+        .send()
+        .await
+        .unwrap_or_else(|_| panic!("read-only empty-bucket inspection failed"));
+    assert!(listing.contents().is_empty(), "probe bucket must be empty");
+    let key = new_key();
+    signed_range::verify(&client, ENDPOINT, &bucket, &key).await;
+    println!("PACK_DIRECT_YANDEX_RANGE_PASS");
 }
 
 #[tokio::test]
