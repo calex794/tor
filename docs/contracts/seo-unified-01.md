@@ -160,3 +160,17 @@ tor-security и пробник, пересоздайте очищенные сн
 Добавочная таблица может остаться в базе. Не удаляйте миграцию, историю,
 публикации и покупки. Сверьте активный SHA, готовность, права, оглавление,
 карты и задержки читателей после отката.
+
+### SEO-AUTO-01 — extended managed-worker sample
+
+The existing isolated weekly 200k tier now includes a 15-second reader
+baseline and two 300-second phases of the actual chapter runtime task,
+concurrent HTTP readers and TOC queries. Between phases it aborts the
+worker task and interrupts its disposable database's app connections;
+the unchanged pool must reconnect and the durable cursor must progress
+without manually expiring its lease. Each phase publishes a new free
+chapter and waits for real evidence. The added receipt is required for
+that tier, and its job timeout is 65 minutes. It measures the worker task
+and connection recovery, not an OS process or full PostgreSQL restart,
+and is a ten-minute sample, not proof of multi-day production throughput.
+The 1m/5m profiles and mandatory PR CI keep their existing load budget.
