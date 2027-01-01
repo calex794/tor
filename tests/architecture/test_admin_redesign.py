@@ -14,14 +14,17 @@ class AdminRedesignTests(unittest.TestCase):
         self.shell = (ROOT / "crates/web/src/pages/admin_shell.rs").read_text(
             encoding="utf-8"
         )
+        self.nav = (ROOT / "crates/web/src/pages/admin_shell/nav.rs").read_text(
+            encoding="utf-8"
+        )
         self.css = (ROOT / "crates/web/assets/newboo-port.css").read_text(
             encoding="utf-8"
         )
 
     def test_overview_has_accessible_title_without_decorative_brand(self):
-        self.assertIn('nav_link(&mut html, "/odmen", "Обзор", active);', self.shell)
+        self.assertIn('nav_link(&mut html, "/odmen", "Обзор", active);', self.nav)
         self.assertIn('<h1 class="admin-dashboard-heading">Обзор</h1>', self.shell)
-        self.assertNotIn('class="admin-shell__brand"', self.shell)
+        self.assertNotIn('class="admin-shell__brand"', self.shell + self.nav)
         self.assertNotIn("Администрирование TOR</h1>", self.shell)
         self.assertNotIn("Обзор платформы и рабочие очереди.", self.shell)
         self.assertIn(".admin-dashboard-header .admin-dashboard-heading {", self.css)
@@ -40,10 +43,10 @@ class AdminRedesignTests(unittest.TestCase):
         self.assertIn(".admin-dashboard-build-meta { display:flex; flex-wrap:wrap;", self.css)
 
     def test_shared_presentation_has_no_storage_or_mutation_authority(self):
-        self.assertNotIn("sqlx::", self.shell)
-        self.assertNotIn("PgPool", self.shell)
-        self.assertNotIn("std::env::", self.shell)
-        self.assertNotIn('method="post"', self.shell)
+        self.assertNotIn("sqlx::", self.shell + self.nav)
+        self.assertNotIn("PgPool", self.shell + self.nav)
+        self.assertNotIn("std::env::", self.shell + self.nav)
+        self.assertNotIn('method="post"', self.shell + self.nav)
         self.assertIn("if administrator {", self.shell)
         self.assertIn("super::layout(title, description, content)", self.shell)
 
