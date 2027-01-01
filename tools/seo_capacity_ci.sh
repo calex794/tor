@@ -98,6 +98,9 @@ grep -Exq "DROP04D_LOAD_PASS chapters=$SEO_CAPACITY_CHAPTERS batches=$batches se
 grep -Eq "^AUTH_READ_SEO_LOAD_PASS catalog=$SEO_CAPACITY_CHAPTERS synthetic_dense=$SEO_CAPACITY_CHAPTERS real_deliveries=265 " "$evidence/test.log"
 grep -Eq "^SEO_MIXED_SAMPLE rows=$SEO_CAPACITY_CHAPTERS verified=256 rate=[0-9]+[.][0-9]+ needed=[0-9]+[.][0-9]+$" "$evidence/test.log"
 grep -Eq '^SEO_MIXED_LATENCY toc_baseline_p95_us=[0-9]+ toc_mixed_p95_us=[0-9]+ refresh_p95_us=[0-9]+$' "$evidence/test.log"
+grep -Eq '^SEO_WORKER cycles=8 stored=[0-9]+ elapsed_us=[0-9]+$' "$evidence/test.log"
+grep -Eq '^SEO_NEW_PUBLICATION first_cycle_us=[0-9]+$' "$evidence/test.log"
+grep -Eq '^SEO_MOCK_INDEXNOW settled=32 elapsed_us=[0-9]+$' "$evidence/test.log"
 printf 'SEO_CAPACITY_SAMPLE_PASS sha=%s chapters=%s\n' "$EXPECTED_SHA" "$SEO_CAPACITY_CHAPTERS" | tee "$evidence/sample-receipt.txt"
 # This receipt certifies the fixture/sample, not sustained managed refresh
 # or real search engine delivery. Keep it separate from required CI.

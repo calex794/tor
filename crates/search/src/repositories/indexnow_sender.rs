@@ -4,6 +4,23 @@ use super::{PgSearch, SearchError};
 use crate::domain::indexnow::IndexNowResponse;
 
 impl PgSearch {
+    /// Extend the global quiet period. Never interrupt a leased submission,
+    /// shorten provider backoff, enqueue a URL, or enable the sender.
+    pub async fn indexnow_pause_hour(&self) -> Result<bool, SearchError> {
+        if self.viewer_digest.is_some() {
+            return Err(SearchError::Invalid);
+        }
+        let result = sqlx::query(
+            "UPDATE seo_indexnow_sender
+             SET next_attempt_at=GREATEST(next_attempt_at,clock_timestamp()+interval '1 hour')
+             WHERE singleton AND (lease_until IS NULL OR lease_until<=clock_timestamp())",
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(|_| SearchError::Unavailable)?;
+        Ok(result.rows_affected() == 1)
+    }
+
     pub async fn indexnow_acquire_sender(&self) -> Result<Option<i64>, SearchError> {
         if self.viewer_digest.is_some() {
             return Err(SearchError::Invalid);
@@ -59,7 +76,8 @@ impl PgSearch {
         };
         let result = sqlx::query(
             "UPDATE seo_indexnow_sender
-             SET lease_until=NULL,next_attempt_at=clock_timestamp()+$2::bigint*interval '1 second',
+             SET lease_until=NULL,next_attempt_at=GREATEST(next_attempt_at,
+                 clock_timestamp()+$2::bigint*interval '1 second'),
                  last_attempt_at=CASE WHEN $3::text IS NULL THEN last_attempt_at
                                       ELSE clock_timestamp() END,
                  last_outcome=COALESCE($3,last_outcome),

@@ -27,7 +27,8 @@ pub(super) struct Selection {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Refresh {
-    provider: String,
+    provider: Option<String>,
+    action: Option<String>,
     csrf_token: String,
 }
 pub(super) async fn page(
@@ -60,9 +61,10 @@ pub(super) async fn page(
             return secure(StatusCode::BAD_REQUEST);
         }
         let search = tor_search::PgSearch::new(state.accounts.pool().clone());
-        let panel = super::seo_panel::page(tab, &search, provider);
+        let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+        let panel = super::seo_panel::page(tab, &search, provider, &csrf);
         return match timeout_at(deadline, panel).await {
-            Ok(html) => secure(html),
+            Ok(html) => secure(private_response(html, &cookies)),
             Err(_) => secure(StatusCode::SERVICE_UNAVAILABLE),
         };
     }
@@ -111,7 +113,18 @@ pub(super) async fn refresh(
     {
         return secure(StatusCode::FORBIDDEN);
     }
-    let Some(provider) = Provider::parse(&body.provider) else {
+    if let Some(action) = body.action {
+        if action != "pause_indexnow" || body.provider.is_some() {
+            return secure(StatusCode::BAD_REQUEST);
+        }
+        let search = tor_search::PgSearch::new(state.accounts.pool().clone());
+        return match timeout_at(deadline, search.indexnow_pause_hour()).await {
+            Ok(Ok(true)) => secure(Redirect::to("/odmen/audience/seo?tab=indexnow")),
+            Ok(Ok(false)) => secure(StatusCode::CONFLICT),
+            _ => secure(StatusCode::SERVICE_UNAVAILABLE),
+        };
+    }
+    let Some(provider) = body.provider.as_deref().and_then(Provider::parse) else {
         return secure(StatusCode::BAD_REQUEST);
     };
     let store = PgSeoAnalytics::new(state.accounts.pool().clone());

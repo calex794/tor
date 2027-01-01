@@ -183,6 +183,24 @@ pub(super) async fn check(app: &Router, url: &str, cookies: &[String], book: i64
     let csrf = generate_session_token();
     let cookie = format!("{}; tor-dev-csrf={csrf}", cookies[0]);
     let good = format!("provider=google&csrf_token={csrf}");
+    let pause = format!("action=pause_indexnow&csrf_token={csrf}");
+    let bad = refresh(app, &cookie, "https://foreign.invalid", &pause).await;
+    assert_denied(bad, StatusCode::FORBIDDEN).await;
+    let paused = refresh(app, &cookie, ORIGIN, &pause).await;
+    assert_eq!(paused.status(), StatusCode::SEE_OTHER);
+    private(&paused);
+    assert_eq!(
+        pg(
+            url,
+            "SELECT count(*) FROM seo_indexnow_sender
+             WHERE singleton AND next_attempt_at>now()+interval '59 minutes'"
+        ),
+        "1"
+    );
+    pg(
+        url,
+        "UPDATE seo_indexnow_sender SET next_attempt_at=now() WHERE singleton",
+    );
     for (origin, body) in [
         (ORIGIN, "provider=google&csrf_token=bad"),
         ("https://foreign.invalid", good.as_str()),

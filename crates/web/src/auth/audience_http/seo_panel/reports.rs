@@ -96,6 +96,10 @@ struct Sample {
     baseline_us: u64,
     mixed_us: u64,
     refresh_us: u64,
+    stored: u64,
+    elapsed_us: u64,
+    publication_us: u64,
+    mock_us: u64,
 }
 
 pub(super) async fn performance(out: &mut String) {
@@ -115,6 +119,11 @@ pub(super) async fn performance(out: &mut String) {
             continue;
         };
         write!(out, "<p>Сборка {} · оглавление без нагрузки {} · при обновлении {} · подтверждение главы {}.</p>", &s.sha[..12], s.baseline_us, s.mixed_us, s.refresh_us).unwrap();
+        if s.elapsed_us > 0 && s.mock_us > 0 {
+            let rate = s.stored as f64 * 1e6 / s.elapsed_us as f64;
+            let mock = 32e6 / s.mock_us as f64;
+            write!(out, "<p>За восемь циклов · {rate:.2} подтверждения/с. Новая публикация · {} мкс. Тестовая отправка 32 URL · {mock:.2} URL/с без межпакетной паузы.</p>", s.publication_us).unwrap();
+        }
         if let Some(old) = samples.next() {
             write!(
                 out,

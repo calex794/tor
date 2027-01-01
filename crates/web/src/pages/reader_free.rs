@@ -244,12 +244,7 @@ pub(crate) fn reader_with_public_transport(
     );
     let title = format!("{} — {}", chapter.chapter_title, chapter.book_title);
     let description = format!("Бесплатная глава книги «{}».", chapter.book_title);
-    reader_shell::public_with_head(
-        &title,
-        &description,
-        &html,
-        &seo,
-    )
+    reader_shell::public_with_head(&title, &description, &html, &seo)
 }
 
 #[cfg(test)]

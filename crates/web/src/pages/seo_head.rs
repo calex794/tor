@@ -341,7 +341,11 @@ pub(super) fn disabled_chapter_head(
     format!(
         "{}{}{}",
         default_head(),
-        social_text("article", &format!("{chapter_title} — {book}"), &description),
+        social_text(
+            "article",
+            &format!("{chapter_title} — {book}"),
+            &description
+        ),
         social_image(None),
     )
 }

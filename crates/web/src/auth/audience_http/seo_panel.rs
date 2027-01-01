@@ -207,9 +207,18 @@ async fn coverage(out: &mut String, search: &PgSearch, provider: Provider, overv
     reports::coverage(out, evidence.as_ref(), provider);
     queue(out, q);
     out.push_str(&errors.1);
+    let worker = worker_runtime::snapshot()[Worker::ChapterSeo as usize];
+    if workers::stale(Instant::now(), &worker, 90) || worker.consecutive_errors > 0 {
+        out.push_str("<p role=alert>Проверьте обработчик подтверждений глав в диагностике.</p>");
+    }
 }
 
-pub(super) async fn page(tab: &str, search: &PgSearch, provider: Provider) -> Html<String> {
+pub(super) async fn page(
+    tab: &str,
+    search: &PgSearch,
+    provider: Provider,
+    csrf: &str,
+) -> Html<String> {
     let mut out = start(tab, provider);
     match tab {
         "overview" | "indexing" => coverage(&mut out, search, provider, tab == "overview").await,
@@ -251,7 +260,12 @@ pub(super) async fn page(tab: &str, search: &PgSearch, provider: Provider) -> Ht
                     out.push_str("<p role=alert>Ошибка конфигурации SEO.</p>");
                 }
             }
-            queue(&mut out, search.indexnow_diagnostics().await.ok().as_ref());
+            let diagnostics = search.indexnow_diagnostics().await.ok();
+            queue(&mut out, diagnostics.as_ref());
+            if only_queue && diagnostics.is_some() {
+                let token = pages::escape_html(csrf);
+                write!(out, r#"<form method="post" action="/odmen/audience/seo/refresh"><input type="hidden" name="csrf_token" value="{token}"><button class="button" name="action" value="pause_indexnow">Приостановить отправку на час</button></form><p>Более долгая пауза сохраняется. Если отправка уже идёт, повторите действие после её завершения.</p>"#).unwrap();
+            }
             out.push_str("<p>Локальные наблюдения с запуска процесса. Отправка требует отдельного допуска. Повторы и паузы выполняются автоматически.</p>");
             runtime(&mut out, only_queue);
         }

@@ -44,6 +44,26 @@ pub async fn advance_pg(
     advance(search, reader, mode, origin, generation, (None, None)).await
 }
 
+/// Same leased batch as the managed PACK worker, without spawning a scheduler.
+#[cfg(feature = "s3-free")]
+pub async fn advance_pack(
+    search: &PgSearch,
+    reader: &PgReader,
+    origin: &TrustedSeoOrigin,
+    generation: i64,
+    author: &crate::free_author_publish::S3FreeAuthor,
+) -> Result<Option<ChapterBatch>, SearchError> {
+    advance(
+        search,
+        reader,
+        SeoMode::Public,
+        origin,
+        generation,
+        (Some(author), None),
+    )
+    .await
+}
+
 pub(super) async fn advance(
     search: &PgSearch,
     reader: &PgReader,

@@ -135,6 +135,10 @@ async fn auth_read_seo_http_single_and_pack_share_live_map() {
             if active {
                 assert_eq!(headers["x-robots-tag"], "index,follow");
                 assert!(body.contains("END_OF_VERIFIED_CHAPTER"));
+                let head = body.split_once("</head>").unwrap().0;
+                assert_eq!(head.matches("application/ld+json").count(), 1);
+                assert!(head.contains("BreadcrumbList") && head.contains("isPartOf"));
+                assert!(!head.contains("END_OF_VERIFIED_CHAPTER"));
                 assert!(!body.contains("data-free-s3-chapter="));
                 assert_eq!(body.matches("rel=\"canonical\"").count(), 1);
                 assert!(body.contains(&format!("href=\"{canonical}\"")));
@@ -142,6 +146,7 @@ async fn auth_read_seo_http_single_and_pack_share_live_map() {
             } else {
                 assert_eq!(headers["x-robots-tag"], "noindex, nofollow");
                 assert!(!body.contains("rel=\"canonical\""));
+                assert!(!body.contains("application/ld+json"));
             }
         }
         if active {
