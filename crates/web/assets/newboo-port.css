@@ -1468,7 +1468,7 @@ img.home-spotlight-card__cover {
 .admin-shell .admin-queue-card__body a { color:var(--text-main); text-decoration:none; }
 .admin-shell .admin-queue-card__body a:hover { text-decoration:underline; }
 .admin-shell .admin-queue-card__body a:focus-visible { outline:2px solid var(--focus-ring-color); outline-offset:2px; }
-.admin-shell .admin-queue-card--readonly { grid-template-columns:minmax(0,1fr); min-height:0; }
+.admin-shell .moderation-workspace .admin-queue-card--readonly { grid-template-columns:minmax(0,1fr); min-height:0; }
 .admin-shell .admin-queue-card__approve { grid-column:2; grid-row:1; margin:0; min-width:0; }
 .admin-shell .admin-queue-card__reject { grid-column:2; grid-row:2; align-self:end; min-width:0; }
 .admin-shell .admin-queue-card__approve > .ui-button,
@@ -1506,6 +1506,7 @@ img.home-spotlight-card__cover {
   .admin-shell .moderation-workspace .admin-queue-card {
     grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:auto auto; gap:8px; min-height:0;
   }
+  .admin-shell .moderation-workspace .admin-queue-card--readonly { grid-template-columns:minmax(0,1fr); }
   .admin-shell .admin-queue-card__body { grid-column:1/-1; grid-row:1; }
   .admin-shell .admin-queue-card__approve { grid-column:1; grid-row:2; }
   .admin-shell .admin-queue-card__reject { grid-column:2; grid-row:2; align-self:start; }
