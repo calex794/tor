@@ -341,7 +341,8 @@
 .author-editor .ui-page-header__content { min-width:0; }
 .author-editor .ui-page-header__title { font-size:var(--tor-type-page); overflow-wrap:anywhere; }
 .author-editor .ui-page-header__text { font-size:14px; line-height:1.6; }
-.author-editor .author-chapter-view-link { color:inherit; text-decoration-thickness:1px; text-underline-offset:4px; }
+.author-editor .author-chapter-view-link, .author-editor .author-editor__book a { color:inherit; text-decoration:none; }
+.author-editor :is(.author-chapter-view-link, .author-editor__book a):hover { color:var(--primary-color); }
 .author-editor__form { display:grid; gap:var(--tor-space-5); }
 /* ENOT-UI-FORM-01: shared owner form roles; keep legacy SSR/JS class contracts. */
 :is(.ui-form-panel, .author-editor__panel, .author-import-page__panel, .author-import-page__confirm, .author-layer-card, .author-layers-page__empty) {
@@ -644,7 +645,7 @@
 .me-home-achievements__stats { margin-inline-start:8px; color:var(--text-muted); }
 .me-home-achievements .achievement-grid { margin-top:var(--tor-space-2); grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); }
 
-/* Shared owner editor: keep both chapter-navigation controls compact. */
+/* Shared owner editor: compact upper chapter navigation. */
 .author-editor__book { margin: var(--tor-space-2) 0 4px; overflow-wrap: anywhere; }
 .author-editor-nav { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: stretch; gap: 8px; max-width: 420px; margin-block: 12px; }
 .author-editor-nav > .ui-button { min-width: 0; min-height: 44px; padding-inline: 8px; justify-content: center; }
@@ -655,10 +656,36 @@
 .author-chapter-editor .ui-page-header__text { margin: 4px 0 0; }
 .author-chapter-editor .author-editor__form { gap: 12px; }
 .author-chapter-editor .author-editor-nav { width: 100%; max-width: none; }
-.author-chapter-editor .author-editor__identity { display: grid; grid-template-columns: minmax(88px, 110px) minmax(0, 1fr); gap: 8px; align-items: start; }
+.author-chapter-editor .author-editor__identity { display: grid; grid-template-columns: minmax(112px, 132px) minmax(0, 1fr); gap: 8px; align-items: start; }
 .author-chapter-editor .author-editor__identity > p { grid-column: 1 / -1; margin: 0; }
 .author-chapter-editor .author-editor__identity input { min-width: 0; width: 100%; box-sizing: border-box; }
 .author-chapter-editor .author-editor__body-hint { display: flex; justify-content: space-between; gap: 8px; color: var(--text-muted); font-size: var(--tor-type-hint); }
+.author-chapter-editor .author-editor__inset { position:relative; gap:0; }
+.author-chapter-editor .author-editor__inset > label {
+  position:absolute; inset-block-start:5px; inset-inline-start:var(--tor-space-3);
+  inset-inline-end:var(--tor-space-3); font-size:var(--tor-type-hint); font-weight:400;
+  line-height:1.2; color:var(--text-muted);
+}
+.author-chapter-editor .author-editor__inset > .ui-input {
+  box-sizing:border-box; min-height:52px; padding-block:21px 5px;
+}
+.author-chapter-editor .author-editor__body-frame {
+  display:grid; min-width:0; border:1px solid var(--border-dark);
+  border-radius:var(--radius-sm); background:var(--bg-surface);
+}
+.author-chapter-editor .author-editor__body-frame > label {
+  padding:8px var(--tor-space-3) 0; font-size:var(--tor-type-hint);
+  font-weight:400; color:var(--text-muted);
+}
+.author-chapter-editor .author-editor__body-frame > .author-editor__body {
+  box-sizing:border-box; border:0 solid var(--border-dark); border-radius:0 0 var(--radius-sm) var(--radius-sm);
+  padding-block-start:4px; background:var(--bg-surface);
+}
+.author-chapter-editor .author-editor__body-frame:focus-within {
+  border-color:var(--primary-color); outline:3px solid var(--focus-ring-color); outline-offset:2px;
+}
+.author-chapter-editor .author-editor__body-frame > .author-editor__body:focus-visible { outline-offset:-3px; }
+.author-chapter-editor [data-chapter-char-count][data-at-limit="true"] { color:var(--tor-danger-ink); }
 .author-chapter-editor .author-editor__guidance { display: grid; gap: 4px; }
 .author-chapter-editor .author-editor__publication:not(:has(.author-editor__field)) { display: none; }
 

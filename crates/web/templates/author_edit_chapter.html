@@ -13,20 +13,22 @@
         <input type="hidden" name="command_key" value="<!--COMMAND_KEY-->">
         <input type="hidden" name="expected_revision" value="<!--REVISION-->">
         <div id="chapter-properties" class="author-editor__identity">
-          <div class="author-editor__field">
+          <div class="author-editor__field author-editor__inset">
             <label for="edit-chapter-number">Номер главы</label>
             <input class="ui-input" id="edit-chapter-number" name="number" type="number" min="1" max="1000000" value="<!--NUMBER-->" readonly required>
           </div>
-          <div class="author-editor__field">
+          <div class="author-editor__field author-editor__inset">
             <label for="edit-chapter-title">Название главы</label>
             <input class="ui-input" id="edit-chapter-title" name="title" type="text" value="<!--TITLE-->" maxlength="200" <!--TITLE_READONLY--> required>
           </div>
           <!--EDIT_PRICE-->
         </div>
         <div class="author-editor__field" id="chapter-text">
-          <label for="edit-chapter-body">Текст главы</label>
-          <textarea class="ui-textarea author-editor__body" id="edit-chapter-body" name="body" rows="18" maxlength="50000" aria-describedby="edit-chapter-body-hint" required><!--BODY--></textarea>
-          <div class="author-editor__body-hint" id="edit-chapter-body-hint"><span>Markdown</span><span>до 50 000 символов</span></div>
+          <div class="author-editor__body-frame">
+            <label for="edit-chapter-body">Текст главы</label>
+            <textarea class="ui-textarea author-editor__body" id="edit-chapter-body" name="body" rows="18" maxlength="50000" aria-describedby="edit-chapter-body-hint" required><!--BODY--></textarea>
+          </div>
+          <div class="author-editor__body-hint" id="edit-chapter-body-hint"><span>Markdown</span><span data-chapter-char-count>до 50 000 символов</span></div>
         </div>
         <p class="author-editor__hint"><!--EDIT_DESCRIPTION--></p>
         <div class="author-editor__actions">
@@ -38,7 +40,6 @@
         </details>
       </form>
       <!--REPUBLICATION_CONTROL-->
-      <!--AUTHOR_EDITOR_NAV-->
     </div>
   </div>
 </section>

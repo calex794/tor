@@ -332,6 +332,23 @@ async function inspectAuthorEditor(page, viewport, width, height, kind) {
           'native chapter character limit missing');
         assert((await form.locator('.author-editor__body-hint').innerText()).includes('50 000'),
           'chapter character limit hint missing');
+        for (const name of ['number', 'title', 'body']) {
+          const field = form.locator('[name="' + name + '"]');
+          const contained = await field.evaluate(node => {
+            const frame = node.closest('.author-editor__inset, .author-editor__body-frame');
+            const label = node.labels?.[0];
+            if (!frame || !label || !frame.contains(label)) return false;
+            const bounds = frame.getBoundingClientRect();
+            const title = label.getBoundingClientRect();
+            return title.top >= bounds.top && title.bottom <= bounds.bottom &&
+              title.left >= bounds.left && title.right <= bounds.right;
+          });
+          assert(contained, name + ': label is outside its field');
+        }
+        for (const link of await page.locator('.author-chapter-view-link, .author-editor__book a').all()) {
+          assert(await link.evaluate(node => getComputedStyle(node).textDecorationLine) === 'none',
+            'editor header link has a permanent underline');
+        }
         const nav = page.locator('.author-editor-nav').first();
         if (await nav.count()) {
           const navBox = await nav.boundingBox();
@@ -346,6 +363,22 @@ async function inspectAuthorEditor(page, viewport, width, height, kind) {
       }
       await inspect(page, viewport + '-' + size + '-' + colorScheme, 'author-form-' + kind);
     }
+  }
+  if (!creation && await page.locator('.author-chapter-editor').count()) {
+    const body = form.locator('textarea[name="body"]');
+    const count = form.locator('[data-chapter-char-count]');
+    const initial = await body.inputValue();
+    const format = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+    assert(await count.innerText() === format(initial.length) + ' / 50 000',
+      'counter must reflect the actual initial text');
+    await body.fill('Ж🙂');
+    assert(await count.innerText() === '3 / 50 000', 'counter must match native UTF-16 maxlength');
+    await body.fill('я'.repeat(50000));
+    assert(await count.innerText() === '50 000 / 50 000' &&
+      await count.getAttribute('data-at-limit') === 'true', 'counter limit is not visible');
+    await body.fill(initial);
+    assert(await count.innerText() === format(initial.length) + ' / 50 000',
+      'counter did not restore after edit');
   }
   assert(await form.evaluate(node => JSON.stringify([...new FormData(node)])) === values,
     'viewport/theme change lost author input');
@@ -1103,7 +1136,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       // only opens a blank creation form and does not create/publish anything.
       await page.goto(base + firstEditHref);
       const editorNav = page.locator('.author-editor-nav');
-      assert(await editorNav.count() === 2, viewport + ': editor navigation missing');
+      assert(await editorNav.count() === 1, viewport + ': editor navigation must appear once');
       const nextEditor = editorNav.first().getByRole('link', { name: 'Следующая глава', exact: true });
       const secondEditorHref = await nextEditor.getAttribute('href');
       assert(secondEditorHref === href.replace('/reader/', '/me/books/' + bookId + '/chapters/') + '/edit',
