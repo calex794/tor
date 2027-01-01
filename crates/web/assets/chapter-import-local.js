@@ -534,45 +534,7 @@ async function scanSource(file, encoding, pattern = 'auto', progress = () => {})
   return index;
 }
 
-// The protocol returns pages and bounded individual previews, never the full
-// decoded file. Network submission remains the separate confirmation path.
+// Node tests load the scanner without the browser worker protocol.
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { scanSource, MAX_SOURCE_BYTES, CHUNK_BYTES };
-} else {
-  let index = null;
-  let queue = Promise.resolve();
-  self.onmessage = ({ data }) => {
-    queue = queue.then(async () => {
-      const { id, action } = data;
-      if (action === 'scan') {
-        index = null;
-        index = await scanSource(data.file, data.encoding, data.pattern, (bytes, total) => {
-          self.postMessage({ id, progress: { bytes, total } });
-        });
-        return index.stats();
-      }
-      if (!index) throw new Error('Сначала выберите файл.');
-      if (action === 'occupied') {
-        index.setOccupied(data.numbers);
-        return index.stats();
-      }
-      if (action === 'page') return index.page(data.start, data.size, data.filter, data.sort, data.descending);
-      if (action === 'lines') return index.lines(data.start, data.cursor, data.limit);
-      if (action === 'edit') index.edit(data.start, data.patch);
-      else if (action === 'renumber') index.renumber(data.first);
-      else if (action === 'merge') index.merge(data.start);
-      else if (action === 'undo') index.undo();
-      else if (action === 'split') {
-        await index.split(data.parentStart, data.start, data.number, data.title, data.useLineAsHeading);
-      } else if (action === 'preview') return index.body(index.byStart(data.start));
-      else if (action === 'chapter') {
-        const position = index.byStart(data.start);
-        const row = await index.row(position);
-        if (!row.selected || row.number === null) throw new Error('Глава не выбрана или номер неверен.');
-        return { number: row.number, title: row.title, ...(await index.body(position, false)) };
-      } else throw new Error('Неизвестная операция.');
-      return index.stats();
-    }).then(result => self.postMessage({ id: data.id, result }))
-      .catch(error => self.postMessage({ id: data.id, error: String(error.message || error) }));
-  };
 }
