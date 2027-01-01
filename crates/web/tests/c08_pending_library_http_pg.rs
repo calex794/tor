@@ -325,7 +325,8 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
         .await,
     )
     .await;
-    assert!(favorite_page.contains("shelf_favorite=1\" aria-current=\"page\""));
+    assert!(favorite_page.contains("view=saved\" aria-current=\"page\""));
+    assert!(favorite_page.contains("name=\"shelf_favorite\" value=\"1\" checked"));
     assert!(favorite_page.contains("Архив &lt;script&gt;"));
     let counts = bookmarks
         .navigation_counts(reader, &session_token_digest(&token))
@@ -336,7 +337,8 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     assert_eq!(counts.favorite, 1);
     assert_eq!(counts.history, 0);
     assert!(favorite_page
-        .contains(r#"data-library-count="favorite" aria-hidden="true" title="Всего">1</span>"#));
+        .contains(r#"data-library-count="saved" aria-hidden="true" title="Всего">1</span>"#));
+    assert!(!favorite_page.contains(r#"data-library-count="favorite""#));
     let status_page = body(
         call(
             &app,
@@ -348,7 +350,21 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
         .await,
     )
     .await;
-    assert!(status_page.contains("shelf_state=read\" aria-current=\"page\""));
+    assert!(status_page.contains("view=saved\" aria-current=\"page\""));
+    assert!(status_page.contains("value=\"read\" selected"));
+    for page in [&html, &favorite_page, &status_page] {
+        let nav = page
+            .split_once(r#"<nav class="library-tabs" aria-label="Разделы библиотеки">"#)
+            .unwrap()
+            .1
+            .split_once("</nav>")
+            .unwrap()
+            .0;
+        assert_eq!(nav.matches(r#"aria-current="page""#).count(), 1);
+        assert!(nav.contains("Сохранённые книги"));
+        assert!(!nav.contains("shelf_state="));
+        assert!(!nav.contains("shelf_favorite="));
+    }
     assert!(status_page.contains("Архив &lt;script&gt;"));
     assert!(html.contains("&amp;shelf_age=basic&amp;shelf_sort=title"));
     let empty = body(
