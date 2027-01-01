@@ -13,7 +13,7 @@ use serde::Deserialize;
 use std::{collections::HashMap, fmt::Write};
 use tor_accounts::{
     repositories::{
-        book_step_up::{BookStepUpScope, BOOK_SHARES_SCOPE, BOOK_TRANSFER_SCOPE},
+        book_step_up::{BookStepUpScope, BOOK_TRANSFER_SCOPE},
         step_up::StepUpIssueError,
     },
     services::security::{session_token_digest, verify_password_for_step_up, VerifiedPassword},
@@ -25,7 +25,7 @@ use tor_books::{
             owner_transfer_payload_digest, BookOwnershipSettings, OwnerTransferPrecondition,
             PgOwnerTransfer,
         },
-        revenue_shares::{revenue_share_payload_digest, PgRevenueShares},
+        revenue_shares::PgRevenueShares,
     },
     services::authoring::AuthorError,
 };
@@ -52,7 +52,6 @@ pub(super) fn router() -> Router<AuthState> {
 }
 
 /// Reuse native financial actions in the Team pane and on the compatibility URL.
-/// The backend guards and current transfer semantics are deliberately unchanged.
 pub(super) fn ownership_fields(id: i64, view: &BookOwnershipSettings, csrf: &str) -> String {
     let csrf = pages::escape_html(csrf);
     let ownership_revision = view.ownership_revision;
@@ -88,9 +87,6 @@ pub(super) fn ownership_fields(id: i64, view: &BookOwnershipSettings, csrf: &str
               <p>Изменения действуют только для будущих продаж. История доходов и покупок сохраняется.</p>
               <label for="share-reason">Причина изменения</label>
               <input class="ui-input" id="share-reason" name="reason" maxlength="160" required>
-              <label for="share-password">Подтвердите пароль аккаунта</label>
-              <input class="ui-input" id="share-password" name="account_password" type="password"
-                     autocomplete="current-password" required>
               <div class="ui-form-actions bp-share-actions"><span>Общая доля: <output data-bp-share-total>{total}%</output></span>
               <button class="ui-button" type="submit">Подтвердить изменение долей</button>
               <button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button></div>
@@ -113,8 +109,8 @@ pub(super) fn ownership_fields(id: i64, view: &BookOwnershipSettings, csrf: &str
           <label for="transfer-password">Подтвердите пароль аккаунта</label>
           <input class="ui-input" id="transfer-password" name="account_password" type="password"
                  autocomplete="current-password" required>
-          <p>До обновления серверной операции передача сохраняет действующие доли и команду.
-          Получателю необходим подходящий возрастной допуск; для книги команды требуется членство.
+          <p>Новый владелец получит вашу долю будущих доходов. Вы останетесь переводчиком с долей 0%.
+          Книга выйдет из команды. Получателю необходим подходящий возрастной допуск.
           Книга с историей участия в Layer пока не может быть передана. Купленные редакции сохраняются.</p>
           <div class="ui-form-actions"><button class="ui-button bp-danger" type="submit">Передать книгу</button></div>
         </form></div>"#,
@@ -349,56 +345,15 @@ async fn save_shares(
             });
         }
     }
-    let Some(password) = form.get("account_password") else {
-        return deny(StatusCode::BAD_REQUEST);
-    };
     let digest = session_token_digest(&session);
-    let proof = match fresh_password(&state, actor, password.clone()).await {
-        Ok(proof) => proof,
-        Err(status) => return deny(status),
-    };
-    let payload =
-        match revenue_share_payload_digest(actor, id, expected_revision, &assignments, reason) {
-            Ok(payload) => payload,
-            Err(error) => return deny(share_error(error)),
-        };
-    let token = match state
-        .accounts
-        .issue_book_mutation_step_up(
-            actor,
-            &digest,
-            &proof,
-            id,
-            expected_revision,
-            BookStepUpScope {
-                name: BOOK_SHARES_SCOPE,
-                payload_digest: &payload,
-            },
-        )
-        .await
-    {
-        Ok(token) => token,
-        Err(error) => return deny(issue_error(error)),
-    };
     match PgRevenueShares::new(state.accounts.pool().clone())
-        .replace_schedule_verified(
-            actor,
-            id,
-            expected_revision,
-            &assignments,
-            reason,
-            (&digest, &token),
-        )
+        .replace_schedule_in_session(actor, id, expected_revision, &assignments, reason, &digest)
         .await
     {
-        Ok(_) => {
-            let key = session_token_digest(&format!("auth:s030-sensitive:{actor}"));
-            let _ = state.accounts.clear_auth_attempt(&key).await;
-            private_response(
-                Redirect::to(&format!("/me/books/{id}/settings?tab=team")),
-                &[],
-            )
-        }
+        Ok(_) => private_response(
+            Redirect::to(&format!("/me/books/{id}/settings?tab=team")),
+            &[],
+        ),
         Err(error) => deny(share_error(error)),
     }
 }
@@ -435,6 +390,9 @@ mod tests {
         assert!(!html.contains("<img src=x>"));
         assert!(html.contains("&lt;script&gt;"));
         assert!(html.contains("share_5"));
+        assert!(!html.contains("share-password"));
+        assert_eq!(html.matches(r#"name="account_password""#).count(), 1);
+        assert!(html.contains(r#"id="transfer-password""#));
         assert!(html.contains("value=\"70\""));
         assert!(html.contains("expected_revision\" value=\"3\""));
         assert!(html.contains("expected_owner_id\" value=\"5\""));

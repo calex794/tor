@@ -31,6 +31,7 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
                   'team.invitation.created','team.invitation.accepted','team.invitation.declined',
                   'team.application.requested','team.application.accepted','team.application.declined',
                   'reader.chapter.released','reader.chapter.updated',
+                  'book.revenue.changed','book.owner.transferred',
                   'reader.continuation.requested')
                AND NOT EXISTS (
                  SELECT 1 FROM event_deliveries d
@@ -45,6 +46,10 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
             tx.commit().await.map_err(unavailable)?;
             break;
         };
+        let financial = matches!(kind.as_str(), "book.revenue.changed" | "book.owner.transferred");
+        if financial {
+            project_book_finance(&mut tx, &event_id).await?;
+        }
         // One anonymous, deduplicated book-frontier signal is allowed only
         // while its intended recipient still owns the live book.
         let owner_demand = if kind == "reader.continuation.requested" {
@@ -176,7 +181,7 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
         } else {
             user_exists && !is_blocked && actor > 0 && recipient > 0 && actor != recipient && member
         };
-        if allowed {
+        if !financial && allowed {
             let (category, title, body, url) = if kind == "reader.continuation.requested" {
                 let signal = owner_demand.as_ref().expect("validated owner demand");
                 let short_title: String = signal.title.chars().take(110).collect();
@@ -248,4 +253,44 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
         processed += 1;
     }
     Ok(processed)
+}
+
+/// Financial notifications are system receipts, not messages from a user.
+/// Check the immutable revision and transfer facts before projecting them.
+async fn project_book_finance(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    event_id: &str,
+) -> Result<(), MailError> {
+    sqlx::query(
+        "INSERT INTO user_notifications
+           (recipient_user_id,actor_user_id,source_event_id,kind,title,body,url,created_at)
+         SELECT u.id,NULL,e.id,'book_finance',
+                CASE WHEN t.new_owner_user_id=u.id THEN 'Вам передали книгу'
+                     WHEN t.previous_owner_user_id=u.id THEN 'Вы передали книгу'
+                     ELSE 'Изменилась ваша доля' END,
+                format('Книга №%s. Ваша доля будущих доходов была %s%%, теперь %s%%.',
+                       e.aggregate_id,COALESCE(a.share_percent,0),COALESCE(b.share_percent,0)),
+                '/books/' || e.aggregate_id,e.created_at
+         FROM outbox_events e
+         JOIN users u ON u.id=(e.payload->>'recipient_user_id')::bigint AND u.account_state='active'
+         JOIN revenue_share_versions v ON v.book_id=e.aggregate_id
+           AND v.revision::text=e.payload->>'revision' AND v.revision>1
+         LEFT JOIN revenue_share_assignments a ON a.book_id=v.book_id
+           AND a.revision=v.revision-1 AND a.user_id=u.id
+         LEFT JOIN revenue_share_assignments b ON b.book_id=v.book_id
+           AND b.revision=v.revision AND b.user_id=u.id
+         LEFT JOIN book_owner_transfer_events t ON t.book_id=v.book_id AND t.share_revision=v.revision
+         WHERE e.id=$1::uuid AND e.aggregate_kind='book' AND e.schema_version=1
+           AND e.payload->>'object_id'=e.aggregate_id::text AND e.payload->>'actor_user_id'='0'
+           AND ((e.event_type='book.owner.transferred'
+                 AND u.id IN (t.previous_owner_user_id,t.new_owner_user_id))
+             OR (e.event_type='book.revenue.changed' AND t.id IS NULL
+                 AND COALESCE(a.share_percent,0)<>COALESCE(b.share_percent,0)))
+         ON CONFLICT(source_event_id) DO NOTHING",
+    )
+    .bind(event_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    Ok(())
 }
