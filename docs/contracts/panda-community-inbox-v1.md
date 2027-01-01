@@ -1,7 +1,9 @@
 # PROMO-CHANNEL-001/002 — first persistent registry and inbox consumer
 
-Proposed I/G change on the F56 branch (#2195); independent of the poll
-allowlist correction (#2206). No modifications to other agents' refs.
+Proposed I/G change on the F56 branch (#2195), incorporating the poll
+allowlist correction (#2206) so anonymous poll aggregates are not redacted
+before other consumers can process them. Previously redacted data cannot
+be recovered. No modifications to other agents' refs.
 Reuse the existing encrypted inbox, poll cursor, private principals,
 F56 binding identity and G-06/G-07 atomic consumption pattern. No new
 queue or storage service.
