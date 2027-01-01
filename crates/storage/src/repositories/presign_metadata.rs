@@ -1,5 +1,6 @@
 //! DIRECT-06a: bounded, process-local HEAD evidence for immutable SINGLE
 //! objects. Never caches a grant, key, entitlement, placement or body.
+use super::chapter_s3_metrics::{cache_event, CacheEvent, Scope};
 use crate::domain::provider::StorageError;
 use std::{
     collections::{hash_map::DefaultHasher, HashMap},
@@ -11,13 +12,63 @@ use std::{
     },
     time::Duration,
 };
-use tokio::{sync::Mutex as AsyncMutex, time::Instant};
+use tokio::{
+    sync::{Mutex as AsyncMutex, Semaphore, SemaphorePermit},
+    time::Instant,
+};
 
 const SHARDS: usize = 64;
 const SHARD_CAPACITY: usize = 64;
 const POSITIVE_TTL: Duration = Duration::from_secs(60);
 const FAILURE_TTL: Duration = Duration::from_secs(2);
 const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
+// Initial per-cache technical bounds, not a financial or distributed quota.
+const MAX_HEAD_IN_FLIGHT: usize = 16;
+const HEADS_PER_SECOND: u128 = 32;
+const HEAD_BURST: u128 = 64;
+const TOKEN: u128 = 1_000_000_000;
+
+struct Tokens {
+    at: Instant,
+    credit: u128,
+}
+
+struct HeadBudget {
+    slots: Semaphore,
+    tokens: Mutex<Tokens>,
+}
+
+impl HeadBudget {
+    fn new() -> Self {
+        Self {
+            slots: Semaphore::new(MAX_HEAD_IN_FLIGHT),
+            tokens: Mutex::new(Tokens {
+                at: Instant::now(),
+                credit: HEAD_BURST * TOKEN,
+            }),
+        }
+    }
+
+    fn admit(&self) -> Result<SemaphorePermit<'_>, StorageError> {
+        let permit = self
+            .slots
+            .try_acquire()
+            .map_err(|_| StorageError::Unavailable)?;
+        let mut tokens = self.tokens.lock().map_err(|_| StorageError::Unavailable)?;
+        let now = Instant::now();
+        let refill = now
+            .saturating_duration_since(tokens.at)
+            .as_nanos()
+            .saturating_mul(HEADS_PER_SECOND);
+        tokens.credit = tokens.credit.saturating_add(refill).min(HEAD_BURST * TOKEN);
+        tokens.at = now;
+        if tokens.credit < TOKEN {
+            return Err(StorageError::Unavailable);
+        }
+        tokens.credit -= TOKEN;
+        Ok(permit)
+    }
+}
 
 /// One cache belongs to one fixed bucket, SDK configuration and namespace.
 /// The entire immutable identity, not merely the object key, must match.
@@ -45,24 +96,31 @@ pub struct PresignMetadataStats {
     pub cache_hits: u64,
     pub failed_probes: u64,
     pub saturated: u64,
+    pub budget_rejected: u64,
 }
 
 pub(crate) struct PresignMetadataCache {
     shards: Vec<Shard>,
+    scope: Scope,
+    budget: HeadBudget,
     head_probes: AtomicU64,
     cache_hits: AtomicU64,
     failed_probes: AtomicU64,
     saturated: AtomicU64,
+    budget_rejected: AtomicU64,
 }
 
 impl PresignMetadataCache {
-    pub fn new() -> Self {
+    pub fn new(scope: Scope) -> Self {
         Self {
             shards: (0..SHARDS).map(|_| Mutex::new(HashMap::new())).collect(),
+            scope,
+            budget: HeadBudget::new(),
             head_probes: AtomicU64::new(0),
             cache_hits: AtomicU64::new(0),
             failed_probes: AtomicU64::new(0),
             saturated: AtomicU64::new(0),
+            budget_rejected: AtomicU64::new(0),
         }
     }
 
@@ -72,6 +130,7 @@ impl PresignMetadataCache {
             cache_hits: self.cache_hits.load(Ordering::Relaxed),
             failed_probes: self.failed_probes.load(Ordering::Relaxed),
             saturated: self.saturated.load(Ordering::Relaxed),
+            budget_rejected: self.budget_rejected.load(Ordering::Relaxed),
         }
     }
 
@@ -98,6 +157,7 @@ impl PresignMetadataCache {
                 .map(|(key, _)| key.clone());
             let Some(idle) = idle else {
                 self.saturated.fetch_add(1, Ordering::Relaxed);
+                cache_event(self.scope, CacheEvent::Saturated);
                 return Err(StorageError::Unavailable);
             };
             entries.remove(&idle);
@@ -120,12 +180,24 @@ impl PresignMetadataCache {
         if let Some(previous) = *evidence {
             if started < previous.expires {
                 self.cache_hits.fetch_add(1, Ordering::Relaxed);
+                cache_event(self.scope, CacheEvent::Hit);
                 return previous.result;
             }
         }
         // Never preserve expired success through a failure or cancellation.
         *evidence = None;
+        // Warm evidence is admitted above. Do not queue distinct cold keys
+        // behind an unbounded global provider admission wait.
+        let _slot = match self.budget.admit() {
+            Ok(slot) => slot,
+            Err(error) => {
+                self.budget_rejected.fetch_add(1, Ordering::Relaxed);
+                cache_event(self.scope, CacheEvent::BudgetRejected);
+                return Err(error);
+            }
+        };
         self.head_probes.fetch_add(1, Ordering::Relaxed);
+        cache_event(self.scope, CacheEvent::Probe);
         let result = tokio::time::timeout(HEAD_TIMEOUT, head())
             .await
             .unwrap_or(Err(StorageError::Unavailable))
@@ -141,6 +213,7 @@ impl PresignMetadataCache {
         } else {
             // Short fail-closed cooldown coalesces an outage, not access.
             self.failed_probes.fetch_add(1, Ordering::Relaxed);
+            cache_event(self.scope, CacheEvent::Failed);
             Instant::now() + FAILURE_TTL
         };
         *evidence = Some(Evidence { expires, result });
@@ -162,7 +235,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn concurrent_success_is_one_probe_and_ttl_is_not_sliding() {
-        let cache = Arc::new(PresignMetadataCache::new());
+        let cache = Arc::new(PresignMetadataCache::new(Scope::FreeSingle));
         let mut jobs = Vec::new();
         for _ in 0..100 {
             let cache = cache.clone();
@@ -195,7 +268,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn exact_identity_and_short_failure_cooldown() {
-        let cache = PresignMetadataCache::new();
+        let cache = PresignMetadataCache::new(Scope::FreeSingle);
         assert_eq!(cache.verify(key(1), || async { Ok(true) }).await, Ok(()));
         let mut changed = key(1);
         changed.digest = [2; 32];
@@ -229,9 +302,53 @@ mod tests {
         );
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn cold_burst_is_bounded_but_warm_keys_still_work() {
+        let cache = PresignMetadataCache::new(Scope::FreeSingle);
+        for n in 0..HEAD_BURST as usize {
+            assert_eq!(cache.verify(key(n), || async { Ok(true) }).await, Ok(()));
+        }
+        let cold = key(999);
+        assert_eq!(
+            cache
+                .verify(cold.clone(), || async { panic!("over budget HEAD") })
+                .await,
+            Err(StorageError::Unavailable)
+        );
+        assert_eq!(
+            cache.verify(key(0), || async { panic!("warm HEAD") }).await,
+            Ok(())
+        );
+        tokio::time::advance(Duration::from_micros(31_250)).await;
+        assert_eq!(cache.verify(cold, || async { Ok(true) }).await, Ok(()));
+        assert_eq!(cache.stats().head_probes, 65);
+        assert_eq!(cache.stats().budget_rejected, 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn concurrent_cold_work_is_bounded() {
+        let cache = PresignMetadataCache::new(Scope::EncryptedSingle);
+        let held = cache
+            .budget
+            .slots
+            .try_acquire_many(MAX_HEAD_IN_FLIGHT as u32)
+            .unwrap();
+        assert_eq!(
+            cache
+                .verify(key(1), || async { panic!("saturated HEAD") })
+                .await,
+            Err(StorageError::Unavailable)
+        );
+        assert_eq!(cache.stats().head_probes, 0);
+        drop(held);
+        assert_eq!(cache.verify(key(1), || async { Ok(true) }).await, Ok(()));
+        assert_eq!(cache.stats().head_probes, 1);
+        assert_eq!(cache.stats().budget_rejected, 1);
+    }
+
     #[test]
     fn memory_is_bounded_and_inflight_entries_are_not_evicted() {
-        let cache = PresignMetadataCache::new();
+        let cache = PresignMetadataCache::new(Scope::FreeSingle);
         let wanted = cache.shard(&key(0)) as *const Shard;
         let mut held = Vec::new();
         let mut n = 0;

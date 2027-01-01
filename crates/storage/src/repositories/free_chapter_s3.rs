@@ -5,6 +5,7 @@ use aws_sdk_s3::{presigning::PresigningConfig, primitives::ByteStream, Client};
 use std::{sync::Arc, time::Duration};
 use tor_contracts::paid_delivery::{validate_signed_get_ttl, SecretValue};
 
+use super::chapter_s3_metrics::{self as metrics, Operation, Scope};
 use super::presign_metadata::{MetadataKey, PresignMetadataCache, PresignMetadataStats};
 
 use crate::{
@@ -40,8 +41,12 @@ impl S3FreeChapterStore {
     /// Explicit reader-only opt-in. The original store, fresh HEAD/GET,
     /// writes and reconciliation retain their uncached behavior.
     pub fn with_cached_presign(mut self) -> Self {
-        self.presign_metadata = Some(Arc::new(PresignMetadataCache::new()));
+        self.presign_metadata = Some(Arc::new(PresignMetadataCache::new(Scope::FreeSingle)));
         self
+    }
+
+    pub fn cached_presign_enabled(&self) -> bool {
+        self.presign_metadata.is_some()
     }
 
     pub fn presign_metadata_stats(&self) -> Option<PresignMetadataStats> {
@@ -63,6 +68,7 @@ impl S3FreeChapterStore {
 
     /// HEAD is a cheap preflight. Published content must first pass a full GET.
     pub async fn head_matches(&self, object: &FreeChapterObject) -> Result<bool, StorageError> {
+        metrics::request(Scope::FreeSingle, Operation::Head);
         let head = self
             .client
             .head_object()
@@ -98,6 +104,7 @@ impl FreeChapterStore for S3FreeChapterStore {
         }
         // Reject overwriting an earlier edition, even after a client timeout.
         // A repeated identical PUT is handled by a verified GET in G service.
+        metrics::request(Scope::FreeSingle, Operation::Put);
         let result = self
             .client
             .put_object()
@@ -131,6 +138,7 @@ impl FreeChapterStore for S3FreeChapterStore {
     }
 
     async fn get_verified(&self, object: &FreeChapterObject) -> Result<Vec<u8>, StorageError> {
+        metrics::request(Scope::FreeSingle, Operation::Get);
         let response = self
             .client
             .get_object()
@@ -159,6 +167,7 @@ impl FreeChapterStore for S3FreeChapterStore {
         {
             return Err(StorageError::Corrupt);
         }
+        metrics::verified_bytes(Scope::FreeSingle, bytes.len() as u64);
         Ok(bytes)
     }
 

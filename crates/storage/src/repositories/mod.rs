@@ -1,5 +1,7 @@
 #[cfg(feature = "pg")]
 pub mod admin_s3_profiles;
+#[cfg(feature = "s3")]
+pub mod chapter_s3_metrics;
 #[cfg(feature = "pg")]
 pub mod encrypted_pack_catalog;
 #[cfg(feature = "s3")]
@@ -24,6 +26,8 @@ pub mod gc;
 pub mod kek_rotation;
 #[cfg(feature = "pg")]
 pub mod paid_delivery;
+#[cfg(feature = "s3")]
+pub mod presign_metadata;
 #[cfg(feature = "pg")]
 pub mod reconciliation;
 #[cfg(feature = "pg")]
@@ -36,7 +40,5 @@ pub mod reconciliation_reverse;
 pub mod reconciliation_schedule;
 #[cfg(feature = "pg")]
 pub mod registry;
-#[cfg(feature = "s3")]
-pub mod presign_metadata;
 #[cfg(feature = "s3")]
 pub mod s3;
