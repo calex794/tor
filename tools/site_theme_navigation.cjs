@@ -13,11 +13,11 @@ assert(boundary > 0 && boundary === aggregate.lastIndexOf("\n// SEARCH-V2.1."));
 const privatePins = [sha256(aggregate.slice(0, boundary)),
   sha256(asset("newboo-support-widget.js"))];
 
-function assertPrivateShellCsp(headers, label) {
+function assertGlobalShellCsp(headers, label, priorPins = []) {
   const policy = headers["content-security-policy"] || "";
   const directives = policy.split(";").map(value => value.trim()).filter(Boolean);
   const scripts = directives.filter(value => value.startsWith("script-src "));
-  assert.deepEqual(scripts, ["script-src " + privatePins.map(pin => "'" + pin + "'").join(" ")],
+  assert.deepEqual(scripts, ["script-src " + [...priorPins, ...privatePins].map(pin => "'" + pin + "'").join(" ")],
     label + ": unrelated script access or missing global pins");
   for (const directive of ["default-src 'none'", "connect-src 'self'", "form-action 'self'",
     "base-uri 'none'", "frame-ancestors 'none'"]) {
@@ -25,6 +25,10 @@ function assertPrivateShellCsp(headers, label) {
   }
   assert(!directives.some(value => /^script-src-(elem|attr)\s/.test(value)),
     label + ": unexpected script directive override");
+}
+
+function assertPrivateShellCsp(headers, label) {
+  assertGlobalShellCsp(headers, label);
   assert((headers["cache-control"] || "").includes("no-store"), label + ": missing no-store");
 }
 
@@ -181,4 +185,4 @@ async function verifySiteThemeNavigation(page, base, label) {
   assert.equal(fallback.background, "#f7f7f8", label + ": system fallback not restored");
 }
 
-module.exports = { assertSiteTheme, chooseSiteTheme, verifySiteThemeNavigation, assertPrivateShellCsp };
+module.exports = { assertSiteTheme, chooseSiteTheme, verifySiteThemeNavigation, assertPrivateShellCsp, assertGlobalShellCsp };
