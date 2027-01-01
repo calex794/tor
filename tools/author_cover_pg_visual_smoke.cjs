@@ -741,6 +741,20 @@ async function readyCover(page, bookId, viewport, scheme) {
         assert(await page.locator('[data-cover-picker-filename]').textContent()
           === 'ci-real-cover.png', 'NEwBOO local preview did not update');
         await assertCoverPaste(page, file);
+        // Keep real clipboard submission covered; one matrix case sends the
+        // generic browser MIME through the native form and production server.
+        if (viewport === 'desktop' && scheme === 'light') {
+          const webp = require('./cover_autorepair_fixture.cjs')();
+          await page.locator('[data-cover-picker-input]').setInputFiles({
+            name: 'generic-cover.webp', mimeType: 'application/octet-stream', buffer: webp,
+          });
+          assert(await page.locator('[data-cover-picker-filename]').textContent() === 'generic-cover.webp',
+            'generic WebP with ICC must not be discarded by the picker');
+          await page.waitForFunction(() => {
+            const image = document.querySelector('[data-cover-picker-image]');
+            return image?.complete && image.naturalWidth === 80 && image.naturalHeight === 120;
+          });
+        }
         await shot(page, viewport, scheme, 'selected');
 
         await page.locator('.book-covers-form').getByRole('button', { name: 'Сохранить', exact: true }).click();

@@ -6,6 +6,7 @@ mod decode;
 mod encode_webp;
 mod transform;
 mod validate;
+mod webp_normalize;
 
 mod orchestrator;
 mod team_media;
@@ -23,6 +24,15 @@ pub fn validate_cover_source(bytes: &[u8], mime: &str) -> Result<(), ImagePipeli
     Ok(())
 }
 
+/// Resolve an upload's MIME from magic bytes, repairing absent/generic browser
+/// hints only. The caller must still run prepare_cover_source before storage.
+pub fn resolve_cover_upload_mime(
+    bytes: &[u8],
+    declared: Option<&str>,
+) -> Result<&'static str, ImagePipelineError> {
+    validate::upload_mime(bytes, declared)
+}
+
 /// Uploaded and imported covers may contain ordinary camera, color-profile or text metadata.
 /// Return a cleaned source only when needed; otherwise keep the original bytes.
 /// Both paths must pass the existing strict validator and bounded decode before
@@ -31,13 +41,24 @@ pub fn prepare_cover_source(
     bytes: &[u8],
     mime: &str,
 ) -> Result<Option<Vec<u8>>, ImagePipelineError> {
-    let cleaned = match validate::validate_input(bytes, mime) {
+    let mut cleaned = match validate::validate_input(bytes, mime) {
         Ok(()) => None,
         Err(ImagePipelineError::MetadataForbidden) => validate::strip_cover_metadata(bytes, mime)?,
         Err(error) => return Err(error),
     };
     if let Some(ref cleaned) = cleaned {
         validate::validate_input(cleaned, mime)?;
+    }
+    // Once metadata is gone, an otherwise simple opaque VP8 may still have
+    // a redundant extended header. Canonicalize only that exact layout.
+    let normalized = if mime.trim().eq_ignore_ascii_case("image/webp") {
+        webp_normalize::simple_opaque_vp8(cleaned.as_deref().unwrap_or(bytes))?
+    } else {
+        None
+    };
+    if let Some(simple) = normalized {
+        validate::validate_input(&simple, mime)?;
+        cleaned = Some(simple);
     }
     let _ = decode::decode_image(cleaned.as_deref().unwrap_or(bytes))?;
     Ok(cleaned)
