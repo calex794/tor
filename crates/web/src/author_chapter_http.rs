@@ -18,6 +18,7 @@ use tor_books::{
 };
 mod chapter_import;
 mod editor_navigation;
+pub(crate) mod editor_client;
 mod free_editor;
 mod new_chapter_page;
 mod paid_editor;
@@ -414,7 +415,7 @@ async fn edit_chapter(
         (&csrf, chapter.revision),
     )
     .await;
-    private_response(page, &cookies)
+    editor_client::response(page, &cookies)
 }
 /// Two tabs can open the same revision, but only one may save it.
 async fn update_chapter(

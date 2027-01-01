@@ -678,13 +678,13 @@
   font-weight:400; color:var(--text-muted);
 }
 .author-chapter-editor .author-editor__body-frame > .author-editor__body {
-  box-sizing:border-box; border:0; border-radius:0 0 var(--radius-sm) var(--radius-sm);
-  padding-block-start:4px; background:transparent;
+  box-sizing:border-box; border:0 solid var(--border-dark); border-radius:0 0 var(--radius-sm) var(--radius-sm);
+  padding-block-start:4px; background:var(--bg-surface);
 }
 .author-chapter-editor .author-editor__body-frame:focus-within {
   border-color:var(--primary-color); outline:3px solid var(--focus-ring-color); outline-offset:2px;
 }
-.author-chapter-editor .author-editor__body-frame > .author-editor__body:focus-visible { outline:none; }
+.author-chapter-editor .author-editor__body-frame > .author-editor__body:focus-visible { outline-offset:-3px; }
 .author-chapter-editor [data-chapter-char-count][data-at-limit="true"] { color:var(--tor-danger-ink); }
 .author-chapter-editor .author-editor__guidance { display: grid; gap: 4px; }
 .author-chapter-editor .author-editor__publication:not(:has(.author-editor__field)) { display: none; }

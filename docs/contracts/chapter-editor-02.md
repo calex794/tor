@@ -15,3 +15,9 @@ navigation, last chapter opens a blank creation form, label geometry,
 desktop/mobile themes, initial/edited/limit counter and unchanged form data.
 Russian dictionary, hover suggestions and right-click replacement belong to
 SPELLCHECK-01, not this presentation-only change.
+
+The authenticated editor enables only the dedicated SRI-pinned script through
+an exact versioned appearance asset variant. Its CSP retains default-src none,
+connect-src none and same-origin form actions; denied responses remain
+script-free. The local script also activates the previously blocked unsaved
+change guard. No other private page receives this permission.

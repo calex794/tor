@@ -465,24 +465,6 @@ document.addEventListener("DOMContentLoaded", function () {
   window.addEventListener("pageshow", refresh);
 });
 
-// Chapter editor: local counter only; keep the native maxlength and form data.
-document.addEventListener("DOMContentLoaded", function () {
-  const form = document.querySelector(".author-chapter-editor .author-editor__form");
-  const field = form?.querySelector("textarea[name=body]");
-  const count = form?.querySelector("[data-chapter-char-count]");
-  if (!field || !count || field.maxLength !== 50000) return;
-  const format = value => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-  function refresh() {
-    count.textContent = format(field.value.length) + " / " + format(field.maxLength);
-    count.dataset.atLimit = String(field.value.length >= field.maxLength);
-  }
-  field.addEventListener("input", refresh);
-  field.addEventListener("change", refresh);
-  form.addEventListener("reset", () => window.requestAnimationFrame(refresh));
-  window.addEventListener("pageshow", refresh);
-  refresh();
-});
-
 // Book description UI: keep the native maxlength, count its UTF-16 units,
 // and size the textarea locally. No network, storage or new asset route.
 document.addEventListener("DOMContentLoaded", function () {
