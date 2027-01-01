@@ -673,7 +673,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           Math.max(...tops) - Math.min(...tops) <= 1;
       });
       assert(horizontal, 'property tabs must remain horizontal');
-      assert(await bookPanels.locator(':scope > section:visible').count() === 2 &&
+      assert(await bookPanels.locator(':scope > section:visible').count() === 1 &&
         await bookPanels.locator('#bp-main').isVisible() && await bookPanels.locator('#bp-cover').isVisible(),
         'main and cover must share the default tab');
       const checkBookTitle = async label => {
@@ -681,8 +681,8 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         const link = heading.locator('a.bp-book-title');
         assert(await heading.count() === 1 && await link.isVisible(), label + ': linked book heading missing');
         assert(await link.innerText() === 'Новая книга ' + viewport &&
-          await link.getAttribute('href') === '/me/books/' + bookId,
-          label + ': wrong book title or chapter workspace destination');
+          await link.getAttribute('href') === '/books/' + bookId,
+          label + ': wrong book title or canonical book destination');
         const centered = await heading.evaluate(node => {
           const content = node.closest('.account-main').getBoundingClientRect();
           const title = node.getBoundingClientRect();
@@ -726,7 +726,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       for (const pane of ['origin', 'access', 'release', 'team', 'main']) {
         await propertyTabs.locator('[data-bp-tab="' + pane + '"]').click();
         await page.waitForURL(bookSettings + '?tab=' + pane);
-        const count = pane === 'main' || pane === 'release' ? 2 : 1;
+        const count = 1;
         assert(await bookPanels.locator(':scope > section:visible').count() === count &&
           await bookPanels.locator('#bp-' + pane).isVisible(), 'wrong visible property pane: ' + pane);
         if (width >= 1024) await stableGeometry(fixedGeometry, 'tab ' + pane);
@@ -754,7 +754,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       console.log('TOR_PROPERTIES_STABLE_TABS_OK ' + viewport);
       const sectionOrder = await bookPanels.locator(':scope > section').evaluateAll(nodes =>
         nodes.map(node => node.id).join(','));
-      assert(sectionOrder === 'bp-main,bp-cover,bp-origin,bp-access,bp-release,bp-team,bp-status',
+      assert(sectionOrder === 'bp-main,bp-origin,bp-access,bp-release,bp-team',
         'property sections are out of order');
       assert(await bookPanels.locator('#bp-origin #source-original').count() === 1,
         'source links must be editable below origin metadata');
@@ -774,12 +774,25 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         'sources must use one form with both revisions');
       assert(await sourceForm.locator('[data-property-save]').isDisabled(),
         'unchanged source settings must not be submitted');
-      const mainForm = bookPanels.locator('#bp-main form');
+      const mainForm = bookPanels.locator('#bp-main form[data-property-save-form]');
       assert(await mainForm.count() === 1 &&
         await mainForm.locator('button[type=submit]').count() === 1,
         'main settings must have one save action');
       assert(await mainForm.locator('[data-property-save]').isDisabled(),
         'unchanged main properties must not be submitted');
+      await propertyTabs.locator('[data-bp-tab="origin"]').click();
+      const savedGenres = await sourceForm.locator('[name="genres"]').inputValue();
+      const genreEntry = sourceForm.locator('#s020-genres.bp-tag-entry');
+      await genreEntry.fill('bp-v8-test');
+      await genreEntry.press('Enter');
+      assert((await sourceForm.locator('[name="genres"]').inputValue()).includes('bp-v8-test'),
+        'topic chip did not update the actual submitted field');
+      assert(await sourceForm.locator('[data-property-save]').isEnabled(), 'topic edit did not mark form dirty');
+      await sourceForm.locator('button[type=reset]').click();
+      assert(await sourceForm.locator('[name="genres"]').inputValue() === savedGenres,
+        'native source reset lost saved genres');
+      await page.waitForFunction(() => document.querySelector('#bp-origin [data-property-save]').disabled);
+      await propertyTabs.locator('[data-bp-tab="main"]').click();
       const annotation = bookPanels.locator('#book-description');
       const originalAnnotation = await annotation.inputValue();
       if (importedMetadata) {
