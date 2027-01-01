@@ -1,6 +1,9 @@
 //! Site registration moderation has a separate review, not visibility bypass.
 use super::*;
 
+#[path = "registration_cases/activation.rs"]
+mod activation;
+
 #[tokio::test]
 #[ignore = "requires isolated PostgreSQL 18 tor_ci"]
 async fn initial_book_registration_requires_site_approval_and_keeps_private_reviewer() {
@@ -69,6 +72,42 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     let queue_path = "/moderation/books/registrations";
     let decision_path = format!("/moderation/books/{book}/registration");
     let body = format!("csrf_token={csrf}&expected_revision=1&action=approve");
+    let canonical = format!("/books/{book}");
+    let legacy = format!("/me/books/{book}");
+    let redirect = request(&app, "GET", &legacy, &owner_cookie, ORIGIN, "").await;
+    assert_eq!(redirect.status(), StatusCode::SEE_OTHER);
+    assert_eq!(redirect.headers()[header::LOCATION], canonical.as_str());
+    assert_eq!(redirect.headers()[header::CACHE_CONTROL], "no-store");
+    let malformed = format!("{legacy}?after=bad");
+    assert_eq!(
+        request(&app, "GET", &malformed, &admin_cookie, ORIGIN, "")
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        request(&app, "GET", &malformed, &owner_cookie, ORIGIN, "")
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let closed = request(&app, "GET", &canonical, &owner_cookie, ORIGIN, "").await;
+    assert_eq!(closed.status(), StatusCode::OK);
+    assert_eq!(closed.headers()[header::CACHE_CONTROL], "no-store");
+    let closed_html = html(closed).await;
+    assert!(closed_html.contains("Ожидает модерации"));
+    assert!(closed_html.contains("book-detail-v14"));
+    assert!(closed_html.contains("noindex, nofollow"));
+    assert!(!closed_html.contains("Опубликовать книгу"));
+    assert!(!closed_html.contains("В библиотеку"));
+    for cookie in ["", admin_cookie.as_str()] {
+        assert_eq!(
+            request(&app, "GET", &canonical, cookie, ORIGIN, "")
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+    }
 
     assert_eq!(
         request(&app, "GET", queue_path, "", ORIGIN, "")
@@ -153,58 +192,16 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     })
     .await
     .expect("deactivate the fixture moderator role");
-    // The owner with a live administrator role can review their own registration.
-    // Use a separate Book so the independent-reviewer assertions remain intact.
-    let own_book: i64 = pg(
+    activation::approved_book_with_prepared_and_staged_chapters(
+        &app,
+        &PgAuthoring::new(pool.clone()),
         &url,
-        &format!(
-            "INSERT INTO books
-             (source_identity,target_language,title,visibility,visibility_status,
-              registration_requires_review,owner_user_id,access_level)
-             VALUES('ci:mod-reg-own:{nonce}','ru','Admin own book',
-                    'draft','pending_moderation',true,{admin},'basic')
-             RETURNING id"
-        ),
-    )
-    .parse()
-    .unwrap();
-    let own_path = format!("/moderation/books/{own_book}/registration");
-    let own_page = html(
-        request(
-            &app,
-            "GET",
-            &format!("{queue_path}?q={own_book}"),
-            &admin_cookie,
-            ORIGIN,
-            "",
-        )
-        .await,
+        admin,
+        &admin_cookie,
+        nonce,
+        &body,
     )
     .await;
-    assert!(own_page.contains(&format!("action=\"{own_path}\"")));
-    assert!(!own_page.contains("Заявку должен рассмотреть другой модератор"));
-    assert_eq!(
-        request(
-            &app,
-            "POST",
-            &own_path,
-            &admin_cookie,
-            ORIGIN,
-            &format!("{body}&confirmed=yes"),
-        )
-        .await
-        .status(),
-        StatusCode::SEE_OTHER
-    );
-    assert_eq!(
-        pg(
-            &url,
-            &format!(
-                "SELECT reviewer_user_id || ':' || outcome FROM book_registration_decisions WHERE book_id={own_book}"
-            )
-        ),
-        format!("{admin}:approved")
-    );
     let queue = request(&app, "GET", queue_path, &admin_cookie, ORIGIN, "").await;
     assert_eq!(queue.status(), StatusCode::OK);
     assert_eq!(queue.headers()[header::CACHE_CONTROL], "no-store");
@@ -429,8 +426,8 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
             &url,
             &format!("SELECT visibility||':'||visibility_status FROM books WHERE id={book}")
         ),
-        "draft:active",
-        "registration review must never publish the author's draft"
+        "public:active",
+        "approved registration opens the book even with zero chapters"
     );
     assert_eq!(
         pg(
@@ -456,7 +453,7 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
         request(&app, "GET", &format!("/books/{book}"), "", ORIGIN, "")
             .await
             .status(),
-        StatusCode::NOT_FOUND
+        StatusCode::OK
     );
     let refused: i64 = pg(
         &url,
@@ -550,10 +547,21 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
         StatusCode::NOT_FOUND,
         "site-role alone does not grant owner-facing application data"
     );
+    let canonical_refused = format!("/books/{refused}");
+    let closed = request(&app, "GET", &canonical_refused, &owner_cookie, ORIGIN, "").await;
+    assert_eq!(closed.status(), StatusCode::OK);
+    let closed_html = html(closed).await;
+    assert!(closed_html.contains("Регистрация отклонена"));
+    assert!(closed_html.contains("Incorrect book"));
+    assert!(!closed_html.contains("Site Moderator"));
     let owner_status = request(&app, "GET", &refused_status_path, &owner_cookie, ORIGIN, "").await;
-    assert_eq!(owner_status.status(), StatusCode::OK);
+    assert_eq!(owner_status.status(), StatusCode::SEE_OTHER);
     assert_eq!(owner_status.headers()[header::CACHE_CONTROL], "no-store");
-    let owner_reason = html(owner_status).await;
+    assert_eq!(
+        owner_status.headers()[header::LOCATION].to_str().unwrap(),
+        format!("/books/{refused}#book-state")
+    );
+    let owner_reason = closed_html;
     assert!(owner_reason.contains("Причина отказа"));
     assert!(owner_reason.contains("Incorrect book"));
     assert!(owner_reason.contains("Регистрация отклонена"));
@@ -569,23 +577,25 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     );
     assert!(!owner_reason.contains("Site Moderator"));
     assert!(!owner_reason.contains(&format!("(#{admin})")));
-    let accepted_status = html(
-        request(
-            &app,
-            "GET",
-            &format!("/me/books/{book}/registration-status"),
-            &owner_cookie,
-            ORIGIN,
-            "",
-        )
-        .await,
+    let accepted_status = request(
+        &app,
+        "GET",
+        &format!("/me/books/{book}/registration-status"),
+        &owner_cookie,
+        ORIGIN,
+        "",
     )
     .await;
-    assert!(accepted_status.contains("Регистрация одобрена"));
-    assert!(!accepted_status.contains("Site Moderator"));
+    assert_eq!(accepted_status.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        accepted_status.headers()[header::LOCATION]
+            .to_str()
+            .unwrap(),
+        format!("/books/{book}#book-state")
+    );
     // Operational visibility changes do not rewrite immutable registration
     // approval, even if the Book is later hidden and held by site staff.
-    let status_path = format!("/me/books/{book}/registration-status");
+    let status_path = format!("/books/{book}");
     let visibility_path = format!("/moderation/books/{book}/visibility");
     assert_eq!(
         request(
@@ -607,7 +617,7 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     assert!(hidden_status.contains("Регистрация одобрена"));
     assert!(hidden_status.contains("Текущая видимость книги: скрыта"));
     assert!(!hidden_status.contains("Регистрация отклонена"));
-    assert!(!hidden_status.contains("Причина отказа</h2>"));
+    assert!(!hidden_status.contains("Причина отказа:"));
     assert!(!hidden_status.contains("Site Moderator"));
 
     let hold_path = format!("/moderation/books/{book}/hold");
@@ -726,6 +736,8 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
         StatusCode::BAD_REQUEST
     );
     assert!(owner_reason.contains("Отправить на модерацию повторно"));
+    assert!(owner_reason.contains(&format!(r#"name="csrf_token" value="{csrf}""#)));
+    assert!(owner_reason.contains(r#"name="expected_revision" value="2""#));
     let resubmit = format!("csrf_token={csrf}&expected_revision=2");
     assert_eq!(
         request(
@@ -753,21 +765,23 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
         .status(),
         StatusCode::FORBIDDEN
     );
-    assert_eq!(
-        request(
-            &app,
-            "POST",
-            &refused_status_path,
-            &owner_cookie,
-            ORIGIN,
-            &resubmit
-        )
-        .await
-        .status(),
-        StatusCode::SEE_OTHER
-    );
-    let pending =
-        html(request(&app, "GET", &refused_status_path, &owner_cookie, ORIGIN, "").await).await;
+    let resubmitted = request(
+        &app,
+        "POST",
+        &refused_status_path,
+        &owner_cookie,
+        ORIGIN,
+        &resubmit,
+    )
+    .await;
+    assert_eq!(resubmitted.status(), StatusCode::SEE_OTHER);
+    assert_eq!(resubmitted.headers()[header::CACHE_CONTROL], "no-store");
+    let location = resubmitted.headers()[header::LOCATION].to_str().unwrap();
+    assert_eq!(location, format!("{canonical_refused}#book-state"));
+    let pending = request(&app, "GET", &canonical_refused, &owner_cookie, ORIGIN, "").await;
+    assert_eq!(pending.status(), StatusCode::OK);
+    assert_eq!(pending.headers()[header::CACHE_CONTROL], "no-store");
+    let pending = html(pending).await;
     assert!(pending.contains("Ожидает модерации"));
     assert!(!pending.contains("Отправить на модерацию повторно"));
     assert!(!pending.contains("Регистрация отклонена"));

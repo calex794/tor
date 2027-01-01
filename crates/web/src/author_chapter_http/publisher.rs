@@ -9,6 +9,11 @@ pub(crate) struct FreeContent(pub std::sync::Arc<dyn FreeChapterPublisher>);
 /// remain entirely unable to write private paid content.
 #[async_trait]
 pub(crate) trait PaidChapterPublisher: Send + Sync {
+    /// Only the S3-only implementation can save paid registration drafts.
+    fn supports_registration_drafts(&self) -> bool {
+        false
+    }
+
     async fn publish_new(&self, actor: i64, request: &SaveChapter) -> Result<(), AuthorError>;
 
     async fn stage_new(&self, _actor: i64, _request: &SaveChapter) -> Result<(), AuthorError> {

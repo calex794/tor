@@ -95,17 +95,19 @@ pub(super) async fn decorate(
         limit,
         cursor.is_some(),
         control.paid_author_available,
+        true,
         read_state,
     );
     Ok(format!("{before}{items}{after}"))
 }
 
-fn render(
+pub(super) fn render(
     book: u64,
     page: OwnerTocPage,
     limit: u16,
     has_previous: bool,
     paid_editor: bool,
+    allow_release: bool,
     read_state: &BookReadState,
 ) -> String {
     let mut out = format!(
@@ -214,7 +216,7 @@ fn render(
                 )
                 .expect("String");
             }
-            if !paid && !chapter.published && !entry.republishing {
+            if allow_release && !paid && !chapter.published && !entry.republishing {
                 let label = if entry.scheduled_utc.is_some() {
                     "Управлять отложкой"
                 } else {
@@ -298,6 +300,7 @@ mod tests {
             },
             100,
             false,
+            true,
             true,
             &state,
         );

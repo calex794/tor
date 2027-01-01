@@ -137,8 +137,8 @@ fn b12_owner_pages_keep_navigation_for_long_books() {
 #[test]
 fn paid_controls_explain_unavailability_and_require_enabled_author() {
     let disabled = new_chapter(42, "csrf", "command", false, false, 1).0;
-    assert!(!disabled.contains("name=\"is_delayed_publication\""));
-    assert!(disabled.contains("Платные главы доступны после публикации книги."));
+    assert!(disabled.contains("name=\"is_delayed_publication\""));
+    assert!(disabled.contains("Платные главы доступны после одобрения регистрации книги."));
     assert!(disabled.contains("id=\"chapter-paid\" type=\"checkbox\" disabled"));
     assert!(disabled.contains("name=\"access\" value=\"free\""));
     assert!(disabled.contains("value=\"1\" readonly required"));
@@ -164,6 +164,10 @@ fn paid_controls_explain_unavailability_and_require_enabled_author() {
     assert!(!enabled.contains("<!--CHAPTER_ACCESS-->"));
     assert!(enabled.contains("/me/books/42/chapters/illustrated"));
     assert!(!disabled.contains("/me/books/42/chapters/illustrated"));
+    let pending = new_chapter(42, "csrf", "command", true, false, 1).0;
+    assert!(pending.contains("type=\"checkbox\" name=\"access\" value=\"paid\""));
+    assert!(pending.contains("name=\"is_delayed_publication\""));
+    assert!(!pending.contains("/me/books/42/chapters/illustrated"));
     let illustrated = illustrated_chapter(42, "csrf", "command").0;
     assert!(illustrated.contains("ui-page-header--stackable"));
     assert!(illustrated.contains("до 49 500 символов"));
@@ -373,12 +377,12 @@ fn author_book_draft_guidance_does_not_invent_metadata_readiness() {
         },
     )
     .0;
-    assert!(html.contains("Подготовка к публикации"));
-    assert!(html.contains("Добавьте хотя бы одну бесплатную главу"));
-    assert!(html.contains("Проверьте перед публикацией"));
+    assert!(!html.contains("Подготовка к публикации"));
+    assert!(!html.contains("Добавьте хотя бы одну бесплатную главу"));
+    assert!(!html.contains("Проверьте перед публикацией"));
     assert_eq!(html.matches(">Редактировать описание</a>").count(), 1);
-    assert!(html.contains(">Проверить описание</a>"));
-    assert!(html.contains(">Создать главу</a>"));
+    assert!(!html.contains(">Проверить описание</a>"));
+    assert!(!html.contains("Опубликовать книгу"));
     let import = "href=\"/me/books/42/chapters/import\"";
     assert_eq!(html.matches(import).count(), 1);
     assert!(html.find(import).unwrap() < html.find("id=\"author-book-chapters\"").unwrap());
@@ -391,7 +395,7 @@ fn author_book_draft_guidance_does_not_invent_metadata_readiness() {
 }
 
 #[test]
-fn author_book_publishing_keeps_csrf_and_grouped_settings() {
+fn retired_workspace_has_no_book_publish_form_and_keeps_private_cover() {
     let book = OwnedBook {
         id: 42,
         title: "Роман".to_owned(),
@@ -419,11 +423,11 @@ fn author_book_publishing_keeps_csrf_and_grouped_settings() {
         },
     )
     .0;
-    assert!(html.contains("method=\"post\" action=\"/me/books/42/publish\""));
-    assert!(html.contains("name=\"csrf_token\" value=\"&lt;csrf&gt;\""));
+    assert!(!html.contains("action=\"/me/books/42/publish\""));
+    assert!(!html.contains("name=\"csrf_token\""));
     assert!(html.contains("src=\"/me/books/42/cover/main.webp\""));
     assert!(!html.contains("src=\"/covers/42/main.webp\""));
-    assert!(html.contains("Бесплатная глава есть на этой странице"));
+    assert!(!html.contains("Бесплатная глава есть на этой странице"));
     assert!(html.contains("Описание и оформление"));
     assert!(html.contains("Публикация и доступ"));
     assert!(html.contains("Статистика и обратная связь"));
@@ -508,7 +512,7 @@ fn chapter_import_preserves_owner_shell_preview_and_explicit_confirmation() {
     assert!(page.contains("Исправить текст и ошибочные границы глав перед импортом"));
     assert!(page.contains("Новые главы добавятся в конец черновика после подтверждения."));
     assert!(page.contains("Существующие главы сохранятся."));
-    assert!(page.contains("Книга и главы публикуются отдельно."));
+    assert!(page.contains("Обычные главы станут доступны после одобрения регистрации книги."));
     assert!(!page.contains("action=\"/me/books/42/publish\""));
     let public = import_chapters_for_book(42, "<csrf>", "<command>", true).0;
     assert!(public.contains("id=\"chapter-import-delayed\" type=\"checkbox\""));

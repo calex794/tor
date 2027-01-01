@@ -1,4 +1,7 @@
 //! B-06: a public book may have private free chapters until explicit release.
+#[path = "authoring_pg/slot_fixture.rs"]
+mod slot_fixture;
+
 use sqlx::PgPool;
 use tor_books::{
     repositories::postgres::PgAuthoring,
@@ -51,7 +54,7 @@ async fn private_chapter_is_never_public_until_exact_version_release() {
     })
     .unwrap();
     let first_saved = author.create_free_chapter(owner, &first).await.unwrap();
-    author.release_book(owner, book_id).await.unwrap();
+    slot_fixture::approve_book(&pool, book_id).await;
     let book_release_outbox: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM outbox_events
          WHERE event_type='ChapterPublished' AND aggregate_id=$1

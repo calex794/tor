@@ -415,9 +415,15 @@ mod tests {
             next: Some(1),
         };
         let html = index(&page, &covers, "csrf", true).0;
-        assert!(html.contains(r#"class="author-book-link" href="/books/1""#));
-        assert!(html.contains(r#"class="author-book-link" href="/me/books/2""#));
-        assert!(html.contains("/me/books/2/registration-status"));
+        for id in 1..=4 {
+            assert!(html.contains(&format!(r#"class="author-book-link" href="/books/{id}""#)));
+            assert!(!html.contains(&format!(
+                r#"class="author-book-link" href="/me/books/{id}""#
+            )));
+        }
+        assert!(html.contains("/books/2#book-state"));
+        assert!(html.contains("/books/3#book-state"));
+        assert!(!html.contains("/me/books/2/registration-status"));
         assert!(html.contains("На модерации") && html.contains("Отказано"));
         assert!(!html.contains("Черновик") && !html.contains("Управлять книгой"));
         assert!(html.contains("Глав: 12 · платных: 5"));

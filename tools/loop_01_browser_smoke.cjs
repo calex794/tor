@@ -61,7 +61,7 @@ async function screenshot(page, screen, step) {
         await owner.getByLabel('Название книги').fill('Книга петли ' + nonce);
         await owner.getByLabel('Язык', { exact: true }).fill('ru');
         await owner.getByRole('button', { name: 'Создать книгу' }).click();
-        await owner.waitForURL(/\/me\/books\/\d+$/);
+        await owner.waitForURL(url => /^\/books\/\d+$/.test(url.pathname));
         const bookId = owner.url().split('/').pop();
         assert(/^\d+$/.test(bookId), screen + ': invalid author book id');
 
@@ -72,16 +72,16 @@ async function screenshot(page, screen, step) {
         await owner.getByLabel('Название главы').fill('Первый выпуск петли');
         await owner.getByLabel('Текст главы').fill('Начало истории петли.');
         await owner.getByRole('button', { name: 'Сохранить главу' }).click();
-        await owner.waitForURL(base + '/me/books/' + bookId);
-        await owner.getByRole('button', { name: 'Опубликовать книгу' }).click();
-        await owner.waitForURL(base + '/me/books/' + bookId + '/registration-status');
+        await owner.waitForURL(base + '/books/' + bookId);
+        assert(await owner.getByRole('button', { name: 'Опубликовать книгу' }).count() === 0,
+          screen + ': unexpected manual publication action');
         assert(await owner.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible(),
-          'Publication must return the owner to the current review status');
-        assert(await owner.getByRole('link', { name: 'Вернуться к книге', exact: true }).getAttribute('href') === '/me/books/' + bookId,
-          'Owner must be able to return to the book workspace');
-        const awaitingSiteApproval = await owner.goto(base + '/books/' + bookId);
-        assert(awaitingSiteApproval && awaitingSiteApproval.status() === 404,
-          screen + ': author release bypassed mandatory site moderation');
+          screen + ': owner cannot inspect pending review on the canonical page');
+        assert(await owner.locator('#chapters .owner-toc-row').count() === 1,
+          screen + ': owner lost the pending chapter');
+        const awaitingSiteApproval = await reader.request.get(base + '/books/' + bookId);
+        assert(awaitingSiteApproval.status() === 404,
+          screen + ': pending chapter bypassed mandatory site moderation');
         approvePendingBookForIsolatedCi(bookId);
         const approvedBook = await owner.goto(base + '/books/' + bookId);
         assert(approvedBook && approvedBook.status() === 200,
@@ -114,8 +114,10 @@ async function screenshot(page, screen, step) {
         await reader.goto(base + '/read/' + firstChapter);
         assert(await reader.getByRole('button', { name: 'Глава прочитана' }).isVisible(),
           screen + ': no real end-of-chapter completion control');
-        await reader.getByRole('button', { name: 'Глава прочитана' }).click();
-        await reader.waitForURL(base + '/read/' + firstChapter + '#continuation');
+        await Promise.all([
+          reader.waitForURL(base + '/read/' + firstChapter + '#continuation'),
+          reader.getByRole('button', { name: 'Глава прочитана' }).click(),
+        ]);
         assert(await reader.getByRole('link', { name: 'Мои рейтинги' }).isVisible(),
           screen + ': completed chapter lost the optional ranking link');
         assert(await reader.getByRole('button', { name: 'Хочу продолжение' }).isVisible(),
@@ -126,7 +128,7 @@ async function screenshot(page, screen, step) {
 
         await owner.goto(base + '/me/books/' + bookId);
         assert((await owner.content()).includes(
-          'Запросов после последней опубликованной главы: <strong>1</strong>'
+          'Читатели ждут продолжения: 1</a>'
         ), screen + ': owner demand not visible');
         await owner.getByRole('link', { name: 'Добавить главу' }).click();
         await owner.waitForURL('**/chapters/new');
@@ -135,7 +137,7 @@ async function screenshot(page, screen, step) {
         await owner.getByLabel('Название главы').fill('Второй выпуск петли');
         await owner.getByLabel('Текст главы').fill('Продолжение истории петли.');
         await owner.getByRole('button', { name: 'Сохранить главу' }).click();
-        await owner.waitForURL(base + '/me/books/' + bookId);
+        await owner.waitForURL(base + '/books/' + bookId);
 
         // Verify the profile-only subscription receives this fresh release.
         await profileFollower.goto(base + '/me/library?view=updates');
@@ -182,14 +184,16 @@ async function screenshot(page, screen, step) {
         assert(await reader.getByRole('button', { name: 'Глава прочитана' }).isVisible(),
           screen + ': following update cannot be completed as meaningful reading');
         await screenshot(reader, screen, 'returned-reader');
-        await reader.getByRole('button', { name: 'Глава прочитана' }).click();
-        await reader.waitForURL(base + target + '#continuation');
+        await Promise.all([
+          reader.waitForURL(base + target + '#continuation'),
+          reader.getByRole('button', { name: 'Глава прочитана' }).click(),
+        ]);
         assert(await reader.getByText('Глава уже отмечена прочитанной.').isVisible(),
           screen + ': returning reader completion not confirmed');
 
         await owner.goto(base + '/me/books/' + bookId);
         assert((await owner.content()).includes(
-          'Запросов после последней опубликованной главы: <strong>0</strong>'
+          'Читатели ждут продолжения: 0</a>'
         ), screen + ': demand not reset after new release');
       } finally {
         await ownerContext.close();

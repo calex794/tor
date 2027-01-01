@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
 use tor_social::services::follow::PgCreatorFollows;
 
+pub(super) mod owner_preview;
 mod owner_toc;
 
 #[derive(Clone)]
@@ -15,6 +16,7 @@ pub(super) struct FollowBookControl {
     creator_follows: PgCreatorFollows,
     cookies: CookiePolicy,
     paid_author_available: bool,
+    cover_upload_available: bool,
 }
 
 impl FollowBookControl {
@@ -25,12 +27,18 @@ impl FollowBookControl {
             creator_follows,
             cookies: CookiePolicy { secure, origin },
             paid_author_available: false,
+            cover_upload_available: false,
         }
     }
 
     /// Only the router that mounts the real paid publisher may enable links.
     pub(super) fn with_paid_author(mut self, available: bool) -> Self {
         self.paid_author_available = available;
+        self
+    }
+
+    pub(super) fn with_cover_uploads(mut self, available: bool) -> Self {
+        self.cover_upload_available = available;
         self
     }
 
@@ -142,7 +150,7 @@ fn personalize_book_detail(
         format!(
             "<nav class=\"book-chapter-actions\" aria-label=\"Действия с главами\">\
              <a class=\"ui-button ui-button--small\" href=\"/me/books/{book_id}/chapters/new\">Добавить главу</a>\
-             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/chapters/import\">Импорт глав</a>\
+             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/chapters/import\">Импорт глав из файла</a>\
              </nav>"
         )
     } else {
@@ -204,7 +212,7 @@ pub(super) async fn attach(
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
     let Some(control) = control else {
-        let body = owner_toc::strip_markers(html.0);
+        let body = owner_preview::strip_owner_slots(owner_toc::strip_markers(html.0));
         return axum::response::Html(personalize_book_detail(&body, book_id, "", false, false))
             .into_response();
     };
@@ -222,6 +230,17 @@ pub(super) async fn attach(
                     }
                 }
                 None => owner_toc::strip_markers(html.0),
+            };
+            let body = match owner {
+                Some(actor) if query.view.as_deref() != Some("reader") => {
+                    match owner_preview::public_owner_extras(control, headers, actor, book_id, body)
+                        .await
+                    {
+                        Ok(body) => body,
+                        Err(status) => return crate::auth_cookies::private_response(status, &[]),
+                    }
+                }
+                _ => owner_preview::strip_owner_slots(body),
             };
             crate::auth_cookies::private_response(
                 axum::response::Html(personalize_book_detail(

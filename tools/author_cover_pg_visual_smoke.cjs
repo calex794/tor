@@ -341,10 +341,21 @@ async function approveReadyCover(reviewer, owner, bookId, viewport, scheme, publ
   assert((await reviewer.context().request.get(
     base + '/moderation/books/reviews?kind=chapter')).status() === 400,
     'Unexpected moderation decision type was accepted');
-  const publicBook = await owner.context().request.get(base + '/books/' + bookId);
-  assert(publicBook.status() === (published ? 200 : 404) &&
-    !(await publicBook.text()).includes('Независимый модератор обложек'),
-    'Public Book page exposed the private reviewer identity');
+  const url = base + '/books/' + bookId;
+  const ownerBook = await owner.context().request.get(url);
+  assert(ownerBook.status() === 200, 'Owner cannot see the canonical Book page');
+  assert(!(await ownerBook.text()).includes('Независимый модератор обложек'),
+    'Owner Book page exposed the private reviewer identity');
+  const visitor = await owner.context().browser().newContext();
+  try {
+    const publicBook = await visitor.request.get(url);
+    assert(publicBook.status() === (published ? 200 : 404),
+      'Anonymous Book access does not match registration status');
+    assert(!(await publicBook.text()).includes('Независимый модератор обложек'),
+      'Public Book page exposed the private reviewer identity');
+  } finally {
+    await visitor.close();
+  }
 }
 
 async function verifyCoverReset(page, file) {
@@ -472,7 +483,7 @@ async function readyCover(page, bookId, viewport, scheme) {
           await page.locator('form[action="/me/books"] [name="extra_source_1"]').fill(rulateSource);
         }
         await page.getByRole('button', { name: 'Создать книгу' }).click();
-        await page.waitForURL(/\/me\/books\/\d+$/);
+        await page.waitForURL(url => /^\/books\/\d+$/.test(url.pathname));
         const bookId = page.url().split('/').pop();
         await verifyOwnerCoverShortcuts(page, bookId, false);
 
@@ -573,7 +584,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.getByLabel('Ссылка на первоисточник')
           .fill('http://www.example.org/work/' + providerId + '/');
         await page.getByRole('button', { name: 'Создать книгу' }).click();
-        await page.waitForURL(/\/me\/books\/\d+$/);
+        await page.waitForURL(url => /^\/books\/\d+$/.test(url.pathname));
         await page.goto(base + '/me/books/new');
         await page.getByLabel('Название книги').fill('Совсем другое название ' + providerId);
         assert(await page.locator('#book-original-title').isVisible(), 'metadata must be visible in the unified form');
@@ -602,9 +613,10 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.getByLabel('Ссылка на первоисточник').fill(chineseOriginal);
         await page.getByLabel('Дополнительная ссылка на это произведение').fill(mirrorLink);
         await page.getByRole('button', { name: 'Создать книгу' }).click();
-        await page.waitForURL(/\/me\/books\/\d+$/);
+        await page.waitForURL(url => /^\/books\/\d+$/.test(url.pathname));
         const sourceBookId = page.url().split('/').pop();
-        await page.getByRole('link', { name: 'Ссылки на произведение' }).click();
+        await page.getByRole('link', { name: 'Свойства книги', exact: true }).click();
+        await page.goto(base + '/me/books/' + sourceBookId + '/settings/sources');
         assert(await page.getByLabel('Ссылка на оригинал').inputValue() === chineseOriginal,
           'S019: source settings must show the existing original');
         assert(await page.getByLabel('Дополнительная ссылка на произведение')
@@ -644,16 +656,20 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.getByLabel('Название главы').fill('Проверочная глава');
         await page.getByLabel('Текст главы').fill('Опубликованный текст с обложкой.');
         await page.getByRole('button', { name: 'Сохранить главу' }).click();
-        await page.waitForURL(base + '/me/books/' + bookId);
-        await page.getByRole('button', { name: 'Опубликовать книгу' }).click();
-        await page.waitForURL(base + '/me/books/' + bookId + '/registration-status');
-        assert(await page.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible(),
-          'Publication must return the owner to the current review status');
-        assert(await page.getByRole('link', { name: 'Вернуться к книге', exact: true }).getAttribute('href') === '/me/books/' + bookId,
-          'Owner must be able to return to the book workspace');
+        await page.waitForURL(base + '/books/' + bookId);
+        assert(await page.getByRole('button', { name: 'Опубликовать книгу' }).count() === 0,
+          'Manual book publication must be absent');
         const awaitingApproval = await page.goto(base + '/books/' + bookId);
-        assert(awaitingApproval && awaitingApproval.status() === 404,
-          'Unapproved Book unexpectedly has a public cover page');
+        assert(awaitingApproval && awaitingApproval.status() === 200,
+          'Owner must see the closed book on the canonical page');
+        assert(await page.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible());
+        const guestCheck = await browser.newContext();
+        try {
+          assert((await guestCheck.request.get(base + '/books/' + bookId)).status() === 404,
+            'Guest must not see the pending book');
+        } finally {
+          await guestCheck.close();
+        }
         approvePendingBookForIsolatedCi(bookId);
         const approved = await page.goto(base + '/books/' + bookId);
         assert(approved && approved.status() === 200,
@@ -760,9 +776,12 @@ async function readyCover(page, bookId, viewport, scheme) {
         const hint = page.locator('#book-title-suggestions');
         assert(await hint.getByRole('link', { name: title }).isVisible(),
           'S019: published title hint must point to the real book');
-        await page.goto(base + '/books/' + bookId);
-        const publicBook = await page.goto(base + '/books/' + bookId);
+        // The owner projection intentionally uses the private cover slot.
+        // Reader mode must still render only the approved public variant.
+        const publicBook = await page.goto(base + '/books/' + bookId + '?view=reader');
         assert(publicBook && publicBook.status() === 200, 'Published book lost');
+        assert(await page.locator('img[src="/me/books/' + bookId + '/cover/main.webp"]').count() === 0,
+          'Reader view exposed the owner cover slot');
         assert(await page.locator('img[src="/covers/' + bookId + '/main.webp"]').count() === 1,
           'Published book does not display its verified cover');
         const card = await context.request.get(base + '/covers/' + bookId + '/card.webp');
@@ -813,7 +832,7 @@ async function readyCover(page, bookId, viewport, scheme) {
           const draftTitle = 'Приватная обложка регистрации ' + process.env.GITHUB_RUN_ID;
           await page.getByLabel('Название книги').fill(draftTitle);
           await page.getByRole('button', { name: 'Создать книгу', exact: true }).click();
-          await page.waitForURL(/\/me\/books\/\d+$/);
+          await page.waitForURL(url => /^\/books\/\d+$/.test(url.pathname));
           const draftId = page.url().split('/').pop();
           await page.goto(base + '/me/books/' + draftId + '/settings/covers');
           await page.locator('[data-cover-picker-input]').setInputFiles({
@@ -853,9 +872,10 @@ async function readyCover(page, bookId, viewport, scheme) {
           await page.getByLabel('Название главы').fill('Глава');
           await page.getByLabel('Текст главы').fill('Текст для проверки регистрации.');
           await page.getByRole('button', { name: 'Сохранить главу' }).click();
-          await page.waitForURL(base + '/me/books/' + draftId);
-          await page.getByRole('button', { name: 'Опубликовать книгу' }).click();
-          await page.waitForURL(base + '/me/books/' + draftId + '/registration-status');
+          await page.waitForURL(base + '/books/' + draftId);
+          assert(await page.getByRole('button', { name: 'Опубликовать книгу' }).count() === 0);
+          assert((await page.goto(base + '/books/' + draftId)).status() === 200);
+          assert(await page.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible());
           await moderator.goto(base + '/moderation/books/registrations?q=' + draftId);
           const registrationArt = moderator.locator('img[src="' + reviewPath + '"]');
           assert(await registrationArt.count() === 1, 'registration queue missing private cover');
@@ -905,12 +925,23 @@ async function readyCover(page, bookId, viewport, scheme) {
           assert(creation.status() === 303 && upload.status() === 303,
             'creation and native moderated cover upload must both succeed');
           assert(!upload.headers().location.includes('cover_error='));
-          await page.waitForURL(/\/me\/books\/\d+$/);
+          await page.waitForURL(url => /^\/books\/\d+$/.test(url.pathname));
           const initialId = page.url().split('/').pop();
           assert(pg("SELECT count(*) FROM books WHERE title='" + initialTitle + "'") === '1',
             'cover registration created duplicate book');
-          assert((await page.goto(base + '/books/' + initialId)).status() === 404,
-            'cover selection must not publish the book');
+          assert((await page.goto(base + '/books/' + initialId)).status() === 200,
+            'new owner canonical page must be available');
+          assert(await page.locator('#book-state').getByText('Ожидает модерации', { exact: false }).isVisible(),
+            'new book must remain pending registration');
+          const initialGuest = await browser.newContext();
+          try {
+            assert((await initialGuest.request.get(base + '/books/' + initialId)).status() === 404,
+              'cover selection must not expose the unapproved book');
+            assert((await initialGuest.request.get(base + '/covers/' + initialId + '/main.webp')).status() === 404,
+              'cover selection must not expose its private image');
+          } finally {
+            await initialGuest.close();
+          }
           console.log('S019_CREATE_COVER_OK ' + viewport);
         }
         await context.close();

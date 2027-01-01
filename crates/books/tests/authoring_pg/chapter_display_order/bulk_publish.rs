@@ -24,7 +24,7 @@ async fn b12_bulk_free_publish_is_atomic_if_one_reviewed_edition_changes() {
     .unwrap();
     let book = repo.create_owned_book(owner, &request).await.unwrap();
     let published = add(&repo, owner, book, 1, 'a').await;
-    repo.release_book(owner, book).await.unwrap();
+    crate::slot_fixture::approve_book(&pool, book).await;
     let mut ids = Vec::new();
     for (number, key) in [(2, 'b'), (3, 'c')] {
         let title = format!("Publication fixture {number}");

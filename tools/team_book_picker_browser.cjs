@@ -9,7 +9,7 @@ module.exports=async function teamBookPicker(page,member,guest,base,canonical,le
     await page.goto(base+'/me/books/new');
     await page.locator('#book-title').fill(title+' '+suffix);
     await Promise.all([
-      page.waitForURL(/\/me\/books\/\d+$/),
+      page.waitForURL(url => /^\/books\/[1-9]\d*$/.test(url.pathname)),
       page.getByRole('button',{name:'Создать книгу',exact:true}).click(),
     ]);
     ids.push(new URL(page.url()).pathname.split('/').pop());
@@ -46,7 +46,7 @@ module.exports=async function teamBookPicker(page,member,guest,base,canonical,le
     assert.equal((await memberDraft.goto(base+'/me/books/new')).status(),200);
     await memberDraft.locator('#book-title').fill(title+' member');
     await Promise.all([
-      memberDraft.waitForURL(/\/me\/books\/\d+$/),
+      memberDraft.waitForURL(url => /^\/books\/[1-9]\d*$/.test(url.pathname)),
       memberDraft.getByRole('button',{name:'Создать книгу',exact:true}).click(),
     ]);
     memberBookId=new URL(memberDraft.url()).pathname.split('/').pop();

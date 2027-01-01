@@ -24,7 +24,6 @@ GET /mail/groups/{id}	account	/mail/groups	Personal communications workspace.
 GET /mail/groups/{id}/invite	account	/mail/groups	Personal communications workspace.
 GET /me	account	/me	Signed-in account or author workspace; must retain account navigation.
 GET /me/books	account	/me/books	Signed-in account or author workspace; must retain account navigation.
-GET /me/books/{id}	account	/me/books	Signed-in account or author workspace; must retain account navigation.
 GET /me/books/{id}/buy-chapters	task	/books/{id}	Focused multi-chapter checkout, not author management.
 GET /me/books/{id}/chapters/{chapter_id}/edit	account	/me/books	Signed-in account or author workspace; must retain account navigation.
 GET /me/books/{id}/chapters/{chapter_id}/release	account	/me/books	Signed-in account or author workspace; must retain account navigation.
@@ -36,7 +35,6 @@ GET /me/books/{id}/issues	account	/me/books	Signed-in account or author workspac
 GET /me/books/{id}/preview	task	/mail	Private mail destination exposes only the actor-authorized title; return to correspondence, never owner tools.
 GET /me/books/{id}/rate	task	/books/{id}	Reader rating form, not author management.
 GET /me/books/{id}/recommendations	account	/me/books	Signed-in account or author workspace; must retain account navigation.
-GET /me/books/{id}/registration-status	account	/me/books	Signed-in account or author workspace; must retain account navigation.
 GET /me/books/{id}/settings	account	/me/books	Signed-in account or author workspace; must retain account navigation.
 GET /me/books/{id}/settings/access-level	account	/me/books	Signed-in account or author workspace; must retain account navigation.
 GET /me/books/{id}/settings/covers	account	/me/books	Signed-in account or author workspace; must retain account navigation.

@@ -35,7 +35,8 @@ pub(super) fn authenticated_postgres_reader_without_paid_g(
         },
     );
     let follows =
-        book_follow_page::FollowBookControl::new(accounts.clone(), secure, public_origin.clone());
+        book_follow_page::FollowBookControl::new(accounts.clone(), secure, public_origin.clone())
+            .with_cover_uploads(enable_cover_uploads && cover_objects.is_some());
     let admin = paid_grants_http::administrator_only_router(
         accounts.clone(),
         auth_cookies::CookiePolicy {
@@ -97,7 +98,8 @@ pub(super) fn authenticated_postgres_reader_with_free_s3(
         navigation_cookies.clone(),
     );
     let follows =
-        book_follow_page::FollowBookControl::new(accounts.clone(), secure, public_origin.clone());
+        book_follow_page::FollowBookControl::new(accounts.clone(), secure, public_origin.clone())
+            .with_cover_uploads(enable_cover_uploads && cover_objects.is_some());
     let admin = paid_grants_http::administrator_only_router(
         accounts.clone(),
         auth_cookies::CookiePolicy {

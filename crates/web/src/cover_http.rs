@@ -123,7 +123,7 @@ fn book_cookie_mode(headers: &axum::http::HeaderMap, name: &str) -> Option<&'sta
     None
 }
 
-fn book_appearance_from_cookie(
+pub(super) fn book_appearance_from_cookie(
     mut html: axum::response::Html<String>,
     headers: &axum::http::HeaderMap,
     script_free: bool,

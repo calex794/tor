@@ -1,5 +1,9 @@
 //! S058: book-slot claims must be durable, exclusive, and revision-fenced.
 //! Writes are allowed only against disposable tor_ci.
+mod slot_fixture {
+    include!("authoring_pg/slot_fixture.rs");
+}
+
 use sqlx::{Connection, PgPool};
 use tor_books::{
     repositories::postgres::PgAuthoring,
@@ -108,6 +112,20 @@ async fn s058_due_slot_is_claimed_once_and_reclaimed_only_after_lease() {
     .execute(&pool)
     .await
     .unwrap();
+    assert!(author.claim_due_book_slot(&a).await.unwrap().is_none());
+    let still_due: bool = sqlx::query_scalar(
+        "SELECT next_slot_at<=clock_timestamp()
+         FROM book_delayed_publication_settings WHERE book_id=$1",
+    )
+    .bind(book_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(
+        still_due,
+        "pending registration must not consume or move a slot"
+    );
+    slot_fixture::approve_book(&pool, book_id).await;
     assert!(author.claim_due_book_slot(&a).await.unwrap().is_none());
     let resumed: (bool, i32, i64, i64) = sqlx::query_as(
         "SELECT s.next_slot_at=(((s.anchor_date+2)+TIME '09:00')
@@ -257,6 +275,7 @@ async fn s058_global_queue_skips_locked_book_then_claims_it_after_rollback() {
         .await
         .unwrap();
     for book in [oldest, newer] {
+        slot_fixture::approve_book(&pool, book).await;
         author
             .replace_book_delayed_schedule(owner, book, true, 1, &slots())
             .await

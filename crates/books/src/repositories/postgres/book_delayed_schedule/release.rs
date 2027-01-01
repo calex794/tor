@@ -57,7 +57,9 @@ impl PgAuthoring {
             .map_err(|_| AuthorError::Unavailable)?;
         // Match author writes: Book -> settings -> occurrence -> Chapter.
         let book = sqlx::query(
-            "SELECT visibility,owner_user_id FROM books
+            "SELECT CASE WHEN visibility_status='active'
+                             AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+                         THEN visibility ELSE 'draft' END AS visibility,owner_user_id FROM books
              WHERE id=$1 AND NOT admin_hold AND NOT is_deleted FOR UPDATE",
         )
         .bind(claim.book_id)
@@ -68,6 +70,12 @@ impl PgAuthoring {
         let visible: String = book
             .try_get("visibility")
             .map_err(|_| AuthorError::Unavailable)?;
+        // Leave the occurrence recoverable when visibility changes after
+        // binding. A stale claim must not release or freeze the queue.
+        if visible != "public" {
+            tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
+            return Err(AuthorError::Conflict);
+        }
         let owner: Option<i64> = book
             .try_get("owner_user_id")
             .map_err(|_| AuthorError::Unavailable)?;
@@ -209,8 +217,6 @@ impl PgAuthoring {
                 .map_err(|_| AuthorError::Unavailable)?;
             let reason = if first_id != chapter_id {
                 Some("frontier_changed")
-            } else if visible != "public" {
-                Some("book_not_public")
             } else if owner.is_none() {
                 Some("book_owner_missing")
             } else if hold {

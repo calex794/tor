@@ -14,7 +14,12 @@ pub(super) fn editor_navigation(html: &str, target: &str, current: &str) {
 }
 
 pub(super) async fn owner_workspace(app: &Router, session: &str, book_path: &str) {
-    let page = send(app, request("GET", book_path, "", session, ORIGIN)).await;
+    let canonical = book_path.strip_prefix("/me").expect("owner book path");
+    let redirect = send(app, request("GET", book_path, "", session, ORIGIN)).await;
+    assert_eq!(redirect.status(), StatusCode::SEE_OTHER);
+    assert_eq!(redirect.headers()[header::LOCATION], canonical);
+    assert_eq!(redirect.headers()[header::CACHE_CONTROL], "no-store");
+    let page = send(app, request("GET", canonical, "", session, ORIGIN)).await;
     assert_eq!(page.status(), StatusCode::OK);
     assert_eq!(page.headers()[header::CACHE_CONTROL], "no-store");
     let csrf_cookie = cookie(&page, "tor-dev-csrf=");
@@ -22,12 +27,10 @@ pub(super) async fn owner_workspace(app: &Router, session: &str, book_path: &str
     let html = body_of(page).await;
     assert!(html.contains("&lt;script&gt;"));
     assert!(!html.contains("<script>"));
-    assert!(html.contains("href=\"/me/books\" aria-current=\"location\""));
-    assert!(!html.contains("aria-current=\"page\""));
-    assert!(
-        html.find("id=\"author-book-chapters\"").unwrap()
-            < html.find("id=\"author-book-settings\"").unwrap()
-    );
+    assert!(html.contains("book-detail-v14"));
+    assert!(html.contains("id=\"book-state\""));
+    assert!(html.contains("id=\"chapters\""));
+    assert!(!html.contains("author-book-workspace"));
     for field in html.split("name=\"csrf_token\" value=\"").skip(1) {
         assert_eq!(field.split('"').next().unwrap(), token);
     }
@@ -43,7 +46,8 @@ pub(super) async fn owner_index(app: &Router, session: &str, book_path: &str) {
     let csrf_cookie = cookie(&page, "tor-dev-csrf=");
     let expected = csrf_cookie.split_once('=').unwrap().1;
     let html = body_of(page).await;
-    assert!(html.contains(&format!("href=\"{book_path}\"")));
+    let canonical = book_path.strip_prefix("/me").expect("owner book path");
+    assert!(html.contains(&format!("href=\"{canonical}\"")));
     assert!(html.contains("account-sidebar"));
     assert!(html.contains("href=\"/me/books\" aria-current=\"page\""));
     assert!(html.contains("&lt;script&gt;"));
@@ -66,8 +70,8 @@ pub(super) async fn owner_index(app: &Router, session: &str, book_path: &str) {
     assert!(reused.headers().get(header::SET_COOKIE).is_none());
 }
 
-/// A successful release returns to a current, owner-only review result;
-/// the public route remains closed until site moderation approves the book.
+/// The retired publication command is an authorized, non-mutating redirect.
+/// The canonical page remains private until site moderation approves the book.
 pub(super) async fn publication_result(
     app: &Router,
     session: &str,
@@ -75,21 +79,24 @@ pub(super) async fn publication_result(
     released: Response,
 ) {
     assert_eq!(released.status(), StatusCode::SEE_OTHER);
+    let public_path = book_path.strip_prefix("/me").expect("owner book path");
     let registration_path = format!("{book_path}/registration-status");
-    assert_eq!(released.headers()[header::LOCATION], registration_path);
-    let status = send(app, request("GET", &registration_path, "", session, ORIGIN)).await;
+    assert_eq!(
+        released.headers()[header::LOCATION].to_str().unwrap(),
+        format!("{public_path}#book-state")
+    );
+    let status = send(app, request("GET", public_path, "", session, ORIGIN)).await;
     assert_eq!(status.status(), StatusCode::OK);
     assert_eq!(status.headers()[header::CACHE_CONTROL], "no-store");
     let status_html = body_of(status).await;
     assert!(status_html.contains("Ожидает модерации"));
-    assert!(status_html.contains("Вернуться к книге"));
+    assert!(!status_html.contains("Опубликовать книгу"));
     assert_eq!(
         send(app, request("GET", &registration_path, "", "", ORIGIN))
             .await
             .status(),
         StatusCode::UNAUTHORIZED
     );
-    let public_path = book_path.strip_prefix("/me").expect("owner book path");
     assert_eq!(
         send(app, request("GET", public_path, "", "", ORIGIN))
             .await
@@ -389,8 +396,12 @@ pub(super) async fn owner_index_pagination(app: &Router, session: &str, book_id:
     assert_eq!(found.status(), StatusCode::OK);
     let html = body_of(found).await;
     assert!(html.contains(&format!(
+        r#"class="author-book-link" href="/books/{oldest}""#
+    )));
+    assert!(!html.contains(&format!(
         r#"class="author-book-link" href="/me/books/{oldest}""#
     )));
+    assert!(html.contains(&format!("/books/{oldest}#book-state")));
     assert!(html.contains("На модерации"));
     assert!(!html.contains("Черновик"));
     assert_eq!(html.matches(r#"class="author-workspace__book""#).count(), 1);
@@ -431,4 +442,24 @@ pub(super) async fn owner_index_pagination(app: &Router, session: &str, book_id:
     );
     assert!(first.contains(r#"name="before""#));
     println!("H_OWNER_BOOK_INDEX_105_KEYSET_SEARCH_SCOPE_OK");
+}
+
+pub(super) async fn approved_book_view(app: &Router, book_id: i64, session: &str) {
+    let path = format!("/books/{book_id}");
+    let page = send(app, request("GET", &path, "", session, ORIGIN)).await;
+    assert_eq!(page.status(), StatusCode::OK);
+    let html = body_of(page).await;
+    assert!(!html.contains("Опубликовать книгу"));
+    assert!(html.contains("book-owner-actions"));
+    assert!(html.contains("owner-toc-selection"));
+}
+
+pub(super) async fn pending_book_view(app: &Router, book_id: i64, session: &str) -> String {
+    let path = format!("/books/{book_id}");
+    let page = send(app, request("GET", &path, "", session, ORIGIN)).await;
+    assert_eq!(page.status(), StatusCode::OK);
+    let html = body_of(page).await;
+    assert!(!html.contains("Опубликовать книгу"));
+    assert!(html.contains("Глава"));
+    html
 }

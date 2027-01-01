@@ -139,8 +139,15 @@ async function verifyRestart(browser, data) {
       await member.waitForURL(base + resume);
       assert.ok(await member.getByText('PUBLIC B06 new').isVisible());
       assert.equal((await member.request.get(status)).status(), 404);
-      await visit(author, status);
-      assert.ok(await author.getByRole('heading', { name: 'Регистрация одобрена', exact: true }).isVisible());
+      const redirect = await author.request.get(status, { maxRedirects: 0 });
+      assert.equal(redirect.status(), 303);
+      assert.equal(redirect.headers().location, book + '#book-state');
+      await visit(author, base + book + '#book-state');
+      assert.equal(await author.locator('#book-state').count(), 0, 'approved book has no pending notice');
+      assert.ok(await author.locator('.book-owner-actions').isVisible());
+      assert.ok(await author.locator('#chapters .owner-toc-row a[href="/reader/' + chapterId + '"]').isVisible(),
+        'approved chapter is readable after restart');
+      assert.equal((await guest.request.get(base + book)).status(), 200);
       await visit(author, base + '/me/library?view=saved');
       assert.equal(await author.locator(saved).count(), 0);
       await visit(reviewer, base + '/moderation/books/registrations');

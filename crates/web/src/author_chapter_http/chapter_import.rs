@@ -412,7 +412,7 @@ pub(super) async fn confirm(
         Ok(saved) => private_response(
             Json(ConfirmResponse {
                 saved,
-                book_url: format!("/me/books/{id}"),
+                book_url: format!("/books/{id}"),
             }),
             &[],
         ),

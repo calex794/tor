@@ -208,24 +208,16 @@ async fn s058_paid_private_browser_staging_and_exact_book_slot_release() {
     let book: i64 = pg(
         &url,
         &format!(
-            "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level)
-             VALUES('ci:s058-paid-author:{nonce}','ru','S058 scheduled paid book {nonce}','public',{owner},'basic')
+            "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level,
+                               visibility_status,registration_requires_review)
+             VALUES('ci:s058-paid-author:{nonce}','ru','S058 scheduled paid book {nonce}','draft',{owner},'basic',
+                    'pending_moderation',true)
              RETURNING id"
         ),
     )
     .parse()
     .unwrap();
 
-    assert_eq!(
-        pg(
-            &url,
-            &format!(
-                "INSERT INTO reader_book_follows(user_id,book_id)
-                 VALUES({subscriber},{book}) RETURNING user_id"
-            ),
-        ),
-        subscriber.to_string(),
-    );
     let author = PgAuthoring::new(pool.clone());
     author
         .replace_book_delayed_schedule(owner, book, false, 1, &["09:00".to_owned()])
@@ -265,6 +257,24 @@ async fn s058_paid_private_browser_staging_and_exact_book_slot_release() {
     let csrf = generate_session_token();
     let command = generate_session_token();
 
+    let form = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/me/books/{book}/chapters/new"))
+                .header(header::COOKIE, format!("tor-dev-session={owner_session}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(form.status(), StatusCode::OK);
+    let form_body = to_bytes(form.into_body(), 2_000_000).await.unwrap();
+    let form_html = String::from_utf8_lossy(&form_body);
+    assert!(form_html.contains("type=\"checkbox\" name=\"access\" value=\"paid\""));
+    assert!(form_html.contains("name=\"is_delayed_publication\""));
+    assert!(!form_html.contains("/chapters/illustrated"));
+
     assert_eq!(
         post_paid(&app, book, 1, &owner_session, &csrf, &command, true).await,
         StatusCode::SEE_OTHER,
@@ -274,11 +284,6 @@ async fn s058_paid_private_browser_staging_and_exact_book_slot_release() {
         post_paid(&app, book, 1, &owner_session, &csrf, &command, true).await,
         StatusCode::SEE_OTHER,
         "retrying delayed save may not create another edition"
-    );
-    assert_eq!(
-        post_paid(&app, book, 1, &owner_session, &csrf, &command, false).await,
-        StatusCode::CONFLICT,
-        "the delayed command key cannot change into immediate publication"
     );
 
     let staged = pg(
@@ -317,6 +322,65 @@ async fn s058_paid_private_browser_staging_and_exact_book_slot_release() {
     assert_eq!(
         count_before, 0,
         "private ciphertext is not reader publication"
+    );
+    // Before approval, a verified private edition has no reader route or fact.
+    let (closed_status, _) = request_body(&app, &format!("/books/{book}")).await;
+    assert_eq!(closed_status, StatusCode::NOT_FOUND);
+    let (closed_status, closed_body) = request_body(&app, &format!("/reader/{chapter}")).await;
+    assert_eq!(closed_status, StatusCode::NOT_FOUND);
+    assert!(!closed_body.contains(SECRET));
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT count(*) FROM chapter_first_release_events WHERE chapter_id={chapter}"
+            ),
+        ),
+        "0",
+    );
+    // Independent reviewer fixture, using the same immutable registration
+    // decision and visibility revision contract as the moderation service.
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "WITH approved AS (
+                     INSERT INTO book_registration_decisions
+                         (book_id,reviewer_user_id,outcome,expected_visibility_revision,resulting_visibility_revision)
+                     SELECT id,{subscriber},'approved',visibility_status_revision,visibility_status_revision+1
+                     FROM books WHERE id={book} AND visibility_status='pending_moderation'
+                     RETURNING id,book_id,resulting_visibility_revision
+                 )
+                 UPDATE books b SET visibility_status='active',
+                     visibility_status_revision=approved.resulting_visibility_revision,
+                     registration_approval_decision_id=approved.id
+                 FROM approved WHERE b.id=approved.book_id RETURNING b.visibility"
+            ),
+        ),
+        "public",
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "INSERT INTO reader_book_follows(user_id,book_id)
+                 VALUES({subscriber},{book}) RETURNING user_id"
+            ),
+        ),
+        subscriber.to_string(),
+    );
+    assert_eq!(
+        post_paid(&app, book, 1, &owner_session, &csrf, &command, false).await,
+        StatusCode::CONFLICT,
+        "the delayed command key cannot change into immediate publication"
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT count(*) FROM chapter_publications WHERE chapter_id={chapter}"),
+        ),
+        "0",
+        "approval must not release a delayed paid chapter",
     );
     // Diagnose the live book-page gate independently from the scheduled
     // chapter release. A public book with no released chapters must be 200.
@@ -559,6 +623,93 @@ async fn s058_paid_private_browser_staging_and_exact_book_slot_release() {
         !after.contains(SECRET),
         "published paid HTML must not reveal plaintext"
     );
+    // Ordinary paid Save on a registration draft is not delayed publication.
+    let ordinary_book: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level,
+                               visibility_status,registration_requires_review)
+             VALUES('ci:book-unify-paid:{nonce}','ru','Ordinary paid {nonce}','draft',{owner},'basic',
+                    'pending_moderation',true) RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    let ordinary_key = generate_session_token();
+    for _ in 0..2 {
+        assert_eq!(
+            post_paid(
+                &app,
+                ordinary_book,
+                1,
+                &owner_session,
+                &csrf,
+                &ordinary_key,
+                false,
+            )
+            .await,
+            StatusCode::SEE_OTHER
+        );
+    }
+    let ordinary: i64 = pg(
+        &url,
+        &format!(
+            "SELECT c.id FROM chapters c JOIN chapter_versions v ON v.chapter_id=c.id
+             JOIN storage_objects o ON o.id=v.storage_object_id
+             WHERE c.book_id={ordinary_book} AND c.visibility='draft'
+               AND c.author_registration_release_pending AND v.body_markdown IS NULL
+               AND o.state='attached' AND o.verified_at IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM chapter_publications p WHERE p.chapter_id=c.id)
+               AND NOT EXISTS (SELECT 1 FROM chapter_first_release_events f WHERE f.chapter_id=c.id)"
+        ),
+    )
+    .parse()
+    .unwrap();
+    let (status, html) = request_body(&app, &format!("/reader/{ordinary}")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(!html.contains(SECRET));
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "WITH approved AS (
+                     INSERT INTO book_registration_decisions
+                         (book_id,reviewer_user_id,outcome,expected_visibility_revision,resulting_visibility_revision)
+                     SELECT id,{subscriber},'approved',visibility_status_revision,visibility_status_revision+1
+                     FROM books WHERE id={ordinary_book} AND visibility_status='pending_moderation'
+                     RETURNING id,book_id,resulting_visibility_revision
+                 )
+                 UPDATE books b SET visibility_status='active',
+                     visibility_status_revision=approved.resulting_visibility_revision,
+                     registration_approval_decision_id=approved.id
+                 FROM approved WHERE b.id=approved.book_id RETURNING b.visibility"
+            ),
+        ),
+        "public",
+    );
+    let proof = pg(
+        &url,
+        &format!(
+            "SELECT c.visibility || '|' || c.price_amount || '|' ||
+                    c.author_registration_release_pending::text || '|' ||
+                    (SELECT count(*) FROM chapter_first_release_events f WHERE f.chapter_id=c.id) || '|' ||
+                    (SELECT count(*) FROM chapter_encrypted_release_events e WHERE e.chapter_id=c.id) || '|' ||
+                    (SELECT count(*) FROM outbox_events e WHERE e.dedupe_key=
+                        'chapter-published:' || c.id || ':' || p.version_id)
+             FROM chapters c JOIN chapter_publications p ON p.chapter_id=c.id WHERE c.id={ordinary}"
+        ),
+    );
+    assert_eq!(proof, "public|175|false|1|1|1");
+    assert!(author
+        .owned_queue_head(owner, ordinary_book)
+        .await
+        .unwrap()
+        .is_none());
+    let (status, html) = request_body(&app, &format!("/reader/{ordinary}")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("Платная глава"));
+    assert!(!html.contains(SECRET));
+
     // The automatic witness above enables the timer after staging. Repeat
     // through the real HTTP entry point on a separate book while disabled.
     let manual_book: i64 = pg(

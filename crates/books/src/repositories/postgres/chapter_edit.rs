@@ -155,12 +155,13 @@ impl PgAuthoring {
         let draft_version: Option<i64> = row
             .try_get("draft_version_id")
             .map_err(|_| AuthorError::Unavailable)?;
-        let book_is_draft = book_visibility.as_deref() == Some("draft");
-        let valid_state = if book_is_draft {
-            visibility == "public" && published_version.is_some() && draft_version.is_none()
-        } else {
-            visibility == "draft" && draft_version.is_some() && published_version.is_none()
-        };
+        let prepared_for_approval = book_visibility.as_deref() == Some("draft")
+            && visibility == "public"
+            && published_version.is_some()
+            && draft_version.is_none();
+        let staged =
+            visibility == "draft" && draft_version.is_some() && published_version.is_none();
+        let valid_state = prepared_for_approval || staged;
         if revision != input.expected_revision
             || number != input.number
             || level != "free"
@@ -174,7 +175,7 @@ impl PgAuthoring {
         let old_body: String = row
             .try_get("body_markdown")
             .map_err(|_| AuthorError::Unavailable)?;
-        let old_version_id = if book_is_draft {
+        let old_version_id = if prepared_for_approval {
             published_version
         } else {
             draft_version
@@ -234,7 +235,7 @@ impl PgAuthoring {
             .map_err(|_| AuthorError::Unavailable)?;
             let new_revision = next.ok_or(AuthorError::Conflict)?;
             if version_id != old_version_id {
-                if book_is_draft {
+                if prepared_for_approval {
                     sqlx::query(
                         "UPDATE chapter_publications SET version_id=$2
                          WHERE chapter_id=$1",
@@ -306,7 +307,7 @@ impl PgAuthoring {
                AND (
                  (b.visibility='draft' AND c.visibility='public'
                     AND p.version_id IS NOT NULL AND d.version_id IS NULL)
-                 OR (b.visibility='public' AND c.visibility='draft'
+                 OR (b.visibility IN ('draft','public') AND c.visibility='draft'
                     AND d.version_id IS NOT NULL AND p.version_id IS NULL)
                )",
         )

@@ -1,4 +1,4 @@
-//! B-06: unpublished new chapters inside an already public book.
+//! B-06: unpublished new chapters, including books awaiting registration.
 //! No reader-visible pointer is created until an explicit owner release.
 use super::{chapter_outbox::enqueue_chapter_first_release, PgAuthoring};
 use crate::repositories::chapter_number;
@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row, Transaction};
 
 impl PgAuthoring {
-    /// Create a private, versioned chapter even though the parent book is public.
+    /// Create a private, versioned chapter without opening the parent book.
     /// Save and release are distinct, owner-only commands.
     pub async fn create_pending_free_chapter(
         &self,
@@ -62,7 +62,7 @@ impl PgAuthoring {
         .map_err(|_| AuthorError::Unavailable)?;
         match visibility.as_deref() {
             None => return Err(AuthorError::Missing),
-            Some("public") => (),
+            Some("draft" | "public") => (),
             Some(_) => return Err(AuthorError::Conflict),
         }
 
@@ -261,7 +261,10 @@ pub(super) async fn release_pending_free_chapter_tx(
         return Err(AuthorError::Invalid);
     }
     let visibility: Option<String> = sqlx::query_scalar(
-        "SELECT visibility FROM books
+        "SELECT CASE WHEN visibility_status='active'
+                         AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+                     THEN visibility ELSE 'draft' END
+             FROM books
              WHERE id=$1 AND owner_user_id=$2 AND NOT admin_hold AND NOT is_deleted
              FOR UPDATE",
     )

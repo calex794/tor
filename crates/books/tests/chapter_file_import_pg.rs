@@ -1,4 +1,7 @@
 //! H-09/S023: real PostgreSQL all-or-nothing owner-only chapter import.
+#[path = "authoring_pg/slot_fixture.rs"]
+mod slot_fixture;
+
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -148,7 +151,26 @@ async fn h_09_batch_import_is_atomic_private_and_idempotent() {
     .unwrap();
     assert_eq!(failed_batch, 0, "the failed command never commits");
 
-    repo.release_book(actor, book_id).await.unwrap();
+    slot_fixture::approve_book(&pool, book_id).await;
+    let activated: Vec<(i32, bool, i64, i64)> = sqlx::query_as(
+        "SELECT c.chapter_no,e.version_id=p.version_id,e.creator_user_id,
+                (SELECT count(*) FROM outbox_events o
+                 WHERE o.dedupe_key='chapter-published:' || c.id || ':' || p.version_id)
+         FROM chapters c JOIN chapter_publications p ON p.chapter_id=c.id
+         JOIN chapter_first_release_events e ON e.chapter_id=c.id
+         WHERE c.book_id=$1 ORDER BY c.chapter_no",
+    )
+    .bind(book_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(activated, [(1, true, actor, 1), (2, true, actor, 1)]);
+    assert_eq!(
+        repo.import_draft_chapter_batch(actor, book_id, &key, &chapters)
+            .await,
+        Ok(2),
+        "replaying a completed private import after approval cannot create new releases"
+    );
     let future = parse_text(
         "more.txt",
         "Глава 3: Новая\nТекст\nГлава 5: Ещё одна\nПродолжение",
@@ -339,6 +361,102 @@ async fn h_09_batch_import_is_atomic_private_and_idempotent() {
 
 #[tokio::test]
 #[ignore = "requires disposable PostgreSQL 18 /tor_ci"]
+async fn h_09_verified_s3_registration_import_opens_exact_editions_on_approval() {
+    let url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
+    assert!(url.ends_with("/tor_ci"), "no production database");
+    let pool = PgPool::connect(&url).await.unwrap();
+    let repo = PgAuthoring::new(pool.clone());
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let owner: i64 = sqlx::query_scalar(
+        "INSERT INTO users(email_normalized,display_name,password_hash,can_create_books)
+         VALUES($1,'S3 registration importer','$argon2id$test',true) RETURNING id",
+    )
+    .bind(format!("h09-s3-registration-{nonce}@tor-ci.example"))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let request = new_book(
+        &format!("ci:h09:s3-registration:{nonce}"),
+        "ru",
+        &format!("S3 registration import {nonce}"),
+        &"a".repeat(43),
+    )
+    .unwrap();
+    let book = repo.create_owned_book(owner, &request).await.unwrap();
+    let s3 = PgFreeS3Publication::new(pool.clone());
+    let bucket = "tor-ci-s023-import";
+    let key = "b".repeat(43);
+    let chapters = parse_text("batch.txt", "Глава 1: Подготовлена\nЗакрытый текст").unwrap();
+    let ids = s3
+        .prepare_import(owner, book, &key, &chapters)
+        .await
+        .unwrap();
+    let editions = [VerifiedFreeImportEdition {
+        chapter_id: ids[0].chapter_id,
+        version_id: ids[0].version_id,
+        sha256: Sha256::digest(chapters[0].body.as_bytes()).into(),
+        size_bytes: chapters[0].body.len() as u64,
+    }];
+    s3.mark_import_verified(owner, &key, bucket, &editions[0])
+        .await
+        .unwrap();
+    assert_eq!(
+        s3.finish_import(owner, book, &key, &chapters, bucket, &editions)
+            .await,
+        Ok(1)
+    );
+    let chapter = editions[0].chapter_id;
+    let version = editions[0].version_id;
+    let proof_sql = "SELECT b.visibility,c.visibility,p.version_id,v.body_markdown IS NULL,
+                (SELECT count(*) FROM chapter_first_release_events f
+                 WHERE f.chapter_id=c.id AND f.version_id=p.version_id),
+                (SELECT count(*) FROM outbox_events o
+                 WHERE o.dedupe_key='chapter-published:' || c.id || ':' || p.version_id)
+         FROM books b JOIN chapters c ON c.book_id=b.id
+         JOIN chapter_publications p ON p.chapter_id=c.id
+         JOIN chapter_versions v ON v.id=p.version_id
+         WHERE b.id=$1 AND c.id=$2";
+    let before: (String, String, i64, bool, i64, i64) = sqlx::query_as(proof_sql)
+        .bind(book)
+        .bind(chapter)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        before,
+        ("draft".into(), "public".into(), version, true, 0, 0)
+    );
+    slot_fixture::approve_book(&pool, book).await;
+    let after: (String, String, i64, bool, i64, i64) = sqlx::query_as(proof_sql)
+        .bind(book)
+        .bind(chapter)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        after,
+        ("public".into(), "public".into(), version, true, 1, 1)
+    );
+    assert_eq!(
+        s3.finish_import(owner, book, &key, &chapters, bucket, &editions)
+            .await,
+        Ok(1)
+    );
+    let replay: (String, String, i64, bool, i64, i64) = sqlx::query_as(proof_sql)
+        .bind(book)
+        .bind(chapter)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(replay, after);
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL 18 /tor_ci"]
 async fn s023_append_racing_manual_save_commits_the_entire_winning_command() {
     let url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
     assert!(url.ends_with("/tor_ci"), "no production database");
@@ -375,7 +493,7 @@ async fn s023_append_racing_manual_save_commits_the_entire_winning_command() {
             .await,
         Ok(300)
     );
-    repo.release_book(actor, book).await.unwrap();
+    slot_fixture::approve_book(&pool, book).await;
     let continuation = (301..=320).map(chapter).collect::<Vec<_>>();
     let import_key = "c".repeat(43);
     let manual = save_chapter(SaveChapterRequest {

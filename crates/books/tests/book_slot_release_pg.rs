@@ -1,5 +1,9 @@
 //! S058: B-06 chapter release and book schedule slot must commit together.
 //! Every writing test runs only on disposable /tor_ci PostgreSQL.
+mod slot_fixture {
+    include!("authoring_pg/slot_fixture.rs");
+}
+
 use sqlx::{Connection, PgPool};
 use tor_books::{
     repositories::postgres::{
@@ -80,7 +84,7 @@ async fn fixture(pool: &PgPool, suffix: &str) -> (PgAuthoring, i64, i64) {
     })
     .unwrap();
     author.create_free_chapter(user, &first).await.unwrap();
-    author.release_book(user, book_id).await.unwrap();
+    slot_fixture::approve_book(pool, book_id).await;
     (author, user, book_id)
 }
 
@@ -560,32 +564,15 @@ async fn s058_manual_release_pins_first_edition_and_preserves_next_slot() {
     let (pool, _lock) = slot_test_pool().await;
     let (author, owner, book) = fixture(&pool, "manual").await;
     let reviewer: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES($1,'Independent test reviewer','$argon2id$test') RETURNING id",
+        "SELECT d.reviewer_user_id FROM books b
+         JOIN book_registration_decisions d ON d.id=b.registration_approval_decision_id
+         WHERE b.id=$1 AND d.book_id=b.id AND d.outcome='approved'",
     )
-    .bind(format!("s058-manual-reviewer-{book}@tor-ci.example"))
+    .bind(book)
     .fetch_one(&pool)
     .await
     .unwrap();
-    sqlx::query(
-        "WITH approval AS (
-             INSERT INTO book_registration_decisions
-                (book_id,reviewer_user_id,outcome,expected_visibility_revision,
-                 resulting_visibility_revision)
-             SELECT id,$2,'approved',visibility_status_revision,visibility_status_revision+1
-             FROM books WHERE id=$1 AND visibility_status='pending_moderation'
-             RETURNING id,book_id,resulting_visibility_revision
-         )
-         UPDATE books b SET visibility_status='active',
-             visibility_status_revision=approval.resulting_visibility_revision,
-             registration_approval_decision_id=approval.id
-         FROM approval WHERE b.id=approval.book_id",
-    )
-    .bind(book)
-    .bind(reviewer)
-    .execute(&pool)
-    .await
-    .unwrap();
+    assert_ne!(reviewer, owner);
     let mut digest = [0x73; 32];
     digest[..8].copy_from_slice(&book.to_be_bytes());
     sqlx::query(
@@ -726,6 +713,32 @@ async fn s058_manual_release_pins_first_edition_and_preserves_next_slot() {
     let token = "y".repeat(43);
     let skipped = author.claim_due_book_slot(&token).await.unwrap().unwrap();
     assert_eq!(skipped.book_id, book);
+    // A closure between claim and binding cannot spend the reserved slot.
+    sqlx::query("UPDATE books SET visibility='draft' WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(!author
+        .book_slot_claim_is_current(&skipped, &token)
+        .await
+        .unwrap());
+    assert_eq!(
+        author.bind_book_slot_frontier(&skipped, &token).await,
+        Err(AuthorError::Conflict)
+    );
+    let remaining_gap: i32 =
+        sqlx::query_scalar("SELECT author_delayed_gap_slots FROM chapters WHERE id=$1")
+            .bind(three)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(remaining_gap, 1);
+    sqlx::query("UPDATE books SET visibility='public' WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
     assert_eq!(
         author.bind_book_slot_frontier(&skipped, &token).await,
         Ok(BookSlotFrontier::Empty)
@@ -746,6 +759,27 @@ async fn s058_manual_release_pins_first_edition_and_preserves_next_slot() {
         author.bind_book_slot_frontier(&claim, &token).await,
         Ok(BookSlotFrontier::Ready(three))
     );
+    // A closure after binding cannot publish or freeze the same occurrence.
+    sqlx::query("UPDATE books SET visibility='draft' WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        author.release_bound_book_slot(&claim, &token).await,
+        Err(AuthorError::Conflict)
+    );
+    let still_waiting: String = sqlx::query_scalar("SELECT visibility FROM chapters WHERE id=$1")
+        .bind(three)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(still_waiting, "draft");
+    sqlx::query("UPDATE books SET visibility='public' WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
     assert_eq!(
         author.release_bound_book_slot(&claim, &token).await,
         Ok(BookSlotReleaseOutcome::Released {

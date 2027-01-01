@@ -83,7 +83,7 @@ impl Drop for RowGate {
 async fn blocked_statement(url: &str, blocker: i32, prefixes: &[&str]) -> i32 {
     let patterns = prefixes
         .iter()
-        .map(|prefix| format!("'{prefix}%'"))
+        .map(|prefix| format!("'{}%'", prefix.replace('\'', "''")))
         .collect::<Vec<_>>()
         .join(",");
     tokio::time::timeout(Duration::from_secs(12), async {
@@ -341,9 +341,12 @@ async fn run_paid_attachment_race(author_first: bool) {
                 )
                 .await;
                 let (published, ()) = tokio::join!(attach, async {
-                    let editor_pid =
-                        blocked_statement(&url, buyer_pid, &["SELECT visibility FROM books"])
-                            .await;
+                    let editor_pid = blocked_statement(
+                            &url,
+                            buyer_pid,
+                            &["SELECT CASE WHEN visibility='public' THEN 'public'"],
+                        )
+                        .await;
                     assert_ne!(editor_pid, wallet_pid);
                     assert_eq!(
                         pg(

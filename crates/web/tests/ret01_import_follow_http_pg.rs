@@ -202,9 +202,11 @@ async fn ret01_historical_import_then_follow_sees_only_future_first_release_once
         "0"
     );
 
-    // The author publishes the imported Book; the live site moderator
-    // must approve its pending registration before any reader can Follow.
-    author.release_book(owner, book).await.unwrap();
+    // Only the live site moderator can open the imported Book.
+    assert_eq!(
+        author.release_book(owner, book).await,
+        Err(AuthorError::Conflict)
+    );
     pg(
         &url,
         &format!(

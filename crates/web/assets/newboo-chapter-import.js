@@ -161,7 +161,7 @@
         activeJob = null;
         cancelButton.hidden = true;
         message('Импорт завершён. Создано глав: ' + data.saved_count + '.');
-        window.location.assign(data.book_url || ('/me/books/' + bookId));
+        window.location.assign('/books/' + bookId);
         return;
       }
       if (data.status === 'failed') {
@@ -369,7 +369,7 @@
       // path rather than silently pretending that a queue is running.
       const data = await send('import-confirm', payload);
       if (!Number.isSafeInteger(data.saved) || data.saved < 1
-        || data.book_url !== '/me/books/' + bookId) {
+        || data.book_url !== '/books/' + bookId) {
         throw new Error('Ответ сервера не подтвердил результат.');
       }
       message('Создано глав: ' + data.saved + '. Возвращаемся к книге.');

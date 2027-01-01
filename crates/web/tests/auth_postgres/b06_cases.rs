@@ -101,7 +101,8 @@ pub(super) async fn publish_second_chapter(
     assert_eq!(reader.status(), StatusCode::OK);
     assert!(body_of(reader).await.contains("PUBLIC B06 V1"));
 
-    let private = send(app, request("GET", book_path, "", author_cookies, ORIGIN)).await;
+    let canonical = book_path.strip_prefix("/me").expect("owner book path");
+    let private = send(app, request("GET", canonical, "", author_cookies, ORIGIN)).await;
     assert_eq!(private.status(), StatusCode::OK);
     let private_html = body_of(private).await;
     assert!(!private_html.contains("Черновик (не виден читателям)"));

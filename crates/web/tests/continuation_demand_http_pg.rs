@@ -318,8 +318,11 @@ async fn c_15_http_demand_requires_completion_csrf_and_owner_scoping() {
         StatusCode::NOT_FOUND,
         "reader must not see the author's demand counter"
     );
+    let owner_path = format!("/books/{book}");
+    let reader_view = html(call(&app, "GET", &owner_path, &reader_cookie, ORIGIN, "").await).await;
+    assert!(!reader_view.contains("Читатели ждут продолжения:"));
     let author = html(call(&app, "GET", &owner_path, &owner_cookie, ORIGIN, "").await).await;
-    assert!(author.contains("Запросов после последней опубликованной главы: <strong>1</strong>"));
+    assert!(author.contains("Читатели ждут продолжения: 1</a>"));
     assert!(!author.contains(&format!("c15-reader-{nonce}@tor-ci.example")));
 
     // C-15/B-06: close the minimal on-site loop via the actual author Save,
@@ -784,8 +787,7 @@ async fn c_15_http_demand_requires_completion_csrf_and_owner_scoping() {
     );
     let owner_fulfilled =
         html(call(&app, "GET", &owner_path, &owner_cookie, ORIGIN, "").await).await;
-    assert!(owner_fulfilled
-        .contains("Запросов после последней опубликованной главы: <strong>0</strong>"));
+    assert!(owner_fulfilled.contains("Читатели ждут продолжения: 0</a>"));
 
     // RET-02: Follow controls personal notifications, never the ability to
     // confirm a genuine completion of an otherwise public FREE chapter.
@@ -985,9 +987,7 @@ async fn c_15_http_demand_requires_completion_csrf_and_owner_scoping() {
         StatusCode::CONFLICT
     );
     let owner_after = html(call(&app, "GET", &owner_path, &owner_cookie, ORIGIN, "").await).await;
-    assert!(
-        owner_after.contains("Запросов после последней опубликованной главы: <strong>0</strong>")
-    );
+    assert!(owner_after.contains("Читатели ждут продолжения: 0</a>"));
     // The isolated tor_ci database is disposed after CI. Book ownership rows
     // deliberately have RESTRICT integrity; avoid false failures from a direct
     // book DELETE that bypasses the application ownership lifecycle.

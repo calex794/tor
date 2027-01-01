@@ -65,7 +65,9 @@ async function approveRegistration(owner, reviewer, book, priorDecisions = 0) {
   assert.equal(await form.locator('input[name=confirmed][type=hidden]').inputValue(), 'yes');
   assert.equal(pg('SELECT COUNT(*) FROM book_registration_decisions WHERE book_id=' + book),
     String(priorDecisions));
-  assert.equal((await owner.goto(base + '/books/' + book)).status(), 404,
+  assert.equal((await owner.goto(base + '/books/' + book)).status(), 200);
+  assert(await owner.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible());
+  assert.equal((await reviewer.request.get(base + '/books/' + book)).status(), 404,
     'viewing the queue must not approve or publish');
   const [decision] = await Promise.all([
     reviewer.waitForResponse(r => r.url() === reviewPath && r.request().method() === 'POST'),
@@ -74,27 +76,27 @@ async function approveRegistration(owner, reviewer, book, priorDecisions = 0) {
   assert.equal(decision.status(), 303, 'independent site review must succeed');
   assert.equal(pg("SELECT COUNT(*) FROM book_registration_decisions WHERE book_id=" + book +
     " AND outcome='approved'"), '1');
-  const result = await owner.goto(base + '/me/books/' + book + '/registration-status');
+  const result = await owner.goto(base + '/books/' + book);
   assert.equal(result.status(), 200);
-  assert(await owner.getByRole('heading', { name: 'Регистрация одобрена', exact: true }).isVisible());
-  assert.equal((await owner.goto(base + '/books/' + book)).status(), 200);
+  assert.equal(await owner.locator('#book-state').count(), 0);
+  assert.equal((await reviewer.request.get(base + '/books/' + book)).status(), 200);
 }
 
 async function submitPublication(owner, book) {
-  await owner.getByRole('button', { name: 'Опубликовать книгу', exact: true }).click();
-  await owner.waitForURL(base + '/me/books/' + book + '/registration-status');
+  assert.equal(await owner.getByRole('button', { name: 'Опубликовать книгу', exact: true }).count(), 0);
+  assert.equal((await owner.goto(base + '/books/' + book)).status(), 200);
   assert(await owner.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible());
-  assert.equal(await owner.getByRole('link', { name: 'Вернуться к книге', exact: true })
-    .getAttribute('href'), '/me/books/' + book);
-  assert.equal((await owner.goto(base + '/books/' + book)).status(), 404,
-    'publication cannot bypass pending moderation');
+  assert.equal(pg('SELECT visibility FROM books WHERE id=' + book), 'draft');
+  assert.equal((await owner.goto(base + '/books/' + book + '?view=reader')).status(), 404,
+    'owner preview cannot bypass pending moderation');
 }
 
 // Exercise the real rejection, owner repair form and repeat submission on a
 // separate book from the 84-chapter happy path. Only fixture role setup uses SQL writes.
 async function rejectAndResubmitRegistration(owner, reviewer, book, afterRejection) {
   const review = base + '/moderation/books/' + book + '/registration';
-  const status = base + '/me/books/' + book + '/registration-status';
+  const status = base + '/books/' + book;
+  const retryPath = base + '/me/books/' + book + '/registration-status';
   const reason = 'Пожалуйста, уточните состояние работы над книгой.';
   const correction = 'Исправлено: работа над переводом продолжается.';
   assert.equal((await reviewer.goto(base + '/moderation/books/registrations')).status(), 200);
@@ -123,7 +125,7 @@ async function rejectAndResubmitRegistration(owner, reviewer, book, afterRejecti
     assert.equal((await owner.goto(status)).status(), 200);
     assert(await owner.getByText(reason, { exact: true }).isVisible());
   }
-  await owner.getByRole('link', { name: 'Открыть настройки книги', exact: true }).click();
+  await owner.getByRole('link', { name: 'Свойства книги', exact: true }).click();
   const settings = base + '/me/books/' + book + '/settings';
   await owner.waitForURL(settings);
   const projectPath = '/me/books/' + book + '/settings/project-status';
@@ -141,7 +143,7 @@ async function rejectAndResubmitRegistration(owner, reviewer, book, afterRejecti
 
   await owner.goto(status);
   const [retry] = await Promise.all([
-    owner.waitForResponse(r => r.url() === status && r.request().method() === 'POST'),
+    owner.waitForResponse(r => r.url() === retryPath && r.request().method() === 'POST'),
     owner.getByRole('button', { name: 'Отправить на модерацию повторно', exact: true }).click(),
   ]);
   assert.equal(retry.status(), 303);
@@ -149,7 +151,7 @@ async function rejectAndResubmitRegistration(owner, reviewer, book, afterRejecti
   assert.equal(await owner.getByRole('button', {
     name: 'Отправить на модерацию повторно', exact: true,
   }).count(), 0);
-  assert.equal((await owner.goto(base + '/books/' + book)).status(), 404);
+  assert.equal((await reviewer.request.get(base + '/books/' + book)).status(), 404);
   assert.equal(pg('SELECT count(*) FROM book_registration_resubmissions WHERE book_id=' + book), '1');
   await approveRegistration(owner, reviewer, book, 1);
   assert.equal(pg("SELECT string_agg(outcome,',' ORDER BY id) FROM book_registration_decisions WHERE book_id=" +
@@ -164,7 +166,7 @@ async function createPublishedBook(owner, reviewer) {
   await owner.getByLabel('Название книги').fill('Архивная книга BR-060 ' + nonce);
   await owner.getByLabel('Язык', { exact: true }).fill('ru');
   await owner.getByRole('button', { name: 'Создать книгу' }).click();
-  await owner.waitForURL(/\/me\/books\/\d+$/);
+  await owner.waitForURL(url => /^\/books\/\d+$/.test(url.pathname));
   const book = id(owner.url().split('/').pop());
   await owner.getByRole('link', { name: 'Добавить главу' }).click();
   await owner.waitForURL('**/chapters/new');
@@ -177,7 +179,7 @@ async function createPublishedBook(owner, reviewer) {
   ).join('\n\n');
   await owner.getByLabel('Текст главы').fill(chapterBody);
   await owner.getByRole('button', { name: 'Сохранить главу' }).click();
-  await owner.waitForURL(base + '/me/books/' + book);
+  await owner.waitForURL(base + '/books/' + book);
   await submitPublication(owner, book);
   await rejectAndResubmitRegistration(owner, reviewer, book);
   const chapter = id(pg('SELECT id FROM chapters WHERE book_id=' + book +
@@ -192,7 +194,7 @@ async function createMultiBatchBook(owner, reviewer, reader) {
   await owner.goto(base + '/me/books/new');
   await owner.getByLabel('Название книги').fill('Енот: многоглавная книга ' + nonce);
   await owner.getByRole('button', { name: 'Создать книгу', exact: true }).click();
-  await owner.waitForURL(/\/me\/books\/\d+$/);
+  await owner.waitForURL(url => /^\/books\/\d+$/.test(url.pathname));
   const book = id(owner.url().split('/').pop());
   const expected = Array.from({ length: 84 }, (_, i) => {
     const number = i + 1;
@@ -208,7 +210,7 @@ async function createMultiBatchBook(owner, reviewer, reader) {
     const batch = expected.slice(offset, offset + 28);
     const text = batch.map(c => c.title + '\n' + c.body).join('\n\n');
     assert(Buffer.byteLength(text) <= 700000 && batch.length <= 500);
-    const link = owner.locator('.author-book-workspace__toolbar')
+    const link = owner.locator('.book-chapter-actions')
       .getByRole('link', { name: 'Импорт глав из файла', exact: true });
     await link.click();
     await owner.waitForURL(base + '/me/books/' + book + '/chapters/import');
@@ -221,7 +223,7 @@ async function createMultiBatchBook(owner, reviewer, reader) {
     assert.deepEqual(await owner.locator('#chapter-import-results li strong').allTextContents(),
       batch.map(c => c.title), 'preview changed chapter order or titles');
     await owner.getByRole('button', { name: 'Подтвердить и создать главы' }).click();
-    await owner.waitForURL(base + '/me/books/' + book);
+    await owner.waitForURL(base + '/books/' + book);
     assert.equal(pg('SELECT COUNT(*) FROM chapters WHERE book_id=' + book),
       String(offset + batch.length), 'batch lost or duplicated chapters');
     assert.equal((await reader.goto(base + '/books/' + book)).status(), 404);
@@ -255,7 +257,7 @@ async function createMultiBatchBook(owner, reviewer, reader) {
       owner.waitForRequest(req => req.method() === 'POST' && req.url() === saveUrl),
       owner.getByRole('button', { name: 'Сохранить главу' }).click(),
     ]);
-    await owner.waitForURL(base + '/me/books/' + book);
+    await owner.waitForURL(base + '/books/' + book);
     if (number === 85) {
       // Resend the committed command as a client could after losing its response.
       const payload = submission.postDataBuffer();
@@ -377,8 +379,10 @@ async function finalizeOrdinaryDelete(owner, reviewer, reader, book) {
   const url = base + '/me/books/' + book + '/settings/delete';
   const workspace = await owner.goto(base + '/me/books/' + book);
   assert.equal(workspace.status(), 200);
-  const settings = owner.getByRole('region', { name: 'Публикация и доступ', exact: true });
-  assert(await settings.getByRole('link', { name: 'Жизненный цикл книги', exact: true }).isVisible());
+  await owner.getByRole('link', { name: 'Свойства книги', exact: true }).click();
+  await owner.locator('.bp-tabs [data-bp-tab="release"]').click();
+  const settings = owner.locator('#bp-status');
+  assert(await settings.getByRole('link', { name: 'Жизненный цикл', exact: true }).isVisible());
   const [request] = await Promise.all([
     owner.waitForResponse(response => response.url() === url && response.request().method() === 'GET'),
     settings.getByRole('link', { name: 'Удаление книги', exact: true }).click(),

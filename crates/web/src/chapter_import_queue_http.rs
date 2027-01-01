@@ -147,7 +147,7 @@ fn status_response(job_id: i64, status: ChapterImportStatus, book_id: i64) -> St
         attempts: status.attempts,
         saved_count: status.saved_count,
         error_code: status.error_code,
-        book_url: succeeded.then(|| format!("/me/books/{book_id}")),
+        book_url: succeeded.then(|| format!("/books/{book_id}")),
     }
 }
 

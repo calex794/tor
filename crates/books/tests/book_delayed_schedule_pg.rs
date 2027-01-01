@@ -475,7 +475,10 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
         .unwrap();
         if number == 1 {
             author.create_free_chapter(owner, &request).await.unwrap();
-            author.release_book(owner, book).await.unwrap();
+            assert_eq!(
+                author.release_book(owner, book).await,
+                Err(AuthorError::Conflict)
+            );
             sqlx::query(
                 "WITH approval AS (
                      INSERT INTO book_registration_decisions

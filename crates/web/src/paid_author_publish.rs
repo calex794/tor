@@ -137,7 +137,18 @@ impl<S: PrivateObjectStore> PgPaidAuthorPublisher<S> {
         };
         // A lost HTTP response is not another publication. Earlier G objects
         // and purchase-scoped old editions are deliberately left untouched.
-        if pending.published {
+        if pending.published
+            || (bodyless
+                && self
+                    .paid
+                    .registration_paid_save_ready(
+                        actor,
+                        request.book_id,
+                        pending.chapter_id,
+                        pending.version_id,
+                    )
+                    .await?)
+        {
             return Ok(());
         }
         let version = ChapterVersionRef {
@@ -202,7 +213,17 @@ impl<S: PrivateObjectStore> PgPaidAuthorPublisher<S> {
             };
             if current.chapter_id == pending.chapter_id
                 && current.version_id == pending.version_id
-                && current.published
+                && (current.published
+                    || (bodyless
+                        && self
+                            .paid
+                            .registration_paid_save_ready(
+                                actor,
+                                request.book_id,
+                                current.chapter_id,
+                                current.version_id,
+                            )
+                            .await?))
             {
                 return Ok(());
             }
@@ -235,8 +256,8 @@ impl<S: PrivateObjectStore> PgPaidAuthorPublisher<S> {
         request: &SaveChapter,
         bodyless: bool,
     ) -> Result<(), AuthorError> {
-        // Both prepare paths lock the public book and verify its owner.
-        // Only automatic release, not private staging, needs a live schedule.
+        // The S3-only path can preseal a pending registration. Private staging
+        // requires neither a public book nor an enabled schedule in that case.
         let pending = if bodyless {
             self.paid
                 .prepare_scheduled_paid_chapter_bodyless(actor, request)
@@ -455,6 +476,10 @@ impl<S: PrivateObjectStore> PgPaidAuthorPublisher<S> {
 
 #[async_trait]
 impl<S: PrivateObjectStore + Clone> PaidChapterPublisher for PgPaidAuthorPublisher<S> {
+    fn supports_registration_drafts(&self) -> bool {
+        self.bodyless_http
+    }
+
     async fn owned_bodyless(
         &self,
         actor: i64,

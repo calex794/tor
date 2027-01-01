@@ -60,6 +60,8 @@ mod origin_metadata;
 pub use origin_metadata::{ManagedOriginMetadata, OriginFields};
 mod owned_book_hash;
 mod owned_book_pages;
+mod owner_book_page;
+pub use owner_book_page::OwnerBookView;
 mod owned_chapter_pages;
 mod paid_opening_authorization;
 pub use paid_opening_authorization::PaidOpeningAuthorization;
@@ -484,8 +486,8 @@ impl PgAuthoring {
             .await
             .map_err(|_| AuthorError::Unavailable)?;
 
-        // No release event on save. release_book emits it atomically when
-        // the owner deliberately makes the previously hidden book public.
+        // No release event on save: registration approval emits it atomically
+        // when the previously hidden Book becomes active.
         sqlx::query(
             "UPDATE chapter_save_commands
              SET chapter_id=$3,version_id=$4,saved_revision=1
@@ -506,49 +508,28 @@ impl PgAuthoring {
         })
     }
 
-    /// Release is a deliberate owner action, not a side effect of editing.
-    /// It refuses books without at least one visible free published chapter.
+    /// Compatibility check only. Registration moderation owns Book opening;
+    /// neither the author nor an older caller can publish a pending Book.
     pub async fn release_book(&self, actor: i64, book_id: i64) -> Result<(), AuthorError> {
         if actor <= 0 || book_id <= 0 {
             return Err(AuthorError::Missing);
         }
-        let mut tx = self
-            .pool
-            .begin()
-            .await
-            .map_err(|_| AuthorError::Unavailable)?;
-        let book_id: Option<i64> = sqlx::query_scalar(
-            "SELECT id FROM books WHERE id=$1 AND owner_user_id=$2
-             AND NOT admin_hold AND NOT is_deleted FOR UPDATE",
+        let active: Option<bool> = sqlx::query_scalar(
+            "SELECT visibility='public' AND visibility_status='active'
+                    AND (NOT registration_requires_review OR registration_approval_decision_id IS NOT NULL)
+             FROM books WHERE id=$1 AND owner_user_id=$2
+               AND NOT admin_hold AND NOT is_deleted
+               AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')",
         )
         .bind(book_id)
         .bind(actor)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&self.pool)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        let book_id = book_id.ok_or(AuthorError::Missing)?;
-        let can_release: bool = sqlx::query_scalar(
-            "SELECT EXISTS(
-                SELECT 1 FROM chapters c
-                JOIN chapter_publications p ON p.chapter_id=c.id
-                WHERE c.book_id=$1 AND c.visibility='public' AND c.access_level='free'
-                  AND NOT c.admin_hold AND NOT c.is_deleted
-                  AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-             )",
-        )
-        .bind(book_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
-        if !can_release {
-            return Err(AuthorError::Conflict);
+        match active {
+            Some(true) => Ok(()),
+            Some(false) => Err(AuthorError::Conflict),
+            None => Err(AuthorError::Missing),
         }
-        sqlx::query("UPDATE books SET visibility='public' WHERE id=$1")
-            .bind(book_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(|_| AuthorError::Unavailable)?;
-        chapter_outbox::enqueue_book_first_releases(&mut tx, book_id, actor).await?;
-        tx.commit().await.map_err(|_| AuthorError::Unavailable)
     }
 }

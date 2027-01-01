@@ -4,7 +4,6 @@ mod bulk_archive;
 mod bulk_publish;
 #[path = "chapter_display_order/bulk_schedule_change.rs"]
 mod bulk_schedule_change;
-
 use super::user_session;
 use sqlx::PgPool;
 use tor_books::{
@@ -463,7 +462,6 @@ async fn b12_bulk_free_schedule_pins_reviewed_drafts_without_publishing() {
     .unwrap();
     let book = repo.create_owned_book(owner, &request).await.unwrap();
     let published = add(&repo, owner, book, 1, 'a').await;
-    repo.release_book(owner, book).await.unwrap();
     let mut ids = Vec::new();
     for (number, key) in [(2, 'b'), (3, 'c')] {
         let title = format!("Scheduled fixture {number}");
@@ -503,34 +501,19 @@ async fn b12_bulk_free_schedule_pins_reviewed_drafts_without_publishing() {
             .await,
         Err(AuthorError::Conflict)
     );
-    // Initial owner release does not grant reader eligibility: the moderation
-    // status of an otherwise public fixture is still pending.
+    // Both scheduled drafts exist, but the Book still awaits site approval.
     assert_eq!(
         repo.preview_bulk_free_schedule(owner, book, &ids, deadline)
             .await,
         Err(AuthorError::Conflict)
     );
-    // Install a real registration decision and satisfy the approval trigger in
-    // this disposable fixture. Never relax the review requirement.
-    sqlx::query(
-        "WITH approval AS (
-             INSERT INTO book_registration_decisions
-                (book_id,reviewer_user_id,outcome,expected_visibility_revision,
-                 resulting_visibility_revision)
-             SELECT id,$2,'approved',visibility_status_revision,visibility_status_revision+1
-             FROM books WHERE id=$1 AND visibility_status='pending_moderation'
-             RETURNING id,book_id,resulting_visibility_revision
-         )
-         UPDATE books b SET visibility_status='active',
-             visibility_status_revision=approval.resulting_visibility_revision,
-             registration_approval_decision_id=approval.id
-         FROM approval WHERE b.id=approval.book_id",
-    )
-    .bind(book)
-    .bind(other)
-    .execute(&pool)
-    .await
-    .unwrap();
+    crate::slot_fixture::approve_book(&pool, book).await;
+    // The ordinary chapter must remain ineligible for delayed scheduling.
+    assert_eq!(
+        repo.preview_bulk_free_schedule(owner, book, &[published, ids[0]], deadline)
+            .await,
+        Err(AuthorError::Conflict)
+    );
     let preview = repo
         .preview_bulk_free_schedule(owner, book, &ids, deadline)
         .await

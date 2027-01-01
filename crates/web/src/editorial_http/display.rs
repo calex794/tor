@@ -28,6 +28,14 @@ use tor_recommendations::repositories::{
 
 pub(crate) const MARKER: &str = "<!--EDITORIAL_PROMOTION-->";
 pub(crate) const HOME_STRIP_MARKER: &str = "<!--HOME_PROMO_STRIP-->";
+
+const HOME_DEADLINE: Duration = Duration::from_millis(400);
+const HOME_COVER_LOOKUP: Duration = Duration::from_millis(75);
+
+fn home_cover_budget(elapsed: Duration) -> Duration {
+    HOME_DEADLINE.saturating_sub(elapsed).min(HOME_COVER_LOOKUP)
+}
+
 pub(crate) type Issuer = Option<axum::Extension<Arc<dyn ObservationIssuer>>>;
 pub(crate) fn issuer(value: &Issuer) -> Option<&dyn ObservationIssuer> {
     value.as_ref().map(|extension| extension.0.as_ref())
@@ -299,15 +307,15 @@ impl DisplayRuntime {
             .map(HomeCard::book_id)
             .filter_map(|id| u64::try_from(id).ok())
             .collect::<Vec<_>>();
-        let budget = Duration::from_millis(325)
-            .saturating_sub(started.elapsed())
-            .min(Duration::from_millis(75));
+        // Selection may finish at 325 ms; its deadline must not also
+        // exhaust the reserved cover lookup window.
+        let budget = home_cover_budget(started.elapsed());
         let covers = self.home_cover_ids(&ids, budget).await;
         let markup = home_strip::render(cards, &covers, issuer);
         // This shelf is attached after the main homepage's CDN projection.
         // Project its own approved images as well, using only existing B
         // authority and a bounded optional budget. Keep origin proxy on error.
-        let budget = Duration::from_millis(350)
+        let budget = HOME_DEADLINE
             .saturating_sub(started.elapsed())
             .min(Duration::from_millis(50));
         if budget.is_zero()
@@ -486,6 +494,19 @@ fn render_cards_with_previews(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn home_cover_budget_reserves_time_after_selection_without_extending_deadline() {
+        let selection_deadline = HOME_DEADLINE - HOME_COVER_LOOKUP;
+        assert_eq!(home_cover_budget(Duration::ZERO), HOME_COVER_LOOKUP);
+        assert_eq!(home_cover_budget(selection_deadline), HOME_COVER_LOOKUP);
+        assert_eq!(
+            home_cover_budget(Duration::from_millis(350)),
+            Duration::from_millis(50)
+        );
+        assert_eq!(home_cover_budget(HOME_DEADLINE), Duration::ZERO);
+        assert_eq!(home_cover_budget(Duration::from_secs(1)), Duration::ZERO);
+    }
+
     struct Issuer;
     impl ObservationIssuer for Issuer {
         fn issue(&self, card: CardObservation) -> Option<String> {

@@ -33,8 +33,9 @@ async function askSupport(owner, reviewer, admin, book, viewport) {
   await admin.locator('#support-messages').getByText(answer, { exact: true }).waitFor();
   await owner.getByRole('link', { name: 'Обновить переписку', exact: true }).click();
   await owner.locator('#support-messages').getByText(answer, { exact: true }).waitFor();
-  assert.equal((await owner.request.get(base + '/books/' + book)).status(), 404,
+  assert.equal((await reviewer.request.get(base + '/books/' + book)).status(), 404,
     'a support reply must not publish the book');
+  assert.equal((await owner.request.get(base + '/books/' + book)).status(), 200);
 }
 
 async function verifyCreationPermission(owner, admin, book, viewport) {

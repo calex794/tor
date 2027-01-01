@@ -68,6 +68,15 @@ async fn call(
 #[tokio::test]
 #[ignore = "requires disposable PostgreSQL 18 /tor_ci"]
 async fn h_09_owner_preview_and_confirm_are_private_and_replay_safe() {
+    tokio::time::timeout(
+        Duration::from_secs(90),
+        owner_preview_confirm_and_registration(),
+    )
+    .await
+    .expect("owner import and registration acceptance must not hang");
+}
+
+async fn owner_preview_confirm_and_registration() {
     let url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
     assert!(url.ends_with("/tor_ci"), "no production database");
     let catalog = PgCatalog::connect(&url).await.unwrap();
@@ -92,7 +101,7 @@ async fn h_09_owner_preview_and_confirm_are_private_and_replay_safe() {
         )
         .await
         .unwrap();
-    let _other = accounts
+    let other = accounts
         .register_with_session(
             &format!("h09other-{nonce}@tor-ci.example"),
             "Stranger",
@@ -277,7 +286,9 @@ async fn h_09_owner_preview_and_confirm_are_private_and_replay_safe() {
     )
     .await;
     assert_eq!(saved.0, StatusCode::OK, "{}", saved.1);
-    assert_eq!(serde_json::from_str::<Value>(&saved.1).unwrap()["saved"], 2);
+    let saved_json: Value = serde_json::from_str(&saved.1).unwrap();
+    assert_eq!(saved_json["saved"], 2);
+    assert_eq!(saved_json["book_url"], format!("/books/{id}"));
     let replay = call(
         &app,
         &confirm_url,
@@ -337,9 +348,49 @@ async fn h_09_owner_preview_and_confirm_are_private_and_replay_safe() {
         .0,
         StatusCode::CONFLICT,
     );
-    // BOOK-01: publishing invalidates the old draft-mode preview, but a
-    // new append preview allows only numbers beyond the existing chapters.
-    author.release_book(owner, id).await.unwrap();
+    // BOOK-UNIFY: independent registration approval opens the exact import.
+    // The rejected command above can leave SQLx's asynchronous rollback
+    // pending. A synchronous psql call on this current-thread runtime would
+    // prevent that rollback from releasing the same book's row lock.
+    let approval_url = url.clone();
+    let approval_sql = format!(
+        "SET lock_timeout='5s'; SET statement_timeout='15s';
+         WITH approved AS (
+             INSERT INTO book_registration_decisions
+                 (book_id,reviewer_user_id,outcome,expected_visibility_revision,resulting_visibility_revision)
+             SELECT id,{other},'approved',visibility_status_revision,visibility_status_revision+1
+             FROM books WHERE id={id} AND visibility_status='pending_moderation'
+             RETURNING id,book_id,resulting_visibility_revision
+         )
+         UPDATE books b SET visibility_status='active',
+             visibility_status_revision=approved.resulting_visibility_revision,
+             registration_approval_decision_id=approved.id
+         FROM approved WHERE b.id=approved.book_id RETURNING b.visibility"
+    );
+    let approved = tokio::task::spawn_blocking(move || {
+        book_creation_fixture::sql(&approval_url, &approval_sql)
+    })
+    .await
+    .expect("registration approval fixture joined");
+    assert_eq!(approved, "public");
+    let public = call(&app, &format!("/books/{id}"), "GET", "", ORIGIN, None).await;
+    assert_eq!(public.0, StatusCode::OK);
+    assert!(public.1.contains("Начало"));
+    assert!(public.1.contains("Продолжение"));
+    // Approval invalidates the old draft-mode preview, not the saved batch.
+    assert_eq!(
+        call(
+            &app,
+            &confirm_url,
+            "POST",
+            &owner_cookie,
+            ORIGIN,
+            Some(Value::Object(confirm.clone()))
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
     let page = call(&app, &root, "GET", &owner_cookie, ORIGIN, None).await;
     assert_eq!(page.0, StatusCode::OK);
     assert!(page

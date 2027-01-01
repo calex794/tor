@@ -179,7 +179,7 @@ async fn s023_queue_http_worker_status_and_cancel_are_owner_scoped() {
         )
         .await
         .unwrap();
-    let _stranger = accounts
+    let stranger = accounts
         .register_with_session(
             &format!("s023stranger-{nonce}@tor-ci.example"),
             "Stranger",
@@ -396,7 +396,7 @@ async fn s023_queue_http_worker_status_and_cancel_are_owner_scoped() {
     let status_json: Value = serde_json::from_str(&final_status.1).unwrap();
     assert_eq!(status_json["status"], "succeeded");
     assert_eq!(status_json["saved_count"], 1);
-    assert_eq!(status_json["book_url"], format!("/me/books/{book_id}"));
+    assert_eq!(status_json["book_url"], format!("/books/{book_id}"));
     assert_eq!(
         authoring
             .list_owned_chapters(owner, book_id)
@@ -572,7 +572,25 @@ async fn s023_queue_http_worker_status_and_cancel_are_owner_scoped() {
         2
     );
 
-    authoring.release_book(owner, book_id).await.unwrap();
+    assert_eq!(
+        book_creation_fixture::sql(
+            &url,
+            &format!(
+                "WITH approved AS (
+                     INSERT INTO book_registration_decisions
+                         (book_id,reviewer_user_id,outcome,expected_visibility_revision,resulting_visibility_revision)
+                     SELECT id,{stranger},'approved',visibility_status_revision,visibility_status_revision+1
+                     FROM books WHERE id={book_id} AND visibility_status='pending_moderation'
+                     RETURNING id,book_id,resulting_visibility_revision
+                 )
+                 UPDATE books b SET visibility_status='active',
+                     visibility_status_revision=approved.resulting_visibility_revision,
+                     registration_approval_decision_id=approved.id
+                 FROM approved WHERE b.id=approved.book_id RETURNING b.visibility"
+            ),
+        ),
+        "public"
+    );
     // A conflicting number must fail before staging, even on a public book.
     let published_text = "Глава 2: Занятый номер\nЭта глава не должна замениться";
     let published_chapters = parse_text("published.txt", published_text).unwrap();

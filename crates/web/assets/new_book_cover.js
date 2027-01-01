@@ -109,12 +109,15 @@
         method: 'POST', credentials: 'same-origin', body, cache: 'no-store',
       });
       const result = new URL(response.url);
-      if (!response.redirected || result.origin !== location.origin ||
-          !/^\/me\/books\/[1-9][0-9]*$/.test(result.pathname)) {
+      const book = result.pathname.match(/^\/(?:me\/)?books\/([1-9][0-9]*)$/);
+      if (!response.ok || !response.redirected || result.origin !== location.origin || !book) {
         failCreation(response.status);
         return;
       }
-      createdPath = result.pathname;
+      // The public canonical URL identifies the book; upload and settings
+      // retain their separate owner-only routes and CSRF checks.
+      createdPath = '/me/books/' + book[1];
+      const canonicalPath = '/books/' + book[1];
       show('Книга создана. Загружаем обложку…');
       const upload = new FormData();
       upload.append('csrf_token', body.get('csrf_token'));
@@ -126,7 +129,7 @@
       if (uploaded.ok && uploaded.redirected && destination.origin === location.origin &&
           destination.pathname === createdPath + '/settings' &&
           !destination.searchParams.has('cover_error') && !destination.searchParams.has('rulate_error')) {
-        location.assign(createdPath);
+        location.assign(canonicalPath);
         return;
       }
       coverFailure();

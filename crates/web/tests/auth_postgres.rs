@@ -368,15 +368,8 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
         .status(),
         StatusCode::CONFLICT
     );
-    let private_book = send(
-        &app,
-        request("GET", &book_path, "", &author_cookies, ORIGIN),
-    )
-    .await;
-    assert_eq!(private_book.status(), StatusCode::OK);
-    let author_book_html = body_of(private_book).await;
-    assert!(author_book_html.contains("Опубликовать книгу"));
-    assert!(author_book_html.contains("Глава"));
+    let author_book_html =
+        h_author_index_cases::pending_book_view(&app, book_id, &author_cookies).await;
     let edit_path = b04_cases::draft_edit_case(
         &app,
         book_id,
@@ -504,10 +497,7 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
         body_of(new_reader).await.contains("Updated chapter"),
         "Published Markdown is readable through real PostgreSQL"
     );
-    let published_detail = send(&app, request("GET", &book_path, "", &session, ORIGIN)).await;
-    let published_html = body_of(published_detail).await;
-    assert!(published_html.contains("Публикация включена"));
-    assert!(published_html.contains(&format!("href=\"/books/{book_id}\"")));
+    h_author_index_cases::approved_book_view(&app, book_id, &session).await;
     assert_eq!(
         send(
             &app,

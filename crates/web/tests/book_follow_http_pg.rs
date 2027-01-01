@@ -120,8 +120,12 @@ async fn dashboard_page(app: &Router, cookies: &str) -> String {
 }
 
 async fn book_page(app: &Router, book_id: i64, cookies: &str) -> String {
+    book_page_at(app, &format!("/books/{book_id}"), cookies).await
+}
+
+async fn book_page_at(app: &Router, path: &str, cookies: &str) -> String {
     let request = Request::builder()
-        .uri(format!("/books/{book_id}"))
+        .uri(path)
         .header(header::COOKIE, cookies)
         .body(Body::empty())
         .unwrap();
@@ -488,24 +492,26 @@ async fn c_15_follow_is_idempotent_actor_scoped_and_not_an_entitlement() {
     let (bad_status, _) = author_chapter_page(&app, public, &one, Some("2:xyz")).await;
     assert_eq!(bad_status, StatusCode::BAD_REQUEST);
 
-    let mut after: Option<String> = None;
+    let legacy = author_chapter_page(&app, public, &one, None).await;
+    assert_eq!(legacy.0, StatusCode::SEE_OTHER);
+    let mut path = format!("/books/{public}?limit=100");
     let mut pages = 0;
     let mut seen = 0;
     loop {
-        let (status, html) = author_chapter_page(&app, public, &one, after.as_deref()).await;
-        assert_eq!(status, StatusCode::OK);
-        let count = html.matches("<li class=\"author-chapter-row\">").count();
+        let html = book_page_at(&app, &path, &one).await;
+        let count = html.matches(" owner-toc-row\"").count();
         assert!(count > 0 && count <= 100, "bounded author page");
         seen += count;
         pages += 1;
         if let Some(cursor) = html
-            .split(&format!("/me/books/{public}?after="))
+            .split(&format!("/books/{public}?limit=100&amp;after="))
             .nth(1)
-            .and_then(|tail| tail.split('"').next())
+            .and_then(|tail| tail.split_once("#chapters\""))
+            .map(|(cursor, _)| cursor)
         {
             assert!(pages <= 6, "cursor must advance, not loop");
             assert!(html.contains("Следующие главы"));
-            after = Some(cursor.to_owned());
+            path = format!("/books/{public}?limit=100&after={cursor}");
         } else {
             assert!(html.contains("Черновик 502"));
             break;

@@ -1,5 +1,9 @@
 //! S058: first invisible chapter wins; terminal blocked/empty are durable.
 //! Only disposable /tor_ci PostgreSQL may be modified.
+mod slot_fixture {
+    include!("authoring_pg/slot_fixture.rs");
+}
+
 use sqlx::{Connection, PgPool};
 use tor_books::{
     repositories::postgres::{book_delayed_schedule::BookSlotFrontier, PgAuthoring},
@@ -92,7 +96,7 @@ async fn owner_and_book(pool: &PgPool, suffix: &str) -> (PgAuthoring, i64, i64) 
     let book_id = author.create_owned_book(owner, &book).await.unwrap();
     let first = chapter(book_id, 1, "Опубликованная глава", &fixture_key(book_id, 1));
     author.create_free_chapter(owner, &first).await.unwrap();
-    author.release_book(owner, book_id).await.unwrap();
+    slot_fixture::approve_book(pool, book_id).await;
     (author, owner, book_id)
 }
 
@@ -418,33 +422,6 @@ async fn s058_archived_draft_is_not_a_cadence_frontier_but_a_bound_draft_cannot_
     let pool = PgPool::connect(&url).await.unwrap();
     disable_abandoned_due_slots(&pool).await;
     let (author, owner, book) = owner_and_book(&pool, "archived").await;
-    let reviewer: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES($1,'Independent test reviewer','$argon2id$test') RETURNING id",
-    )
-    .bind(format!("s058-archive-reviewer-{book}@tor-ci.example"))
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        "WITH approval AS (
-             INSERT INTO book_registration_decisions
-                (book_id,reviewer_user_id,outcome,expected_visibility_revision,
-                 resulting_visibility_revision)
-             SELECT id,$2,'approved',visibility_status_revision,visibility_status_revision+1
-             FROM books WHERE id=$1 AND visibility_status='pending_moderation'
-             RETURNING id,book_id,resulting_visibility_revision
-         )
-         UPDATE books b SET visibility_status='active',
-             visibility_status_revision=approval.resulting_visibility_revision,
-             registration_approval_decision_id=approval.id
-         FROM approval WHERE b.id=approval.book_id",
-    )
-    .bind(book)
-    .bind(reviewer)
-    .execute(&pool)
-    .await
-    .unwrap();
     let mut digest = [0x73; 32];
     digest[..8].copy_from_slice(&book.to_be_bytes());
     sqlx::query(

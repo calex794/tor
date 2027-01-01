@@ -1,15 +1,17 @@
 //! Actual author book/chapter pages: no placeholder books or fabricated chapters.
 use axum::response::Html;
 use tor_books::schemas::ScheduledChapter;
-use tor_books::services::authoring::{
-    ChapterAccess, OwnedBook, OwnedChapter, OwnedChapterCursor, OwnedChapterSummary, PendingChapter,
-};
+#[cfg(test)]
+use tor_books::services::authoring::{ChapterAccess, OwnedChapterCursor, OwnedChapterSummary};
+use tor_books::services::authoring::{OwnedBook, OwnedChapter, PendingChapter};
 
 use crate::pages::{escape_html, private_account_layout as layout};
 
 mod book_properties;
+#[cfg(test)]
 mod book_workspace;
 pub(crate) use book_properties::cover_form;
+#[cfg(test)]
 pub use book_workspace::detail_with_covers_with_demand_page;
 
 /// The form exists only when a signed source store and cover worker are enabled.
@@ -60,6 +62,7 @@ pub fn detail_with_covers_with_demand(
     )
 }
 
+#[cfg(test)]
 pub struct OwnerChapterPageOptions {
     pub uploads_enabled: bool,
     pub current_public_cover: bool,
@@ -95,7 +98,7 @@ pub fn import_chapters_for_book(
     let confirmation_hint = if published {
         "Проверьте выбранный режим публикации перед подтверждением."
     } else {
-        "Книга и главы публикуются отдельно."
+        "Обычные главы станут доступны после одобрения регистрации книги."
     };
     let html = include_str!("../templates/author_import_chapters.html")
         .replace("<!--ACCOUNT_NAVIGATION-->", &navigation)
@@ -138,7 +141,7 @@ pub fn new_chapter(
         let reason = if is_public {
             "Платная публикация временно недоступна."
         } else {
-            "Платные главы доступны после публикации книги."
+            "Платные главы доступны после одобрения регистрации книги."
         };
         format!(
             r#"<div class="author-editor__paid-controls is-wide">
@@ -153,7 +156,7 @@ pub fn new_chapter(
             <input type="hidden" name="price_amount" value="0">"#
         )
     };
-    let illustrated_link = if paid_enabled {
+    let illustrated_link = if paid_enabled && is_public {
         format!(
             "<p><a href=\"/me/books/{book_id}/chapters/illustrated\">Добавить платную главу с иллюстрацией</a></p>"
         )
@@ -172,15 +175,12 @@ pub fn new_chapter(
         .replace("<!--CHAPTER_ACCESS-->", &access_fields)
         .replace(
             "<!--SCHEDULE_OPTION-->",
-            if is_public {
-                r#"<div class="author-editor__field is-wide"><label class="author-editor__check"><input type="checkbox" name="is_delayed_publication" value="1">
+            r#"<div class="author-editor__field is-wide"><label class="author-editor__check"><input type="checkbox" name="is_delayed_publication" value="1">
                    <strong>Отложенная публикация</strong></label>
                    <details class="author-workspace__more"><summary>Условия отложенной публикации</summary>
                    <p class="account-profile__hint">Бесплатные и платные главы попадают в общую очередь.
-                   Если расписание выключено, глава останется в отложке до ручного выпуска или включения расписания.</p></details></div>"#
-            } else {
-                ""
-            },
+                   До одобрения регистрации выпуск недоступен.
+                   Если расписание выключено, глава останется в отложке до ручного выпуска или включения расписания.</p></details></div>"#,
         )
         .replace("<!--CHAPTER_HEADING-->", "Новая глава")
         .replace(
@@ -188,7 +188,7 @@ pub fn new_chapter(
             if is_public {
                 "Без отложенного выпуска глава публикуется сразу после сохранения."
             } else {
-                "Глава сохранится в черновике книги."
+                "Обычная глава станет доступна после одобрения регистрации книги."
             },
         )
         .replace("<!--SAVE_LABEL-->", "Сохранить главу")

@@ -294,8 +294,12 @@ async fn swap_attachment_race(author_first: bool) {
                 )
                 .await;
                 let (published, ()) = tokio::join!(attach, async {
-                    let author_pid =
-                        blocked_statement(&url, swap_pid, &["SELECT visibility FROM books"]).await;
+                    let author_pid = blocked_statement(
+                        &url,
+                        swap_pid,
+                        &["SELECT CASE WHEN visibility='public' THEN 'public'"],
+                    )
+                    .await;
                     assert_ne!(author_pid, gate_pid);
                     assert_eq!(offer(&url, target_book).0, v1);
                     gate.release();
