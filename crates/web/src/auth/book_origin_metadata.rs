@@ -16,7 +16,7 @@ mod guest_reading;
 mod opening_pause;
 mod properties;
 mod team;
-use properties::Properties;
+use properties::{render_index, Properties};
 use tor_books::{
     repositories::postgres::{ManagedOriginMetadata, OriginFields},
     services::authoring::{AuthorError, DiscoveryFields},
@@ -287,7 +287,7 @@ pub(super) async fn save(
 pub(super) fn properties_header(id: i64, title: &str) -> String {
     format!(
         r#"<header class="ui-page-header ui-page-header--stackable book-settings-header"><div class="ui-page-header__content">
-        <h1 class="ui-page-header__title"><a class="bp-book-title" href="/me/books/{id}">{}</a></h1>
+        <h1 class="ui-page-header__title"><a class="bp-book-title" href="/books/{id}">{}</a></h1>
         </div></header>"#,
         pages::escape_html(title)
     )
@@ -317,97 +317,6 @@ pub(super) fn properties_tabs(id: i64, promo: bool) -> String {
     )
     .expect("String");
     tabs
-}
-
-fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -> Html<String> {
-    let Properties {
-        titles,
-        description,
-        origin,
-        sources,
-        cover,
-        guest,
-        price,
-        opening,
-        schedule_panel,
-        queue,
-        owner,
-        team,
-        age,
-        cover_default,
-        selected_tab,
-    } = data;
-    let cover = if owner && !cover.is_empty() {
-        cover
-    } else {
-        r#"<div class="book-section-card"><h2>Основная обложка</h2><p>Загрузка обложки недоступна.</p></div>"#.to_owned()
-    };
-    let (schedule, rights, deletion) = if owner {
-        (
-            format!(r#"<a href="/me/books/{id}/settings/chapter-order">Порядок глав</a>"#),
-            format!(r#"<a href="/me/books/{id}/settings/ownership">Владелец и доли доходов</a>"#),
-            format!(
-                r#"<a class="bp-danger" href="/me/books/{id}/settings/delete">Удаление книги</a>"#
-            ),
-        )
-    } else {
-        (String::new(), String::new(), String::new())
-    };
-    let restricted = if owner {
-        ""
-    } else {
-        "<p>Цены и гостевое чтение настраивает владелец.</p>"
-    };
-    let access = if owner && !price.is_empty() {
-        format!(
-            r#"<form class="auth-form bp-access-form" data-access-form method="post" action="/me/books/{id}/settings/chapter-price">
-<input type="hidden" name="csrf_token" value="{}">
-<input type="hidden" name="access_save" value="true">
-{age}{guest}{price}
-<div class="ui-form-actions"><button class="ui-button" type="submit" data-access-save>Сохранить</button><button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button></div></form>"#,
-            pages::escape_html(csrf)
-        )
-    } else {
-        format!("{age}{guest}")
-    };
-    let content = format!(
-        r##"<section class="me-page author-workspace author-editor bp author-covers-page"><div class="container account-layout">{navigation}
-        <div class="account-main">{header}
-        <div class="bp-layout" data-bp-default="{default_pane}">{tabs}<div class="bp-sections">
-        <section id="bp-main" class="book-section-card" aria-label="Основное">
-        <form class="auth-form" data-property-save-form method="post" action="/me/books/{id}/settings/titles">
-        <input type="hidden" name="csrf_token" value="{csrf_value}">
-        {titles}{description}
-        <div class="ui-form-actions"><button class="ui-button" type="submit" data-property-save>Сохранить</button>
-        <button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button></div></form></section>
-        <section id="bp-cover">{cover}</section>
-        <section id="bp-origin" class="book-section-card" aria-label="Источники">
-        <form class="auth-form" data-property-save-form method="post" action="/me/books/{id}/settings/origin">
-        <input type="hidden" name="csrf_token" value="{csrf_value}">
-        {origin}<h3>Ссылки на источники</h3>{sources}
-        <div class="ui-form-actions"><button class="ui-button" type="submit" data-property-save>Сохранить</button>
-        <button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button></div></form></section>
-        <section id="bp-access" class="book-section-card" aria-label="Доступ и цены">{restricted}{access}</section>
-        <section id="bp-release" class="book-section-card"><h2>Публикация</h2>
-        <div class="bp-links"><a href="/me/books/{id}/settings/project-status">Состояние работы</a>
-        {schedule}</div>{schedule_panel}{queue}{opening}</section>
-        <section id="bp-team" class="book-section-card"><h2>Команда и права</h2>
-        {team}<div class="bp-links"><a href="/me/teams">Мои команды</a>{rights}</div></section>
-        <section id="bp-status" class="book-section-card"><h2>Статус и удаление</h2>
-        <div class="bp-links"><a href="/me/books/{id}/settings/lifecycle">Жизненный цикл</a>{registration}{deletion}</div></section>
-        </div></div></div></div></section>"##,
-        navigation = pages::account_navigation(&format!("/me/books/{id}/settings"), csrf),
-        tabs = properties_tabs(id, false),
-        csrf_value = pages::escape_html(csrf),
-        default_pane = selected_tab.unwrap_or(if cover_default { "cover" } else { "main" }),
-        header = properties_header(id, title),
-        registration = if owner {
-            format!(r#"<a href="/me/books/{id}/registration-status">Статус регистрации</a>"#)
-        } else {
-            String::new()
-        },
-    );
-    pages::private_account_layout("Свойства книги", "Настройки книги", &content)
 }
 
 pub(super) async fn index(
@@ -512,7 +421,7 @@ pub(super) async fn index(
     };
     // The title repository authorizes active translators and moderators too.
     let titles = match state.authoring.owned_book_titles(actor, id).await {
-        Ok(Some(value)) => super::book_titles::fields(&value),
+        Ok(Some(value)) => super::book_titles::property_fields(&value),
         Ok(None) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
@@ -561,7 +470,27 @@ pub(super) async fn index(
         Ok(panel) => panel,
         Err(status) => return deny(status),
     };
+    let project = match state.authoring.manageable_project_status(actor, id).await {
+        Ok(Some(value)) => super::book_project_status::property_form(id, &value, &csrf),
+        Ok(None) => String::new(),
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    let ownership = if owner {
+        use tor_books::repositories::owner_transfer::PgOwnerTransfer;
+        match PgOwnerTransfer::new(state.accounts.pool().clone())
+            .settings(actor, id)
+            .await
+        {
+            Ok(Some(view)) => super::book_ownership_finance::ownership_fields(id, &view, &csrf),
+            Ok(None) => String::new(),
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        }
+    } else {
+        String::new()
+    };
     let data = Properties {
+        project,
+        ownership,
         titles,
         description,
         origin: fields(&book),
