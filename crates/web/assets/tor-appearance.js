@@ -600,8 +600,49 @@ document.addEventListener("DOMContentLoaded", function () {
     form.addEventListener("input", refresh);
     form.addEventListener("change", refresh);
     form.addEventListener("reset", () => requestAnimationFrame(refresh));
+    form.addEventListener("invalid", event => {
+      const details = event.target.closest("details");
+      if (details) details.open = true;
+    }, true);
     window.addEventListener("pageshow", refresh);
     refresh();
+  }
+});
+
+// BOOK-PROPERTIES V8: keep the native mode field and protected forms authoritative.
+document.addEventListener("DOMContentLoaded", function () {
+  const opening = document.querySelector("[data-bp-opening]");
+  const mode = opening?.querySelector('[name="mode"]');
+  const toggle = opening?.querySelector("[data-bp-opening-toggle]");
+  if (mode && toggle) {
+    let last = mode.value === "off" ? "inherit" : mode.value;
+    const sync = () => {
+      if (mode.value !== "off") last = mode.value;
+      toggle.checked = mode.value !== "off";
+    };
+    toggle.addEventListener("change", () => {
+      mode.value = toggle.checked ? last : "off";
+      mode.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    mode.addEventListener("change", sync);
+    opening.addEventListener("reset", () => requestAnimationFrame(sync));
+    opening.querySelector("[data-bp-opening-switch-label]").hidden = false;
+    opening.querySelector("[data-bp-opening-fallback]").hidden = true;
+    opening.dataset.bpEnhanced = "true";
+    sync();
+  }
+  for (const form of document.querySelectorAll("[data-bp-shares]")) {
+    const inputs = [...form.querySelectorAll('input[name^="share_"]')];
+    const total = form.querySelector("[data-bp-share-total]");
+    const save = form.querySelector('button[type="submit"]');
+    const sync = () => {
+      const sum = inputs.reduce((n, field) => n + field.valueAsNumber, 0);
+      total.textContent = Number.isFinite(sum) ? sum + "%" : "—";
+      save.disabled = sum !== 100 || inputs.some(field => !field.validity.valid);
+    };
+    form.addEventListener("input", sync);
+    form.addEventListener("reset", () => requestAnimationFrame(sync));
+    sync();
   }
 });
 
