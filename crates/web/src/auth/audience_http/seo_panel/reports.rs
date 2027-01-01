@@ -111,6 +111,41 @@ struct AutoSample {
     artifact_id: u64,
     measured: i64,
     digest: String,
+    soak: Option<Soak>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Soak {
+    elapsed_us: u64,
+    proofs: u64,
+    reader_rounds: u64,
+    baseline_toc_p95_us: u64,
+    before_toc_p95_us: u64,
+    after_toc_p95_us: u64,
+    baseline_http_p95_us: u64,
+    before_http_p95_us: u64,
+    after_http_p95_us: u64,
+    publication_before_us: u64,
+    publication_after_us: u64,
+    killed_connections: u64,
+    reconnect_us: u64,
+}
+
+impl Soak {
+    fn valid(&self) -> bool {
+        self.elapsed_us >= 600_000_000 && self.proofs > 0 && self.reader_rounds >= 60
+            && self.baseline_toc_p95_us > 0 && self.before_toc_p95_us > 0
+            && self.after_toc_p95_us > 0 && self.baseline_http_p95_us > 0
+            && self.before_http_p95_us > 0 && self.after_http_p95_us > 0
+            && self.publication_before_us > 0 && self.publication_after_us > 0
+            && self.killed_connections > 0 && self.reconnect_us > 0
+    }
+
+    fn render(&self, out: &mut String) {
+        let rate = self.proofs as f64 * 1e6 / self.elapsed_us as f64;
+        write!(out, "<p>10-минутный прогон штатной задачи · {rate:.2} подтверждения/с · {} раундов читательской нагрузки.</p><p>P95 оглавления (без нагрузки / до / после перезапуска): {} / {} / {} мкс. P95 HTTP читалки: {} / {} / {} мкс.</p><p>Новые публикации: {} / {} мкс. Разорвано соединений: {}. Восстановление запроса: {} мкс. Проверен перезапуск задачи, не всего сервера.</p>", self.reader_rounds, self.baseline_toc_p95_us, self.before_toc_p95_us, self.after_toc_p95_us, self.baseline_http_p95_us, self.before_http_p95_us, self.after_http_p95_us, self.publication_before_us, self.publication_after_us, self.killed_connections, self.reconnect_us).unwrap();
+    }
 }
 
 #[derive(Deserialize)]
@@ -138,6 +173,7 @@ fn valid_history(history: &AutoHistory, now: i64) -> bool {
                 })
                 && [200_000, 1_000_000, 5_000_000].contains(&r.sample.chapters)
                 && valid_sample(&r.sample)
+                && r.soak.as_ref().is_none_or(|s| r.sample.chapters == 200_000 && s.valid())
         })
         && [200_000, 1_000_000, 5_000_000].into_iter().all(|size| {
             history.rows.iter().filter(|r| r.sample.chapters == size).count() <= 2
@@ -168,6 +204,9 @@ pub(super) async fn performance(out: &mut String) {
         let selected: Vec<&Sample> = if let Some(latest) = verified.first() {
             if let Ok(date) = time::OffsetDateTime::from_unix_timestamp(latest.measured) {
                 write!(out, "<p>GitHub Actions · {} UTC · <a href=\"https://github.com/calex794/tor/actions/runs/{}\">прогон {}</a>, попытка {}.</p>", date.date(), latest.run_id, latest.run_id, latest.attempt).unwrap();
+            }
+            if let Some(soak) = &latest.soak {
+                soak.render(out);
             }
             verified.iter().map(|r| &r.sample).collect()
         } else {

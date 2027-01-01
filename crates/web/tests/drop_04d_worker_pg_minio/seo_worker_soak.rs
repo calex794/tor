@@ -115,9 +115,9 @@ async fn reader_load(f: &Fixture, app: &Router, path: &str, seconds: u64) -> Rea
     }
 }
 
-async fn publish_and_wait(f: &Fixture, book: i64, generation: i64, number: u64) -> u128 {
+async fn publish_and_wait(f: &Fixture, book: i64, generation: i64, number: i32) -> u128 {
     tokio::time::sleep(Duration::from_secs(5)).await;
-    let key = if number == 2 { "R" } else { "S" }.repeat(43);
+    let key = (if number == 2 { "R" } else { "S" }).repeat(43);
     let saved = PgAuthoring::new(f.catalog.pool())
         .create_published_free_chapter(
             f.actor,

@@ -103,7 +103,7 @@ def complete_rows(payload, key, *, bounded=False):
     require(isinstance(rows, list) and len(rows) <= (20 if bounded else 100)
             and all(isinstance(row, dict) for row in rows)
             and type(count) is int and count >= 0
-            and (count >= len(rows) if bounded else count == len(rows)),
+            and len(rows) == (min(count, 20) if bounded else count),
             "incomplete Actions response")
     return rows
 
@@ -167,6 +167,8 @@ def candidates(api, run, now):
 
 
 def unpack(archive, directory, item, identity, sha, tier):
+    require(archive.stat().st_size == item["size_in_bytes"] <= MAX_ARCHIVE,
+            "archive size differs")
     raw = archive.read_bytes()
     require(len(raw) == item["size_in_bytes"] <= MAX_ARCHIVE
             and "sha256:" + hashlib.sha256(raw).hexdigest() == item["digest"],
@@ -194,11 +196,40 @@ def unpack(archive, directory, item, identity, sha, tier):
     one(rf"AUTH_READ_SEO_LOAD_PASS catalog={tier} synthetic_dense={tier} real_deliveries=265 .+", log)
     sample = capacity(directory)
     require(sample["sha"] == sha and sample["chapters"] == tier, "receipt identity differs")
-    return dict(sample=sample, **identity)
+    row = dict(sample=sample, **identity)
+    if "SEO_MANAGED_SOAK_PASS " in log:
+        require(tier == 200000, "unexpected managed soak tier")
+        row["soak"] = parse_soak(log)
+    return row
+
+
+SOAK_FIELDS = (
+    "elapsed_us", "proofs", "reader_rounds",
+    "baseline_toc_p95_us", "before_toc_p95_us", "after_toc_p95_us",
+    "baseline_http_p95_us", "before_http_p95_us", "after_http_p95_us",
+    "publication_before_us", "publication_after_us", "killed_connections", "reconnect_us",
+)
+
+
+def valid_soak(value):
+    require(isinstance(value, dict) and set(value) == set(SOAK_FIELDS), "invalid soak")
+    for field in SOAK_FIELDS:
+        number(value[field])
+    require(value["elapsed_us"] >= 600_000_000 and value["reader_rounds"] >= 60,
+            "incomplete managed soak")
+    return value
+
+
+def parse_soak(log):
+    values = one("SEO_MANAGED_SOAK_PASS seconds=600 " +
+                 " ".join(field + r"=(\d+)" for field in SOAK_FIELDS), log)
+    return valid_soak(dict(zip(SOAK_FIELDS, map(int, values))))
 
 
 def valid_row(row, now):
-    require(isinstance(row, dict) and set(row) == ROW_FIELDS, "invalid saved record")
+    require(isinstance(row, dict) and (set(row) == ROW_FIELDS
+                                      or set(row) == ROW_FIELDS | {"soak"}),
+            "invalid saved record")
     for field in ("run_id", "attempt", "artifact_id", "measured"):
         number(row[field])
     require(row["measured"] <= now and isinstance(row["digest"], str)
@@ -210,6 +241,9 @@ def valid_row(row, now):
     for field in SAMPLE_FIELDS - {"sha"}:
         number(sample[field])
     require(9 <= sample["stored"] <= 33, "invalid worker sample")
+    if "soak" in row:
+        require(sample["chapters"] == 200000, "unexpected managed soak tier")
+        valid_soak(row["soak"])
     return row
 
 

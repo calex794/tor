@@ -121,7 +121,20 @@ class CapacityImport(unittest.TestCase):
             path.write_bytes(path.read_bytes() + b"x")
             with self.assertRaises(ValueError):
                 imp.unpack(path, root / "bad-digest", item, identity, sha, tier)
-            self.assertFalse((root.parent / "escape").exists())
+            self.assertFalse((root / "escape").exists())
+
+    def test_soak_marker_requires_ten_minutes_and_recovery(self):
+        values = {field: 10 for field in imp.SOAK_FIELDS}
+        values.update(elapsed_us=600_000_000, reader_rounds=60)
+        marker = "SEO_MANAGED_SOAK_PASS seconds=600 " + " ".join(
+            f"{k}={values[k]}" for k in imp.SOAK_FIELDS)
+        self.assertEqual(imp.parse_soak(marker), values)
+        for invalid in (marker.replace("seconds=600", "seconds=1"),
+                        marker.replace("elapsed_us=600000000", "elapsed_us=1"),
+                        marker.replace("killed_connections=10", "killed_connections=0"),
+                        marker + "\n" + marker):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                imp.parse_soak(invalid)
 
     def test_units_do_not_share_web_or_deploy_credentials(self):
         unit = (ROOT / "ops/seo/tor-seo-capacity-import.service").read_text()
