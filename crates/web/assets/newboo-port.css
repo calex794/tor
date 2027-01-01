@@ -1373,11 +1373,6 @@ img.home-spotlight-card__cover {
   display:grid; grid-template-columns:minmax(0,1fr); gap:4px; max-height:calc(100dvh - 32px);
   overflow:auto; scrollbar-gutter:stable; overscroll-behavior:contain;
 }
-.admin-shell__brand {
-  display:flex; flex-direction:column; gap:3px; padding:10px 12px;
-  font-size:var(--tor-type-small-heading); font-weight:750;
-}
-.admin-shell__brand span { color:var(--text-muted); font-weight:550; font-size:var(--tor-type-hint); }
 .admin-shell__nav-group { min-width:0; border-top:1px solid var(--border-color); }
 .admin-shell__nav-title {
   display:grid; grid-template-columns:18px minmax(0,1fr) 8px; align-items:center;
@@ -1434,6 +1429,12 @@ img.home-spotlight-card__cover {
 
 /* The overview contains real queue counts, not invented health statuses. */
 .admin-dashboard-header { margin-bottom:var(--tor-space-4); }
+.admin-dashboard-header .admin-dashboard-heading {
+  position:absolute; width:1px; height:1px; margin:-1px; padding:0;
+  overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0;
+}
+.admin-dashboard-header .ui-page-header__text { margin:0; }
+.admin-dashboard-build-meta { display:flex; flex-wrap:wrap; gap:0 var(--tor-space-2); }
 .admin-dashboard-attention { margin-block:var(--tor-space-5); min-width:0; }
 .admin-dashboard-attention h2 { font-size:var(--tor-type-section); margin:0 0 var(--tor-space-3); }
 .admin-dashboard-attention__grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:var(--tor-space-3); }
