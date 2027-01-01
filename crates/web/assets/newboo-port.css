@@ -1453,6 +1453,68 @@ img.home-spotlight-card__cover {
 .admin-dashboard-shortcuts a:focus-visible { outline:3px solid var(--focus-ring-color); outline-offset:-3px; }
 .admin-dashboard-shortcuts span { color:var(--text-muted); font-size:var(--tor-type-hint); font-weight:400; }
 
+/* ADMIN-REDESIGN: compact administrator queue cards. Standalone moderator
+   pages retain their original markup and styles. */
+.admin-shell .moderation-workspace .admin-queue-card {
+  display:grid; grid-template-columns:minmax(0,1fr) clamp(8rem,24%,11rem);
+  grid-template-rows:auto 1fr; align-items:start; gap:8px 16px;
+  min-height:140px; min-width:0; padding:12px; margin-block:8px;
+}
+.admin-shell .admin-queue-card__body {
+  grid-column:1; grid-row:1/3; min-width:0; align-self:start; overflow-wrap:anywhere;
+}
+.admin-shell .admin-queue-card__body h2 { margin:0 0 6px; font-size:var(--tor-type-section); line-height:1.35; }
+.admin-shell .admin-queue-card__body p { margin:4px 0; font-size:var(--tor-type-label); }
+.admin-shell .admin-queue-card__body a { color:var(--text-main); text-decoration:none; }
+.admin-shell .admin-queue-card__body a:hover { text-decoration:underline; }
+.admin-shell .admin-queue-card__body a:focus-visible { outline:2px solid var(--focus-ring-color); outline-offset:2px; }
+.admin-shell .admin-queue-card--readonly { grid-template-columns:minmax(0,1fr); min-height:0; }
+.admin-shell .admin-queue-card__approve { grid-column:2; grid-row:1; margin:0; min-width:0; }
+.admin-shell .admin-queue-card__reject { grid-column:2; grid-row:2; align-self:end; min-width:0; }
+.admin-shell .admin-queue-card__approve > .ui-button,
+.admin-shell .admin-queue-card__reject > .ui-button { width:100%; min-width:0; }
+.admin-shell .admin-queue-card__decision > summary {
+  display:flex; align-items:center; justify-content:center; cursor:pointer; list-style:none; white-space:normal;
+}
+.admin-shell .admin-queue-card__decision > summary::-webkit-details-marker { display:none; }
+.admin-shell .admin-queue-card__decision > summary .admin-queue-card__opened,
+.admin-shell .admin-queue-card__decision[open] > summary .admin-queue-card__closed { display:none; }
+.admin-shell .admin-queue-card__decision[open] > summary .admin-queue-card__opened { display:inline; }
+.admin-shell .admin-queue-card__decision[open] {
+  grid-column:1/-1; padding:12px; border:1px solid var(--border-color);
+  border-radius:var(--radius-md); background:var(--bg-secondary); align-self:stretch;
+}
+.admin-shell .admin-queue-card__approve[open] { grid-row:3; }
+.admin-shell .admin-queue-card__reject[open] { grid-row:4; }
+.admin-shell .admin-queue-card__decision[open] > summary { width:auto; margin-inline-start:auto; }
+.admin-shell .admin-queue-card__decision .admin-form { max-width:none; margin:8px 0 0; }
+.admin-shell .admin-queue-card__decision .admin-form p { margin:0; overflow-wrap:anywhere; }
+.admin-shell .admin-queue-card__decision .admin-form .admin-queue-card__check {
+  display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:var(--tor-type-label);
+}
+.admin-shell .admin-queue-card__decision textarea { width:100%; min-width:0; max-width:100%; min-height:76px; }
+.admin-shell .admin-queue-card__body .registration-card-head { grid-template-columns:80px minmax(0,1fr); gap:12px; }
+.admin-shell .admin-queue-card__media { display:flex; align-items:flex-start; flex-wrap:wrap; gap:12px; }
+.admin-shell .admin-queue-card__media > div { flex:1 1 12rem; min-width:0; }
+.admin-shell .admin-queue-card__cover { flex:none; max-width:100%; }
+.admin-shell .admin-queue-card__cover summary { display:grid; justify-items:center; gap:4px; list-style:none; cursor:zoom-in; font-size:12px; }
+.admin-shell .admin-queue-card__cover summary::-webkit-details-marker { display:none; }
+.admin-shell .admin-queue-card__cover summary img { width:80px; height:auto; aspect-ratio:2/3; object-fit:contain; }
+.admin-shell .admin-queue-card__cover[open] summary { cursor:zoom-out; }
+.admin-shell .admin-queue-card__cover[open] summary img { width:min(240px,100%); }
+@media (max-width:680px) {
+  .admin-shell .moderation-workspace .admin-queue-card {
+    grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:auto auto; gap:8px; min-height:0;
+  }
+  .admin-shell .admin-queue-card__body { grid-column:1/-1; grid-row:1; }
+  .admin-shell .admin-queue-card__approve { grid-column:1; grid-row:2; }
+  .admin-shell .admin-queue-card__reject { grid-column:2; grid-row:2; align-self:start; }
+  .admin-shell .admin-queue-card__decision[open] { grid-column:1/-1; }
+  .admin-shell .admin-queue-card__approve[open] { grid-row:3; }
+  .admin-shell .admin-queue-card__reject[open] { grid-row:4; }
+}
+
+
 /* MATCH-03: use existing controls and spacing, without changing the model. */
 .rec-admin { display:grid; gap:var(--tor-space-4); min-width:0; }
 .rec-admin > .book-section-card,.rec-admin-grid > .book-section-card { min-width:0; margin:0; }
