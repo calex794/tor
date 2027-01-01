@@ -77,6 +77,8 @@ jobs:
         run: node --test tools/s013_paid_comment_spoilers.test.mjs
       - name: REUSE-04A shared TOC dialog keyboard behavior
         run: node --test tools/reuse_toc_dialog.test.cjs
+      - name: S023 local streaming TXT analysis
+        run: node --test tools/chapter_import_local.test.cjs
       - name: Syntax-check S020 real Chromium journey
         run: node --check tools/s020_age_editor_chromium.cjs
       - name: Syntax-check read-only TOR RIL-09 VPS audit

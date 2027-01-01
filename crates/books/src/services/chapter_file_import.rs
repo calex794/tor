@@ -7,9 +7,6 @@ pub const MAX_IMPORT_BYTES: usize = 700_000;
 pub const MAX_IMPORT_CHAPTERS: usize = 500;
 pub const MAX_CHAPTER_CHARS: usize = 50_000;
 
-/// Editable source boundaries for the staged 30 MB import (S023).
-pub mod layout;
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ImportedChapter {
     pub number: i32,
