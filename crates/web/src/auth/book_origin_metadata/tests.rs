@@ -22,6 +22,17 @@ fn s020_origin_form_escapes_book_title_and_has_no_publication_switch() {
     assert!(page.contains("name=\"genres\""));
     assert!(page.contains("name=\"tags\""));
     assert!(page.contains("name=\"fandoms\""));
+    assert!(page.contains(r#"<input type="submit" disabled hidden aria-hidden="true" tabindex="-1" data-explicit-submit-guard>"#));
+    for name in ["genres", "tags", "fandoms"] {
+        let input = page
+            .split_once(&format!("name=\"{name}\""))
+            .unwrap()
+            .1
+            .split('>')
+            .next()
+            .unwrap();
+        assert!(input.contains(r#"autocomplete="off""#));
+    }
     assert!(page.contains("&quot;&lt;Script&gt;&quot;"));
     assert!(!page.contains("\"<Script>\""));
     assert!(!page.contains("name=\"visibility\""));
@@ -117,7 +128,10 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
         .next()
         .unwrap();
     assert_eq!(source_pane.matches("<form ").count(), 1);
-    assert_eq!(source_pane.matches("type=\"submit\"").count(), 1);
+    assert_eq!(source_pane.matches("type=\"submit\"").count(), 2);
+    assert_eq!(source_pane.matches("data-explicit-submit-guard").count(), 1);
+    assert!(source_pane.find("data-explicit-submit-guard").unwrap()
+        < source_pane.find("data-property-save>").unwrap());
     assert!(source_pane.contains("name=\"source_revision\""));
     assert!(source_pane.contains("name=\"original_language\""));
     assert!(source_pane.contains("name=\"source_url\""));
