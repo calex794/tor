@@ -148,3 +148,47 @@ pub(super) fn render_deletion_queue(
                </div></section>"#
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn administrator_deletion_uses_explicit_independent_decisions() {
+        let rows = [ModerationDeletionRequest {
+            book_id: 42,
+            title: "<script>private</script>".into(),
+            owner_user_id: 7,
+            request_revision: 2,
+        }];
+        let html = render_deletion_queue(
+            &rows,
+            "token",
+            1,
+            2,
+            3,
+            DeletionQueueFilters {
+                administrator: true,
+                search: None,
+                level: None,
+                wait: None,
+            },
+        );
+        assert!(html.contains("admin-queue-card__body"));
+        assert!(html.contains("&lt;script&gt;private&lt;/script&gt;"));
+        assert!(!html.contains("<script>"));
+        assert_eq!(
+            html.matches(r#"action="/moderation/books/42/deletion""#)
+                .count(),
+            2
+        );
+        assert_eq!(
+            html.matches(r#"type="checkbox" name="confirmed" value="yes" required"#)
+                .count(),
+            2
+        );
+        assert!(html.contains(r#"name="decision" value="approve""#));
+        assert!(html.contains(r#"name="decision" value="reject""#));
+        assert!(!html.contains("Рассмотреть удаление книги #42"));
+    }
+}
