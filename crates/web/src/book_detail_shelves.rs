@@ -235,7 +235,10 @@ pub(super) async fn attach(
         seen.insert(card.id);
     }
     let mut distinct = |id| i64::try_from(id).is_ok_and(|value| seen.insert(value));
-    let together: Vec<_> = together.into_iter().filter(|row| distinct(row.id)).collect();
+    let together: Vec<_> = together
+        .into_iter()
+        .filter(|row| distinct(row.id))
+        .collect();
     let day = day.filter(|row| distinct(row.id));
     let week = week.filter(|row| distinct(row.id));
     let co_read = co_read_panel(&together, &covers, issuer);

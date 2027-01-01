@@ -883,6 +883,33 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         assert(await page.locator('#bp-promo').getByRole('heading', { name: heading, exact: true }).isVisible(),
           'missing Promo section: ' + heading);
       }
+      const creator = page.locator('#bp-promo [data-creator-promo]');
+      const creatorMode = creator.locator('select[name=mode]');
+      const creatorSave = creator.locator('[data-property-save]');
+      const creatorPool = creator.locator('.bp-creator-pool');
+      assert((await creatorMode.locator('option').evaluateAll(nodes => nodes.map(n => n.value))).join(',') ===
+        'popular,new,random,pool', viewport + ': creator modes missing');
+      const originalMode = await creatorMode.inputValue();
+      await creatorMode.selectOption('pool');
+      assert(await creatorPool.isVisible(), viewport + ': pool not available');
+      await creatorPool.locator('summary').click();
+      await creatorPool.getByRole('searchbox').fill(String(relatedId));
+      await creator.locator('button[type=reset]').click();
+      await page.waitForFunction(() => document.querySelector('[data-creator-promo] [data-property-save]').disabled);
+      assert(await creatorMode.inputValue() === originalMode, viewport + ': reset changed saved mode');
+      for (const mode of [originalMode === 'random' ? 'new' : 'random', originalMode]) {
+        const revision = creator.locator('input[name=revision]');
+        const before = Number(await revision.inputValue());
+        await creatorMode.selectOption(mode);
+        await Promise.all([
+          page.waitForResponse(r => r.url().endsWith('/settings/related') &&
+            r.request().method() === 'POST' && r.status() === 303),
+          creatorSave.click(),
+        ]);
+        await page.waitForFunction(expected =>
+          Number(document.querySelector('[data-creator-promo] input[name=revision]')?.value) === expected, before + 1);
+        assert(await creatorMode.inputValue() === mode, viewport + ': saved creator mode was lost');
+      }
       assert(await page.locator('a[href="/books/' + relatedId + '"]').count() >= 1,
         viewport + ': related selection was not persisted with creation');
       const linked = () => page.locator('#bp-promo .bp-promo-list li').filter({

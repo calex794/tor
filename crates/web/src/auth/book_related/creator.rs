@@ -98,7 +98,10 @@ pub(super) async fn save(
     let mode = form.remove("mode").unwrap_or_default();
     let mut pool = Vec::new();
     for (key, value) in form {
-        let Some(target) = key.strip_prefix("pool_").and_then(|v| v.parse::<i64>().ok()) else {
+        let Some(target) = key
+            .strip_prefix("pool_")
+            .and_then(|v| v.parse::<i64>().ok())
+        else {
             return deny(StatusCode::BAD_REQUEST);
         };
         if value != "1" {

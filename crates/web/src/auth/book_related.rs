@@ -230,15 +230,7 @@ pub(super) async fn page(
     };
     let shelves = automatic_shelves(&state, actor, id).await;
     private_response(
-        render(
-            id,
-            &book,
-            &csrf,
-            &[],
-            "",
-            None,
-            (shelves.as_ref(), &editor),
-        ),
+        render(id, &book, &csrf, &[], "", None, (shelves.as_ref(), &editor)),
         &set_cookies,
     )
 }
