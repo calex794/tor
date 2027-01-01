@@ -158,6 +158,8 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     assert_eq!(own_queue.status(), StatusCode::OK);
     let own_card = html(own_queue).await;
     assert!(own_card.contains("Заявку должен рассмотреть другой модератор"));
+    assert!(own_card.contains("Контроль времени ожидания"));
+    assert!(!own_card.contains("admin-queue-card__body"));
     assert!(!own_card.contains(&format!("action=\"{decision_path}\"")));
     assert_eq!(
         request(
@@ -209,7 +211,9 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     assert!(content.contains("&lt;script&gt;Await review&lt;/script&gt;"));
     assert!(!content.contains("<script>Await review</script>"));
     assert!(content.contains("Регистрация ("));
-    assert!(content.contains(&decision_path));
+    assert!(content.contains("admin-queue-card__body"));
+    assert!(!content.contains("Контроль времени ожидания"));
+    assert_eq!(content.matches(&format!("action=\"{decision_path}\"")).count(), 2);
 
     // Search is scoped to all pending Book requests before LIMIT 40, not a
     // client-side filter over the first 40 returned cards.
@@ -346,9 +350,9 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     assert_eq!(aged.status(), StatusCode::OK);
     let aged_html = html(aged).await;
     assert!(aged_html.contains(&decision_path));
-    assert!(aged_html.contains("Контроль времени ожидания"));
-    assert!(aged_html.contains("/moderation/covers?wait=gte72"));
-    assert!(aged_html.contains("/moderation/books/deletions?wait=gte24"));
+    assert!(!aged_html.contains("Контроль времени ожидания"));
+    assert!(aged_html.contains("/moderation/books/alerts"));
+    assert!(aged_html.contains("name=\"wait\""));
     let young_only = request(
         &app,
         "GET",
