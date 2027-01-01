@@ -172,6 +172,41 @@ mod cases {
     }
 
     #[tokio::test]
+    async fn global_shell_and_observation_preserve_exact_script_pins() {
+        use crate::header_nav::global_ui::{preferences_integrity, support_integrity};
+        let preferences = preferences_integrity();
+        let support = support_integrity();
+        let auth = crate::header_nav::dialog_integrity();
+        let flow = observation_integrity();
+        for prior in [String::new(), format!("'{auth}' ")] {
+            let scripts = format!("script-src {prior}'{preferences}' '{support}'");
+            let policy = format!(
+                "default-src 'none'; {scripts}; connect-src 'self'; frame-ancestors 'none';"
+            );
+            let mut input = response(Body::from(HTML));
+            input.headers_mut().insert(
+                "content-security-policy",
+                HeaderValue::from_str(&policy).unwrap(),
+            );
+            let output = apply(input).await;
+            isolated(&output);
+            assert_eq!(
+                output.headers()["content-security-policy"].to_str().unwrap(),
+                policy.replace(&scripts, &format!("{scripts} '{flow}'"))
+            );
+            let bytes = to_bytes(output.into_body(), 4096).await.unwrap();
+            let html = std::str::from_utf8(&bytes).unwrap();
+            assert!(html.contains(&format!(
+                "src=\"/assets/flow-observations.js?v={flow}\" integrity=\"{flow}\""
+            )));
+            assert!(!html.contains(SCRIPT));
+        }
+        let foreign = format!("script-src '{preferences}' '{support}' 'sha256-foreign'");
+        assert!(!pinned_directive(&foreign));
+        assert!(!observation_policy(&foreign).contains(&format!("'{flow}'")));
+    }
+
+    #[tokio::test]
     async fn untransformed_html_remains_exact_and_cannot_cache_per_response_proofs() {
         let large = HTML.replace("Book", &"x".repeat(2 * 1024 * 1024));
         let fragment = HTML.replace("</body>", "");

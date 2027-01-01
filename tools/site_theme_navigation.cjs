@@ -1,6 +1,33 @@
 // ENOT global site theme: actual authenticated PostgreSQL browser navigation.
 // GLOBAL-UI-01: only the exact global assets may enter a strict private shell.
 const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
+const { createHash } = require("node:crypto");
+
+const asset = name => readFileSync(join(__dirname, "../crates/web/assets", name));
+const sha256 = bytes => "sha256-" + createHash("sha256").update(bytes).digest("base64");
+const aggregate = asset("tor-appearance.js").toString("utf8");
+const boundary = aggregate.indexOf("\n// SEARCH-V2.1.");
+assert(boundary > 0 && boundary === aggregate.lastIndexOf("\n// SEARCH-V2.1."));
+const privatePins = [sha256(aggregate.slice(0, boundary)),
+  sha256(asset("newboo-support-widget.js"))];
+
+function assertPrivateShellCsp(headers, label) {
+  const policy = headers["content-security-policy"] || "";
+  const directives = policy.split(";").map(value => value.trim()).filter(Boolean);
+  const scripts = directives.filter(value => value.startsWith("script-src "));
+  assert.deepEqual(scripts, ["script-src " + privatePins.map(pin => "'" + pin + "'").join(" ")],
+    label + ": unrelated script access or missing global pins");
+  for (const directive of ["default-src 'none'", "connect-src 'self'", "form-action 'self'",
+    "base-uri 'none'", "frame-ancestors 'none'"]) {
+    assert(directives.includes(directive), label + ": missing " + directive);
+  }
+  assert(!directives.some(value => /^script-src-(elem|attr)\s/.test(value)),
+    label + ": unexpected script directive override");
+  assert((headers["cache-control"] || "").includes("no-store"), label + ": missing no-store");
+}
+
 
 async function assertSiteTheme(page, theme, label) {
   const state = await page.locator("html").evaluate(node => ({
@@ -40,16 +67,11 @@ async function verifySiteThemeNavigation(page, base, label) {
     const headers = response.headers();
     baseline.set(route, headers["content-security-policy"] || "");
     if (route.startsWith("/me") || route === "/notifications") {
-      const policy = headers["content-security-policy"] || "";
-      const scripts = policy.match(/(?:^|;)\s*script-src\s+([^;]+)/)?.[1].trim().split(/\s+/) || [];
+      assertPrivateShellCsp(headers, label + " " + route);
       const source = await response.text();
       const pins = [...source.matchAll(/<script[^>]+(?:appearance\.js\?preferences=1|support-widget\.js\?v=)[^>]+integrity="(sha256-[A-Za-z0-9+/=]+)"/g)]
-        .map(match => "'" + match[1] + "'");
-      assert.equal(pins.length, 2, label + ": global script integrity missing at " + route);
-      assert.deepEqual(scripts.sort(), pins.sort(), label + ": private page permits unrelated scripts at " + route);
-      assert(policy.includes("connect-src 'self';"), label + ": support lacks same-origin transport");
-      assert((headers["cache-control"] || "").includes("no-store"),
-        label + ": private page lacks no-store at " + route);
+        .map(match => match[1]);
+      assert.deepEqual(pins, privatePins, label + ": global script integrity at " + route);
     }
   }
   for (const theme of ["dark", "light"]) {
@@ -159,4 +181,4 @@ async function verifySiteThemeNavigation(page, base, label) {
   assert.equal(fallback.background, "#f7f7f8", label + ": system fallback not restored");
 }
 
-module.exports = { assertSiteTheme, chooseSiteTheme, verifySiteThemeNavigation };
+module.exports = { assertSiteTheme, chooseSiteTheme, verifySiteThemeNavigation, assertPrivateShellCsp };

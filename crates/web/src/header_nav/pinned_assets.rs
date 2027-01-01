@@ -4,7 +4,7 @@ use axum::{http::HeaderValue, response::Response};
 
 const CSP: &str = "content-security-policy";
 
-fn script_directive(hashes: &[&str]) -> String {
+pub(super) fn script_directive(hashes: &[&str]) -> String {
     format!(
         "script-src {}",
         hashes

@@ -26,7 +26,7 @@ pub(crate) fn preferences_source() -> &'static str {
         .0
 }
 
-fn preferences_integrity() -> &'static str {
+pub(crate) fn preferences_integrity() -> &'static str {
     static INTEGRITY: LazyLock<String> = LazyLock::new(|| {
         format!(
             "sha256-{}",
@@ -36,7 +36,7 @@ fn preferences_integrity() -> &'static str {
     INTEGRITY.as_str()
 }
 
-fn support_integrity() -> &'static str {
+pub(crate) fn support_integrity() -> &'static str {
     static INTEGRITY: LazyLock<String> =
         LazyLock::new(|| format!("sha256-{}", STANDARD.encode(Sha256::digest(SUPPORT))));
     INTEGRITY.as_str()
@@ -87,6 +87,7 @@ fn ordinary_navigation(request: &Request) -> bool {
         "/internal",
         "/reader",
         "/read",
+        "/me/library/saved",
         "/__bp_honeypot",
         "/_fallback",
         "/_tor-fallback",
@@ -105,7 +106,7 @@ fn ordinary_navigation(request: &Request) -> bool {
 // still determines whether the aggregate runs. New ordinary pages need no
 // route-specific registration to receive the two global components.
 fn legacy_search_route(path: &str) -> bool {
-    matches!(path, "/" | "/catalog" | "/support") || path.starts_with("/mail/")
+    matches!(path, "/" | "/catalog")
 }
 
 fn legacy_form_content(content: &str) -> bool {
@@ -126,6 +127,13 @@ fn legacy_form_content(content: &str) -> bool {
 /// Called only on the canonical template, before inserting any page content.
 /// Outside the authenticated site router (unit/demo/reader), keep old markup.
 pub(crate) fn decorate(html: String, content: &str) -> String {
+    // Older readers still render through the site template. Do not mount
+    // support, read preferences or grant network access in those readers.
+    if content.contains(r#"class="section reader-page" data-free-reader"#)
+        || content.contains(r#" tor-personal-reader">"#)
+    {
+        return html;
+    }
     let Ok(legacy) = ORDINARY_SHELL.try_with(|shell| {
         shell.rendered.set(true);
         shell.legacy || legacy_form_content(content)
@@ -161,6 +169,21 @@ fn allow(response: &mut Response) {
     for prior in [&[][..], &[dialog][..], &[search][..], &[dialog, search][..]] {
         pinned_assets::allow(response, prior, &extra, true);
     }
+}
+
+/// FLOW appends its own exact asset after the site middleware. Accept only
+/// the four known global policies, never an arbitrary hash-bearing directive.
+pub(crate) fn matches_pinned_directive(directive: &str) -> bool {
+    let dialog = dialog_integrity();
+    let search = search_integrity();
+    let extra = [preferences_integrity(), support_integrity()];
+    for prior in [&[][..], &[dialog][..], &[search][..], &[dialog, search][..]] {
+        let hashes: Vec<_> = prior.iter().copied().chain(extra).collect();
+        if directive.trim() == pinned_assets::script_directive(&hashes) {
+            return true;
+        }
+    }
+    false
 }
 
 pub(super) fn instrument(app: Router) -> Router {
@@ -233,6 +256,7 @@ mod tests {
                 .route("/me", get(private_page))
                 .route("/login", get(private_page))
                 .route("/reader/1", get(private_page))
+                .route("/me/library/saved/1", get(private_page))
                 .route("/odmen", get(private_page))
                 .route("/other", get(|| async { Html("<p>other</p>") })),
         );
@@ -240,6 +264,7 @@ mod tests {
             ("/me", true),
             ("/login", true),
             ("/reader/1", false),
+            ("/me/library/saved/1", false),
             ("/odmen", false),
             ("/other", false),
         ] {
@@ -356,6 +381,43 @@ mod tests {
             assert!(!html.contains("data-tor-global-ui"), "{name}");
             assert!(!html.contains("support-widget.js?v="), "{name}");
         }
+    }
+
+    #[tokio::test]
+    async fn legacy_reader_content_never_receives_global_scripts() {
+        let app = instrument(Router::new().route(
+            "/personal-books/1/chapters/2",
+            get(|| async {
+                crate::auth_cookies::private_response(
+                    crate::pages::layout(
+                        "Personal chapter",
+                        "Private text",
+                        r#"<section class="section tor-public-surface tor-personal tor-personal-reader"><p>Text</p></section>"#,
+                    ),
+                    &[],
+                )
+            }),
+        ));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/personal-books/1/chapters/2")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let csp = response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap();
+        assert!(csp.contains("script-src 'none'"));
+        assert!(!csp.contains("connect-src"));
+        let bytes = axum::body::to_bytes(response.into_body(), 128 * 1024)
+            .await
+            .unwrap();
+        let html = String::from_utf8(bytes.to_vec()).unwrap();
+        assert!(!html.contains("data-tor-global-ui"));
+        assert!(!html.contains("support-widget.js?v="));
     }
 
     #[test]
