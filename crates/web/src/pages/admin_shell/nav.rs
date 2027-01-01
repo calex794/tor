@@ -3,7 +3,8 @@ use super::AttentionCounts;
 use std::fmt::Write as _;
 
 pub(super) struct NavGroup {
-    title: &'static str,
+    pub(super) title: &'static str,
+    pub(super) entry: &'static str,
     icon: &'static str,
     pub(super) links: &'static [(&'static str, &'static str)],
 }
@@ -11,6 +12,7 @@ pub(super) struct NavGroup {
 pub(super) const GROUPS: &[NavGroup] = &[
     NavGroup {
         title: "Модерация",
+        entry: "/moderation/books/registrations",
         icon: "M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z M9 12l2 2 4-4",
         links: &[
             ("/moderation/books/registrations", "Регистрация книг"),
@@ -25,6 +27,7 @@ pub(super) const GROUPS: &[NavGroup] = &[
     },
     NavGroup {
         title: "Жалобы и апелляции",
+        entry: "/odmen/book-reports",
         icon: "M4 4h16v12H9l-5 5V4 M8 8h8 M8 12h5",
         links: &[
             ("/odmen/book-reports", "Жалобы на книги"),
@@ -38,49 +41,54 @@ pub(super) const GROUPS: &[NavGroup] = &[
     },
     NavGroup {
         title: "Пользователи",
+        entry: "/odmen/users",
         icon: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M22 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75",
         links: &[
+            ("/odmen/users", "Все пользователи"),
             ("/odmen/support", "Поддержка"),
-            ("/odmen/users", "Пользователи"),
             ("/odmen/mail", "Личные сообщения"),
             ("/odmen/security/sessions", "Сеансы пользователей"),
         ],
     },
     NavGroup {
-        title: "Книги и финансы",
+        title: "Финансы",
+        entry: "/odmen/finance/refunds",
         icon: "M3 5h16a2 2 0 0 1 2 2v12H5a2 2 0 0 1-2-2V5Z M3 9h18 M15 14h2",
         links: &[
             ("/odmen/finance/refunds", "Возвраты"),
-            ("/odmen/finance/payouts", "Заявки на резерв"),
+            ("/odmen/finance/payouts", "Заявки на выплаты"),
         ],
     },
     NavGroup {
         title: "Продвижение",
+        entry: "/odmen/recommendations",
         icon: "M3 17l6-6 4 4 8-8 M15 7h6v6",
         links: &[
             ("/odmen/recommendations", "Рекомендации"),
-            ("/odmen/recommendations/manage", "Ручные связи книг"),
-            ("/odmen/promotion/editorial", "Редакционное продвижение"),
-            ("/odmen/promotion/home", "Настройки книжной витрины"),
+            ("/odmen/promotion/home", "Витрины"),
+            ("/odmen/promotion/editorial", "Промо книг"),
             ("/odmen/surprises", "Сюрпризы"),
+            ("/odmen/recommendations/manage", "Ручные связи книг"),
         ],
     },
     NavGroup {
         title: "Аналитика",
+        entry: "/odmen/audience",
         icon: "M3 3v18h18 M8 16v-4 M13 16V8 M18 16V5",
         links: &[
             ("/odmen/audience", "Аудитория"),
-            ("/odmen/audience/seo?tab=overview", "Поисковое продвижение"),
             ("/odmen/audience/reading", "Чтение книг"),
+            ("/odmen/audience/seo?tab=overview", "SEO"),
         ],
     },
     NavGroup {
-        title: "Инфраструктура и безопасность",
+        title: "Система",
+        entry: "/odmen/security/traffic",
         icon: "M4 3h16v7H4z M4 14h16v7H4z M8 6.5h.01 M8 17.5h.01 M12 6.5h5 M12 17.5h5",
         links: &[
+            ("/odmen/security/traffic", "Безопасность"),
             ("/odmen/system-mail", "Системная почта"),
-            ("/odmen/security/traffic", "Активность запросов"),
-            ("/odmen/storage/s3", "Хранилище S3"),
+            ("/odmen/storage/s3", "Хранилище"),
         ],
     },
 ];
@@ -95,75 +103,99 @@ pub(super) fn visible_route(route: &str) -> bool {
     route != "/odmen/storage/s3" || cfg!(feature = "s3-free")
 }
 
+fn group_for(active: &str) -> Option<&'static NavGroup> {
+    GROUPS.iter().find(|group| {
+        group
+            .links
+            .iter()
+            .any(|(route, _)| *route == active && visible_route(route))
+    })
+}
+
 pub(super) fn section_title(active: &str) -> &'static str {
     if active == "/odmen" {
         return "Обзор";
     }
-    GROUPS
-        .iter()
-        .flat_map(|group| group.links.iter())
-        .find(|(route, _)| *route == active)
-        .map_or("Администрирование", |(_, title)| *title)
+    group_for(active).map_or("Администрирование", |group| group.title)
 }
 
-fn nav_link(html: &mut String, route: &str, title: &str, active: &str) {
-    let current = if route != active {
-        ""
-    } else if route == "/odmen" {
-        r#" aria-current="page""#
-    } else {
-        r#" aria-current="location""#
-    };
-    write!(html, r#"<a href="{route}"{current}>{title}</a>"#).expect("static admin link");
+fn section_link(html: &mut String, route: &str, title: &str, path: &str, current: &str) {
+    write!(
+        html,
+        r#"<a class="admin-shell__section-link" href="{route}"{current}>{}<span>{title}</span></a>"#,
+        icon(path)
+    )
+    .expect("static admin section");
 }
 
-pub(super) fn navigation(active: &str, counts: &AttentionCounts) -> String {
+pub(super) fn navigation(active: &str) -> String {
     let mut html = String::from(
         r#"<nav id="admin-workspace-nav" class="admin-shell__nav" aria-label="Разделы администрирования">"#,
     );
-    nav_link(&mut html, "/odmen", "Обзор", active);
+    let current = if active == "/odmen" {
+        r#" aria-current="page""#
+    } else {
+        ""
+    };
+    section_link(
+        &mut html,
+        "/odmen",
+        "Обзор",
+        "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+        current,
+    );
+    let selected = group_for(active);
     for group in GROUPS {
-        let open = if group.links.iter().any(|(route, _)| *route == active) {
-            " open"
+        let current = if selected.is_some_and(|item| item.entry == group.entry) {
+            r#" aria-current="location""#
         } else {
             ""
         };
-        write!(
-            html,
-            r#"<details class="admin-shell__nav-group"{open}><summary class="admin-shell__nav-title">{}<span>{}</span></summary><div class="admin-shell__nav-items">"#,
-            icon(group.icon),
-            group.title
-        )
-        .expect("static admin group");
-        for (route, title) in group.links {
-            if visible_route(route) {
-                let count = match *route {
-                    "/moderation/books/registrations" => counts.registrations,
-                    "/moderation/covers" => counts.covers,
-                    "/moderation/books/deletions" => counts.deletions,
-                    _ => None,
-                };
-                if let Some(count) = count {
-                    let current = if *route == active {
-                        r#" aria-current="location""#
-                    } else {
-                        ""
-                    };
-                    write!(
-                        html,
-                        r#"<a href="{route}"{current}><span>{title}</span><span class="admin-shell__nav-count" data-queue-count="{count}">{count}</span></a>"#
-                    )
-                    .expect("static admin queue link");
-                } else {
-                    nav_link(&mut html, route, title, active);
-                }
-            }
-        }
-        html.push_str("</div></details>");
+        section_link(&mut html, group.entry, group.title, group.icon, current);
     }
-    html.push_str(r#"<div class="admin-shell__nav-footer">"#);
-    nav_link(&mut html, "/me", "Личный кабинет", active);
-    html.push_str("</div></nav>");
+    html.push_str(
+        r#"<div class="admin-shell__nav-footer"><a href="/me">Личный кабинет</a></div></nav>"#,
+    );
+    html
+}
+
+/// Transitional tabs retain every existing destination until its consolidated
+/// domain page is ready. They are links, not JS-only tab panels.
+pub(super) fn tabs(active: &str, counts: &AttentionCounts) -> String {
+    let Some(group) = group_for(active) else {
+        return String::new();
+    };
+    let mut html = format!(
+        r#"<nav class="admin-shell__tabs" aria-label="{} — подразделы">"#,
+        group.title
+    );
+    for &(route, title) in group.links {
+        if !visible_route(route) {
+            continue;
+        }
+        let current = if route == active {
+            r#" aria-current="page""#
+        } else {
+            ""
+        };
+        let count = match route {
+            "/moderation/books/registrations" => counts.registrations,
+            "/moderation/covers" => counts.covers,
+            "/moderation/books/deletions" => counts.deletions,
+            _ => None,
+        };
+        write!(html, r#"<a href="{route}"{current}><span>{title}</span>"#)
+            .expect("static admin tab");
+        if let Some(count) = count.filter(|value| *value > 0) {
+            write!(
+                html,
+                r#"<span class="admin-shell__nav-count" data-queue-count="{count}">{count}</span>"#
+            )
+            .expect("static queue count");
+        }
+        html.push_str("</a>");
+    }
+    html.push_str("</nav>");
     html
 }
 
@@ -178,11 +210,16 @@ mod tests {
         assert_eq!(GROUPS.len(), 7);
         for group in GROUPS {
             assert!(!group.links.is_empty());
+            assert_eq!(group.links[0].0, group.entry);
+            assert!(visible_route(group.entry));
             for &(route, title) in group.links {
                 assert!(route.starts_with("/odmen/") || route.starts_with("/moderation/"));
                 assert!(!title.is_empty());
                 assert!(routes.insert(route), "duplicate admin destination: {route}");
-                assert_eq!(section_title(route), title);
+                if visible_route(route) {
+                    assert_eq!(section_title(route), group.title);
+                    assert_eq!(group_for(route).map(|item| item.entry), Some(group.entry));
+                }
                 assert_eq!(
                     visible_route(route),
                     route != "/odmen/storage/s3" || cfg!(feature = "s3-free")
