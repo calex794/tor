@@ -415,7 +415,7 @@ async fn edit_chapter(
         (&csrf, chapter.revision),
     )
     .await;
-    editor_client::response(page, &cookies)
+    editor_client::response(page, &cookies, actor)
 }
 /// Two tabs can open the same revision, but only one may save it.
 async fn update_chapter(

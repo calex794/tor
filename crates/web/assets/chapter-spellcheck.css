@@ -1,0 +1,33 @@
+.author-chapter-editor .author-editor__body-frame { position:relative; }
+.author-chapter-editor .chapter-spell-mirror {
+  position:absolute; z-index:1; overflow:hidden; box-sizing:border-box;
+  background:transparent; color:transparent; pointer-events:none; user-select:none;
+  white-space:pre-wrap; overflow-wrap:break-word;
+}
+.chapter-spell-mirror mark {
+  color:transparent; background:transparent; padding:0;
+  text-decoration:underline wavy #dc2626; text-decoration-thickness:1.5px;
+  text-underline-offset:2px;
+}
+.chapter-spell-tools {
+  display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px;
+  font-size:var(--tor-type-hint); color:var(--text-muted);
+}
+.chapter-spell-tools label { display:inline-flex; gap:6px; align-items:center; }
+.chapter-spell-tools .ui-button { min-height:32px; }
+.chapter-spell-tools input { accent-color:var(--primary-color); }
+.chapter-spell-panel {
+  position:fixed; z-index:100; width:min(288px, calc(100vw - 16px));
+  max-height:50vh; overflow:auto; box-sizing:border-box; padding:10px;
+  border:1px solid var(--border-dark); border-radius:var(--radius-sm);
+  background:var(--bg-surface); color:var(--text-main);
+  box-shadow:0 6px 20px rgba(0,0,0,.2); display:grid; gap:6px;
+  font-size:var(--tor-type-label);
+}
+.chapter-spell-panel[hidden] { display:none; }
+.chapter-spell-panel p { margin:0; overflow-wrap:anywhere; }
+.chapter-spell-panel .ui-button { min-height:32px; justify-content:flex-start; }
+.chapter-spell-panel .chapter-spell-hint { color:var(--text-muted); font-size:var(--tor-type-hint); }
+@media (prefers-color-scheme:dark) {
+  .chapter-spell-mirror mark { text-decoration-color:#f87171; }
+}

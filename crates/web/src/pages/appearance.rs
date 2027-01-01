@@ -43,6 +43,8 @@ pub async fn newboo_stylesheet() -> impl IntoResponse {
         css.push_str(include_str!("../../assets/team-storefront.css"));
         css.push('\n');
         css.push_str(include_str!("../../assets/admin-seo.css"));
+        css.push('\n');
+        css.push_str(include_str!("../../assets/chapter-spellcheck.css"));
         css
     });
     (
@@ -56,6 +58,10 @@ pub async fn newboo_stylesheet() -> impl IntoResponse {
 
 /// Public preferences script runs before CSS to apply the saved appearance without flash.
 pub async fn appearance_script(query: axum::extract::RawQuery) -> impl IntoResponse {
+    use crate::author_chapter_http::editor_client::spellcheck_worker;
+    if spellcheck_worker::matches_query(query.0.as_deref()) {
+        return spellcheck_worker::response();
+    }
     (
         [
             (
@@ -78,6 +84,7 @@ pub async fn appearance_script(query: axum::extract::RawQuery) -> impl IntoRespo
             include_str!("../../assets/tor-appearance.js")
         },
     )
+        .into_response()
 }
 
 /// UI-05 public-only home layout order. No account or analytics data is exposed.

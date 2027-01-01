@@ -61,5 +61,6 @@ pub(super) async fn render_authenticated(
             default_price,
         ),
         &cookies,
+        actor,
     )
 }
