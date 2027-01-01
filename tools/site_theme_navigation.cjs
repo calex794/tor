@@ -84,6 +84,36 @@ async function verifySiteThemeNavigation(page, base, label) {
     await page.reload({ waitUntil: "load" });
     await assertSiteTheme(page, theme, label + " reload");
   }
+  // Prove the browser actually enforces the pinned CSP, not just its text.
+  await page.goto(base + "/me/library", {waitUntil:"load"});
+  const blocked = await page.evaluate(async () => {
+    const violations = [];
+    const record = event => {
+      if (event.effectiveDirective.startsWith("script-src")) violations.push(event.blockedURI);
+    };
+    document.addEventListener("securitypolicyviolation", record);
+    const inline = document.createElement("script");
+    inline.textContent = "window.__torGlobalUiInlineProbe = true;";
+    document.head.append(inline);
+    const external = document.createElement("script");
+    external.src = "/assets/appearance.js";
+    const result = await new Promise(resolve => {
+      const timeout = setTimeout(() => resolve("timeout"), 5000);
+      external.onload = () => { clearTimeout(timeout); resolve("loaded"); };
+      external.onerror = () => { clearTimeout(timeout); resolve("blocked"); };
+      document.head.append(external);
+    });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    document.removeEventListener("securitypolicyviolation", record);
+    inline.remove();
+    external.remove();
+    return {result, inlineRan:window.__torGlobalUiInlineProbe === true, violations};
+  });
+  assert.equal(blocked.result, "blocked", label + ": unpinned same-origin script ran");
+  assert.equal(blocked.inlineRan, false, label + ": inline script ran");
+  assert(blocked.violations.includes("inline"), label + ": missing CSP inline violation");
+  assert(blocked.violations.some(uri => uri.endsWith("/assets/appearance.js")),
+    label + ": missing CSP external violation");
   // Real support transport must be lazy and available in both account shells.
   for (const route of ["/me", "/me/library"]) {
     const seen = [];

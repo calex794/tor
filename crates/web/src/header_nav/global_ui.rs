@@ -64,9 +64,14 @@ fn ordinary_navigation(request: &Request) -> bool {
         || headers
             .get("sec-fetch-mode")
             .is_some_and(|value| value != "navigate")
-        || ["x-tor-auth-dialog", "x-requested-with", "hx-request", "range"]
-            .iter()
-            .any(|name| headers.contains_key(*name))
+        || [
+            "x-tor-auth-dialog",
+            "x-requested-with",
+            "hx-request",
+            "range",
+        ]
+        .iter()
+        .any(|name| headers.contains_key(*name))
     {
         return false;
     }
