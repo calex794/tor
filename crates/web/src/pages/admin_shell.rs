@@ -2,7 +2,7 @@
 use std::fmt::Write as _;
 
 mod nav;
-use nav::{navigation, section_title};
+use nav::{navigation, section_title, tabs};
 
 fn version_markup(sha: Option<&str>) -> String {
     let version = crate::release_version::PACKAGE_VERSION;
@@ -94,7 +94,8 @@ pub(crate) fn render(active: &str, content: &str) -> String {
 }
 
 fn render_shell(active: &str, content: &str, landing: bool, counts: &AttentionCounts) -> String {
-    let nav = navigation(active, counts);
+    let nav = navigation(active);
+    let tabs = tabs(active, counts);
     let title = section_title(active);
     let class = if landing {
         "admin-shell admin-shell--landing"
@@ -107,7 +108,7 @@ fn render_shell(active: &str, content: &str, landing: bool, counts: &AttentionCo
         <input class="workspace-nav-toggle__input" type="checkbox" id="admin-workspace-nav-toggle" aria-label="Разделы администрирования" aria-controls="admin-workspace-nav">
         <label class="workspace-nav-toggle__label" for="admin-workspace-nav-toggle">
         <span class="workspace-nav-toggle__current">{title}</span><span class="workspace-nav-toggle__action">Разделы</span>
-        </label>{nav}</div><div class="admin-shell__content">{content}</div>
+        </label>{nav}</div><div class="admin-shell__content">{tabs}{content}</div>
         </div></section>"#
     )
 }
