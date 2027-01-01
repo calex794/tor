@@ -280,7 +280,7 @@ async fn opening_forms(app: &Router, session: &str, revoked: &str, location: &st
     assert_eq!(saved.headers()[header::CACHE_CONTROL], "no-store");
     let saved = body_of(saved).await;
     assert!(saved.contains("<option value=\"inherit\" selected>"));
-    assert!(saved.contains("глав за запуск: 3; интервал: 2 дн.; исходный лимит: 5."));
+    assert!(saved.contains("глав за запуск: 3; интервал: 2 дн.; время: 23:50; исходный лимит: 5."));
     assert!(saved.contains("value=\"23:50\""));
     let custom = select(2, "override");
     let (a, b) = tokio::join!(

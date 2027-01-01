@@ -570,13 +570,19 @@ async function readyCover(page, bookId, viewport, scheme) {
           'S020: description persists and scoped redirect works');
         assert(await mainForm.getByLabel('Основное название', { exact: true }).inputValue() === titleBefore,
           'S020: description-only save preserves the title');
-        await page.goto(base + '/me/books/' + bookId + '/settings#bp-release');
-        await page.getByRole('link', { name: 'Состояние работы' }).click();
-        await page.getByLabel('Состояние работы').selectOption('paused');
-        await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+        await page.goto(base + '/me/books/' + bookId + '/settings?tab=release');
+        const projectForm = page.locator('#bp-release .bp-project-form');
+        assert(await projectForm.isVisible(), 'S020: publication tab must embed the status editor');
+        await projectForm.getByLabel('Статус перевода').selectOption('paused');
+        const [statusSaved] = await Promise.all([
+          page.waitForResponse(r => r.url() === base + '/me/books/' + bookId +
+            '/settings/project-status' && r.request().method() === 'POST'),
+          projectForm.getByRole('button', { name: 'Сохранить', exact: true }).click(),
+        ]);
+        assert(statusSaved.status() === 303, 'S020: publication form must save status');
         await page.waitForURL(base + '/me/books/' + bookId + '/settings#bp-release');
-        await page.getByRole('link', { name: 'Состояние работы' }).click();
-        assert(await page.getByLabel('Состояние работы').inputValue() === 'paused',
+        await page.goto(base + '/me/books/' + bookId + '/settings?tab=release');
+        assert(await projectForm.getByLabel('Статус перевода').inputValue() === 'paused',
           'S020: project status persists after member-scoped redirect');
         // S019: the same normalized URL from any site must not create a duplicate.
         // Keep query and path semantics; no external URL fetch.

@@ -53,11 +53,22 @@ async function submitTier(page, expected, next, inline = false) {
   const destination = inline ? settings.replace('/access-level', '?tab=access') : settings;
   await page.goto(base + destination);
   assert.equal(await page.locator('input[name=expected_level]').inputValue(), expected);
-  await page.locator('select[name=requested_level]').selectOption(next);
   const action = inline ? settings.replace('/access-level', '/chapter-price') : settings;
+  if (inline) {
+    const group = page.getByRole('group',{name:'Возрастной уровень',exact:true});
+    const levels = group.locator('input[type=radio][name=requested_level]');
+    assert.ok((await levels.count()) >= 2, 'missing allowed age choices');
+    assert.ok(await group.locator('input[value="' + expected + '"]').isChecked());
+    await group.locator('input[value="' + next + '"]').check();
+    const confirm = page.locator('#bp-access [name=age_confirm]');
+    assert.ok(await confirm.isVisible() && await confirm.evaluate(node => node.required),
+      'inline age increase must require confirmation');
+    await confirm.check();
+  } else {
+    await page.locator('select[name=requested_level]').selectOption(next);
+  }
   const response = page.waitForResponse(r=>r.url() === base + action && r.request().method() === 'POST');
   if (inline) {
-    await page.locator('[name=age_confirm]').check();
     await page.locator('#bp-access [data-access-save]').click();
   } else {
     await page.getByRole('button',{name:'Повысить уровень'}).click();
@@ -87,9 +98,17 @@ async function submitTier(page, expected, next, inline = false) {
     assert.ok((await guestPage.locator(catalogLink).count()) > 0,
       'guest must discover the basic Book through the search UI');
     await owner.page.goto(base + '/me/books/' + book + '/settings?tab=access');
-    assert.ok(await owner.page.getByLabel('Возрастное ограничение',{exact:true}).isVisible());
+    const ageGroup = owner.page.getByRole('group',{name:'Возрастной уровень',exact:true});
+    assert.ok(await ageGroup.isVisible());
+    for (const label of ['0+','18+','21+']) {
+      assert.ok(await ageGroup.getByRole('radio',{name:label,exact:true}).isVisible());
+    }
+    assert.equal(await ageGroup.getByRole('radio',{name:'0+',exact:true}).isChecked(),true);
     assert.equal(await owner.page.getByRole('link',{name:'Возрастной уровень книги'}).count(),0);
     await submitTier(owner.page,'basic','adult',true);
+    assert.equal(await ageGroup.getByRole('radio',{name:'0+',exact:true}).count(),0,
+      'lower age tier must not return after reload');
+    assert.ok(await ageGroup.getByRole('radio',{name:'18+',exact:true}).isChecked());
     await assertCatalogVisibility(guestPage,false,'guest after 18+ upgrade');
     await assertCatalogVisibility(reader.page,true,'18+ reader after upgrade');
     await status(guestPage,bookUrl,404);

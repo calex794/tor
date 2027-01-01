@@ -31,8 +31,11 @@ function fixtureHtml() {
     '<div class="container account-layout"><div class="account-main">' +
     '<header class="ui-page-header ui-page-header--stackable"><div class="ui-page-header__content">' +
     '<h1 class="ui-page-header__title">Свойства книги</h1></div></header>' +
-    '<div class="bp-layout"><div class="bp-sections"><section id="bp-cover">' +
-    panel + '</section></div></div></div></div></section>';
+    '<div class="bp-layout" data-bp-default="main"><div class="bp-sections">' +
+    '<section id="bp-main" class="book-section-card"><div class="bp-main-grid">' +
+    '<div class="bp-main-names" aria-hidden="true"></div>' +
+    '<div id="bp-cover" class="bp-cover-slot">' +
+    panel + '</div></div></section></div></div></div></div></section>';
 }
 async function checkLayout(page, label) {
   const measured = await page.evaluate(() => {
@@ -50,6 +53,8 @@ async function checkLayout(page, label) {
       cards: document.querySelectorAll('.book-cover-picker').length,
       title: document.querySelector('h1').textContent,
       controls: info.getBoundingClientRect().toJSON(),
+      slot: document.querySelector('#bp-cover').getBoundingClientRect().toJSON(),
+      names: document.querySelector('.bp-main-names').getBoundingClientRect().toJSON(),
       input: input.getBoundingClientRect().toJSON(),
       inputOpacity: getComputedStyle(input).opacity,
       navigation: document.querySelectorAll('.bp-index').length,
@@ -74,9 +79,23 @@ async function checkLayout(page, label) {
   assert(measured.cards === 1 && measured.fileCount === 1,
     label + ': TOR must not expose fake cover slots');
   assert(measured.title === 'Свойства книги' && measured.navigation === 0 &&
-    measured.embedded === 1, label + ': cover must be inside one-column properties');
+    measured.embedded === 1, label + ': cover must be inside the Main pane');
+  // V8 puts the 2:3 cover in the left column beside the title fields.
+  // Its own controls stack below it on desktop and sit beside it on mobile.
+  if (measured.viewport > 760) {
+    assert(measured.names.left >= measured.frame.right - 1 &&
+      measured.controls.top >= measured.frame.bottom - 1 &&
+      measured.controls.right <= measured.slot.right + 1,
+      label + ': V8 desktop cover column ' + JSON.stringify(measured));
+  } else if (measured.viewport > 360) {
+    assert(measured.controls.left >= measured.frame.right - 1,
+      label + ': V8 mobile cover controls ' + JSON.stringify(measured));
+  } else {
+    assert(measured.controls.top >= measured.frame.bottom - 1,
+      label + ': V8 narrow cover controls ' + JSON.stringify(measured));
+  }
   assert(measured.controls.width >= 120 && measured.input.width <= 1 &&
-    measured.controls.left >= measured.frame.right - 1 && measured.inputOpacity === '0',
+    measured.inputOpacity === '0',
     label + ': preview and hidden native chooser geometry ' + JSON.stringify(measured));
   assert(measured.formAction === '/me/books/42/cover' && measured.formMethod === 'post' &&
     measured.formEncoding === 'multipart/form-data' && measured.csrfCount === 1 &&

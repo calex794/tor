@@ -131,15 +131,21 @@ async function rejectAndResubmitRegistration(owner, reviewer, book, afterRejecti
   const projectPath = '/me/books/' + book + '/settings/project-status';
   await owner.locator('.bp-tabs [data-bp-tab="release"]').click();
   await owner.waitForURL(settings + '?tab=release');
-  assert(await owner.locator('#bp-release').isVisible());
-  await owner.locator('a[href="' + projectPath + '"]').first().click();
-  await owner.waitForURL(base + projectPath);
-  await owner.getByLabel('Состояние работы').selectOption('ongoing');
-  await owner.getByLabel('Комментарий к состоянию проекта').fill(correction);
-  await owner.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  const project = owner.locator('#bp-release .bp-project-form');
+  assert(await project.isVisible());
+  assert.equal(await project.getAttribute('action'), projectPath);
+  await project.getByLabel('Статус перевода').selectOption('ongoing');
+  await project.locator('.bp-project-links > summary').click();
+  await project.getByLabel('Комментарий к состоянию проекта').fill(correction);
+  const [corrected] = await Promise.all([
+    owner.waitForResponse(r => r.url() === base + projectPath && r.request().method() === 'POST'),
+    project.getByRole('button', { name: 'Сохранить', exact: true }).click(),
+  ]);
+  assert.equal(corrected.status(), 303);
   await owner.waitForURL(settings + '#bp-release');
-  await owner.goto(base + projectPath);
-  assert.equal(await owner.getByLabel('Комментарий к состоянию проекта').inputValue(), correction);
+  await owner.goto(settings + '?tab=release');
+  assert.equal(await project.getByLabel('Статус перевода').inputValue(), 'ongoing');
+  assert.equal(await project.getByLabel('Комментарий к состоянию проекта').inputValue(), correction);
 
   await owner.goto(status);
   const [retry] = await Promise.all([
