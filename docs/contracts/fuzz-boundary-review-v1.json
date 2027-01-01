@@ -41,7 +41,7 @@
           "anchors": [
             "pub fn parse_text(",
             "MAX_IMPORT_BYTES: usize = 700_000",
-            "MAX_IMPORT_CHAPTERS: usize = 500",
+            "MAX_DIRECT_PACK_IMPORT_CHAPTERS: usize = 500",
             "MAX_CHAPTER_CHARS: usize = 50_000"
           ]
         },
@@ -63,7 +63,7 @@
           ]
         }
       ],
-      "limits": "700000 canonical text bytes; 500 chapters; 50000 chars per chapter; 1250000 bytes per ZIP/DOCX; XML DTD disabled, 200000 nodes.",
+      "limits": "700000 legacy canonical text bytes; no independent logical chapter count cap; 50000 chars per chapter; 500 members only in the conservative direct-PACK transport policy; 1250000 bytes per ZIP/DOCX; XML DTD disabled, 200000 nodes.",
       "remaining": "Direct pure parsers exercised in #1743. JSON/base64 dispatch, ambiguous field combinations, actual request limits, authorization and confirmation are not established by those targets.",
       "next": "Audit existing three targets, add exact boundary controls and isolate preview dispatch without weakening ownership; corroborate with existing HTTP/PG tests.",
       "http_bindings": [

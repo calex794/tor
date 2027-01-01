@@ -75,9 +75,7 @@ fn validate_chapter(
     {
         return Err(StructuredError::InvalidTitle);
     }
-    if chapter.body.trim().is_empty()
-        || chapter.body.contains(['\0', '\u{fffd}', '\r'])
-    {
+    if chapter.body.trim().is_empty() || chapter.body.contains(['\0', '\u{fffd}', '\r']) {
         return Err(StructuredError::InvalidBody);
     }
     if chapter.body.chars().count() > MAX_CHAPTER_CHARS {
@@ -112,8 +110,7 @@ pub fn write_structured(
     for chapter in chapters {
         let title_len =
             u16::try_from(chapter.title.len()).map_err(|_| StructuredError::InvalidTitle)?;
-        let body_len =
-            u32::try_from(chapter.body.len()).map_err(|_| StructuredError::TooLarge)?;
+        let body_len = u32::try_from(chapter.body.len()).map_err(|_| StructuredError::TooLarge)?;
         write(&chapter.number.to_be_bytes())?;
         write(&title_len.to_be_bytes())?;
         write(&body_len.to_be_bytes())?;

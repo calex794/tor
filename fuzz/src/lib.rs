@@ -1,13 +1,12 @@
 //! Synthetic in-memory import helpers; never write a member to a filesystem.
 use std::{collections::HashSet, io::{Cursor, Write}};
 use tor_books::services::chapter_file_import::{
-    ChapterImportMode, ImportedChapter, MAX_CHAPTER_CHARS, MAX_IMPORT_CHAPTERS,
+    ChapterImportMode, ImportedChapter, MAX_CHAPTER_CHARS,
     fingerprint_for_mode, is_append_after, mode_for_fingerprint,
 };
 
 pub fn check_chapters(chapters: &[ImportedChapter]) {
     assert!(!chapters.is_empty());
-    assert!(chapters.len() <= MAX_IMPORT_CHAPTERS);
     let mut ids = HashSet::new();
     for chapter in chapters {
         assert!((1..=1_000_000).contains(&chapter.number));

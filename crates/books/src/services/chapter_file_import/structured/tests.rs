@@ -50,8 +50,10 @@ fn record_length_is_exact_and_false_heading_is_not_parsed() {
     assert_eq!(&bytes[..8], MAGIC);
     assert_eq!(&bytes[8..12], &1_u32.to_be_bytes());
     assert_eq!(&bytes[12..16], &1_i32.to_be_bytes());
-    assert_eq!(bytes.len(), HEADER_BYTES + RECORD_HEADER_BYTES
-        + source[0].title.len() + source[0].body.len());
+    assert_eq!(
+        bytes.len(),
+        HEADER_BYTES + RECORD_HEADER_BYTES + source[0].title.len() + source[0].body.len()
+    );
     let saved = read_structured(bytes.as_slice()).unwrap();
     assert_eq!(saved[0].title, source[0].title);
     assert_eq!(saved[0].body, source[0].body);
@@ -63,7 +65,10 @@ fn record_length_is_exact_and_false_heading_is_not_parsed() {
 fn malformed_truncated_and_extra_records_fail_closed() {
     let mut bytes = encode(&chapters(2));
     for end in 0..bytes.len() {
-        assert!(read_structured(&bytes[..end]).is_err(), "accepted {end} bytes");
+        assert!(
+            read_structured(&bytes[..end]).is_err(),
+            "accepted {end} bytes"
+        );
     }
     bytes.push(0);
     assert_eq!(
@@ -87,7 +92,8 @@ fn malformed_truncated_and_extra_records_fail_closed() {
 #[test]
 fn invalid_or_duplicate_numbers_never_write_a_partial_payload() {
     let mut source = chapters(2);
-    let first_bytes = HEADER_BYTES + RECORD_HEADER_BYTES + source[0].title.len() + source[0].body.len();
+    let first_bytes =
+        HEADER_BYTES + RECORD_HEADER_BYTES + source[0].title.len() + source[0].body.len();
     let mut bytes = encode(&source);
     bytes[first_bytes..first_bytes + 4].copy_from_slice(&1_i32.to_be_bytes());
     assert_eq!(

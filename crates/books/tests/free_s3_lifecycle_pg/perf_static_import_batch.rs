@@ -2,10 +2,7 @@
 use super::{count, fixture, job, metadata};
 use tor_books::{
     repositories::free_s3_publish::VerifiedFreeImportEdition,
-    services::{
-        authoring::AuthorError,
-        chapter_file_import::ImportedChapter,
-    },
+    services::{authoring::AuthorError, chapter_file_import::ImportedChapter},
 };
 
 #[tokio::test]

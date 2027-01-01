@@ -4,9 +4,7 @@ use tor_books::{
     repositories::free_s3_publish::{
         FreeImportTransport, ImportTransportRequest, VerifiedFreeImportEdition,
     },
-    services::chapter_file_import::{
-        mode_for_fingerprint, ChapterImportMode, ImportedChapter,
-    },
+    services::chapter_file_import::{mode_for_fingerprint, ChapterImportMode, ImportedChapter},
 };
 
 impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
@@ -118,9 +116,7 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         chapters: &[ImportedChapter],
         mode: ChapterImportMode,
     ) -> Result<Vec<VerifiedFreeImportEdition>, AuthorError> {
-        if chapters.is_empty()
-            || !tor_books::services::authoring::valid_command_key(key)
-        {
+        if chapters.is_empty() || !tor_books::services::authoring::valid_command_key(key) {
             return Err(AuthorError::Invalid);
         }
         let pending = self
