@@ -281,7 +281,13 @@ fn s058_publication_panel_preserves_schedule_and_shows_only_calculated_dates() {
     let summary = delayed_publication::queue_summary(42, &preview);
     assert!(summary.contains("01.01.2027 09:00"));
     assert!(summary.contains("07.01.2027 18:00"));
-    assert!(summary.contains("Запас: 7"));
+    assert!(summary.contains("календарных днях<strong>7</strong>"));
+    assert!(summary.contains("data-queue-count>12</strong>"));
+    preview.waiting = 0;
+    let empty = delayed_publication::queue_summary(42, &preview);
+    assert!(empty.contains("data-queue-count>0</strong>"));
+    assert!(!empty.contains("bp-queue-forecast"));
+    preview.waiting = 12;
     preview.schedule.enabled = false;
     assert!(delayed_publication::queue_shift_fields(42, &preview, "csrf").is_empty());
     let paused = delayed_publication::queue_summary(42, &preview);

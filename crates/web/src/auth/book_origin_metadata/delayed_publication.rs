@@ -141,7 +141,8 @@ pub(super) fn preview_fields(id: i64, policy: &DelayedPreviewPolicy, csrf: &str)
 <input type="hidden" name="return_to_properties" value="1">
 <input type="hidden" name="expected_revision" value="{revision}">
 <input type="hidden" name="csrf_token" value="{csrf}">
-<button class="ui-button" type="submit">Сохранить видимость</button></div></form>"#
+<button class="ui-button" type="submit">Сохранить видимость</button>
+<button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button></div></form>"#
     )
 }
 
@@ -194,7 +195,7 @@ pub(super) fn legacy_transition_fields(id: i64, preview: &QueuePreview, csrf: &s
 pub(super) fn queue_summary(_id: i64, preview: &QueuePreview) -> String {
     let count = preview.waiting;
     let mut html = format!(
-        r#"<div class="author-editor__panel"><h3>Очередь выпуска</h3><p>Ожидают выпуска: <strong>{count}</strong></p>"#
+        r#"<div class="bp-queue-summary" role="group" aria-label="Очередь выпуска"><p>Ожидают выпуска: <strong data-queue-count>{count}</strong></p>"#
     );
     if !preview.schedule.enabled {
         html.push_str(
@@ -202,6 +203,8 @@ pub(super) fn queue_summary(_id: i64, preview: &QueuePreview) -> String {
         );
     } else if preview.blocked {
         html.push_str("<p>Расчёт сроков приостановлен: в очереди есть ограничения или старые индивидуальные сроки.</p>");
+    } else if count == 0 {
+        html.push_str("<p>В очереди пока нет глав.</p>");
     } else if let (Some(next), Some(last), Some(days)) = (
         &preview.next_moscow,
         &preview.last_moscow,
@@ -210,9 +213,13 @@ pub(super) fn queue_summary(_id: i64, preview: &QueuePreview) -> String {
         let next = pages::escape_html(next);
         let last = pages::escape_html(last);
         html.push_str(&format!(
-            "<p>Ближайший выпуск: <strong>{next}</strong> МСК</p><p>Последний выпуск: <strong>{last}</strong> МСК</p><p>Запас: {days} дн. (календарные дни)</p><p>Сроки расчётные, при готовности глав.</p>"
+            r#"<div class="bp-queue-forecast">
+            <p>Ближайший выпуск<strong>{next} МСК</strong></p>
+            <p>Последний в очереди<strong>{last} МСК</strong></p>
+            <p>Запас в календарных днях<strong>{days}</strong></p>
+            </div><p>Расчёт по сохранённому расписанию при готовности всех глав.</p>"#
         ));
-    } else if count > 0 {
+    } else {
         html.push_str("<p>Расчётные даты пока недоступны.</p>");
     }
     if preview.legacy_schedules > 0 {
@@ -524,6 +531,7 @@ pub(super) async fn panel(
         csrf,
         true,
     ));
+    panel.push_str(&queue_summary(id, &preview));
     if owner {
         match state
             .authoring
@@ -535,7 +543,6 @@ pub(super) async fn panel(
             Err(_) => return Err(StatusCode::SERVICE_UNAVAILABLE),
         }
     }
-    panel.push_str(&queue_summary(id, &preview));
     if owner {
         panel.push_str(&legacy_transition_fields(id, &preview, csrf));
         panel.push_str(&queue_shift_fields(id, &preview, csrf));

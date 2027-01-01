@@ -23,7 +23,7 @@ class SecretForms(unittest.TestCase):
         self.assertRegex(form, r'<input\b(?=[^>]* type="hidden")(?=[^>]* name="csrf_token")')
 
     def test_password_forms(self):
-        for folder, pattern, minimum in [("templates", "*.html", 4), ("src", "*.rs", 13)]:
+        for folder, pattern, minimum in [("templates", "*.html", 4), ("src", "*.rs", 12)]:
             count = 0
             for path in (WEB / folder).rglob(pattern):
                 for form in password_forms(path.read_text(encoding="utf-8")):
@@ -31,6 +31,18 @@ class SecretForms(unittest.TestCase):
                         self.assert_protected(form)
                     count += 1
             self.assertGreaterEqual(count, minimum, "review removed or dynamically split forms")
+
+    def test_book_password_required_only_for_transfer(self):
+        source = (WEB / "src/auth/book_ownership_finance.rs").read_text(encoding="utf-8")
+        forms = re.findall(r"<form\b.*?</form>", source, re.I | re.S)
+        for action in ("shares", "transfer"):
+            matches = [f for f in forms if f'/settings/ownership/{action}"' in f]
+            self.assertEqual(len(matches), 1)
+            form = matches[0]
+            self.assert_protected(form)
+            self.assertEqual(len(PASSWORD.findall(form)), int(action == "transfer"))
+            if action == "transfer":
+                self.assertRegex(form, r'<input\b(?=[^>]* type="password")(?=[^>]* required)')
 
     def test_reject_implicit_get_override_and_missing_csrf(self):
         good = ('<form action="/login" method="post"><input type="password">'

@@ -124,9 +124,9 @@ html:has(.bp-layout) { scrollbar-gutter: stable; overflow-anchor: none; }
   .bp-layout[data-bp-active="access"] #bp-access,
   .bp-layout:not([data-bp-active])[data-bp-default="access"]:not(:has(.bp-sections :target)) #bp-access,
   .bp-layout:not([data-bp-active]):has(#bp-access:target,#bp-access :target) #bp-access,
-  .bp-layout[data-bp-active="release"] :is(#bp-release,#bp-status),
-  .bp-layout:not([data-bp-active])[data-bp-default="release"]:not(:has(.bp-sections :target)) :is(#bp-release,#bp-status),
-  .bp-layout:not([data-bp-active]):has(#bp-release:target,#bp-release :target,#bp-status:target,#bp-status :target) :is(#bp-release,#bp-status),
+  .bp-layout[data-bp-active="release"] #bp-release,
+  .bp-layout:not([data-bp-active])[data-bp-default="release"]:not(:has(.bp-sections :target)) #bp-release,
+  .bp-layout:not([data-bp-active]):has(#bp-release:target,#bp-release :target,#bp-status:target,#bp-status :target) #bp-release,
   .bp-layout[data-bp-active="team"] #bp-team,
   .bp-layout:not([data-bp-active])[data-bp-default="team"]:not(:has(.bp-sections :target)) #bp-team,
   .bp-layout:not([data-bp-active]):has(#bp-team:target,#bp-team :target) #bp-team,
@@ -350,8 +350,8 @@ html:has(.author-new-book-page) { scrollbar-gutter: stable; overflow-anchor: non
 .bp .bp-share-actions output { font-weight: 750; font-variant-numeric: tabular-nums; }
 .bp .bp-project-links { min-width: 0; }
 .bp .bp-project-links summary { cursor: pointer; color: var(--primary-color); padding-block: 6px; }
-.bp .bp-publication-actions { justify-content: flex-end; padding-top: 14px; border-top: 1px solid var(--border-color); }
-.bp .bp-publication-actions:empty { display: none !important; }
+.bp .bp-publication-actions { display: flex; justify-content: flex-end; padding-top: 14px; border-top: 1px solid var(--border-color); }
+.bp .bp-publication-actions:empty { display: none; }
 .bp .ui-button.bp-danger { color: var(--danger-color, #b52740); }
 @media (max-width: 760px) {
   .bp #bp-main { padding: 16px; }
@@ -501,3 +501,12 @@ html:has(.author-new-book-page) { scrollbar-gutter: stable; overflow-anchor: non
   .bp [data-pool-cards]:not(:empty) { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .bp [data-pool-cards] > div { grid-template-columns: minmax(0,1fr); align-content: start; }
 }
+
+.bp .bp-queue-summary { margin-block: 12px; color: var(--text-muted); font-size: 12px; }
+.bp .bp-queue-summary p { margin: 4px 0; }
+.bp .bp-queue-summary strong { color: var(--text-color, inherit); }
+.bp .bp-queue-forecast {
+  display: grid; grid-template-columns: repeat(auto-fit,minmax(min(190px,100%),1fr));
+  gap: 7px; margin-block: 8px; font-variant-numeric: tabular-nums;
+}
+.bp .bp-queue-forecast strong { display: block; font-size: 14px; }

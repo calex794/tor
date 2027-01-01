@@ -729,6 +729,21 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         const count = 1;
         assert(await bookPanels.locator(':scope > section:visible').count() === count &&
           await bookPanels.locator('#bp-' + pane).isVisible(), 'wrong visible property pane: ' + pane);
+        if (pane === 'release') {
+          const release = bookPanels.locator('#bp-release');
+          const cadence = release.locator('[data-bp-schedule]');
+          const toggle = cadence.locator('input[name=enabled]');
+          assert(await release.locator('[data-queue-count]').textContent() === '0' &&
+            await release.locator('.bp-queue-forecast').count() === 0, 'empty queue has a forecast');
+          assert(!await toggle.isChecked() && !await cadence.locator('#schedule-times').isVisible(),
+            'disabled cadence must hide its settings');
+          await toggle.check({force: true});
+          assert(await cadence.locator('#schedule-times').isVisible(), 'cadence controls did not open');
+          await cadence.locator('button[type=reset]').click();
+          assert(!await toggle.isChecked() && !await cadence.locator('#schedule-times').isVisible(),
+            'reset did not restore disabled cadence');
+          await page.evaluate(() => window.scrollTo({top: 0, behavior: 'instant'}));
+        }
         if (width >= 1024) await stableGeometry(fixedGeometry, 'tab ' + pane);
       }
       assert(await bookPanels.locator('#book-description').inputValue() === 'Несохранённое описание',
