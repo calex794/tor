@@ -1373,8 +1373,9 @@ img.home-spotlight-card__cover {
   min-width:0; padding:var(--tor-space-2) var(--tor-space-3);
   border:1px solid transparent; border-radius:var(--radius-sm);
   color:var(--text-main); font-size:var(--tor-type-label); line-height:1.4;
-  text-decoration:none; overflow-wrap:anywhere;
+  text-decoration:none;
 }
+.admin-subnav a { overflow-wrap:anywhere; }
 .admin-shell__nav a:hover, .admin-subnav a:hover { background:var(--bg-secondary); }
 .admin-shell__nav a {
   padding-inline:var(--tor-space-2); font-weight:var(--tor-workspace-nav-weight);
