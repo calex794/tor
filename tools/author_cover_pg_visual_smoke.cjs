@@ -172,7 +172,7 @@ async function assertCoverPaste(page, file) {
     const image = document.querySelector('[data-cover-picker-image]');
     return !image.hidden && image.complete && image.naturalWidth === 80 && image.naturalHeight === 120;
   });
-  assert(await page.locator('[data-cover-picker-filename]').innerText() === result.name,
+  assert(await page.locator('[data-cover-picker-filename]').textContent() === result.name,
     'Clipboard filename missing');
   assert(page.url() === currentUrl, 'Clipboard paste must not navigate or upload automatically');
 }
@@ -738,7 +738,7 @@ async function readyCover(page, bookId, viewport, scheme) {
           const image = document.querySelector('[data-cover-picker-image]');
           return image && !image.hidden && image.src.startsWith('blob:');
         });
-        assert(await page.locator('[data-cover-picker-filename]').innerText()
+        assert(await page.locator('[data-cover-picker-filename]').textContent()
           === 'ci-real-cover.png', 'NEwBOO local preview did not update');
         await assertCoverPaste(page, file);
         await shot(page, viewport, scheme, 'selected');

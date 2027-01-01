@@ -448,14 +448,6 @@
   max-width:760px; margin:0 0 var(--tor-space-4); color:var(--text-secondary);
   font-size:var(--tor-type-label); line-height:1.6;
 }
-.author-import-page__field input[type="file"] {
-  max-width:100%; padding:8px; overflow-wrap:anywhere;
-}
-.author-import-page__field input[type="file"]::file-selector-button {
-  min-height:34px; margin-right:10px; padding:5px 10px;
-  border:1px solid var(--border-color); border-radius:var(--radius-sm);
-  color:var(--text-main); background:var(--bg-secondary); cursor:pointer;
-}
 .author-import-page__editor {
   margin-top:18px; border:1px solid var(--border-color);
   border-radius:var(--radius-md); background:var(--bg-secondary);

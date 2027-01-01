@@ -15,12 +15,18 @@ module.exports = async function teamArtwork(owner, reviewer, browser, base, png)
   const slug = await owner.getByRole('link',{name:'Открыть витрину команды',exact:true}).getAttribute('href');
   assert.match(slug,/^\/teams\/[a-z0-9-]+$/);
   await owner.goto(base + slug);
+  await require('./ui_file_controls.cjs').assertFileControls(owner,'team artwork');
+  assert.equal(await owner.locator('.team-storefront__art-form input[type="file"]').count(),2);
   const form = owner.locator('form[action="'+legacy+'/media/cover"]');
   const [chooser] = await Promise.all([
     owner.waitForEvent('filechooser'),
     form.locator('label.team-storefront__art-trigger').click(),
   ]);
   await chooser.setFiles({name:'team-ci.png',mimeType:'image/png',buffer:png});
+  assert.equal(await form.locator('input[type="file"]').evaluate(node=>node.validity.valid),true);
+  assert.equal(await form.locator('.team-storefront__art-change').evaluate(node=>
+    getComputedStyle(node,'::before').content.includes('✓')),true);
+  await require('./ui_file_controls.cjs').assertFileControls(owner,'team artwork selected');
   const [uploaded] = await Promise.all([
     owner.waitForResponse(r=>r.request().method()==='POST' && r.url()===base+legacy+'/media/cover'),
     owner.waitForNavigation({url:base+slug,waitUntil:'load'}),
