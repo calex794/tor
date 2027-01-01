@@ -191,7 +191,9 @@ mod cases {
             let output = apply(input).await;
             isolated(&output);
             assert_eq!(
-                output.headers()["content-security-policy"].to_str().unwrap(),
+                output.headers()["content-security-policy"]
+                    .to_str()
+                    .unwrap(),
                 policy.replace(&scripts, &format!("{scripts} '{flow}'"))
             );
             let bytes = to_bytes(output.into_body(), 4096).await.unwrap();
