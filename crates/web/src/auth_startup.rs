@@ -120,7 +120,7 @@ impl AuthInputs {
             };
             #[cfg(feature = "s3-paid")]
             if let Some((runtime, accounts, secure, origin)) = readers {
-                return Ok(runtime.attach(app, accounts, (secure, origin)));
+                return Ok(runtime.attach_configured(app, accounts, (secure, origin))?);
             }
             Ok(app)
         }

@@ -119,12 +119,13 @@ impl EncryptedFreeShell {
             if !requires_same_origin
                 && let Some(direct) = self.direct.as_ref()
             {
-                let placement = direct.placement(&record.encrypted).await.map_err(|error| {
-                    match error {
+                let placement = direct
+                    .placement(&record.encrypted)
+                    .await
+                    .map_err(|error| match error {
                         DeliveryError::Conflict => StatusCode::CONFLICT,
                         _ => StatusCode::SERVICE_UNAVAILABLE,
-                    }
-                })?;
+                    })?;
                 if matches!(placement, SelectedCipherPlacement::Single { .. }) {
                     return Ok(FreeReaderTransport::Cipher {
                         origin: &self.origin,

@@ -11,6 +11,7 @@ pub(super) struct PaidFlags {
     pub author: bool,
     pub s3_only: bool,
     pub selected_reader: bool,
+    pub direct_single_reader: bool,
     pub scheduled_tariff: bool,
 }
 
@@ -60,6 +61,9 @@ fn validate(
     if flags.grants && !compiled_s3_paid {
         return Err("Paid grants require a build with --features s3-paid");
     }
+    if flags.direct_single_reader && !(flags.selected_reader && flags.s3_only) {
+        return Err("DIRECT reader requires selected reader and S3-only PAID author mode");
+    }
     if flags.scheduled_tariff && !(flags.selected_reader && flags.s3_only) {
         return Err("DROP-U tariff worker requires selected reader and S3-only PAID author mode");
     }
@@ -100,6 +104,10 @@ pub(super) fn from_environment(demo: bool) -> Result<PaidFlags, &'static str> {
             "TOR_DROP_U_SELECTED_READER_ENABLED",
             "TOR_DROP_U_SELECTED_READER_ENABLED must be 0 or 1",
         )?,
+        direct_single_reader: flag(
+            "TOR_DIRECT_SINGLE_READER_ENABLED",
+            "TOR_DIRECT_SINGLE_READER_ENABLED must be 0 or 1",
+        )?,
         scheduled_tariff: flag(
             "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED",
             "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED must be 0 or 1",
@@ -135,6 +143,7 @@ mod tests {
             author,
             s3_only,
             selected_reader: false,
+            direct_single_reader: false,
             scheduled_tariff: false,
         }
     }
@@ -168,6 +177,22 @@ mod tests {
                     validate(config, false, true, true, true).is_ok(),
                     selected_reader && s3_only,
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn direct_single_requires_selected_and_s3_only_but_not_tariff_worker() {
+        for selected in [false, true] {
+            for s3_only in [false, true] {
+                let mut config = flags(true, true, s3_only);
+                config.selected_reader = selected;
+                config.direct_single_reader = true;
+                assert_eq!(
+                    validate(config, false, true, true, true).is_ok(),
+                    selected && s3_only
+                );
+                assert!(!config.scheduled_tariff);
             }
         }
     }

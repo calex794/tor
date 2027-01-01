@@ -10,11 +10,11 @@ use crate::{
 };
 use async_trait::async_trait;
 use std::{sync::Arc, time::Duration};
+pub use tor_contracts::paid_delivery::SelectedCipherPlacement;
 use tor_contracts::paid_delivery::{
     ChapterVersionRef, ContentCodec, DeliveryError, EncryptedObjectKind, EncryptedObjectRef,
     GrantedContent, ObjectId, PositiveId, PrivateObjectDeliveryPort, SelectedSingleDeliveryPort,
 };
-pub use tor_contracts::paid_delivery::SelectedCipherPlacement;
 
 /// Preserve the legacy signer for its existing callers. Hybrid readers will
 /// explicitly select this adapter for direct delivery of bodyless editions.

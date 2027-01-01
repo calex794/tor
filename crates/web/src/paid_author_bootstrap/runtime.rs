@@ -15,7 +15,7 @@ type PendingPreparation<'a> = (
     &'a mut Option<chapter_seo_bootstrap::Pending>,
 );
 #[cfg(feature = "s3-free")]
-use tor_storage::repositories::paid_delivery::PgSelectedChapterSource;
+use tor_storage::repositories::paid_delivery::{PgSelectedChapterSource, PgSelectedSingleDelivery};
 
 pub(crate) enum PendingTariff {
     #[cfg(feature = "s3-free")]
@@ -161,7 +161,18 @@ pub(crate) async fn configure_delivery(
             scheduled_tariff = Some(PendingTariff::Verified(catalog.clone(), source.clone()));
             super::record_tariff_startup(true, true);
         }
-        Some(VerifiedReaderRuntime::new((source, signer.clone())))
+        let readers = VerifiedReaderRuntime::new((source, signer.clone()));
+        let readers = if flags.direct_single_reader {
+            let origin = env::var("TOR_PAID_S3_PUBLIC_ORIGIN")
+                .map_err(|_| "Missing or invalid TOR_PAID_S3_PUBLIC_ORIGIN")?;
+            readers.with_direct_single(
+                Arc::new(PgSelectedSingleDelivery::new(signer.clone())),
+                origin,
+            )?
+        } else {
+            readers
+        };
+        Some(readers)
     } else {
         None
     };

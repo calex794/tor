@@ -841,6 +841,7 @@ stat() {
 
     def test_drop_u_flags_default_off_strict_and_disjoint(self):
         names = ("TOR_DROP_U_SELECTED_READER_ENABLED",
+                 "TOR_DIRECT_SINGLE_READER_ENABLED",
                  "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED")
         self.install("".join(name + "=0\n" for name in names))
         self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
@@ -881,6 +882,15 @@ stat() {
             self.assertNotEqual(result.returncode, 0)
             reason = "requires-" if required.endswith("_ENABLED") else "missing-"
             self.assertIn("parameter=" + reader + " reason=" + reason + required,
+                          result.stderr)
+        direct = "TOR_DIRECT_SINGLE_READER_ENABLED"
+        self.install(content({**values, direct: "1"}))
+        self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        for prerequisite in (reader, "TOR_PAID_AUTHOR_S3_ONLY_ENABLED"):
+            self.install(content({**values, direct: "1", prerequisite: "0"}))
+            result = self.guard(diagnostic=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("parameter=" + direct + " reason=requires-" + prerequisite,
                           result.stderr)
         self.install(content({**values, tariff: "1",
                               "TOR_PAID_AUTHOR_S3_ONLY_ENABLED": "0"}))

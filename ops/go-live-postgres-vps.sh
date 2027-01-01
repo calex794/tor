@@ -60,6 +60,7 @@ flags = {
     "TOR_PAID_GRANTS_ENABLED", "TOR_PAID_AUTHOR_PUBLISH_ENABLED",
     "TOR_PAID_AUTHOR_S3_ONLY_ENABLED", "TOR_FREE_PACK_READER_ENABLED",
     "TOR_DROP_U_SELECTED_READER_ENABLED", "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED",
+    "TOR_DIRECT_SINGLE_READER_ENABLED",
     "TOR_CHAPTER_IMPORT_PACK_DIRECT_ENABLED", "TOR_DROP_PACK_WORKER_ENABLED",
     "TOR_DROP_PACK_PLANNER_ENABLED", "TOR_DROP_PACK_CUTOVER_ENABLED",
     # META-IMPORT: default-on, user-requested metadata egress; explicit 0 stops it.
@@ -442,6 +443,11 @@ def validate(values, locations):
                 "requires-TOR_PAID_GRANTS_ENABLED")
         for required in ("TOR_FREE_S3_BUCKET", "TOR_FREE_S3_PUBLIC_ORIGIN"):
             setting(required in values, selected_reader, "missing-" + required)
+    direct_single = "TOR_DIRECT_SINGLE_READER_ENABLED"
+    if values.get(direct_single) == "1":
+        setting(values.get(selected_reader) == "1", direct_single,
+                "requires-" + selected_reader)
+        setting(s3_only, direct_single, "requires-" + s3_only_flag)
     if values.get(scheduled_tariff) == "1":
         # Explicit tariff admission requires both derivative workers.
         # Missing derivative switches imply strict preparation; a deliberate

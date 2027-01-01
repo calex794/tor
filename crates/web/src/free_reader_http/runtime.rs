@@ -13,6 +13,7 @@ use tor_contracts::paid_delivery::{
 pub struct VerifiedReaderRuntime {
     text: Arc<dyn VerifiedChapterSourcePort>,
     assets: Arc<dyn VerifiedAssetSourcePort>,
+    hybrid: Option<(Arc<dyn SelectedSingleDeliveryPort>, String)>,
 }
 
 impl VerifiedReaderRuntime {
@@ -22,7 +23,39 @@ impl VerifiedReaderRuntime {
             Arc<dyn VerifiedAssetSourcePort>,
         ),
     ) -> Self {
-        Self { text, assets }
+        Self {
+            text,
+            assets,
+            hybrid: None,
+        }
+    }
+
+    /// The default selected runtime remains unchanged unless explicitly
+    /// configured. A hybrid reader must share the same paid S3 origin.
+    pub fn with_direct_single(
+        mut self,
+        direct: Arc<dyn SelectedSingleDeliveryPort>,
+        s3_origin: String,
+    ) -> Result<Self, &'static str> {
+        if !super::valid_reader_s3_origin(&s3_origin) {
+            return Err("Invalid encrypted FREE S3 public origin");
+        }
+        self.hybrid = Some((direct, s3_origin));
+        Ok(self)
+    }
+
+    pub fn attach_configured(
+        mut self,
+        app: Router,
+        accounts: PgAccounts,
+        context: (bool, String),
+    ) -> Result<Router, &'static str> {
+        match self.hybrid.take() {
+            Some((direct, s3_origin)) => {
+                self.attach_hybrid(app, accounts, context, direct, s3_origin)
+            }
+            None => Ok(self.attach(app, accounts, context)),
+        }
     }
 
     /// Attach to the authorized PAID and FREE routes without enabling
@@ -52,11 +85,8 @@ impl VerifiedReaderRuntime {
         direct: Arc<dyn SelectedSingleDeliveryPort>,
         s3_origin: String,
     ) -> Result<Router, &'static str> {
-        let app = crate::paid_grants_http::with_paid_hybrid_source(
-            app,
-            self.text.clone(),
-            direct.clone(),
-        );
+        let app =
+            crate::paid_grants_http::with_paid_hybrid_source(app, self.text.clone(), direct.clone());
         let app = crate::with_paid_verified_asset_source(app, self.assets.clone());
         let app = with_encrypted_layer_source(app, self.text.clone());
         let app = with_encrypted_layer_asset_source(app, self.assets.clone());

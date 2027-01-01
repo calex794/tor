@@ -11,7 +11,8 @@ from audit_runtime_flags import catalog, parse_matches, report
 class RuntimeFlagInventoryTests(unittest.TestCase):
     def test_guard_boolean_names_have_explicit_dispositions(self):
         data = catalog(ROOT)
-        self.assertEqual(len(data["boolean"]), 32)
+        self.assertEqual(len(data["boolean"]), 33)
+        self.assertEqual(data["boolean"]["TOR_DIRECT_SINGLE_READER_ENABLED"]["disposition"], "retain")
         self.assertEqual(data["boolean"]["TOR_INDEXNOW_SEND_ENABLED"]["disposition"], "retain")
         self.assertEqual(data["boolean"]["TOR_INDEXNOW_ENABLED"]["disposition"], "retain")
         self.assertIn("TOR_AUTH_TRUST_NGINX_REAL_IP", data["boolean"])

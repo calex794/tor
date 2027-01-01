@@ -280,10 +280,12 @@ async fn paid_reader(
     let authoring = PgAuthoring::new(state.accounts.pool().clone());
     let shell = owner_title(authoring, actor, ids, shell).await;
     let verified_transport = match source.as_ref() {
-        Some(axum::Extension(source)) => match source.use_verified_transport(&state.versions, pinned).await {
-            Ok(verified) => verified,
-            Err(error) => return deny(status(error)),
-        },
+        Some(axum::Extension(source)) => {
+            match source.use_verified_transport(&state.versions, pinned).await {
+                Ok(verified) => verified,
+                Err(error) => return deny(status(error)),
+            }
+        }
         None => false,
     };
     let shell = match paid_source::mark_shell(shell, verified_transport, Some(pinned.version_id)) {
