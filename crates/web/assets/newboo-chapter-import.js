@@ -187,6 +187,8 @@
     filename = '';
     archiveBase64 = '';
     const selected = fileInput.files && fileInput.files[0];
+    // Keep the visual selection state while the durable job disables the field.
+    fileInput.toggleAttribute('data-file-selected', Boolean(selected));
     if (!selected) {
       previewButton.disabled = true;
       message('Выберите файл.');

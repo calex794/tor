@@ -1,6 +1,9 @@
 //! C-12 / S065: an active site administrator may inspect a sealed paid edition
 //! without manufacturing a purchase. This is a reading capability, never
 //! checkout, refund, wallet ownership or a generic direct-buyer entitlement.
+mod reader_view;
+pub use reader_view::{AdminReaderChapter, AdminReaderView};
+
 use async_trait::async_trait;
 use sqlx::PgPool;
 use tor_contracts::paid_delivery::{

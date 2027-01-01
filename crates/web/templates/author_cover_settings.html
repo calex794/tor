@@ -7,8 +7,8 @@
     <div class="book-settings-card__head">
       <h2>Обложка</h2>
     </div>
-    <div class="book-cover-picker bp-cover-grid" data-cover-picker>
-      <label class="book-cover-picker__frame" for="cover-file" id="cover-file-label" title="Выбрать обложку" aria-label="Выбрать обложку">
+    <div class="book-cover-picker bp-cover-grid ui-file-picker" data-cover-picker>
+      <label class="book-cover-picker__frame ui-file-art-trigger" for="cover-file" id="cover-file-label" title="Выбрать обложку" aria-label="Выбрать обложку">
         <!--COVER_IMAGE-->
         <span class="book-cover-picker__placeholder" data-cover-picker-placeholder <!--PLACEHOLDER_HIDDEN-->>
           <span class="book-cover-picker__plus" aria-hidden="true">+</span>
@@ -17,10 +17,10 @@
         <span class="owner-cover-action__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M4 20h4L20 8l-4-4L4 16v4zM14 6l4 4"/></svg></span>
       </label>
       <div class="bp-cover-info">
-        <input class="book-cover-picker__input ui-input" type="file" id="cover-file"
+        <input class="book-cover-picker__input ui-file-input" type="file" id="cover-file"
                name="cover" aria-labelledby="cover-file-label" accept="image/jpeg,image/png,image/webp" data-cover-picker-input>
         <small class="bp-cover-help">Нажмите на обложку или вставьте изображение. JPG, PNG, WebP · до 8 МиБ.</small>
-        <small class="bp-cover-help" data-cover-picker-filename aria-live="polite"><!--FILE_LABEL--></small>
+        <small class="bp-cover-help" data-cover-picker-filename hidden><!--FILE_LABEL--></small>
         <!--RULATE_COVER_IMPORT-->
         <p class="book-covers-status" role="status" aria-live="polite"><!--COVER_STATUS--></p>
         <span class="book-cover-picker__error" role="alert" data-cover-picker-error><!--COVER_ERROR--></span>

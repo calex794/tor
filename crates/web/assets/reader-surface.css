@@ -1,5 +1,12 @@
 /* Each delivery path supplies its own authorized contents. Only the
    reading surface and its spacing belong to this shared layout. */
+.reader-standalone .reader-page__edition-picker {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  font-size: var(--tor-type-label);
+}
+.reader-standalone .reader-page__edition-picker .ui-input { width: auto; max-width: 100%; }
 .reader-standalone .reader-page {
   padding: 0 0 max(48px, env(safe-area-inset-bottom));
   min-width: 0;

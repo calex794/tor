@@ -134,7 +134,9 @@ impl BookReadState {
         let mut purchases = HashMap::with_capacity(purchased.len());
         for entry in purchased {
             if entry.purchase_id > 0 {
-                purchases.entry(entry.chapter_id).or_insert(entry.purchase_id);
+                purchases
+                    .entry(entry.chapter_id)
+                    .or_insert(entry.purchase_id);
             }
         }
         Self {
@@ -400,10 +402,14 @@ mod tests {
         let state = BookReadState::new(completed, purchased);
         let result = decorate(input, &state, &book);
         assert_eq!(result, expected);
-        assert_eq!(result.matches("data-book-detail-completed=\"true\"").count(), 66);
+        assert_eq!(
+            result
+                .matches("data-book-detail-completed=\"true\"")
+                .count(),
+            66
+        );
         assert_eq!(result.matches("book-detail-v14__read").count(), 50);
         assert_eq!(state.purchase_id(4), Some(1004));
         assert_eq!(state.purchase_id(2), None);
     }
-
 }

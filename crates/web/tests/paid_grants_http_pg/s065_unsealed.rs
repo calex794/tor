@@ -208,39 +208,26 @@ pub(super) async fn assert_unsealed_admin_read(
             .status(),
             StatusCode::NOT_FOUND
         );
-        // The canonical NEwBOO chapter URL must lead the site
-        // administrator to the existing private unsealed reader, without
-        // embedding content, a version ID or any signed URL in the redirect.
+        // All three runtimes render the same protected surface at the ordinary
+        // chapter URL, with no private body, signed URL or key in HTML.
         let canonical = format!("/reader/{chapter}");
-        let pg_redirect = read_page(no_storage, &canonical, Some(&admin_session)).await;
-        assert_eq!(pg_redirect.status(), StatusCode::SEE_OTHER);
-        assert_eq!(
-            pg_redirect.headers()[header::LOCATION],
-            format!("/read/odmen/{chapter}")
-        );
-        let api_redirect = read_page(api_only, &canonical, Some(&admin_session)).await;
-        assert_eq!(api_redirect.status(), StatusCode::SEE_OTHER);
-        assert_eq!(
-            api_redirect.headers()[header::LOCATION],
-            format!("/read/odmen/{chapter}")
-        );
-        assert_eq!(api_redirect.headers()[header::CACHE_CONTROL], "no-store");
-        let redirect = read_page(app, &canonical, Some(&admin_session)).await;
-        assert_eq!(redirect.status(), StatusCode::SEE_OTHER);
-        assert_eq!(
-            redirect.headers()[header::LOCATION],
-            format!("/read/odmen/{chapter}")
-        );
-        assert_eq!(redirect.headers()[header::CACHE_CONTROL], "no-store");
-        assert_eq!(redirect.headers()[header::REFERRER_POLICY], "no-referrer");
-        assert_eq!(redirect.headers()["x-robots-tag"], "noindex, nofollow");
-        let bytes = to_bytes(redirect.into_body(), 8192).await.unwrap();
-        assert!(!bytes
-            .windows(body.len())
-            .any(|window| window == body.as_bytes()));
-        assert!(!bytes
-            .windows(b"dek_b64u".len())
-            .any(|window| window == b"dek_b64u"));
+        for router in [no_storage, api_only, app] {
+            let view = read_page(router, &canonical, Some(&admin_session)).await;
+            assert_eq!(view.status(), StatusCode::OK);
+            assert!(!view.headers().contains_key(header::LOCATION));
+            assert_eq!(view.headers()[header::CACHE_CONTROL], "no-store");
+            assert_eq!(view.headers()[header::REFERRER_POLICY], "no-referrer");
+            assert_eq!(view.headers()["x-robots-tag"], "noindex, nofollow");
+            let bytes = to_bytes(view.into_body(), 256 * 1024).await.unwrap();
+            let html = String::from_utf8_lossy(&bytes);
+            assert!(html.contains("data-admin-chapter-reader"));
+            assert!(html.contains("id=\"reader-title\""));
+            assert!(html.contains(">S065 draft</h1>"));
+            assert!(html.contains(&format!("data-chapter-number=\"{number}\"")));
+            assert!(html.contains("data-reader-settings-open"));
+            assert!(!html.contains(body));
+            assert!(!html.contains("dek_b64u"));
+        }
         for session in [None, Some(outsider.as_str())] {
             let denied = read_page(app, &canonical, session).await;
             assert_eq!(denied.status(), StatusCode::NOT_FOUND);
