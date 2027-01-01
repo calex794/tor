@@ -478,3 +478,26 @@ html:has(.author-new-book-page) { scrollbar-gutter: stable; overflow-anchor: non
 .bp .bp-pool-choices input[type=checkbox] { flex: 0 0 18px; width: 18px; height: 18px; }
 .bp .bp-preview-heading, .bp [data-pool-tools] { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .bp [data-pool-tools] input { flex: 1 1 175px; min-width: 0; }
+.bp [data-pool-cards]:not(:empty) {
+  display: grid; grid-template-columns: repeat(auto-fill,minmax(min(230px,100%),1fr));
+  gap: 8px; margin-block: 12px;
+}
+.bp [data-pool-cards] > div {
+  position: relative; display: grid; grid-template-columns: 38px minmax(0,1fr);
+  align-items: center; gap: 8px; border: 1px solid var(--border-color); border-radius: 8px;
+  min-width: 0; padding: 8px 32px 8px 8px; overflow-wrap: anywhere;
+}
+.bp [data-pool-cards] > div > span:first-child {
+  display: grid; place-items: center; height: 53px; width: 38px; border-radius: 5px;
+  color: var(--primary-color); background: color-mix(in srgb,var(--primary-color) 12%,transparent);
+}
+.bp [data-pool-cards] strong { font-size: 12px; line-height: 1.35; }
+.bp [data-pool-cards] small { display: block; color: var(--text-muted); margin-top: 3px; }
+.bp [data-pool-cards] button {
+  position: absolute; top: 0; right: 0; width: 32px; height: 32px;
+  border: none; background: transparent; color: inherit; cursor: pointer; font-size: 20px;
+}
+@media (max-width: 600px) {
+  .bp [data-pool-cards]:not(:empty) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .bp [data-pool-cards] > div { grid-template-columns: minmax(0,1fr); align-content: start; }
+}

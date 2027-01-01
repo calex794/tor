@@ -31,8 +31,8 @@ pub(super) fn fields(book: i64, data: &CreatorPromo, csrf: &str) -> String {
         count += usize::from(*chosen);
         write!(
             choices,
-            r#"<label data-pool-row><input type="checkbox" name="pool_{id}" value="1"{mark}>
-            <span>{} · №{id}</span></label>"#,
+            r#"<label data-pool-row data-id="{id}"><input type="checkbox" name="pool_{id}" value="1"{mark}>
+            <span><strong>{}</strong> <small>№{id}</small></span></label>"#,
             pages::escape_html(name)
         )
         .expect("String");
@@ -51,12 +51,13 @@ pub(super) fn fields(book: i64, data: &CreatorPromo, csrf: &str) -> String {
         <label class="bp-float-field bp-select-field"><select class="ui-select" name="mode">{options}</select>
         <span>Порядок подбора</span></label>
         <div class="bp-creator-pool">
-        <p>В пуле доступно книг: <output data-pool-count>{count}</output></p>
+        <p>В пуле: <output data-pool-count>{count}</output></p>
         <details><summary>+ Добавить книги</summary>
         <div data-pool-tools hidden>
         <input class="ui-input" type="search" placeholder="Название или ID" aria-label="Найти среди моих книг">
         <button class="ui-button ui-button--ghost" type="button">Добавить найденные</button></div>
         <div class="bp-pool-choices">{choices}</div></details>
+        <div data-pool-cards></div>
         </div></div>
         <div class="ui-form-actions">
         <button type="submit" class="ui-button" data-property-save>Сохранить</button>

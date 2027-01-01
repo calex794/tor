@@ -59,4 +59,52 @@ async fn s020_creator_promo_owner_modes_conflict_and_atomic_pool_validation() {
     assert_eq!(row.revision, 4);
     assert!(row.enabled);
     assert_eq!(row.mode, "popular");
+
+    let target: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level)
+             VALUES('ci:s020:{unique}:pool','ru','Pool {unique}','public',{owner},'basic') RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    store
+        .save_creator_promo(owner, book, 4, true, "pool", &[target])
+        .await
+        .unwrap();
+    let row = store.creator_promo(owner, book).await.unwrap().unwrap();
+    assert!(row.choices.iter().any(|c| c.0 == target && c.2));
+    pg(
+        &url,
+        &format!("UPDATE books SET visibility='draft' WHERE id={target}"),
+    );
+    let row = store.creator_promo(owner, book).await.unwrap().unwrap();
+    assert!(row.choices.iter().all(|c| c.0 != target));
+    store
+        .save_creator_promo(owner, book, 5, false, "pool", &[])
+        .await
+        .unwrap();
+    pg(
+        &url,
+        &format!("UPDATE books SET visibility='public' WHERE id={target}"),
+    );
+    let row = store.creator_promo(owner, book).await.unwrap().unwrap();
+    assert!(!row.enabled);
+    assert!(row.choices.iter().any(|c| c.0 == target && c.2));
+    store
+        .save_creator_promo(owner, book, 6, true, "pool", &[])
+        .await
+        .unwrap();
+    let row = store.creator_promo(owner, book).await.unwrap().unwrap();
+    assert!(row.choices.iter().all(|c| !c.2));
+}
+
+#[test]
+#[ignore = "requires disposable tor_ci PostgreSQL"]
+fn book_state_audit_reads_migrated_schema() {
+    let sql = include_str!("../../../../tools/book_state_audit.sql");
+    let report = pg(&database(), sql);
+    assert!(report.contains("project_status"));
+    assert!(report.contains("previous_lifecycle_status"));
 }

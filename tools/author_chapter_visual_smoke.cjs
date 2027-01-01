@@ -893,7 +893,21 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await creatorMode.selectOption('pool');
       assert(await creatorPool.isVisible(), viewport + ': pool not available');
       await creatorPool.locator('summary').click();
-      await creatorPool.getByRole('searchbox').fill(String(relatedId));
+      const poolQuery = creatorPool.getByRole('searchbox');
+      const poolCards = creatorPool.locator('[data-pool-cards] > div');
+      const initialCount = await poolCards.count();
+      const available = creatorPool.locator('[data-pool-row]:visible').first();
+      if (await available.count()) {
+        const target = await available.getAttribute('data-id');
+        await poolQuery.fill('/books/' + target);
+        await creatorPool.locator('[data-pool-row][data-id="' + target + '"] input').check();
+        assert(await poolCards.count() === initialCount + 1, viewport + ': missing selected card');
+        await poolQuery.fill('unmatched-' + target);
+        assert(await poolCards.count() === initialCount + 1, viewport + ': filter lost selection');
+        await poolCards.last().getByRole('button').click();
+        assert(await poolCards.count() === initialCount, viewport + ': card removal failed');
+      }
+      await poolQuery.fill(String(relatedId));
       await creator.locator('button[type=reset]').click();
       await page.waitForFunction(() => document.querySelector('[data-creator-promo] [data-property-save]').disabled);
       assert(await creatorMode.inputValue() === originalMode, viewport + ': reset changed saved mode');

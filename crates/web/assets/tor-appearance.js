@@ -797,15 +797,40 @@ document.addEventListener("DOMContentLoaded", function () {
   const rows = [...form.querySelectorAll("[data-pool-row]")];
   const query = tools.querySelector("input");
   const add = tools.querySelector("button");
+  const cards = form.querySelector("[data-pool-cards]");
+  const entries = rows.map(row => {
+    const field = row.querySelector("input");
+    const title = row.querySelector("strong").textContent;
+    const card = document.createElement("div");
+    const cover = document.createElement("span");
+    cover.setAttribute("aria-hidden", "true");
+    cover.textContent = Array.from(title)[0] || "";
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", "Убрать из пула: " + title);
+    remove.addEventListener("click", () => {
+      const next = card.nextElementSibling || card.previousElementSibling;
+      field.checked = false;
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      (next?.querySelector("button") || form.querySelector("summary")).focus();
+    });
+    card.append(cover, row.querySelector("span").cloneNode(true), remove);
+    return { row, field, card, title: title.toLocaleLowerCase("ru") };
+  });
   const refresh = () => {
-    const term = query.value.trim().toLocaleLowerCase("ru");
+    const term = query.value.trim().toLocaleLowerCase("ru").replace(/^.*\/books\//, "");
     let selected = 0;
     let available = 0;
-    for (const row of rows) {
-      const field = row.querySelector("input");
-      row.hidden = !row.textContent.toLocaleLowerCase("ru").includes(term);
-      if (field.checked) selected++;
-      else if (!row.hidden) available++;
+    for (const { row, field, card, title } of entries) {
+      row.hidden = field.checked || !(title.includes(term) || row.dataset.id === term);
+      if (field.checked) {
+        selected++;
+        if (!card.parentNode) cards.append(card);
+      } else {
+        card.remove();
+        if (!row.hidden) available++;
+      }
     }
     count.textContent = String(selected);
     add.disabled = !available;
