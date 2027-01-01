@@ -12,6 +12,7 @@ use tor_commerce::{
     },
     repositories::{checkout::PgCheckout, layers::PgLayers},
 };
+use tor_contracts::paid_delivery::{ObjectRef, SecretValue};
 use tor_storage::{
     repositories::paid_delivery::{PgSelectedChapterSource, PgSelectedSingleDelivery},
     services::encrypted_pack::{EncryptedPackFrame, EncryptedPackFrameStore},
@@ -23,6 +24,55 @@ pub(super) struct FailingRange;
 impl EncryptedPackFrameStore for FailingRange {
     async fn fetch_encrypted_frame(&self, _: &EncryptedPackFrame) -> Result<Vec<u8>, StorageError> {
         Err(StorageError::Unavailable)
+    }
+}
+
+// Exercise the real S3 signer, then inject two committed PG placement
+// changes before the G guard rechecks its snapshot. The final physical
+// placement is SINGLE again; only its generation reveals the ABA race.
+struct MovingSigner {
+    store: S3PrivateStore,
+    catalog: PgEncryptedPackCatalog,
+    member: EncryptedPackMember,
+    pack: ObjectId,
+}
+
+#[async_trait::async_trait]
+impl PrivateObjectStore for MovingSigner {
+    async fn put_immutable(
+        &self,
+        object: &ObjectRef,
+        ciphertext: &[u8],
+    ) -> Result<(), StorageError> {
+        self.store.put_immutable(object, ciphertext).await
+    }
+
+    async fn head_verified(&self, object: &ObjectRef) -> Result<bool, StorageError> {
+        self.store.head_verified(object).await
+    }
+
+    async fn get_verified(&self, object: &ObjectRef) -> Result<Vec<u8>, StorageError> {
+        self.store.get_verified(object).await
+    }
+
+    async fn presign_verified(
+        &self,
+        object: &ObjectRef,
+        ttl: Duration,
+    ) -> Result<SecretValue, StorageError> {
+        assert_eq!(object, &self.member.object);
+        let signed = self.store.presign_verified(object, ttl).await?;
+        assert!(
+            self.catalog
+                .compare_and_select(&self.member, STORE, 4, Some(&self.pack))
+                .await?
+        );
+        assert!(
+            self.catalog
+                .compare_and_select(&self.member, STORE, 5, None)
+                .await?
+        );
+        Ok(signed)
     }
 }
 
@@ -131,6 +181,33 @@ pub(super) async fn verify(
         ORIGIN.to_owned(),
         (
             Arc::new(PgSelectedSingleDelivery::new(delivery.clone())),
+            ENDPOINT.to_owned(),
+        ),
+        None,
+    )
+    .unwrap();
+    let moving_delivery = Arc::new(
+        PgPrivateDelivery::new(
+            pool.clone(),
+            MovingSigner {
+                store: store.clone(),
+                catalog: PgEncryptedPackCatalog::new(pool.clone()),
+                member: member.clone(),
+                pack: pack.clone(),
+            },
+            kek.clone(),
+            STORE.to_owned(),
+        )
+        .unwrap(),
+    );
+    let moving_signer = tor_web::router_with_postgres_reading_auth_paid_grants_browser(
+        catalog.clone(),
+        PgReader::new(pool.clone()),
+        accounts.clone(),
+        false,
+        ORIGIN.to_owned(),
+        (
+            Arc::new(PgSelectedSingleDelivery::new(moving_delivery)),
             ENDPOINT.to_owned(),
         ),
         None,
@@ -392,6 +469,41 @@ pub(super) async fn verify(
         .compare_and_select(member, STORE, 3, None)
         .await
         .unwrap());
+    let raced = post_grant(
+        &moving_signer,
+        chapter,
+        Some(&historical_token),
+        Some(&csrf),
+        ORIGIN,
+        &historical_body,
+    )
+    .await;
+    assert_eq!(raced.status(), StatusCode::CONFLICT);
+    assert!(to_bytes(raced.into_body(), 8192).await.unwrap().is_empty());
+    let restored = selections.selection(member, STORE).await.unwrap();
+    assert_eq!(restored.generation, 6);
+    assert!(restored.pack.is_none());
+    let direct = post_grant(
+        &guarded,
+        chapter,
+        Some(&historical_token),
+        Some(&csrf),
+        ORIGIN,
+        &historical_body,
+    )
+    .await;
+    assert_eq!(direct.status(), StatusCode::OK);
+    assert_eq!(
+        decode(direct).await["version_id"],
+        member.pinned.version_id.wire()
+    );
+    assert_eq!(
+        post_grant(&guarded, chapter, Some(&token), Some(&csrf), ORIGIN, &body)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    println!("DIRECT_SELECTED_SINGLE_GENERATION_FENCE_OK");
     println!("DROP_U_PAID_SELECTED_SOURCE_HTTP_OK");
     println!("DROP_U_TARIFF_PURCHASED_TEXT_BROWSER_OK");
 }

@@ -122,7 +122,9 @@ impl<S: PrivateObjectStore> PrivateObjectDeliveryPort for PgSelectedSingleDelive
             return self.delivery.grant_verified_object(object, ttl).await;
         }
         let before = self.placement(object).await?;
-        require_same_single(before, before)?;
+        if !matches!(before, SelectedCipherPlacement::Single { .. }) {
+            return Err(DeliveryError::Conflict);
+        }
         let grant = self.delivery.grant_verified_object(object, ttl).await?;
         // Never expose the signed URL/DEK on a concurrent switch, including
         // SINGLE -> PACK -> SINGLE (ABA). C/D still recheck live rights.
@@ -162,8 +164,16 @@ mod tests {
         let restored = SelectedCipherPlacement::Single { generation: 2 };
         assert_eq!(require_same_single(single, single), Ok(()));
         assert_eq!(require_same_single(restored, restored), Ok(()));
-        for (before, after) in [(pack, pack), (single, pack), (single, restored), (pack, restored)] {
-            assert_eq!(require_same_single(before, after), Err(DeliveryError::Conflict));
+        for (before, after) in [
+            (pack, pack),
+            (single, pack),
+            (single, restored),
+            (pack, restored),
+        ] {
+            assert_eq!(
+                require_same_single(before, after),
+                Err(DeliveryError::Conflict)
+            );
         }
     }
 

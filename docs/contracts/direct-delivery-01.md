@@ -29,8 +29,13 @@ wired into production startup or the public shell by this PR.
 
 PG18/MinIO fixtures use the same exact FREE and PAID authorization paths:
 grant on active SINGLE, deny PACK despite retained SINGLE, explicit
-rollback permits a fresh grant, deny unrelated buyer. Existing same-origin,
-tariff, Layer, saved and admin compatibility tests stay in place.
+rollback permits a fresh grant, deny unrelated or revoked buyer. A provider
+witness obtains a real signed GET, commits SINGLE -> PACK -> SINGLE before
+returning it to the guard, and must produce HTTP 409 with no capability.
+Existing same-origin, tariff, Layer, saved and admin compatibility tests
+stay in place. The physical generation fence is an observed read snapshot,
+not a transaction spanning HTTP response delivery; retain already issued
+capabilities and retired sources for the full signed URL/read budget.
 
 ## Next slices
 

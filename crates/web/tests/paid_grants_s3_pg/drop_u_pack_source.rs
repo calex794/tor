@@ -127,7 +127,10 @@ pub(super) async fn verify(
     .await
     .unwrap();
     assert_eq!(grant.pinned, member.pinned);
-    assert_eq!(grant.content.object_sha256, hex::encode(member.object.sha256_ciphertext));
+    assert_eq!(
+        grant.content.object_sha256,
+        hex::encode(member.object.sha256_ciphertext)
+    );
     let tariff = tariff_candidate::single(url, member).await;
     let expected = Some("PACK catalog member 1 😀".to_owned());
     assert_eq!(read(&authority, &source, member).await.unwrap(), expected);
