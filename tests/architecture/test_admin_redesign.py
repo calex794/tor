@@ -22,13 +22,23 @@ class AdminRedesignTests(unittest.TestCase):
         )
 
     def test_overview_has_accessible_title_without_decorative_brand(self):
-        self.assertIn('nav_link(&mut html, "/odmen", "Обзор", active);', self.nav)
+        self.assertIn('"/odmen",\n        "Обзор",', self.nav)
         self.assertIn('<h1 class="admin-dashboard-heading">Обзор</h1>', self.shell)
         self.assertNotIn('class="admin-shell__brand"', self.shell + self.nav)
         self.assertNotIn("Администрирование TOR</h1>", self.shell)
         self.assertNotIn("Обзор платформы и рабочие очереди.", self.shell)
         self.assertIn(".admin-dashboard-header .admin-dashboard-heading {", self.css)
         self.assertIn("clip:rect(0,0,0,0)", self.css)
+
+    def test_navigation_has_native_sections_and_tabs(self):
+        self.assertIn('class="admin-shell__section-link"', self.nav)
+        self.assertIn('class="admin-shell__tabs"', self.nav)
+        self.assertNotIn('class="admin-shell__nav-group"', self.nav)
+        self.assertIn("let nav = navigation(active);", self.shell)
+        self.assertIn("let tabs = tabs(active, counts);", self.shell)
+        self.assertIn("{tabs}{content}", self.shell)
+        self.assertIn("overflow-x:auto", self.css)
+        self.assertIn("count.filter(|value| *value > 0)", self.nav)
 
     def test_build_metadata_stays_separate_and_server_rendered(self):
         self.assertIn(
