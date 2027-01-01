@@ -13,7 +13,9 @@ use tor_discussions::repositories::public_chapter_comments::{ListError, PgPublic
 use tor_reading::repositories::free_open_capture::PgFreeOpenCapture;
 
 mod encrypted_free;
+mod guest_excerpt;
 mod paid_destination;
+use guest_excerpt::guest_excerpt_response;
 pub(crate) use encrypted_free::EncryptedFreeShell;
 
 type ReaderRouteSources = (
@@ -357,9 +359,7 @@ pub(super) async fn reader_page(
     // E-02/S011: comments are scoped to the currently published *free*
     // edition. Querying the canonical E tables never inherits book-level or
     // purchased chapter visibility, and keyset reading stays bounded.
-    let discussion = if !pending_read
-        && let Some(catalog) = state.postgres.as_ref()
-    {
+    let discussion = if !pending_read && let Some(catalog) = state.postgres.as_ref() {
         let (Ok(chapter_id), Ok(version_id)) =
             (i64::try_from(id), i64::try_from(chapter.version_id))
         else {
@@ -406,9 +406,7 @@ pub(super) async fn reader_page(
     } else {
         html
     };
-    let html = if !pending_read
-        && let Some(editorial) = &state.editorial
-    {
+    let html = if !pending_read && let Some(editorial) = &state.editorial {
         editorial
             .attach(
                 &headers,
@@ -441,9 +439,7 @@ pub(super) async fn reader_page(
         {
             Ok(Some((current, true))) if current == chapter => {}
             Ok(_) => return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]),
-            Err(_) => {
-                return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[])
-            }
+            Err(_) => return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
         }
     }
     let mut response = auth_cookies::private_response(html, &progress_cookies);
@@ -530,46 +526,6 @@ pub(super) async fn reader_page(
     }
 }
 
-/// No full reader, open/progress evidence, comment/quote data or provider grant
-/// is reachable through this early-return response. Both GET and HEAD use
-/// the same private cache and indexing policy.
-fn guest_excerpt_response(
-    excerpt: &tor_reading::services::GuestChapterExcerpt,
-    anonymous: bool,
-) -> Response {
-    let csp = match free_reader_csp(false) {
-        Ok(value) => value,
-        Err(status) => return auth_cookies::private_response(status, &[]),
-    };
-    let html = pages::guest_chapter(excerpt);
-    let html = if anonymous {
-        pages::seo_head::attach_preview(
-            html,
-            &pages::seo_head::chapter_preview_head(
-                excerpt.chapter_id,
-                &excerpt.book_title,
-                &excerpt.chapter_title,
-                false,
-            ),
-        )
-    } else {
-        html
-    };
-    let mut response = auth_cookies::private_response(html, &[]);
-    let headers = response.headers_mut();
-    headers.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("private, no-store"),
-    );
-    headers.insert(header::VARY, HeaderValue::from_static("Cookie"));
-    headers.insert(
-        "x-robots-tag",
-        HeaderValue::from_static("noindex, nofollow"),
-    );
-    headers.insert("content-security-policy", csp);
-    response
-}
-
 /// Pin storage connections to the configured public origin; never reflect a request URL.
 pub(crate) fn free_reader_csp(s3: bool) -> Result<axum::http::HeaderValue, StatusCode> {
     let origin = if s3 {
@@ -598,35 +554,3 @@ pub(crate) fn free_reader_csp_for_origin(
         .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)
 }
 
-#[cfg(test)]
-mod guest_excerpt_response_tests {
-    use super::*;
-    use tor_reading::services::GuestChapterExcerpt;
-
-    #[test]
-    fn guest_excerpt_is_private_noindex_and_has_no_storage_connection() {
-        let response = guest_excerpt_response(
-            &GuestChapterExcerpt {
-                book_id: 1,
-                chapter_id: 2,
-                version_id: 3,
-                policy_revision: 4,
-                book_title: "Book".into(),
-                chapter_title: "Chapter".into(),
-                text: String::new(),
-            },
-            true,
-        );
-        assert_eq!(response.status(), StatusCode::OK);
-        let headers = response.headers();
-        assert_eq!(headers[header::CACHE_CONTROL], "private, no-store");
-        assert_eq!(headers[header::VARY], "Cookie");
-        assert_eq!(headers["x-robots-tag"], "noindex, nofollow");
-        assert!(headers["content-security-policy"]
-            .to_str()
-            .unwrap()
-            .contains("connect-src 'self';"));
-        assert!(!headers.contains_key(header::SET_COOKIE));
-        assert!(!headers.contains_key(header::ETAG));
-    }
-}

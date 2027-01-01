@@ -5,6 +5,9 @@ use super::*;
 use tor_contracts::paid_delivery::VerifiedChapterSourcePort;
 use tor_reading::services::paid_delivery::read_current_encrypted_free_source;
 
+#[path = "../support/state02_pending.rs"]
+mod state02_pending;
+
 pub(super) async fn verify(
     url: &str,
     book: i64,
@@ -132,6 +135,39 @@ pub(super) async fn verify(
         ),
     );
     fixture_policy_fence(None);
+    assert_eq!(source(None).await.unwrap().as_deref(), Some(TEXT_V2));
+
+    let sql = |statement: &str| pg(url, statement);
+    let revision = state02_pending::enter(sql, book);
+    assert_eq!(source(None).await.unwrap(), None);
+    assert_eq!(source(Some(&[0; 32])).await.unwrap(), None);
+    let pending = authority
+        .current_encrypted_free(pinned.chapter_id, Some(&digest))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(pending.access, CurrentFreeAccess::Restricted);
+    assert_eq!(pending.encrypted, identity.encrypted);
+    assert_eq!(
+        private_get(app, &cipher, Some(token)).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        private_get(app, &path, None).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    let pending_shell = private_get(app, &page, Some(token)).await;
+    assert_eq!(pending_shell.status(), StatusCode::OK);
+    let csp = pending_shell.headers()["content-security-policy"]
+        .to_str()
+        .unwrap();
+    assert!(csp.contains("connect-src 'self';"));
+    assert!(!csp.contains(ENDPOINT));
+    let html = html_body(pending_shell).await;
+    assert!(html.contains("data-free-same-origin=\"1\""));
+    assert!(!html.contains(TEXT_V2));
+    assert_source(private_get(app, &path, Some(token)).await, version, TEXT_V2).await;
+    state02_pending::withdraw(sql, book, revision);
     assert_eq!(source(None).await.unwrap().as_deref(), Some(TEXT_V2));
     println!("DROP_U_SERVER_VERIFIED_SOURCE_RESTRICTED_SESSION_NO_GUEST_FULL_TEXT_OK");
     println!("DROP_U_RESTRICTED_EXISTING_SOURCE_HTTP_SAME_ORIGIN_OK");
