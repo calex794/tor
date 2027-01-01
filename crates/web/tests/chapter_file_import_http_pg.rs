@@ -326,7 +326,7 @@ async fn owner_preview_confirm_and_registration() {
     assert_eq!(first_toc.0, StatusCode::OK, "{}", first_toc.1);
     let first: Value = serde_json::from_str(&first_toc.1).unwrap();
     assert_eq!(first["entries"][0]["number"], 1);
-    assert_eq!(first["entries"][0]["state"], "ready");
+    assert_eq!(first["entries"][0]["state"], "awaiting_approval");
     assert_eq!(first["highest_number"], 2);
     assert!(!first_toc.1.contains("Первый текст"));
     let old_cursor = first["next"].as_str().unwrap();

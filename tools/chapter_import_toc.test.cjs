@@ -72,7 +72,7 @@ test('public gap before high-water and nonmonotonic new numbers block exact proj
 
 test('draft projection matches canonical order keys, including an earlier unused number', async () => {
   const toc = new ExistingImportToc();
-  toc.accept(null, metadata([existing(1, 'ready'), existing(4, 'ready')], 4, null, false));
+  toc.accept(null, metadata([existing(1, 'awaiting_approval'), existing(4, 'awaiting_approval')], 4, null, false));
   const local = await source([5, 2]);
   toc.bind(local);
   const plan = new FinalImportToc(toc, local);
@@ -96,11 +96,23 @@ test('reject inconsistent pages atomically and preserve exact bigint keys', asyn
 
 test('a reserved display rank can collide with an otherwise unused draft number', async () => {
   const toc = new ExistingImportToc();
-  toc.accept(null, metadata([existing(1, 'ready'), existing(4, 'reserved', 2n * step)], 4, null, false));
+  toc.accept(null, metadata([existing(1, 'awaiting_approval'), existing(4, 'reserved', 2n * step)], 4, null, false));
   const local = await source([2]);
   toc.bind(local);
   const plan = new FinalImportToc(toc, local);
   assert.equal(plan.summary.conflicts, 0);
   assert.equal(plan.summary.orderCollision, 1);
   assert.equal(plan.summary.canProject, false);
+});
+
+test('technical draft is not an import TOC status; abnormal saved rows retain their positions', async () => {
+  const toc = new ExistingImportToc();
+  assert.throws(() => toc.accept(null, metadata([existing(1, 'draft')], 1)), /Некорректная глава/);
+  toc.accept(null, metadata([existing(1, 'unavailable'), existing(2, 'delayed')], 2));
+  const local = await source([1, 2, 3]);
+  toc.bind(local);
+  const plan = new FinalImportToc(toc, local);
+  assert.deepEqual((await plan.page(0, 10)).rows.map(r => [r.number, r.state]), [
+    [1, 'unavailable'], [2, 'delayed'], [3, 'new'],
+  ]);
 });

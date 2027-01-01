@@ -4,7 +4,7 @@
 // sort existing chapters by chapter_no; TOR's display order is independent.
 const TOC_STEP = 4294967296n;
 const TOC_I64_MAX = 9223372036854775807n;
-const TOC_STATES = new Set(['published', 'ready', 'delayed', 'draft', 'reserved']);
+const TOC_STATES = new Set(['published', 'awaiting_approval', 'delayed', 'unavailable', 'reserved']);
 
 function tocInteger(value, allowZero = false) {
   if (typeof value !== 'string' || !/^(?:0|[1-9][0-9]{0,18})$/.test(value)) {

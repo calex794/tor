@@ -40,13 +40,20 @@ impl PgAuthoring {
             .execute(&mut *tx)
             .await
             .map_err(|_| AuthorError::Unavailable)?;
-        let (revision, highest, public_book, reader_visible_book): (i64, i32, bool, bool) =
-            sqlx::query_as(
+        let (revision, highest, public_book, reader_visible_book, awaiting_approval): (
+            i64,
+            i32,
+            bool,
+            bool,
+            bool,
+        ) = sqlx::query_as(
                 "SELECT b.chapter_display_order_revision,
                         COALESCE((SELECT MAX(c.chapter_no)
                           FROM chapters c WHERE c.book_id=b.id),0),
                         b.visibility='public',
-                        (b.visibility='public' AND b.visibility_status='active')
+                        (b.visibility='public' AND b.visibility_status='active'),
+                        (b.registration_approval_decision_id IS NULL
+                         AND (b.visibility='draft' OR b.visibility_status='pending_moderation'))
                  FROM books b JOIN users u ON u.id=b.owner_user_id
                  JOIN sessions sess ON sess.user_id=u.id AND sess.token_hash=$3
                     AND sess.revoked_at IS NULL AND sess.expires_at>now()
@@ -93,9 +100,12 @@ impl PgAuthoring {
                                     AND s.owner_user_id=$4 AND s.status IN ('pending','claimed')
                                     AND c.visibility='draft' AND s.expected_revision=c.edit_revision
                                     AND s.version_id=d.version_id) THEN 'delayed'
+                         WHEN $6::boolean AND (c.author_registration_release_pending
+                                  OR (c.visibility='public' AND p.chapter_id IS NOT NULL))
+                             THEN 'awaiting_approval'
                          WHEN c.visibility='public' AND p.chapter_id IS NOT NULL
-                             THEN CASE WHEN $5::boolean THEN 'published' ELSE 'ready' END
-                         ELSE 'draft' END AS state
+                             THEN CASE WHEN $5::boolean THEN 'published' ELSE 'unavailable' END
+                         ELSE 'unclassified' END AS state
              FROM chapters c
              LEFT JOIN chapter_publications p ON p.chapter_id=c.id
              LEFT JOIN chapter_working_drafts d ON d.chapter_id=c.id
@@ -109,6 +119,7 @@ impl PgAuthoring {
         .bind(i64::from(limit) + 1)
         .bind(actor)
         .bind(reader_visible_book)
+        .bind(awaiting_approval)
         .fetch_all(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
@@ -133,7 +144,7 @@ impl PgAuthoring {
         // that every private working edition is in the delayed queue.
         let waiting: Vec<_> = rows
             .iter()
-            .filter(|row| row.state == "draft")
+            .filter(|row| row.state == "unclassified")
             .map(|row| row.number)
             .collect();
         let queue = owner_queue_dates(&mut tx, book, &waiting).await?;
@@ -143,10 +154,10 @@ impl PgAuthoring {
                 let state = match row.state.as_str() {
                     "reserved" => ImportTocState::Reserved,
                     "published" => ImportTocState::Published,
-                    "ready" => ImportTocState::Ready,
+                    "awaiting_approval" => ImportTocState::AwaitingApproval,
                     "delayed" => ImportTocState::Delayed,
-                    "draft" if queue.contains_key(&row.number) => ImportTocState::Delayed,
-                    "draft" => ImportTocState::Draft,
+                    "unclassified" if queue.contains_key(&row.number) => ImportTocState::Delayed,
+                    "unclassified" | "unavailable" => ImportTocState::Unavailable,
                     _ => return Err(AuthorError::Unavailable),
                 };
                 Ok(ImportTocEntry {

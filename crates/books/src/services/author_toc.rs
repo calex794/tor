@@ -26,9 +26,11 @@ pub struct OwnerTocPage {
 #[serde(rename_all = "snake_case")]
 pub enum ImportTocState {
     Published,
-    Ready,
+    AwaitingApproval,
     Delayed,
-    Draft,
+    /// Existing edition whose normal publication readiness cannot be proved.
+    /// This is a defensive condition, not a user-facing draft mode.
+    Unavailable,
     Reserved,
 }
 
