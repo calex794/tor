@@ -69,7 +69,7 @@ pub(super) fn ownership_fields(id: i64, view: &BookOwnershipSettings, csrf: &str
         write!(
             rows,
             r#"<div class="bp-participant"><div class="bp-participant-name"><strong>{}</strong><small>#{}, {role}</small></div>
-<label for="share_{}">Доля, %</label><input id="share_{}" name="share_{}" type="number" min="0" max="100" step="1" value="{}" required></div>"#,
+<label for="share_{}">Доля, %</label><input class="ui-input" id="share_{}" name="share_{}" type="number" min="0" max="100" step="1" value="{}" required></div>"#,
             pages::escape_html(&member.display_name),
             member.user_id,
             member.user_id,
@@ -87,9 +87,9 @@ pub(super) fn ownership_fields(id: i64, view: &BookOwnershipSettings, csrf: &str
               <div class="bp-participant-grid">{rows}</div>
               <p>Изменения действуют только для будущих продаж. История доходов и покупок сохраняется.</p>
               <label for="share-reason">Причина изменения</label>
-              <input id="share-reason" name="reason" maxlength="160" required>
+              <input class="ui-input" id="share-reason" name="reason" maxlength="160" required>
               <label for="share-password">Подтвердите пароль аккаунта</label>
-              <input id="share-password" name="account_password" type="password"
+              <input class="ui-input" id="share-password" name="account_password" type="password"
                      autocomplete="current-password" required>
               <div class="ui-form-actions bp-share-actions"><span>Общая доля: <output data-bp-share-total>{total}%</output></span>
               <button class="ui-button" type="submit">Подтвердить изменение долей</button>
@@ -108,10 +108,10 @@ pub(super) fn ownership_fields(id: i64, view: &BookOwnershipSettings, csrf: &str
           <input type="hidden" name="expected_owner_id" value="{owner}">
           <input type="hidden" name="expected_ownership_revision" value="{ownership_revision}">
           <label for="target-display-name">Точный ник нового владельца</label>
-          <input id="target-display-name" name="target_display_name" maxlength="80"
+          <input class="ui-input" id="target-display-name" name="target_display_name" maxlength="80"
                  autocomplete="off" required>
           <label for="transfer-password">Подтвердите пароль аккаунта</label>
-          <input id="transfer-password" name="account_password" type="password"
+          <input class="ui-input" id="transfer-password" name="account_password" type="password"
                  autocomplete="current-password" required>
           <p>До обновления серверной операции передача сохраняет действующие доли и команду.
           Получателю необходим подходящий возрастной допуск; для книги команды требуется членство.
