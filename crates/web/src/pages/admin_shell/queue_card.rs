@@ -55,7 +55,7 @@ impl QueueDecision {
         };
         let approve = if explicit {
             format!(
-                r#"<details class="admin-queue-card__decision admin-queue-card__approve"><summary>Одобрить</summary>
+                r#"<details class="admin-queue-card__decision admin-queue-card__approve"><summary class="ui-button"><span class="admin-queue-card__closed">Одобрить</span><span class="admin-queue-card__opened">Отмена</span></summary>
                 <form method="post" action="{endpoint}" class="admin-form">{hidden}
                 <p>Книга будет удалена из публичного каталога. Купленные и сохранённые главы останутся доступны по действующим правам.</p>
                 {confirmation}<button class="ui-button" type="submit" name="{action}" value="approve">Подтвердить удаление</button></form></details>"#
@@ -66,7 +66,7 @@ impl QueueDecision {
             )
         };
         format!(
-            r#"{approve}<details class="admin-queue-card__decision admin-queue-card__reject"><summary>Отклонить</summary>
+            r#"{approve}<details class="admin-queue-card__decision admin-queue-card__reject"><summary class="ui-button ui-button--ghost"><span class="admin-queue-card__closed">Отклонить</span><span class="admin-queue-card__opened">Отмена</span></summary>
             <form method="post" action="{endpoint}" class="admin-form">{hidden}{confirmation}
             <label for="{reason_id}">Причина отказа (обязательна)</label>
             <textarea class="ui-textarea" id="{reason_id}" name="reason" maxlength="2000" rows="2" required></textarea>
@@ -97,19 +97,31 @@ mod tests {
     fn registration_and_cover_keep_existing_post_contracts() {
         for (decision, route, revision) in [
             (
-                QueueDecision::Registration { book: 12, revision: 3 },
+                QueueDecision::Registration {
+                    book: 12,
+                    revision: 3,
+                },
                 "/moderation/books/12/registration",
                 "expected_revision",
             ),
             (
-                QueueDecision::Cover { review: 19, revision: 3 },
+                QueueDecision::Cover {
+                    review: 19,
+                    revision: 3,
+                },
                 "/moderation/covers/19/decision",
                 "expected_slot_revision",
             ),
         ] {
             let html = render("<h2>Fixture</h2>", Some(decision), "<&");
-            assert_eq!(html.matches(&format!(r#"method="post" action="{route}""#)).count(), 2);
-            assert_eq!(html.matches(&format!(r#"name="{revision}" value="3""#)).count(), 2);
+            assert_eq!(
+                html.matches(&format!(r#"method="post" action="{route}""#)).count(),
+                2
+            );
+            assert_eq!(
+                html.matches(&format!(r#"name="{revision}" value="3""#)).count(),
+                2
+            );
             assert_eq!(html.matches(r#"name="csrf_token" value="&lt;&amp;""#).count(), 2);
             assert_eq!(html.matches(r#"name="confirmed" value="yes""#).count(), 2);
             assert!(html.contains(r#"name="action" value="approve""#));
@@ -123,10 +135,17 @@ mod tests {
     fn deletion_has_two_explicit_confirmation_forms() {
         let html = render(
             "<h2>Fixture</h2>",
-            Some(QueueDecision::Deletion { book: 12, revision: 7 }),
+            Some(QueueDecision::Deletion {
+                book: 12,
+                revision: 7,
+            }),
             "token",
         );
-        assert_eq!(html.matches(r#"type="checkbox" name="confirmed" value="yes" required"#).count(), 2);
+        assert_eq!(
+            html.matches(r#"type="checkbox" name="confirmed" value="yes" required"#)
+                .count(),
+            2
+        );
         assert_eq!(html.matches(r#"name="request_revision" value="7""#).count(), 2);
         assert!(html.contains(r#"name="decision" value="approve""#));
         assert!(html.contains(r#"name="decision" value="reject""#));
