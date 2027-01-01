@@ -117,6 +117,59 @@ fn fields(book: &ManagedOriginMetadata) -> String {
     )
 }
 
+fn property_fields(book: &ManagedOriginMetadata) -> String {
+    let year = book
+        .release_year
+        .map(|value| value.to_string())
+        .unwrap_or_default();
+    let language = pages::escape_html(&book.original_language);
+    let mut sections = String::new();
+    for (code, name) in [
+        ("", "Выбрать позже"),
+        ("novels/chinese", "Китайские новеллы"),
+        ("novels/korean", "Корейские новеллы"),
+        ("novels/japanese", "Японские новеллы"),
+        ("novels/english", "Английские новеллы"),
+        ("novels/original", "Авторские произведения"),
+        ("fanfic/translated", "Переводы фанфиков"),
+    ] {
+        let selected = if book.catalog_section == code {
+            " selected"
+        } else {
+            ""
+        };
+        write!(
+            sections,
+            "<option value=\"{code}\"{selected}>{name}</option>"
+        )
+        .expect("String");
+    }
+    format!(
+        r#"<input type="hidden" name="expected_revision" value="{}">
+        <h2>Сведения об оригинале</h2>
+        <div class="bp-origin-grid">
+        <label class="bp-float-field"><input class="ui-input" id="s020-language" name="original_language" maxlength="32" pattern="[A-Za-z-]*" placeholder=" " value="{}"><span>Язык оригинала (zh, en)</span></label>
+        <label class="bp-float-field"><input class="ui-input" id="s020-year" name="release_year" maxlength="4" inputmode="numeric" pattern="[0-9]{{4}}" placeholder=" " value="{}"><span>Год выпуска</span></label>
+        <label class="bp-float-field bp-select-field"><select id="s020-section" class="ui-select" name="catalog_section">{sections}</select><span>Раздел каталога</span></label>
+        </div>
+        <label class="bp-float-field"><input class="ui-input" id="s020-author" name="author_name" maxlength="160" placeholder=" " value="{}"><span>Автор произведения</span></label>
+        <div class="bp-origin-topics"><h2>Жанры, теги и фэндомы</h2>
+        <p>До 16 значений через запятую для каждого поля (до 200 символов на значение).</p>
+        <div class="bp-taxonomy-field" data-bp-tags><label for="s020-genres">Жанры</label><input class="ui-input" id="s020-genres" name="genres" maxlength="3232" value="{}"></div>
+        <div class="bp-taxonomy-field" data-bp-tags><label for="s020-tags">Теги</label><input class="ui-input" id="s020-tags" name="tags" maxlength="3232" value="{}"></div>
+        <div class="bp-taxonomy-field" data-bp-tags><label for="s020-fandoms">Фэндомы</label><input class="ui-input" id="s020-fandoms" name="fandoms" maxlength="3232" value="{}"></div>
+        </div>
+        "#,
+        book.revision,
+        language,
+        year,
+        pages::escape_html(&book.author_name),
+        pages::escape_html(&book.genres.join(", ")),
+        pages::escape_html(&book.tags.join(", ")),
+        pages::escape_html(&book.fandoms.join(", ")),
+    )
+}
+
 fn form(book_id: i64, book: &ManagedOriginMetadata, csrf: &str) -> String {
     format!(
         r#"<form class="auth-form" method="post" action="/me/books/{book_id}/settings/origin">
@@ -493,8 +546,8 @@ pub(super) async fn index(
         ownership,
         titles,
         description,
-        origin: fields(&book),
-        sources: super::book_sources::fields(&links, "source_revision"),
+        origin: property_fields(&book),
+        sources: super::book_sources::property_fields(&links),
         cover,
         guest: guest_section,
         price: price_form,
