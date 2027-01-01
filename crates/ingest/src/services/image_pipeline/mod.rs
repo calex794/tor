@@ -51,11 +51,14 @@ pub fn prepare_cover_source(
     }
     // Once metadata is gone, an otherwise simple opaque VP8 may still have
     // a redundant extended header. Canonicalize only that exact layout.
-    if mime.eq_ignore_ascii_case("image/webp") {
-        if let Some(simple) = webp_normalize::simple_opaque_vp8(cleaned.as_deref().unwrap_or(bytes))? {
-            validate::validate_input(&simple, mime)?;
-            cleaned = Some(simple);
-        }
+    let normalized = if mime.trim().eq_ignore_ascii_case("image/webp") {
+        webp_normalize::simple_opaque_vp8(cleaned.as_deref().unwrap_or(bytes))?
+    } else {
+        None
+    };
+    if let Some(simple) = normalized {
+        validate::validate_input(&simple, mime)?;
+        cleaned = Some(simple);
     }
     let _ = decode::decode_image(cleaned.as_deref().unwrap_or(bytes))?;
     Ok(cleaned)

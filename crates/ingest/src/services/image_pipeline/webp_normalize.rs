@@ -14,7 +14,12 @@ pub(super) fn simple_opaque_vp8(bytes: &[u8]) -> Result<Option<Vec<u8>>, Error> 
         return Ok(None);
     }
     let size = u32::from_le_bytes(bytes[34..38].try_into().unwrap()) as usize;
-    if size < 10 || 38_usize.checked_add(size).and_then(|n| n.checked_add(size % 2)) != Some(bytes.len()) {
+    if size < 10
+        || 38_usize
+            .checked_add(size)
+            .and_then(|n| n.checked_add(size % 2))
+            != Some(bytes.len())
+    {
         return Ok(None);
     }
     let canvas = |offset: usize| {

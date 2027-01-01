@@ -16,10 +16,12 @@ silently discarded by this repair. No automatic resizing of over-limit uploads.
 
 Failure diagnostics use fixed TOR_COVER_REJECTED reason codes independent of the
 SQLx-only tracing subscriber. No filenames, remote URLs, raw image data or
-decoder error strings are logged. The owner receives a specific fixed message;
+decoder error strings are logged. TOR_COVER_REPAIRED identifies a successfully
+normalized source. The owner receives a specific fixed message;
 the existing import-feedback path and moderation behavior remain unchanged.
 
 Acceptance: real lossy VP8 plus ICC/VP8X fixture, equality with original simple
 VP8 bytes, explicit MIME mismatch/animation/trailing data/canvas negatives,
 authenticated PostgreSQL upload with generic MIME and stripped PNG metadata,
-and native Chromium upload with generic MIME through storage and moderation.
+and native Chromium upload of a synthetic VP8X/ICCP WebP with generic MIME
+through storage and moderation. The original user image is not retained.

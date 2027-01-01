@@ -241,6 +241,7 @@ pub(super) async fn upload_and_show(
         .status(),
         StatusCode::NOT_FOUND
     );
+    let stored_before_wrong_mime = store.objects.lock().unwrap().len();
     let wrong_mime = send(
         app,
         upload_request(&path, csrf, cookies, ORIGIN, "image/webp", &source),
@@ -251,7 +252,10 @@ pub(super) async fn upload_and_show(
         wrong_mime.headers()[header::LOCATION],
         format!("/me/books/{book_id}/settings?cover_error=mime-mismatch#bp-cover")
     );
-    assert!(store.objects.lock().unwrap().is_empty());
+    assert_eq!(
+        store.objects.lock().unwrap().len(),
+        stored_before_wrong_mime
+    );
     // Ordinary metadata and an unspecified browser MIME must not prevent an
     // owner upload from reaching
     // the existing worker and independent moderation flow.

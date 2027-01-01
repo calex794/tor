@@ -210,11 +210,19 @@ async fn upload_cover(
     // Both input paths discard ordinary metadata before strict validation.
     // The existing worker and moderation queue receive only validated bytes.
     let validated = tokio::task::spawn_blocking(move || {
-        prepare_cover_source(&bytes, mime).map(|cleaned| cleaned.map_or(bytes, Bytes::from))
+        prepare_cover_source(&bytes, mime).map(|cleaned| {
+            let repaired = cleaned.is_some();
+            (cleaned.map_or(bytes, Bytes::from), repaired)
+        })
     })
     .await;
     let bytes = match validated {
-        Ok(Ok(bytes)) => bytes,
+        Ok(Ok((bytes, repaired))) => {
+            if repaired {
+                eprintln!("TOR_COVER_REPAIRED book_id={id} imported={imported} mime={mime}");
+            }
+            bytes
+        }
         Ok(Err(error)) => return cover::image_failure(id, imported, "validation", &error),
         Err(_) => {
             eprintln!("TOR_COVER_REJECTED book_id={id} imported={imported} stage=validation reason=worker-unavailable");

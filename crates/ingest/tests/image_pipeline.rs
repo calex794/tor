@@ -3,9 +3,8 @@ use image::{DynamicImage, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
 use std::io::Cursor;
 use tor_ingest::services::image_pipeline::{
     prepare_cover_source, process_cover, process_cover_with_recipe, resolve_cover_upload_mime,
-    validate_cover_source,
-    ImagePipelineError as Error, COVER_CARD, COVER_MAIN, LEGACY_RECIPE_VERSION, MAX_SOURCE_BYTES,
-    RECIPE_VERSION,
+    validate_cover_source, ImagePipelineError as Error, COVER_CARD, COVER_MAIN,
+    LEGACY_RECIPE_VERSION, MAX_SOURCE_BYTES, RECIPE_VERSION,
 };
 
 fn encode(image: &DynamicImage, format: ImageFormat) -> Vec<u8> {
