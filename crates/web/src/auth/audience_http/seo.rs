@@ -120,7 +120,6 @@ pub(super) async fn refresh(
         let search = tor_search::PgSearch::new(state.accounts.pool().clone());
         return match timeout_at(deadline, search.indexnow_pause_hour()).await {
             Ok(Ok(true)) => secure(Redirect::to("/odmen/audience/seo?tab=indexnow")),
-            Ok(Ok(false)) => secure(StatusCode::CONFLICT),
             _ => secure(StatusCode::SERVICE_UNAVAILABLE),
         };
     }

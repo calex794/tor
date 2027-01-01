@@ -24,6 +24,8 @@ pub struct IndexNowDispatchReport {
     pub response: Option<IndexNowResponse>,
 }
 
+// Per-URL retry remains bounded; the sender separately preserves the full
+// Retry-After and its own rate-limit streak.
 fn retry_seconds(response: IndexNowResponse, attempts: i64) -> Option<i64> {
     let exponent = u32::try_from(attempts.saturating_sub(1).clamp(0, 10)).unwrap_or(0);
     let backoff = 60_i64.saturating_mul(1_i64 << exponent).min(86_400);
@@ -116,8 +118,21 @@ async fn dispatch_leased(
     };
     // Global pause is durable before per-URL settlement; no external request
     // occurs from a second worker simply because another URL is due.
+    // A rate limit applies to the provider, not the age of an individual URL.
+    // Other outcomes retain their existing bounded retry policy.
+    let sender_minimum = if matches!(
+        response,
+        IndexNowResponse::RetryAfter {
+            status: Some(429),
+            ..
+        }
+    ) {
+        60
+    } else {
+        retry.unwrap_or(30)
+    };
     if !search
-        .indexnow_release_sender(epoch, retry.unwrap_or(30), Some(response))
+        .indexnow_release_sender(epoch, sender_minimum, Some(response))
         .await?
     {
         return Err(SearchError::Unavailable);

@@ -28,14 +28,19 @@ pub(crate) fn summary(value: Option<&IndexNowDiagnostics>) -> String {
         .last_http_status
         .map(|code| code.to_string())
         .unwrap_or_else(|| "нет HTTP-кода".to_owned());
+    let pause = if value.sender_pause_seconds == i64::MAX {
+        "до проверки администратором".to_owned()
+    } else {
+        format!("{} с", value.sender_pause_seconds)
+    };
     format!(
         "Все сохранённые типы URL, включая отключённые: ожидают {}; наступил срок {}; \
-         самое старое наступившее задание: {}. Пауза отправителя: {} с. \
+         самое старое наступившее задание: {}. Пауза отправителя: {}. \
          Последний результат: {} ({}); принятие уведомления не означает индексацию.",
         capped(value.pending_capped),
         capped(value.due_capped),
         overdue,
-        value.sender_pause_seconds,
+        pause,
         outcome,
         status,
     )
@@ -61,5 +66,10 @@ mod tests {
         {
             assert!(report.contains(expected));
         }
+        let indefinite = IndexNowDiagnostics {
+            sender_pause_seconds: i64::MAX,
+            ..value
+        };
+        assert!(summary(Some(&indefinite)).contains("до проверки администратором"));
     }
 }
