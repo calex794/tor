@@ -103,6 +103,15 @@ async function submit(page, button) {
       assert.equal(await nav.locator('[aria-current]').count(), 1);
       assert.equal(await nav.locator('[aria-current]').getAttribute('href'), current);
       if (name === 'landing') {
+        assert.equal(await nav.getByRole('link', {name:'Обзор', exact:true, includeHidden:true}).count(), 1);
+        assert.equal(await nav.locator('.admin-shell__brand').count(), 0);
+        const heading = page.locator('.admin-dashboard-heading');
+        assert.equal(await heading.textContent(), 'Обзор');
+        const headingBox = await heading.boundingBox();
+        assert.ok(headingBox && headingBox.width <= 1 && headingBox.height <= 1);
+        assert.equal(await page.getByText('Обзор платформы и рабочие очереди.', {exact:true}).count(), 0);
+        assert.equal(await page.locator('.admin-dashboard-build-meta > [data-testid="admin-build-time"]').count(), 1);
+        assert.equal(await page.locator('.admin-dashboard-build-meta > [data-testid="admin-build-age"]').count(), 1);
         const version = page.getByTestId('admin-release-version');
         assert.equal(await version.count(), 1);
         assert.ok(await version.isVisible());
