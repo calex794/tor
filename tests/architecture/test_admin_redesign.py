@@ -1,0 +1,52 @@
+"""ADMIN-REDESIGN: keep presentation scoped and the overview accessible.
+
+These guards complement real HTTP/PostgreSQL and Chromium tests.
+They are not visual acceptance or proof of authorization on their own.
+"""
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class AdminRedesignTests(unittest.TestCase):
+    def setUp(self):
+        self.shell = (ROOT / "crates/web/src/pages/admin_shell.rs").read_text(
+            encoding="utf-8"
+        )
+        self.css = (ROOT / "crates/web/assets/newboo-port.css").read_text(
+            encoding="utf-8"
+        )
+
+    def test_overview_has_accessible_title_without_decorative_brand(self):
+        self.assertIn('nav_link(&mut html, "/odmen", "Обзор", active);', self.shell)
+        self.assertIn('<h1 class="admin-dashboard-heading">Обзор</h1>', self.shell)
+        self.assertNotIn('class="admin-shell__brand"', self.shell)
+        self.assertNotIn("Администрирование TOR</h1>", self.shell)
+        self.assertNotIn("Обзор платформы и рабочие очереди.", self.shell)
+        self.assertIn(".admin-dashboard-header .admin-dashboard-heading {", self.css)
+        self.assertIn("clip:rect(0,0,0,0)", self.css)
+
+    def test_build_metadata_stays_separate_and_server_rendered(self):
+        self.assertIn(
+            '{version}<div class="admin-dashboard-build-meta">{build_time}</div>',
+            self.shell,
+        )
+        for marker in ("admin-release-version", "admin-build-time", "admin-build-age"):
+            with self.subTest(marker=marker):
+                self.assertIn(f'data-testid="{marker}"', self.shell)
+        self.assertIn("data-build-age-seconds", self.shell)
+        self.assertIn("Время сборки не определено", self.shell)
+        self.assertIn(".admin-dashboard-build-meta { display:flex; flex-wrap:wrap;", self.css)
+
+    def test_shared_presentation_has_no_storage_or_mutation_authority(self):
+        self.assertNotIn("sqlx::", self.shell)
+        self.assertNotIn("PgPool", self.shell)
+        self.assertNotIn("std::env::", self.shell)
+        self.assertNotIn('method="post"', self.shell)
+        self.assertIn("if administrator {", self.shell)
+        self.assertIn("super::layout(title, description, content)", self.shell)
+
+
+if __name__ == "__main__":
+    unittest.main()
