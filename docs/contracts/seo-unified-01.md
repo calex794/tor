@@ -140,6 +140,15 @@ python3 tools/seo_evidence.py --directory /var/lib/tor-seo/public capacity "$VER
 Импорт сверяет маркеры и не устанавливает подлинность самого артефакта.
 Снижение покрытия или рост задержки требует проверки причин.
 
+### SEO-AUTO-01 — GitHub capacity evidence
+
+The optional [read-only importer](../../ops/seo/README.md) checks the exact
+successful job and artifact digest, not a workflow title alone, and writes
+the same measurements in a provenance-labelled bounded automatic report.
+The prior manual format remains an explicit fallback. The web application
+does not receive GitHub credentials or perform network I/O on GET.
+No schedule is activated on the VPS by merging code.
+
 ## Откат
 
 Сначала отключите внешнюю отправку и примените штатный перезапуск. Проверьте
