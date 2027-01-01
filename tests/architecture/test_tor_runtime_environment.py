@@ -899,6 +899,41 @@ stat() {
         self.assertIn("parameter=" + tariff + " reason=requires-TOR_PAID_AUTHOR_S3_ONLY_ENABLED",
                       result.stderr)
 
+    def test_direct_first_refuses_automatic_pack_without_rewriting(self):
+        direct = "TOR_DIRECT_SINGLE_READER_ENABLED"
+        values = {
+            "TOR_PAID_GRANTS_ENABLED": "1",
+            "TOR_PAID_S3_BUCKET": "paid-private-ci",
+            "TOR_PAID_S3_PUBLIC_ORIGIN": "https://storage.example.invalid",
+            "TOR_CONTENT_KEK_V1": V1,
+            "TOR_FREE_S3_BUCKET": "free-private-ci",
+            "TOR_FREE_S3_PUBLIC_ORIGIN": "https://storage.example.invalid",
+            "TOR_DROP_U_SELECTED_READER_ENABLED": "1",
+            "TOR_FREE_PACK_READER_ENABLED": "1",
+            "TOR_DROP_PACK_WORKER_ENABLED": "1",
+            direct: "1",
+        }
+
+        def content(settings):
+            return "".join(f"{key}={value}\n" for key, value in settings.items())
+
+        self.install(content(values))
+        self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        for automatic in ("TOR_DROP_PACK_PLANNER_ENABLED",
+                          "TOR_DROP_PACK_CUTOVER_ENABLED",
+                          "TOR_CHAPTER_IMPORT_PACK_DIRECT_ENABLED"):
+            for mode in ("0", "1"):
+                self.install(content({**values, direct: mode, automatic: "1"}))
+                original = self.runtime.read_bytes()
+                result = self.guard(diagnostic=True)
+                if mode == "1":
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("parameter=" + direct + " reason=conflicts-" + automatic,
+                                  result.stderr)
+                else:
+                    self.assertEqual(result.stdout, "TOR_RUNTIME_ENV_OK\n")
+                self.assertEqual(self.runtime.read_bytes(), original)
+
     def test_drop_u_tariff_requires_complete_profile_without_rewriting(self):
         tariff = "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED"
         values = {

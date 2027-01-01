@@ -78,5 +78,8 @@ const norm=x=>Buffer.from(x,'base64url');
     })
     .await
     .unwrap();
-    assert!(passed, "scheduled opened edition must decrypt directly from S3");
+    assert!(
+        passed,
+        "scheduled opened edition must decrypt directly from S3"
+    );
 }

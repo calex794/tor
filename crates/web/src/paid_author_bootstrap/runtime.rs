@@ -181,7 +181,10 @@ async fn prepare_selected_workers(
         return Err("DROP-U tariff worker schema unavailable".into());
     }
     super::record_tariff_startup(true, true);
-    Ok(Some(PendingTariff::Verified(catalog.clone(), source.clone())))
+    Ok(Some(PendingTariff::Verified(
+        catalog.clone(),
+        source.clone(),
+    )))
 }
 
 /// Keep the verified source for PACK, restricted and historical reads even

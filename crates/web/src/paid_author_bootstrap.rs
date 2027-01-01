@@ -85,6 +85,29 @@ fn validate_selected_reader(
     Ok(())
 }
 
+// DIRECT-05: do not infer that a retained edition is cold from age or
+// absent analytics. Until an independently reviewed cold-placement policy
+// exists, the direct-first rollout must not create/activate automatic PACKs.
+// Existing PACK reads and building already approved inactive candidates
+// remain independent. No live flag is silently rewritten.
+fn validate_direct_pack_profile(
+    direct: bool,
+    planner: bool,
+    cutover: bool,
+    pack_import: bool,
+) -> Result<(), &'static str> {
+    if direct && planner {
+        return Err("DIRECT reader conflicts with TOR_DROP_PACK_PLANNER_ENABLED");
+    }
+    if direct && cutover {
+        return Err("DIRECT reader conflicts with TOR_DROP_PACK_CUTOVER_ENABLED");
+    }
+    if direct && pack_import {
+        return Err("DIRECT reader conflicts with TOR_CHAPTER_IMPORT_PACK_DIRECT_ENABLED");
+    }
+    Ok(())
+}
+
 pub(super) fn from_environment(demo: bool) -> Result<PaidFlags, &'static str> {
     let grants = flag(
         "TOR_PAID_GRANTS_ENABLED",
@@ -116,6 +139,23 @@ pub(super) fn from_environment(demo: bool) -> Result<PaidFlags, &'static str> {
             "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED must be 0 or 1",
         )?,
     };
+    if flags.direct_single_reader {
+        validate_direct_pack_profile(
+            true,
+            flag(
+                "TOR_DROP_PACK_PLANNER_ENABLED",
+                "TOR_DROP_PACK_PLANNER_ENABLED must be 0 or 1",
+            )?,
+            flag(
+                "TOR_DROP_PACK_CUTOVER_ENABLED",
+                "TOR_DROP_PACK_CUTOVER_ENABLED must be 0 or 1",
+            )?,
+            flag(
+                "TOR_CHAPTER_IMPORT_PACK_DIRECT_ENABLED",
+                "TOR_CHAPTER_IMPORT_PACK_DIRECT_ENABLED must be 0 or 1",
+            )?,
+        )?;
+    }
     validate_selected_reader(
         flags.selected_reader,
         flags.grants,
@@ -200,6 +240,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn direct_first_refuses_unmeasured_automatic_pack_paths() {
+        for direct in [false, true] {
+            for planner in [false, true] {
+                for cutover in [false, true] {
+                    for pack_import in [false, true] {
+                        assert_eq!(
+                            validate_direct_pack_profile(direct, planner, cutover, pack_import)
+                                .is_ok(),
+                            !direct || !(planner || cutover || pack_import)
+                        );
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            validate_direct_pack_profile(true, false, false, true),
+            Err("DIRECT reader conflicts with TOR_CHAPTER_IMPORT_PACK_DIRECT_ENABLED")
+        );
     }
 
     #[test]

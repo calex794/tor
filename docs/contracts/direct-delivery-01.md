@@ -87,11 +87,35 @@ and WebCrypto. No new PUT, re-encryption or version is part of the tariff
 transition. Existing read-only provider, CAS, PACK and derivative-worker
 tests remain authoritative.
 
+## DIRECT-05a — protect direct delivery before measuring PACK
+
+The existing automatic FREE planner selects eligible catalog receipts, not
+demand. A PACK can require a separate Range GET plus VPS processing at every
+read; fewer stored objects are not proof of fewer GETs. Do not select a cold
+threshold or assume absence of observations means inactivity.
+
+Until actual workload and storage/provider measurements are reviewed,
+the explicit direct-first runtime rejects simultaneous automatic PACK planner,
+automatic activation/cutover, or PACK-only new imports. The Rust startup
+and VPS release guard enforce the same rule. Existing PACK readers and
+the separately approved inactive candidate builder remain available;
+legacy profiles with direct-first off are unchanged. No object is unpacked,
+moved, deleted, published or silently marked cold. An operator must explicitly
+resolve an incompatible profile; this is not a permanent ban on PACK.
+
+The inventory SQL now groups current versus noncurrent logical placements
+and recent confirmed first starts (30-day exploratory window, not a threshold).
+It excludes user identities. The start signal is incomplete: no repeat or
+anonymous read counts. Missing observations are labeled unknown. Do not
+derive a cutover policy or deletion eligibility from these counts.
+
 ## Next slices
 
-
-- DIRECT-05: decide hot/cold PACK policy only with measured costs; no
-  repack/delete/backfill, no migration or runtime flag change in this slice.
+- DIRECT-05b: after collecting real read/transport/provider counts, measure
+  storage savings against range GET, CPU, bandwidth, candidate verification,
+  retention and rollback costs. Review a conservative cold-edition policy
+  and a final live-demand recheck at activation; no automatic historical
+  PACK promotion until evidence supports it.
 - DIRECT-06/07: equal-workload HTTP/browser and PG/S3 measurements, test
   cold and hot reads, revocation and concurrent switches; exact-SHA CI,
   provider acceptance and operator rollout. Never claim placement counts

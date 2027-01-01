@@ -448,6 +448,10 @@ def validate(values, locations):
         setting(values.get(selected_reader) == "1", direct_single,
                 "requires-" + selected_reader)
         setting(s3_only, direct_single, "requires-" + s3_only_flag)
+        # Keep existing PACK readable and inactive build jobs independent.
+        # Do not silently override an explicit automatic placement request.
+        for automatic in (pack_planner, pack_cutover, "TOR_CHAPTER_IMPORT_PACK_DIRECT_ENABLED"):
+            setting(values.get(automatic) != "1", direct_single, "conflicts-" + automatic)
     if values.get(scheduled_tariff) == "1":
         # Explicit tariff admission requires both derivative workers.
         # Missing derivative switches imply strict preparation; a deliberate
