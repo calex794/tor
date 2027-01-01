@@ -1,11 +1,9 @@
 <section class="section auth-section">
   <div class="container">
-    <div class="auth-card auth-card--newboo">
+    <div class="auth-card auth-card--newboo auth-card--minimal">
       <!--AUTH_PANDA-->
       <header class="auth-card__header">
-        <p class="auth-card__kicker">Пандаолейт</p>
-        <h1 class="auth-card__title">Регистрация</h1>
-        <p class="auth-card__text">Создайте аккаунт, чтобы читать, собирать библиотеку и работать с книгами.</p>
+        <h1 class="auth-card__title" aria-label="Регистрация — Пандаолейт">Пандаолейт</h1>
       </header>
       <form class="auth-form" method="post" action="/register" autocomplete="on" novalidate>
         <!--FORM_ERROR-->
@@ -18,8 +16,7 @@
         <label for="register-email">Электронная почта</label>
         <input id="register-email" name="email" type="email" autocomplete="email" required maxlength="254" value="<!--EMAIL-->">
         <label for="register-password">Пароль (8–128 символов)</label>
-        <input id="register-password" name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" aria-describedby="register-password-hint">
-        <p class="auth-form__help" id="register-password-hint">Минимум 8 символов, максимум 128.</p>
+        <input id="register-password" name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128">
         <label for="register-confirm-password">Повторите пароль</label>
         <input id="register-confirm-password" name="confirm_password" type="password" autocomplete="new-password" required minlength="8" maxlength="128">
         <label for="register-invite">Код приглашения (необязательно)</label>

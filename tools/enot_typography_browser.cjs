@@ -38,7 +38,7 @@ module.exports = async function typography(browser, base, out) {
     try {
       const page = await context.newPage();
       // The narrowest and dark variants target the exact reported regression.
-      const checks = width === 320 || scheme === 'dark' ? ['/confirm-email', '/login'] : routes;
+      const checks = width === 320 || scheme === 'dark' ? ['/confirm-email', '/login', '/register'] : routes;
       for (const route of checks) {
         const response = await page.goto(base + route, {waitUntil:'load'});
         assert.equal(response.status(), 200, route);
@@ -50,11 +50,11 @@ module.exports = async function typography(browser, base, out) {
         assert.ok(metrics.headingWidth <= metrics.cardWidth, route+' heading outside card');
         assert.ok(metrics.headingScroll <= metrics.headingClient + 1, route+' clipped title');
         assert.ok(metrics.documentWidth <= metrics.viewport + 1, route+' horizontal overflow');
-        if (route === '/login') {
-          const header = page.locator('.auth-card--login .auth-card__header');
+        if (route === '/login' || route === '/register') {
+          const header = page.locator('.auth-card--minimal .auth-card__header');
           assert.equal(await header.locator('h1').textContent(), 'Пандаолейт');
           assert.equal(await header.locator(':scope > *').count(), 1);
-          assert.equal(await page.locator('.auth-card--login .auth-panda').isVisible(), true);
+          assert.equal(await page.locator('.auth-card--minimal .auth-panda').isVisible(), true);
           const alignment = await header.locator('h1').evaluate(node => {
             const range = document.createRange();
             range.selectNodeContents(node);
@@ -64,8 +64,8 @@ module.exports = async function typography(browser, base, out) {
               offset: Math.abs(text.x + text.width / 2 - card.x - card.width / 2) };
           });
           assert.equal(alignment.align, 'center');
-          assert.ok(alignment.offset <= 2, 'login brand is not centered: ' + JSON.stringify(alignment));
-          assert.equal(metrics.lines, 1, 'login brand wraps');
+          assert.ok(alignment.offset <= 2, 'auth brand is not centered: ' + JSON.stringify(alignment));
+          assert.equal(metrics.lines, 1, 'auth brand wraps');
         }
         if (route === '/confirm-email') {
           assert.ok(metrics.lines <= (width === 320 ? 3 : 2), route+' excessively tall heading');
