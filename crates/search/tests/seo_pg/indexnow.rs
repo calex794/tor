@@ -636,10 +636,11 @@ async fn check_batched_dispatch(pool: &PgPool, search: &PgSearch) {
         .await
         .unwrap()
         .unwrap();
-    let hash: Vec<u8> = sqlx::query_scalar("SELECT sha256(convert_to('Batch fixture text','UTF8'))")
-        .fetch_one(pool)
-        .await
-        .unwrap();
+    let hash: Vec<u8> =
+        sqlx::query_scalar("SELECT sha256(convert_to('Batch fixture text','UTF8'))")
+            .fetch_one(pool)
+            .await
+            .unwrap();
     assert!(search
         .record_seo_delivery_evidence(
             generation,
@@ -699,7 +700,9 @@ async fn check_batched_dispatch(pool: &PgPool, search: &PgSearch) {
     );
     let duplicate = [claims[0].clone(), claims[0].clone()];
     assert_eq!(
-        search.indexnow_claims_current(&duplicate, scope, epoch).await,
+        search
+            .indexnow_claims_current(&duplicate, scope, epoch)
+            .await,
         Err(SearchError::Invalid)
     );
     assert_eq!(
@@ -723,8 +726,14 @@ async fn check_batched_dispatch(pool: &PgPool, search: &PgSearch) {
         .indexnow_release_sender(epoch, 30, Some(IndexNowResponse::Accepted))
         .await
         .unwrap());
-    assert_eq!(search.indexnow_finish_batch(&claims, None).await.unwrap(), 30);
-    assert_eq!(search.indexnow_finish_batch(&claims, None).await.unwrap(), 0);
+    assert_eq!(
+        search.indexnow_finish_batch(&claims, None).await.unwrap(),
+        30
+    );
+    assert_eq!(
+        search.indexnow_finish_batch(&claims, None).await.unwrap(),
+        0
+    );
     elapsed(pool).await;
     let provider = MockProvider {
         response: IndexNowResponse::Accepted,
@@ -732,7 +741,12 @@ async fn check_batched_dispatch(pool: &PgPool, search: &PgSearch) {
     };
     let report = dispatch_one(search, &provider, scope).await.unwrap();
     assert_eq!(
-        (report.claimed, report.submitted, report.settled, report.stale),
+        (
+            report.claimed,
+            report.submitted,
+            report.settled,
+            report.stale
+        ),
         (2, 2, 2, 0)
     );
 
@@ -752,7 +766,10 @@ async fn check_batched_dispatch(pool: &PgPool, search: &PgSearch) {
         .execute(pool)
         .await
         .unwrap();
-    assert!(search.indexnow_withdraw(&chapter_path, generation).await.unwrap());
+    assert!(search
+        .indexnow_withdraw(&chapter_path, generation)
+        .await
+        .unwrap());
     elapsed(pool).await;
     let provider = MockProvider {
         response: IndexNowResponse::Accepted,
@@ -760,10 +777,19 @@ async fn check_batched_dispatch(pool: &PgPool, search: &PgSearch) {
     };
     let report = dispatch_one(search, &provider, scope).await.unwrap();
     assert_eq!(
-        (report.claimed, report.deferred, report.submitted, report.settled, report.stale),
+        (
+            report.claimed,
+            report.deferred,
+            report.submitted,
+            report.settled,
+            report.stale
+        ),
         (2, 1, 1, 1, 0)
     );
-    assert_eq!(provider.calls.lock().unwrap().as_slice(), &[vec![chapter_path]]);
+    assert_eq!(
+        provider.calls.lock().unwrap().as_slice(),
+        &[vec![chapter_path]]
+    );
     let deferred: bool = sqlx::query_scalar(
         "SELECT pending AND lease_until IS NULL AND next_attempt_at>now()
          FROM seo_indexnow_urls WHERE path=$1",
@@ -785,7 +811,11 @@ async fn check_batched_dispatch(pool: &PgPool, search: &PgSearch) {
         "DELETE FROM chapter_versions WHERE chapter_id=ANY($1)",
         "DELETE FROM chapters WHERE id=ANY($1)",
     ] {
-        sqlx::query(statement).bind(&chapters).execute(pool).await.unwrap();
+        sqlx::query(statement)
+            .bind(&chapters)
+            .execute(pool)
+            .await
+            .unwrap();
     }
     sqlx::query("DELETE FROM books WHERE id=ANY($1)")
         .bind(&books)

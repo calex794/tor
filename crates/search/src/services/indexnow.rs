@@ -75,7 +75,9 @@ async fn dispatch_leased(
         claimed: claims.len(),
         ..Default::default()
     };
-    let flags = search.indexnow_claims_current(&claims, scope, epoch).await?;
+    let flags = search
+        .indexnow_claims_current(&claims, scope, epoch)
+        .await?;
     let mut current = Vec::new();
     let mut deferred = Vec::new();
     for (claim, allowed) in claims.into_iter().zip(flags) {
