@@ -858,11 +858,76 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await annotation.inputValue() === originalAnnotation, 'native reset lost description');
       await expectCount(originalAnnotation);
       await reviewPrivateMatrix(page, { surface: 'author', variant: 'book-properties', width, out,
+        fullPage: true,
         check: async label => {
           assert(await page.locator('.bp-index').count() === 0, label + ': duplicate property navigation');
           assert(await annotation.inputValue() === originalAnnotation, label + ': annotation changed');
         }
       });
+      // V8 acceptance must capture the real pane, not only the default Main.
+      // Keep the registered main capture name and use distinct names for the other five.
+      for (const pane of ['origin', 'access', 'release', 'team', 'promo']) {
+        await propertyTabs.locator('[data-bp-tab="' + pane + '"]').click();
+        await page.waitForURL(pane === 'promo' ? bookSettings + '/related' : bookSettings + '?tab=' + pane);
+        await reviewPrivateMatrix(page, {
+          surface: 'author', variant: 'book-properties-' + pane, width, out, fullPage: true,
+          check: async label => {
+            assert(await propertyTabs.locator('a').count() === 6 &&
+              await page.locator('.bp-index').count() === 0, label + ': wrong navigation');
+            assert(await bookPanels.locator(':scope > section:visible').count() === 1 &&
+              await bookPanels.locator('#bp-' + pane).isVisible(), label + ': wrong visible pane');
+            await checkBookTitle(label);
+          }
+        });
+      }
+      // Exercise the real combined POSTs; restore fixtures for later scenarios.
+      const submitProperty = async (form, action) => {
+        const [response] = await Promise.all([
+          page.waitForResponse(r => r.url() === bookSettings + action && r.request().method() === 'POST'),
+          page.waitForNavigation({waitUntil: 'load'}),
+          form.locator('[data-property-save]').click()
+        ]);
+        assert(response.status() === 303, viewport + ': property POST failed: ' + action);
+      };
+      await page.goto(bookSettings);
+      const alternate = mainForm.locator('[name=alt_title_3]');
+      const originalAlternate = await alternate.inputValue();
+      const changedAlternate = 'V8 alternative ' + viewport;
+      const changedAnnotation = 'V8 description ' + viewport;
+      await alternate.fill(changedAlternate);
+      await annotation.fill(changedAnnotation);
+      await submitProperty(mainForm, '/titles');
+      await page.goto(bookSettings);
+      assert(await alternate.inputValue() === changedAlternate &&
+        await annotation.inputValue() === changedAnnotation, viewport + ': Main changes did not survive reload');
+      await alternate.fill(originalAlternate);
+      await annotation.fill(originalAnnotation);
+      await submitProperty(mainForm, '/titles');
+      await page.goto(bookSettings);
+      assert(await alternate.inputValue() === originalAlternate &&
+        await annotation.inputValue() === originalAnnotation, viewport + ': Main fixture restore failed');
+
+      await page.goto(bookSettings + '?tab=origin');
+      const originalAuthorField = sourceForm.locator('[name=author_name]');
+      const extraSourceField = sourceForm.locator('[name=extra_source_2]');
+      const originalAuthor = await originalAuthorField.inputValue();
+      const originalExtraSource = await extraSourceField.inputValue();
+      const changedAuthor = 'V8 author ' + viewport;
+      const changedSource = 'https://example.com/tor-v8/' + viewport;
+      await originalAuthorField.fill(changedAuthor);
+      await extraSourceField.fill(changedSource);
+      await submitProperty(sourceForm, '/origin');
+      await page.goto(bookSettings + '?tab=origin');
+      assert(await originalAuthorField.inputValue() === changedAuthor &&
+        await extraSourceField.inputValue() === changedSource, viewport + ': Sources changes did not survive reload');
+      await originalAuthorField.fill(originalAuthor);
+      await extraSourceField.fill(originalExtraSource);
+      await submitProperty(sourceForm, '/origin');
+      await page.goto(bookSettings + '?tab=origin');
+      assert(await originalAuthorField.inputValue() === originalAuthor &&
+        await extraSourceField.inputValue() === originalExtraSource, viewport + ': Sources fixture restore failed');
+      console.log('TOR_PROPERTIES_V8_MAIN_ORIGIN_PG_OK ' + viewport);
+      await page.goto(bookSettings);
       await openingSettings.book(page, bookSettings, bookId);
       await inspect(page, viewport, 'book-paid-opening-settings');
       await page.goto(bookSettings + '#bp-access');
@@ -972,8 +1037,12 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.locator('.book-settings-header a.bp-book-title').click();
       await page.waitForURL(base + '/books/' + bookId);
       const projectSettings = base + '/me/books/' + bookId + '/settings/project-status';
-      await page.goto(projectSettings);
-      assert(await page.getByLabel('Ссылка на проект ВК').inputValue() === 'https://vk.com/club123',
+      // The publication tab is the canonical V8 editor; the legacy URL
+      // is checked separately below for backwards compatibility.
+      await page.goto(bookSettings + '?tab=release');
+      const projectForm = bookPanels.locator('#bp-release .bp-project-form');
+      assert(await projectForm.isVisible(), viewport + ': missing publication status form');
+      assert(await projectForm.getByLabel('Ссылка на проект ВК').inputValue() === 'https://vk.com/club123',
         viewport + ': VK project link was not saved');
       assert(await page.getByLabel('Ссылка на проект в Telegram').inputValue() === 'https://t.me/project',
         viewport + ': Telegram project link was not saved');
@@ -981,12 +1050,12 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         && await page.evaluate(() => window.projectInjected === undefined),
         viewport + ': project comment was lost or rendered as markup');
       await inspect(page, viewport, 'book-project-settings');
-      await page.getByLabel('Статус перевода').selectOption('paused');
-      await page.locator('.bp-project-links > summary').click();
-      await page.getByLabel('Ссылка на проект ВК').fill('');
-      await page.getByLabel('Ссылка на проект в Telegram').fill('https://t.me/project_updated');
-      await page.getByLabel('Комментарий к состоянию проекта').fill('Выпуск приостановлен');
-      await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+      await projectForm.getByLabel('Статус перевода').selectOption('paused');
+      await projectForm.locator('.bp-project-links > summary').click();
+      await projectForm.getByLabel('Ссылка на проект ВК').fill('');
+      await projectForm.getByLabel('Ссылка на проект в Telegram').fill('https://t.me/project_updated');
+      await projectForm.getByLabel('Комментарий к состоянию проекта').fill('Выпуск приостановлен');
+      await submitProperty(projectForm, '/project-status');
       await page.waitForURL(base + '/me/books/' + bookId + '/settings#bp-release');
       await page.goto(projectSettings);
       assert(await page.getByLabel('Статус перевода').inputValue() === 'paused'
