@@ -3,11 +3,7 @@
 use super::*;
 use std::process::Stdio;
 
-pub(super) async fn verify(
-    http: &reqwest::Client,
-    origin: &str,
-    candidate: &TariffCandidate,
-) {
+pub(super) async fn verify(http: &reqwest::Client, origin: &str, candidate: &TariffCandidate) {
     let chapter = candidate.pinned.chapter_id.get();
     let version = candidate.pinned.version_id.get();
     let page = http
