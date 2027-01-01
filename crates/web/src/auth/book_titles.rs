@@ -61,14 +61,44 @@ pub(super) fn property_fields(book: &OwnedBookTitles) -> String {
         book.revision
     );
     for (id, name, label, value, required) in [
-        ("s020-title", "title", "Основное название", book.title.as_str(), " required"),
-        ("s020-original", "original_title", "Оригинальное название", book.original_title.as_str(), ""),
-        ("s020-alt1", "alt_title_1", "Альтернативное название 1 (английское)", alt(0), ""),
-        ("s020-alt2", "alt_title_2", "Альтернативное название 2", alt(1), ""),
-        ("s020-alt3", "alt_title_3", "Альтернативное название 3", alt(2), ""),
+        (
+            "s020-title",
+            "title",
+            "Основное название",
+            book.title.as_str(),
+            " required",
+        ),
+        (
+            "s020-original",
+            "original_title",
+            "Оригинальное название",
+            book.original_title.as_str(),
+            "",
+        ),
+        (
+            "s020-alt1",
+            "alt_title_1",
+            "Альтернативное название 1 (английское)",
+            alt(0),
+            "",
+        ),
+        (
+            "s020-alt2",
+            "alt_title_2",
+            "Альтернативное название 2",
+            alt(1),
+            "",
+        ),
+        (
+            "s020-alt3",
+            "alt_title_3",
+            "Альтернативное название 3",
+            alt(2),
+            "",
+        ),
     ] {
         html.push_str(&format!(
-            r#"<label class="bp-float-field"><input id="{id}" name="{name}" maxlength="200" placeholder=" "{required} value="{}"><span>{label}</span></label>"#,
+            r#"<label class="bp-float-field"><input class="ui-input" id="{id}" name="{name}" maxlength="200" placeholder=" "{required} value="{}"><span>{label}</span></label>"#,
             pages::escape_html(value),
         ));
     }
