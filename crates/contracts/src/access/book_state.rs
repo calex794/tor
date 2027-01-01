@@ -188,8 +188,8 @@ mod tests {
                     let expected_direct = registration == RegistrationState::Approved
                         && removal != RemovalState::OrdinaryDeleted
                         && mask == 0;
-                    let expected_retained = registration == RegistrationState::Approved
-                        && mask <= 1;
+                    let expected_retained =
+                        registration == RegistrationState::Approved && mask <= 1;
                     let expected_edit = removal == RemovalState::Current && mask <= 1;
                     let expected_price = expected_edit
                         || (registration == RegistrationState::Approved
