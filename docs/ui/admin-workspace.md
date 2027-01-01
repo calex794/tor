@@ -1,12 +1,15 @@
 # ADMIN-SHELL-02 — unified administrative workspace
 
 The authorized landing and existing shared admin report pages use the same
-two-column SSR shell. A persistent desktop sidebar groups the existing
-routes into Moderation, Users, Books and Finance, Promotion, Analytics, and
-Infrastructure and Security. The active group opens automatically; other
-groups are native details. Compact widths use the existing accessible
-checkbox disclosure, including on the landing. The sidebar can scroll
-independently on desktop; the work area remains fluid.
+two-column SSR shell. A persistent desktop sidebar has eight direct links: Overview, Moderation,
+Reports and appeals, Users, Finance, Promotion, Analytics and System.
+The active section exposes its existing routes through native SSR links in
+a horizontally scrollable tab bar in the work area. Each navigation region
+has its own current marker. Compact widths retain the accessible checkbox
+disclosure. The sidebar can scroll independently on desktop; the work area
+remains fluid. The tab inventory is transitional: consolidated domain
+queues will replace the old individual destinations only when ready.
+No change to the standalone moderator's menu.
 
 The overview uses the existing private counters for covers, registration
 and deletion (including own requests for administrators, excluding them for
@@ -28,6 +31,8 @@ access without administrative navigation. Specialized tools that have not
 yet adopted the shared shell remain separate.
 
 Acceptance uses real Chromium (JS disabled, light/dark, 320/390/768/1440),
-checks one active route, all category disclosures, no horizontal overflow,
-desktop separation, compact keyboard navigation, the actual three moderation counts,
+checks one active section and one current tab when applicable, eight direct links,
+no nested sidebar disclosures, stable tab geometry and no horizontal document overflow,
+desktop separation, compact keyboard navigation, the actual three moderation counts
+(with positive tab badges only),
 guest/reader denial and role revocation. No unconditional screenshots.
