@@ -38,7 +38,7 @@ module.exports = async function accountLibraryNavigation(page, base, label) {
   const saved = libraryNav.getByRole('link',{name:'Сохранённые книги',exact:true});
   await saved.click();
   await page.waitForURL('**/me/library?view=saved');
-  const filter = page.getByRole('form',{name:'Фильтры сохранённых книг'});
+  const filter = page.locator('form.library-v10__shelf-filter');
   const disclosure = page.locator('.library-v10__filter-panel');
   if (!await disclosure.getAttribute('open') && !await filter.isVisible()) {
     await disclosure.locator('summary').click();
