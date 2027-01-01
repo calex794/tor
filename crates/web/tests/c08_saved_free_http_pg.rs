@@ -24,6 +24,8 @@ mod helpers;
 use helpers::{auth_cookie, call, html, json_call, pg};
 #[path = "c08_saved_free_http_pg/withdrawal_preview.rs"]
 mod withdrawal_preview;
+#[path = "c08_saved_free_http_pg/cancel_deletion.rs"]
+mod cancel_deletion;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PostgreSQL tor_ci"]
@@ -608,6 +610,13 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
         .status(),
         StatusCode::CONFLICT
     );
+    cancel_deletion::verify(
+        &app,
+        &url,
+        rejected_book,
+        (&reader_cookie, &outsider_cookie, &csrf),
+    )
+    .await;
     let second_start = html(call(&app, "GET", &rejected_path, &reader_cookie, "").await).await;
     assert!(second_start.contains("value=\"start\""));
     assert_eq!(

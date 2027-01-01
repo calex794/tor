@@ -50,13 +50,18 @@ FROM pairs
 ORDER BY disposition, project, lifecycle_status,
          is_deleted, admin_hold;
 -- Count requests separately so repeated submissions cannot multiply the book totals.
--- A pending request can coexist with a normal lifecycle status (see #632).
+-- A withdrawn request is historical, not an unresolved moderation request.
 SELECT r.previous_lifecycle_status, r.previous_visibility, b.lifecycle_status,
-       coalesce(d.decision, 'pending') AS outcome,
+       CASE WHEN w.book_id IS NOT NULL THEN 'cancelled'
+            WHEN d.decision IS NOT NULL THEN d.decision
+            WHEN b.lifecycle_status='pending_deletion' AND b.lifecycle_revision=r.request_revision
+              THEN 'pending'
+            ELSE 'unresolved_legacy' END AS outcome,
        count(*) AS requests, count(DISTINCT r.book_id) AS distinct_books
 FROM book_ordinary_deletion_requests r
 LEFT JOIN book_ordinary_deletion_decisions d USING (book_id, request_revision)
+LEFT JOIN book_ordinary_deletion_cancellations w USING (book_id, request_revision)
 LEFT JOIN books b ON b.id = r.book_id
-GROUP BY r.previous_lifecycle_status, r.previous_visibility, b.lifecycle_status, d.decision
+GROUP BY r.previous_lifecycle_status, r.previous_visibility, b.lifecycle_status, outcome
 ORDER BY outcome, r.previous_lifecycle_status, r.previous_visibility, b.lifecycle_status;
 ROLLBACK;

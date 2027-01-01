@@ -330,6 +330,108 @@ async fn c08_owner_step_up_cas_public_deindex_and_immutable_audit() {
         Err(AuthorError::Conflict)
     );
 
+    // Withdrawal races use a separate Book, preserving the completed fixture.
+    let withdrawal_book: i64 = sqlx::query_scalar(
+        "INSERT INTO books(source_identity,target_language,title,owner_user_id,
+                           visibility,access_level,lifecycle_status)
+         VALUES($1,'ru','Owner withdrawal',$2,'public','basic','on_hiatus') RETURNING id",
+    )
+    .bind(format!("c08:withdrawal:{nonce}"))
+    .bind(owner)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        repo.advance_ordinary_deletion(owner, withdrawal_book, 1, "start", &owner_token, hash)
+            .await,
+        Ok(2)
+    );
+    sqlx::query("UPDATE books SET visibility_status='hidden',admin_hold=TRUE WHERE id=$1")
+        .bind(withdrawal_book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(
+        repo.ordinary_deletion_view(owner, withdrawal_book)
+            .await
+            .unwrap()
+            .unwrap()
+            .cancel_available
+    );
+    assert_eq!(
+        repo.advance_ordinary_deletion(
+            stranger,
+            withdrawal_book,
+            2,
+            "cancel",
+            &stranger_token,
+            hash,
+        )
+        .await,
+        Err(AuthorError::Missing)
+    );
+    assert_eq!(
+        repo.advance_ordinary_deletion(owner, withdrawal_book, 1, "cancel", &owner_token, hash)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    let (a, b) = tokio::join!(
+        repo.advance_ordinary_deletion(owner, withdrawal_book, 2, "cancel", &owner_token, hash),
+        repo.advance_ordinary_deletion(owner, withdrawal_book, 2, "cancel", &owner_token, hash)
+    );
+    assert!(
+        (a == Ok(3) && b == Err(AuthorError::Conflict))
+            || (b == Ok(3) && a == Err(AuthorError::Conflict))
+    );
+    let restored: (String, String, String, bool, i64) = sqlx::query_as(
+        "SELECT lifecycle_status,visibility,visibility_status,admin_hold,lifecycle_revision
+         FROM books WHERE id=$1",
+    )
+    .bind(withdrawal_book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        restored,
+        ("on_hiatus".into(), "public".into(), "hidden".into(), true, 3)
+    );
+    let withdrawals: Vec<(i64, i64, i64)> = sqlx::query_as(
+        "SELECT request_revision,owner_user_id,next_revision
+         FROM book_ordinary_deletion_cancellations WHERE book_id=$1",
+    )
+    .bind(withdrawal_book)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(withdrawals, vec![(2, owner, 3)]);
+    assert!(
+        sqlx::query("DELETE FROM book_ordinary_deletion_cancellations WHERE book_id=$1")
+            .bind(withdrawal_book)
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+    sqlx::query("UPDATE books SET visibility_status='active',admin_hold=FALSE WHERE id=$1")
+        .bind(withdrawal_book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        repo.advance_ordinary_deletion(owner, withdrawal_book, 3, "start", &owner_token, hash)
+            .await,
+        Ok(4)
+    );
+    assert_eq!(
+        repo.advance_ordinary_deletion(owner, withdrawal_book, 2, "cancel", &owner_token, hash)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    assert_eq!(
+        repo.advance_ordinary_deletion(owner, withdrawal_book, 4, "cancel", &owner_token, hash)
+            .await,
+        Ok(5)
+    );
+
     // A revoked session is never sufficient to mutate even for a real owner.
     sqlx::query("UPDATE sessions SET revoked_at=now() WHERE token_hash=$1")
         .bind(owner_token.as_slice())
