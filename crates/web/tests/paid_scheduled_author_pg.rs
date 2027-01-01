@@ -87,7 +87,7 @@ async fn post_paid(
     csrf: &str,
     command: &str,
     delayed: bool,
-) -> StatusCode {
+) -> axum::response::Response {
     let delayed_field = if delayed {
         "&is_delayed_publication=1"
     } else {
@@ -117,7 +117,6 @@ async fn post_paid(
         )
         .await
         .unwrap()
-        .status()
 }
 
 async fn post_release(
@@ -273,15 +272,20 @@ async fn s058_paid_private_browser_staging_and_exact_book_slot_release() {
     let form_html = String::from_utf8_lossy(&form_body);
     assert!(form_html.contains("type=\"checkbox\" name=\"access\" value=\"paid\""));
     assert!(form_html.contains("name=\"is_delayed_publication\""));
+    assert!(!form_html.contains("chapter-paid-unavailable"));
     assert!(!form_html.contains("/chapters/illustrated"));
 
     assert_eq!(
-        post_paid(&app, book, 1, &owner_session, &csrf, &command, true).await,
+        post_paid(&app, book, 1, &owner_session, &csrf, &command, true)
+            .await
+            .status(),
         StatusCode::SEE_OTHER,
         "author must be able to privately stage a paid book-scheduled chapter"
     );
     assert_eq!(
-        post_paid(&app, book, 1, &owner_session, &csrf, &command, true).await,
+        post_paid(&app, book, 1, &owner_session, &csrf, &command, true)
+            .await
+            .status(),
         StatusCode::SEE_OTHER,
         "retrying delayed save may not create another edition"
     );
@@ -370,7 +374,9 @@ async fn s058_paid_private_browser_staging_and_exact_book_slot_release() {
         subscriber.to_string(),
     );
     assert_eq!(
-        post_paid(&app, book, 1, &owner_session, &csrf, &command, false).await,
+        post_paid(&app, book, 1, &owner_session, &csrf, &command, false)
+            .await
+            .status(),
         StatusCode::CONFLICT,
         "the delayed command key cannot change into immediate publication"
     );
@@ -635,20 +641,38 @@ async fn s058_paid_private_browser_staging_and_exact_book_slot_release() {
     )
     .parse()
     .unwrap();
+    let ordinary_form = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/me/books/{ordinary_book}/chapters/new"))
+                .header(header::COOKIE, format!("tor-dev-session={owner_session}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ordinary_form.status(), StatusCode::OK);
+    let ordinary_form_body = to_bytes(ordinary_form.into_body(), 2_000_000).await.unwrap();
+    let ordinary_html = String::from_utf8_lossy(&ordinary_form_body);
+    assert!(ordinary_html.contains(r#"type="checkbox" name="access" value="paid""#));
+    assert!(!ordinary_html.contains("chapter-paid-unavailable"));
     let ordinary_key = generate_session_token();
     for _ in 0..2 {
+        let response = post_paid(
+            &app,
+            ordinary_book,
+            1,
+            &owner_session,
+            &csrf,
+            &ordinary_key,
+            false,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
         assert_eq!(
-            post_paid(
-                &app,
-                ordinary_book,
-                1,
-                &owner_session,
-                &csrf,
-                &ordinary_key,
-                false,
-            )
-            .await,
-            StatusCode::SEE_OTHER
+            response.headers()[header::LOCATION].to_str().unwrap(),
+            format!("/me/books/{ordinary_book}")
         );
     }
     let ordinary: i64 = pg(
@@ -738,7 +762,8 @@ async fn s058_paid_private_browser_staging_and_exact_book_slot_release() {
                 &generate_session_token(),
                 true,
             )
-            .await,
+            .await
+            .status(),
             StatusCode::SEE_OTHER
         );
     }

@@ -226,6 +226,18 @@ async fn create_chapter(
                 &[],
             );
         };
+        // A pre-approval Save is private even if approval wins during storage.
+        // This read selects the return page only; the paid writer rechecks the
+        // locked book and authorizes staging/publication in its transaction.
+        let is_public = match state
+            .authoring
+            .owned_book_is_public(actor, request.book_id)
+            .await
+        {
+            Ok(value) => value,
+            Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        };
         let paid_result = if delayed_publication {
             publisher.stage_new(actor, &request).await
         } else {
@@ -233,7 +245,7 @@ async fn create_chapter(
         };
         return match paid_result {
             Ok(()) => {
-                let target = if delayed_publication {
+                let target = if delayed_publication || !is_public {
                     format!("/me/books/{id}")
                 } else {
                     format!("/books/{id}")
