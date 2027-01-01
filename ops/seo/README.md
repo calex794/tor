@@ -38,3 +38,41 @@ most six new artifacts each day; older verified results are preserved.
 The panel labels automatic and manual measurements separately and warns
 if the poll is stale. No production capacity or real-provider delivery
 is certified by these samples.
+
+## Crawler diagnostics (separate opt-in, no admission changes)
+
+Google common Googlebot/GoogleOther: verified forward/reverse DNS under
+googlebot.com; YandexBot: yandex.ru, yandex.net, yandex.com; Bingbot:
+search.msn.com. Exact suffix boundary and matching original IP required.
+Sources: Google common crawler documentation, Yandex check-yandex-robots,
+Bing how-to-verify-bingbot. An unknown DNS response remains unknown.
+A DNS match establishes provider origin, not indexing or privileged access.
+
+Provision a separate tor-seo-crawler user/group (not adm, tor-security,
+postgres or tor-deploy), root-owned /var/log/tor-crawler mode 0750 group
+tor-seo-crawler, empty claims.log mode 0640 root:tor-seo-crawler.
+Use a dedicated volume of at most 40 MiB; hourly rotation of at most
+seven plain 4 MiB rotations. Rotation is not a hard quota. Install the
+crawler-logrotate rule with an hourly execution schedule. Reject symlinks,
+extra ACLs, incorrect group membership or a non-direct-peer ingress.
+Provision /var/lib/tor-seo/crawler-private mode 0700 owned by
+tor-seo-crawler, with a separate quota of 8 MiB, and
+/var/lib/tor-seo/public/crawlers mode 2750 tor-seo-crawler:tor-seo-read.
+Install crawler_verify.py and the two units from the reviewed SHA as
+root-owned files. The web process has read access only to the summary.
+Existing tor-security-report.service remains network-isolated.
+
+Only after independent admission, install crawler-collect.conf as
+/etc/nginx/tor-crawler-enabled/collect.conf (root-owned directory 0755,
+file 0644). Validate nginx -t, reload, run one collector, verify privacy,
+permissions, rotation and resolver behavior before enabling the timer.
+Use the trusted local resolver, not a DNS-over-HTTP service or arbitrary
+provider endpoint. No DNS on the HTTP path. At most 32 new DNS identities
+per 15-minute run, 4s per child, 4096 cached provider/address pairs.
+Positive cache 6h, mismatches 1h, unavailable 15m; expired entries pruned.
+Only bounded aggregate counters for the previous hour are published; no
+addresses, hostnames or URLs in the public report. Malformed/truncated or
+over-budget inputs indicate partial coverage; absence of claims is not
+evidence of complete collection. Claims outside the three supported agents
+are not verified by this exporter. Disable timer/remove optional include
+and reload for rollback; no change to EDGE/SECURITY schemas or bans.

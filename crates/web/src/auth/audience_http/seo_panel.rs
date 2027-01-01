@@ -1,4 +1,5 @@
 //! S060. The existing FLOW gate and deadline cover every tab, including files.
+mod crawlers;
 mod reports;
 
 use super::super::admin_traffic::{dashboard, errors};
@@ -226,7 +227,8 @@ pub(super) async fn page(
     match tab {
         "overview" | "indexing" => coverage(&mut out, search, provider, tab == "overview").await,
         "robots" => {
-            out.push_str("<h2>Поисковые роботы</h2><p>Классы определены по заявленному агенту. Подтверждённые посещения и ошибки отдельных поисковиков неизвестны.</p>");
+            crawlers::render(&mut out).await;
+            out.push_str("<h2>Заявленные агенты EDGE</h2><p>Отдельные агрегаты по User-Agent, не складываются с DNS-наблюдением.</p>");
             out.push_str(
                 &dashboard::crawlers()
                     .await

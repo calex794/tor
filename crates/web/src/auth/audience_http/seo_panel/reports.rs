@@ -23,7 +23,7 @@ struct Previous {
     indexed: i64,
 }
 
-fn load<T: serde::de::DeserializeOwned>(name: &str) -> Option<T> {
+pub(super) fn load<T: serde::de::DeserializeOwned>(name: &str) -> Option<T> {
     let path = Path::new("/var/lib/tor-seo/public").join(name);
     if path.canonicalize().ok()? != path || !path.symlink_metadata().ok()?.is_file() {
         return None;

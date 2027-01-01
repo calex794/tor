@@ -174,3 +174,12 @@ that tier, and its job timeout is 65 minutes. It measures the worker task
 and connection recovery, not an OS process or full PostgreSQL restart,
 and is a ten-minute sample, not proof of multi-day production throughput.
 The 1m/5m profiles and mandatory PR CI keep their existing load budget.
+
+### SEO-AUTO-01 — crawler identity diagnostics
+
+See [opt-in crawler operation](../../ops/seo/README.md). An isolated
+conditional input records only direct peer, provider claim, timestamp,
+status and a bounded surface. Neither log schema of EDGE/SECURITY changes.
+Separate least-privilege verifier uses bounded cached forward/reverse DNS.
+Only aggregates enter the robots tab; unknown is distinct from mismatch.
+No crawler bypass, ACL change or real-provider traffic in CI.
