@@ -145,8 +145,11 @@ export async function startAdministratorReader(root) {
   const known = new Map();
   let selectedHistorical = false;
   let renderSequence = 0;
-  let unsealedHistorySelect = null;
-  let sealedHistorySelect = null;
+  // Display only chapter-local version numbers, never database IDs.
+  const markReady = number => {
+    root.dataset.adminLoadedVersionNo = String(number);
+    status.textContent = "";
+  };
 
   const clear = () => {
     closed = true;
@@ -156,6 +159,7 @@ export async function startAdministratorReader(root) {
     tasks.length = 0;
     known.clear();
     article.replaceChildren();
+    delete root.dataset.adminLoadedVersionNo;
     status.textContent = "Административная глава закрыта.";
   };
   window.addEventListener("pagehide", clear, { once: true });
@@ -248,8 +252,8 @@ export async function startAdministratorReader(root) {
   for (const button of article.querySelectorAll(".reader-save-button")) {
     button.remove();
   }
-  // Both history selectors share a generation, so a stale response can never
-  // repaint another revision or reveal private content after a later choice.
+  // All editions share a generation, so a stale response can never repaint
+  // another revision or reveal private content after a later choice.
   const beginVersionChange = () => {
     const request = ++renderSequence;
     observer?.disconnect();
@@ -258,126 +262,89 @@ export async function startAdministratorReader(root) {
     for (const url of liveUrls.values()) URL.revokeObjectURL(url);
     liveUrls.clear();
     article.replaceChildren();
+    delete root.dataset.adminLoadedVersionNo;
     return request;
   };
-  status.textContent = "Редакция " + versionId + " · Защищённая загрузка завершена";
-  // Historical versions are a separate, audited administrator-only POST.
-  // No history ID is allowed to enter buyer/Layer grants or signed S3 URLs.
-  if (unsealed || freeOrigin) {
+  status.textContent = "Текущая редакция";
+  // A single visible selector merges the authorized metadata lists. Delivery
+  // remains scoped to the exact selected edition and its original entitlement.
+  const entries = new Map();
+  async function collectHistory(load, schema, sealed) {
     try {
-      const history = await adminHistory(chapter, csrf);
-      requireValue(history.schema === "tor.admin_history.v1" &&
-        history.chapter_id === chapter && Array.isArray(history.versions) &&
-        history.versions.length <= 100);
-      if (closed) return;
-      const select = document.createElement("select");
-      select.setAttribute("aria-label", "История редакций");
-      const label = document.createElement("label");
-      label.textContent = "Редакция: ";
+      const history = await load(chapter, csrf);
+      requireValue(history.schema === schema && history.chapter_id === chapter &&
+        Array.isArray(history.versions) && history.versions.length <= 100);
+      requireValue(history.versions.every(entry =>
+        /^[1-9][0-9]{0,18}$/.test(entry.version_id || "") &&
+        Number.isSafeInteger(entry.version_no) && entry.version_no > 0));
       for (const entry of history.versions) {
-        requireValue(/^[1-9][0-9]{0,18}$/.test(entry.version_id || "") &&
-          Number.isInteger(entry.version_no));
-        const option = document.createElement("option");
-        option.value = entry.version_id;
-        option.textContent = "Версия " + entry.version_no;
-        option.selected = entry.version_id === versionId;
-        select.append(option);
-      }
-      if (select.options.length) {
-        unsealedHistorySelect = select;
-        label.append(select);
-        status.after(label);
-        select.addEventListener("change", async () => {
-          const request = beginVersionChange();
-          const chosen = select.value;
-          if (sealedHistorySelect) sealedHistorySelect.selectedIndex = -1;
-          selectedHistorical = false;
-          status.textContent = "Проверка доступа к редакции…";
-          try {
-            let old = await adminHistory(chapter, csrf, chosen);
-            if (old.schema === "tor.free-s3-grant.v1") {
-              const loaded = await freeEdition(old, chapter, freeOrigin);
-              old = { schema: "tor.admin_unsealed.v1", chapter_id: chapter,
-                version_id: loaded.versionId, body_markdown: loaded.text };
-            }
-            requireValue(old.schema === "tor.admin_unsealed.v1" &&
-              old.chapter_id === chapter && old.version_id === chosen &&
-              typeof old.body_markdown === "string" &&
-              old.body_markdown.length > 0 && old.body_markdown.length <= 200000);
-            if (closed || request !== renderSequence) return;
-            versionId = chosen;
-            renderPaidBlocks(article, old.body_markdown, () => {}, null);
-            for (const button of article.querySelectorAll(".reader-save-button")) button.remove();
-            status.textContent = "Редакция " + chosen + " · Административный просмотр";
-          } catch {
-            if (closed || request !== renderSequence) return;
-            article.replaceChildren();
-            status.textContent = "Не удалось открыть редакцию.";
-          }
-        });
+        entries.set(entry.version_id, { ...entry, sealed });
       }
     } catch {
-      // The current revision remains readable even when history is unavailable.
+      // An unavailable history list does not close an already verified edition.
     }
   }
+  await collectHistory(adminHistory, "tor.admin_history.v1", false);
   if (s3Origin) {
-    try {
-      const history = await adminSealedHistory(chapter, csrf);
-      requireValue(history.schema === "tor.admin_sealed_history.v1" &&
-        history.chapter_id === chapter && Array.isArray(history.versions) &&
-        history.versions.length <= 100);
-      if (closed) return;
-      const select = document.createElement("select");
-      select.setAttribute("aria-label", "История зашифрованных редакций");
-      const label = document.createElement("label");
-      label.textContent = "Редакция: ";
-      for (const entry of history.versions) {
-        requireValue(/^[1-9][0-9]{0,18}$/.test(entry.version_id || "") &&
-          Number.isInteger(entry.version_no));
-        const option = document.createElement("option");
-        option.value = entry.version_id;
-        option.textContent = "Версия " + entry.version_no;
-        option.selected = entry.version_id === versionId;
-        select.append(option);
-      }
-      // A current unsealed draft has no selected sealed edition. Browsers
-      // otherwise auto-select the first option, making a single historical
-      // edition impossible to choose through a native "change" event.
-      if (!history.versions.some(entry => entry.version_id === versionId)) {
-        select.selectedIndex = -1;
-      }
-      if (select.options.length) {
-        sealedHistorySelect = select;
-        label.append(select);
-        status.after(label);
-        select.addEventListener("change", async () => {
-          const request = beginVersionChange();
-          const chosen = select.value;
-          if (unsealedHistorySelect) unsealedHistorySelect.selectedIndex = -1;
-          status.textContent = "Проверка доступа к редакции…";
-          try {
-            const grant = await adminSealedHistory(chapter, csrf, chosen);
-            requireValue(grant.schema === "tor.paid_delivery.v1" &&
-              grant.chapter_id === chapter && grant.version_id === chosen);
-            const result = await decryptPaidGrant(grant, chapter, s3Origin);
-            requireValue(result.versionId === chosen);
-            if (closed || request !== renderSequence) return;
-            versionId = chosen;
-            selectedHistorical = true;
-            renderPaidBlocks(article, result.text, () => {}, onImage);
-            for (const button of article.querySelectorAll(".reader-save-button")) button.remove();
-            status.textContent = "Редакция " + chosen + " · Защищённый просмотр";
-          } catch {
-            if (closed || request !== renderSequence) return;
-            article.replaceChildren();
-            status.textContent = "Не удалось открыть редакцию.";
-          }
-        });
-      }
-    } catch {
-      // Current edition stays readable if history is unavailable.
-    }
+    await collectHistory(adminSealedHistory, "tor.admin_sealed_history.v1", true);
   }
+  if (closed) return;
+  if (!entries.size) return;
+  const select = document.createElement("select");
+  select.className = "ui-input";
+  select.setAttribute("aria-label", "История редакций");
+  const label = document.createElement("label");
+  label.className = "reader-page__edition-picker";
+  for (const entry of [...entries.values()].sort((a, b) => b.version_no - a.version_no)) {
+    const option = document.createElement("option");
+    option.value = entry.version_id;
+    option.textContent = "Редакция " + entry.version_no;
+    option.selected = entry.version_id === versionId;
+    select.append(option);
+  }
+  const current = entries.get(versionId);
+  if (!current) select.selectedIndex = -1;
+  else markReady(current.version_no);
+  label.append(select);
+  status.after(label);
+  select.addEventListener("change", async () => {
+    const entry = entries.get(select.value);
+    if (!entry || closed) return;
+    const request = beginVersionChange();
+    const chosen = entry.version_id;
+    status.textContent = "Проверка доступа к редакции…";
+    try {
+      let loaded;
+      if (entry.sealed) {
+        const grant = await adminSealedHistory(chapter, csrf, chosen);
+        requireValue(grant.schema === "tor.paid_delivery.v1" &&
+          grant.chapter_id === chapter && grant.version_id === chosen);
+        loaded = await decryptPaidGrant(grant, chapter, s3Origin);
+      } else {
+        const old = await adminHistory(chapter, csrf, chosen);
+        if (old.schema === "tor.free-s3-grant.v1") {
+          loaded = await freeEdition(old, chapter, freeOrigin);
+        } else {
+          requireValue(old.schema === "tor.admin_unsealed.v1" &&
+            old.chapter_id === chapter && old.version_id === chosen &&
+            typeof old.body_markdown === "string" &&
+            old.body_markdown.length > 0 && old.body_markdown.length <= 200000);
+          loaded = { versionId: old.version_id, text: old.body_markdown };
+        }
+      }
+      requireValue(loaded.versionId === chosen);
+      if (closed || request !== renderSequence) return;
+      versionId = chosen;
+      selectedHistorical = entry.sealed;
+      renderPaidBlocks(article, loaded.text, () => {}, entry.sealed ? onImage : null);
+      for (const button of article.querySelectorAll(".reader-save-button")) button.remove();
+      markReady(entry.version_no);
+    } catch {
+      if (closed || request !== renderSequence) return;
+      article.replaceChildren();
+      status.textContent = "Не удалось открыть редакцию.";
+    }
+  });
 }
 
 if (typeof document !== "undefined") {

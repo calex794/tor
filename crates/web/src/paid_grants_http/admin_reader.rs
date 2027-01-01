@@ -2,7 +2,7 @@
 //! No keys, private body or selected historical edition are exposed in HTML.
 use super::*;
 use axum::response::IntoResponse;
-use tor_commerce::repositories::admin_reader_entitlements::AdminReaderView;
+use tor_commerce::repositories::admin_reader_entitlements::{AdminReaderChapter, AdminReaderView};
 
 #[derive(Clone)]
 pub(crate) struct AdminReaderOrigin(pub(crate) String);
@@ -138,7 +138,10 @@ fn reader_view(
     let id = chapter_id.get();
     let attributes = format!(
         r#"data-admin-chapter-reader data-chapter-id="{id}" data-admin-unsealed="{unsealed}" data-chapter-number="{}" data-csrf-token="{}" data-s3-origin="{}" data-free-s3-origin="{}""#,
-        view.chapter_number, escape_html(csrf), escape_html(s3_origin), escape_html(free_origin),
+        view.chapter_number,
+        escape_html(csrf),
+        escape_html(s3_origin),
+        escape_html(free_origin),
     );
     let back = format!(
         r#"<a class="reader-topbar__back" href="/books/{}" aria-label="К книге"><span aria-hidden="true">←</span><span class="reader-topbar__back-label">К книге</span></a>"#,
@@ -167,19 +170,34 @@ fn reader_view(
     }
     let toc = reader_shell::protected_toc(
         &rows,
-        "Главы книги",
-        &format!(r#"<p class="reader-paid__toc-more"><a href="/books/{}#chapters">Полное оглавление книги</a></p>"#, view.book_id),
+        "Текущая и соседние главы",
+        &format!(
+            r#"<p class="reader-paid__toc-more"><a href="/books/{}#chapters">Полное оглавление книги</a></p>"#,
+            view.book_id
+        ),
     );
-    let nav_link = |chapter: Option<&tor_commerce::repositories::admin_reader_entitlements::AdminReaderChapter>, previous: bool| {
+    let nav_link = |chapter: Option<&AdminReaderChapter>, previous: bool| {
         let Some(chapter) = chapter else {
             return String::new();
         };
-        let (rel, label) = if previous { ("prev", "Предыдущая") } else { ("next", "Следующая") };
-        format!(r#"<a rel="{rel}" href="/reader/{}" aria-label="{label} глава" title="{}">{label}</a>"#,
-            chapter.id, escape_html(&chapter.title))
+        let (rel, label) = if previous {
+            ("prev", "Предыдущая")
+        } else {
+            ("next", "Следующая")
+        };
+        format!(
+            r#"<a rel="{rel}" href="/reader/{}" aria-label="{label} глава" title="{}">{label}</a>"#,
+            chapter.id,
+            escape_html(&chapter.title)
+        )
     };
     let index = view.chapters.iter().position(|chapter| chapter.id == id);
-    let prev = nav_link(index.and_then(|i| i.checked_sub(1)).and_then(|i| view.chapters.get(i)), true);
+    let prev = nav_link(
+        index
+            .and_then(|i| i.checked_sub(1))
+            .and_then(|i| view.chapters.get(i)),
+        true,
+    );
     let next = nav_link(index.and_then(|i| view.chapters.get(i + 1)), false);
     let (top, bottom) = reader_shell::navigation(&prev, &next, false);
     reader_shell::protected_reader(reader_shell::ProtectedReaderView {

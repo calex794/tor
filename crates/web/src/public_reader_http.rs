@@ -1,5 +1,6 @@
 //! Public chapter reading and the S005 paid metadata paywall.
 use super::{auth_cookies, pages, seo_http::chapter_publication::ChapterPublication, AppState};
+use crate::paid_grants_http::admin_reader::{self, AdminReaderOrigin};
 use axum::{
     extract::{OriginalUri, Path, Query, State},
     http::{header, HeaderMap, HeaderValue, Method, StatusCode},
@@ -8,7 +9,6 @@ use axum::{
 use tor_accounts::services::security::session_token_digest;
 use tor_commerce::repositories::admin_reader_entitlements::PgAdministratorReaderEntitlements;
 use tor_contracts::paid_delivery::{Actor, PositiveId};
-use crate::paid_grants_http::admin_reader::{self, AdminReaderOrigin};
 use tor_discussions::repositories::public_chapter_comments::{ListError, PgPublicChapterComments};
 use tor_reading::repositories::free_open_capture::PgFreeOpenCapture;
 
@@ -40,7 +40,11 @@ pub(super) async fn routed_reader_page(
         headers,
         method,
         observation,
-        (publication, cipher_reader.map(|reader| reader.0), admin_origin.map(|origin| origin.0)),
+        (
+            publication,
+            cipher_reader.map(|reader| reader.0),
+            admin_origin.map(|origin| origin.0),
+        ),
     )
     .await;
     response
@@ -126,15 +130,20 @@ async fn administrator_private_view(
         &authority,
         Actor { user_id: actor_id },
         chapter_id,
-        &cookies,
+        cookies,
         headers,
         origin,
     )
     .await
-    .map(|response| response.map(|mut response| {
-        response.headers_mut().insert("x-robots-tag", HeaderValue::from_static("noindex, nofollow"));
-        response
-    }))
+    .map(|response| {
+        response.map(|mut response| {
+            response.headers_mut().insert(
+                "x-robots-tag",
+                HeaderValue::from_static("noindex, nofollow"),
+            );
+            response
+        })
+    })
 }
 
 /// C-10: successful and denied reading both use no-store and strict CSP.
@@ -145,7 +154,11 @@ pub(super) async fn reader_page(
     headers: HeaderMap,
     method: Method,
     observation: crate::editorial_http::display::Issuer,
-    sources: (Option<ChapterPublication>, Option<EncryptedFreeShell>, Option<AdminReaderOrigin>),
+    sources: (
+        Option<ChapterPublication>,
+        Option<EncryptedFreeShell>,
+        Option<AdminReaderOrigin>,
+    ),
 ) -> Response {
     let (publication, cipher_reader, admin_origin) = sources;
     // An error response keeps browsers from reusing a speculative response

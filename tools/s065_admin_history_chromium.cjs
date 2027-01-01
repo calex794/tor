@@ -23,7 +23,8 @@ module.exports = async function historyAcceptance({
       const page = await ctx.newPage();
       await page.setViewportSize(index === 0 ? { width: 1440, height: 900 }
         : { width: 390, height: 844 });
-      const response = await page.goto(SITE + "/read/odmen/" + chapter);
+      const response = await page.goto(SITE + "/reader/" + chapter);
+      assert.equal(page.url(), SITE + "/reader/" + chapter);
       assert.equal(response.status(), 200);
       const shell = await response.text();
       assert(!shell.includes("HISTORY-FIRST-PRIVATE"));
@@ -32,6 +33,7 @@ module.exports = async function historyAcceptance({
       const select = page.getByLabel("История редакций");
       await select.waitFor();
       assert.equal(await select.inputValue(), String(second));
+      assert.equal(await select.locator("option:checked").innerText(), "Редакция 2");
       assert((await article.textContent()).includes("HISTORY-SECOND-PRIVATE"));
       await select.selectOption(String(first));
       await page.waitForFunction(() => document.querySelector("[data-admin-content]")
@@ -82,7 +84,8 @@ module.exports = async function historyAcceptance({
       // Hold a real server response until pagehide, then let the reader finish.
       // Await the exported loader itself: no timing-based sleep or fake body.
       const lateBody = await page.evaluate(async () => {
-        const { startAdministratorReader } = await import("/assets/odmen-reader.mjs");
+        const script = document.querySelector('script[src*="/assets/odmen-reader.mjs"]');
+        const { startAdministratorReader } = await import(script.src);
         const originalFetch = window.fetch;
         let received, release;
         const arrived = new Promise(resolve => { received = resolve; });
