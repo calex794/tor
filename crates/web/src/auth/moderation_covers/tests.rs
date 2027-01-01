@@ -17,6 +17,7 @@ fn cover_queue_escapes_titles_and_never_leaks_s3_keys() {
         2,
         3,
         CoverQueueFilters {
+            administrator: false,
             search: None,
             kind: None,
             level: None,
