@@ -235,3 +235,179 @@ fn ranking_is_strictly_personal_no_global_book_popularity() {
         Err(RankingError::Stale)
     );
 }
+
+#[test]
+fn midpoint_iterator_matches_old_sorted_order_for_all_small_windows() {
+    for low in 0..40 {
+        for high in low..50 {
+            let mid = i32::midpoint(low, high);
+            let mut expected = (low..=high).collect::<Vec<_>>();
+            expected.sort_by_key(|n| ((i64::from(*n) - i64::from(mid)).abs(), *n));
+            assert_eq!(
+                positions_near_midpoint(low, high).collect::<Vec<_>>(),
+                expected
+            );
+        }
+    }
+}
+
+// Independent reference for the old question-selection algorithm. The
+// string pair identity, tied-tier member order and skip order are observable.
+fn legacy_candidates(state: &RankingSnapshot) -> Vec<(i64, i32)> {
+    let placement = state.placement.as_ref().unwrap();
+    let mut groups = BTreeMap::<i64, Vec<i64>>::new();
+    for rank in &state.ranks {
+        groups.entry(rank.tier).or_default().push(rank.book_id);
+    }
+    let mut groups: Vec<_> = groups.into_values().collect();
+    for ids in &mut groups {
+        ids.sort_by_key(ToString::to_string);
+    }
+    let mid = i32::midpoint(placement.low_position, placement.high_position);
+    let mut positions: Vec<_> = (placement.low_position..=placement.high_position).collect();
+    positions.sort_by_key(|n| ((i64::from(*n) - i64::from(mid)).abs(), *n));
+    let mut result = Vec::new();
+    for position in positions {
+        for &id in &groups[position as usize] {
+            result.push((id, position));
+        }
+    }
+    result
+}
+
+#[test]
+fn cached_keys_and_lazy_positions_preserve_questions_and_skips() {
+    let mut state = RankingSnapshot::empty(17).unwrap();
+    // Lexicographic IDs (not numeric), multiple ties, extreme tier values.
+    for (book_id, tier) in [
+        (2, i64::MIN),
+        (100, 0),
+        (10, 0),
+        (1, 0),
+        (i64::MAX, 1),
+        (20, 1),
+        (3, i64::MAX),
+    ] {
+        state.ranks.push(BookRank {
+            book_id,
+            tier,
+            comparisons_count: 0,
+        });
+    }
+    let (state, _) = state.start_verified_placement(5).unwrap();
+    let mut expected = state.ranks.clone();
+    expected.sort_by(|a, b| {
+        a.tier
+            .cmp(&b.tier)
+            .then_with(|| a.book_id.to_string().cmp(&b.book_id.to_string()))
+    });
+    assert_eq!(state.sorted_ranks(), expected);
+    for low in 0..4 {
+        for high in low..4 {
+            let mut state = state.clone();
+            let placement = state.placement.as_mut().unwrap();
+            placement.low_position = low;
+            placement.high_position = high;
+            for (id, position) in legacy_candidates(&state) {
+                let question = state.next_question().unwrap().unwrap();
+                let (a, b) = if id.to_string() < 5_i64.to_string() {
+                    (id, 5)
+                } else {
+                    (5, id)
+                };
+                assert_eq!(
+                    question,
+                    Question {
+                        comparison_id: comparison_id(17, a, b, question.state_version),
+                        book_a_id: a,
+                        book_b_id: b,
+                        placing_book_id: 5,
+                        target_book_id: id,
+                        state_version: state.placement.as_ref().unwrap().state_version,
+                    }
+                );
+                let (selected, actual_position) = state
+                    .next_question_validated(state.placement.as_ref().unwrap())
+                    .unwrap()
+                    .unwrap();
+                assert_eq!((selected, actual_position), (question.clone(), position));
+                let (next, status) = state
+                    .answer(question.state_version, &question.comparison_id, Outcome::Skip)
+                    .unwrap();
+                assert_eq!(status, AnswerStatus::Skipped);
+                state = next;
+            }
+            assert!(state.next_question().unwrap().is_none());
+        }
+    }
+}
+
+#[test]
+fn full_rank_cap_exhaustion_preserves_all_tied_member_order() {
+    let mut state = RankingSnapshot::empty(7).unwrap();
+    for id in (1..=499).rev() {
+        state.ranks.push(BookRank {
+            book_id: id,
+            tier: id % 17,
+            comparisons_count: 0,
+        });
+    }
+    let (mut state, _) = state.start_verified_placement(500).unwrap();
+    for (id, _) in legacy_candidates(&state) {
+        let question = state.next_question().unwrap().unwrap();
+        assert_eq!(question.target_book_id, id);
+        // Existing validated comparison identity; no question or rank is
+        // manufactured for a skipped pair.
+        state
+            .skipped_pairs
+            .insert((question.book_a_id, question.book_b_id));
+    }
+    assert!(state.next_question().unwrap().is_none());
+    let resumed = state.resume_exhausted_skips().unwrap();
+    assert!(resumed.next_question().unwrap().is_some());
+}
+
+#[test]
+fn rebalance_retains_tier_order_and_ties_at_every_insertion_position() {
+    let original = vec![
+        BookRank {
+            book_id: 10,
+            tier: i64::MIN,
+            comparisons_count: 1,
+        },
+        BookRank {
+            book_id: 2,
+            tier: i64::MIN + 1,
+            comparisons_count: 2,
+        },
+        BookRank {
+            book_id: 100,
+            tier: i64::MIN + 1,
+            comparisons_count: 3,
+        },
+        BookRank {
+            book_id: 7,
+            tier: i64::MAX,
+            comparisons_count: 4,
+        },
+    ];
+    for position in 0..=3 {
+        let mut ranks = original.clone();
+        let tier = tier_for_insert(&mut ranks, position).unwrap();
+        let tiers = distinct_tiers(&ranks);
+        assert_eq!(tiers.len(), 3);
+        assert!(position == 0 || tiers[position - 1] < tier);
+        assert!(position == tiers.len() || tier < tiers[position]);
+        assert_eq!(ranks[1].tier, ranks[2].tier);
+        assert_eq!(
+            ranks
+                .iter()
+                .map(|rank| (rank.book_id, rank.comparisons_count))
+                .collect::<Vec<_>>(),
+            original
+                .iter()
+                .map(|rank| (rank.book_id, rank.comparisons_count))
+                .collect::<Vec<_>>()
+        );
+    }
+}
