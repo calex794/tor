@@ -5,7 +5,7 @@ use tor_commerce::{
     repositories::layer_entitlements::PgLayerChapterEntitlements,
     services::reader_views::{LayerTocAccess, LayerTocAnchor, MixedTocCursor, MixedTocSide},
 };
-use tor_contracts::paid_delivery::DeliveryError;
+use tor_contracts::paid_delivery::{Actor, DeliveryError, EntitlementDecision, EntitlementPort};
 
 #[tokio::test]
 #[ignore = "requires disposable tor_ci PostgreSQL"]
@@ -16,8 +16,8 @@ async fn d_05_layer_toc_205_pages_canonical_entitlement_and_revocation() {
     sqlx::query(
         "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
          SELECT $1,n,'Глава '||n,'public',
-             CASE WHEN n%2=0 THEN 'free' ELSE 'paid' END,
-             CASE WHEN n%2=0 THEN 0 ELSE 75 END
+             CASE WHEN n>61 AND n%2=0 THEN 'free' ELSE 'paid' END,
+             CASE WHEN n>61 AND n%2=0 THEN 0 ELSE 75 END
          FROM generate_series(1,205) AS n",
     )
     .bind(book)
@@ -123,17 +123,35 @@ async fn d_05_layer_toc_205_pages_canonical_entitlement_and_revocation() {
         chapter_id: anchor,
     };
     let mut observed = Vec::new();
-    for _ in 0..5 {
+    for page_index in 0..5 {
         let page = toc
             .layer_toc_window(id(buyer), id(anchor), cursor, MixedTocSide::After, 60)
             .await
             .unwrap();
         assert!(page.chapters.len() <= 60);
+        if page_index == 0 {
+            assert_eq!(page.chapters.len(), 60);
+            assert!(page.next_cursor.is_some());
+            for chapter in &page.chapters {
+                assert_eq!(chapter.access, LayerTocAccess::Subscription);
+                assert!(matches!(
+                    toc.resolve_entitlement(
+                        Actor { user_id: id(buyer) },
+                        id(chapter.chapter_id),
+                        None,
+                    )
+                    .await
+                    .unwrap(),
+                    EntitlementDecision::Allowed { pinned }
+                        if pinned.chapter_id == id(chapter.chapter_id)
+                ));
+            }
+        }
         for chapter in &page.chapters {
             observed.push(chapter.chapter_no);
             assert_eq!(
                 chapter.access,
-                if chapter.chapter_no % 2 == 0 {
+                if chapter.chapter_no > 61 && chapter.chapter_no % 2 == 0 {
                     LayerTocAccess::PublicFree
                 } else {
                     LayerTocAccess::Subscription
