@@ -424,3 +424,6 @@ html:has(.author-new-book-page) { scrollbar-gutter: stable; overflow-anchor: non
   .bp .bp-promo-row { flex-wrap: wrap; }
   .bp #bp-promo .bp-promo-search { grid-template-columns: minmax(0,1fr); }
 }
+
+.bp .bp-schedule-visibility:not(:has(option[value=next]:checked)):not(:has(#delay-preview-count:invalid)) .author-editor__field:has(#delay-preview-count),
+.bp .bp-schedule-visibility:has(option[value=hidden]:checked) label:has(input[name=preview_dates]) { display: none; }
