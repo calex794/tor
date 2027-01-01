@@ -30,17 +30,19 @@ pub(super) async fn load(
 fn render(book: i64, options: &OwnedBookTeamOptions, csrf: &str) -> String {
     let current = options.current_team_id.unwrap_or(0);
     let csrf = escape_html(csrf);
-    let no_team = if current == 0 { " checked" } else { "" };
+    let no_team = if current == 0 { " selected" } else { "" };
     let mut html = format!(
         r#"<form class="auth-form" data-property-save-form method="post" action="/me/books/{book}/settings/team">
 <input type="hidden" name="csrf_token" value="{csrf}">
 <input type="hidden" name="expected_team_id" value="{current}">
-<fieldset><legend>Команда книги</legend>
+<h2>Команда книги</h2>
 <p>Книга может принадлежать только одной команде. Это не меняет владельца, права доступа и доходы.</p>
-<label><input type="radio" name="target_team_id" value="0"{no_team} required> Без команды</label>"#
+<label for="bp-team-select">Команда</label>
+<select id="bp-team-select" class="ui-select" name="target_team_id" required>
+<option value="0"{no_team}>Без команды</option>"#
     );
     for team in &options.teams {
-        let checked = if team.id == current { " checked" } else { "" };
+        let selected = if team.id == current { " selected" } else { "" };
         let disabled = if team.eligible { "" } else { " disabled" };
         let hint = if team.eligible {
             ""
@@ -49,13 +51,13 @@ fn render(book: i64, options: &OwnedBookTeamOptions, csrf: &str) -> String {
         };
         write!(
             html,
-            r#"<label><input type="radio" name="target_team_id" value="{}"{checked}{disabled} required> {}{hint}</label>"#,
+            r#"<option value="{}"{selected}{disabled}>{}{hint}</option>"#,
             team.id,
             escape_html(&team.name)
         )
         .expect("String");
     }
-    html.push_str("</fieldset>");
+    html.push_str("</select>");
     if current != 0
         && options
             .teams
@@ -79,7 +81,7 @@ mod tests {
     use tor_books::repositories::translation_team_books::TeamBookTeamOption;
 
     #[test]
-    fn radio_is_single_choice_and_transfer_is_explicit() {
+    fn select_is_single_choice_and_transfer_is_explicit() {
         let html = render(
             7,
             &OwnedBookTeamOptions {
@@ -101,8 +103,8 @@ mod tests {
         );
         assert!(html.contains(r#"action="/me/books/7/settings/team""#));
         assert!(html.contains(r#"name="expected_team_id" value="3""#));
-        assert!(html.contains(r#"name="target_team_id" value="3" checked"#));
-        assert_eq!(html.matches(" checked").count(), 1);
+        assert!(html.contains(r#"<option value="3" selected>"#));
+        assert_eq!(html.matches(" selected").count(), 1);
         assert!(html.contains(r#"name="confirm_transfer" value="true""#));
         assert!(html.contains("&lt;current&gt;"));
         assert!(html.contains("a&amp;b"));
@@ -114,7 +116,7 @@ mod tests {
             },
             "csrf",
         );
-        assert!(none.contains(r#"name="target_team_id" value="0" checked"#));
+        assert!(none.contains(r#"<option value="0" selected>"#));
         assert!(!none.contains("confirm_transfer"));
     }
 }
