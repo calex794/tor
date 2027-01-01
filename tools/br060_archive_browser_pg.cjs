@@ -387,11 +387,18 @@ async function finalizeOrdinaryDelete(owner, reviewer, reader, book) {
   assert.equal(workspace.status(), 200);
   await owner.getByRole('link', { name: 'Свойства книги', exact: true }).click();
   await owner.locator('.bp-tabs [data-bp-tab="release"]').click();
-  const settings = owner.locator('#bp-status');
-  assert(await settings.getByRole('link', { name: 'Жизненный цикл', exact: true }).isVisible());
+  await owner.waitForURL(base + '/me/books/' + book + '/settings?tab=release');
+  const settings = owner.locator('#bp-release #bp-status');
+  const deletion = settings.getByRole('link', { name: 'Удалить книгу', exact: true });
+  assert(await settings.isVisible(), 'deletion action belongs in Publication');
+  assert.equal(await settings.getByRole('link', { name: 'Жизненный цикл', exact: true }).count(), 0,
+    'V8 must not reintroduce the old lifecycle shortcut');
+  assert.equal(await deletion.count(), 1);
+  assert(await deletion.isVisible());
+  assert.equal(await deletion.getAttribute('href'), '/me/books/' + book + '/settings/delete');
   const [request] = await Promise.all([
     owner.waitForResponse(response => response.url() === url && response.request().method() === 'GET'),
-    settings.getByRole('link', { name: 'Удаление книги', exact: true }).click(),
+    deletion.click(),
   ]);
   assert.equal(request.status(), 200);
   assert(await owner.getByText(/Ранее сохранённые главы и действующие покупки не стираются/).isVisible());

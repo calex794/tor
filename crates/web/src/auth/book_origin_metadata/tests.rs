@@ -145,8 +145,10 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
     assert_eq!(source_pane.matches("<form ").count(), 1);
     assert_eq!(source_pane.matches("type=\"submit\"").count(), 2);
     assert_eq!(source_pane.matches("data-explicit-submit-guard").count(), 1);
-    assert!(source_pane.find("data-explicit-submit-guard").unwrap()
-        < source_pane.find("data-property-save>").unwrap());
+    assert!(
+        source_pane.find("data-explicit-submit-guard").unwrap()
+            < source_pane.find("data-property-save>").unwrap()
+    );
     assert!(source_pane.contains("name=\"source_revision\""));
     assert!(source_pane.contains("name=\"original_language\""));
     assert!(source_pane.contains("name=\"source_url\""));
