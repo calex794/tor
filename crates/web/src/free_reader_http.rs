@@ -198,9 +198,9 @@ async fn grant(
         return private_response(StatusCode::BAD_REQUEST, &[]);
     }
     let source = query.format.as_deref() == Some("source");
-    if !source && state.store.cached_presign_enabled()
-        && (method != Method::GET || !state.cookies.same_origin(&headers)
-            || crate::public_reader_http::is_speculative_navigation(&headers))
+    if !source
+        && state.store.cached_presign_enabled()
+        && !verified_grant::direct_allowed(&method, &headers, &state.cookies)
     {
         return private_response(StatusCode::FORBIDDEN, &[]);
     }

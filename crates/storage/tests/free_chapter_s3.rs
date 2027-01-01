@@ -135,12 +135,33 @@ async fn s349_free_markdown_signed_get_expiry_replay_and_corruption_denial() {
     // Real MinIO: identical immutable HEAD evidence is shared by clones.
     // The signing TTL and the complete GET verification are unchanged.
     let cached = store.clone().with_cached_presign();
+    let sdk_count = |operation: &str| -> u64 {
+        let mut metrics = String::new();
+        tor_storage::repositories::chapter_s3_metrics::append_prometheus(&mut metrics);
+        let prefix = format!(
+            "tor_chapter_s3_sdk_calls_total{{scope=\"free_single\",operation=\"{operation}\"}} "
+        );
+        metrics
+            .lines()
+            .find_map(|line| line.strip_prefix(&prefix))
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    let heads_before = sdk_count("head");
+    let gets_before = sdk_count("get");
     for _ in 0..100 {
         cached.clone().presign_verified(&object, ttl).await.unwrap();
     }
     let counts = cached.presign_metadata_stats().unwrap();
     assert_eq!(counts.head_probes, 1);
     assert_eq!(counts.cache_hits, 99);
+    assert_eq!(sdk_count("head") - heads_before, 1);
+    assert_eq!(
+        sdk_count("get") - gets_before,
+        0,
+        "presign is local, not an S3 GET"
+    );
     assert!(matches!(
         cached.presign_verified(&other, ttl).await,
         Err(StorageError::Corrupt)
