@@ -2,6 +2,7 @@
 use std::fmt::Write as _;
 
 mod nav;
+pub(crate) mod queue_card;
 use nav::{navigation, section_title, tabs};
 
 fn version_markup(sha: Option<&str>) -> String {
