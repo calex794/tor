@@ -27,6 +27,7 @@ async function verify(ownerPage, base, bookId) {
         } else {
           await form.locator('[name="author_name"]').fill('Taxonomy keyboard regression');
         }
+        const activeUrl = page.url();
         const guard = form.locator('[data-explicit-submit-guard]');
         assert.equal(await guard.count(), 1, label);
         assert.equal(await guard.isDisabled(), true, label);
@@ -55,7 +56,7 @@ async function verify(ownerPage, base, bookId) {
             await input.fill(typed);
             await input.press('Enter');
             assert.equal(posts.length, 0, label + ': Enter submitted ' + name);
-            assert.equal(page.url(), base + path, label + ': unexpected navigation');
+            assert.equal(page.url(), activeUrl, label + ': unexpected navigation');
             if (enhanced) {
               assert((await value.inputValue()).split(',').map(s => s.trim()).includes(typed), label + ': chip not committed');
             } else {
@@ -64,9 +65,11 @@ async function verify(ownerPage, base, bookId) {
             values[name] = await value.inputValue();
           }
           // Keyboard activation of the visible Save button must remain available.
-          const save = form.locator('button[type="submit"]').filter({ visible: true });
+          const save = form.locator('button[type="submit"]');
           assert.equal(await save.count(), 1, label);
+          assert.equal(await save.isVisible(), true, label);
           assert.equal(await save.isEnabled(), true, label);
+          assert.equal(await form.evaluate(node => node.checkValidity()), true, label + ': invalid test fixture');
           const response = page.waitForResponse(r => r.url() === target && r.request().method() === 'POST');
           await save.press('Enter');
           await response;
