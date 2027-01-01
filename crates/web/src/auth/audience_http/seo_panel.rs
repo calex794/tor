@@ -37,7 +37,11 @@ pub(super) fn start(tab: &str, provider: Provider) -> String {
         r#"<section class="section"><div class="container seo-panel"><h1>Поисковое продвижение</h1><nav aria-label="Разделы SEO" class="seo-tabs">"#,
     );
     for (key, title) in TABS {
-        let active = if key == tab { " aria-current=\"page\"" } else { "" };
+        let active = if key == tab {
+            " aria-current=\"page\""
+        } else {
+            ""
+        };
         write!(out, r#"<a data-seo-tab="{key}" href="/odmen/audience/seo?tab={key}&amp;provider={}"{active}>{title}</a>"#, provider.key()).unwrap();
     }
     out.push_str("</nav>");
@@ -59,9 +63,14 @@ fn queue(out: &mut String, value: Option<&IndexNowDiagnostics>) {
             out.push_str("<p role=alert>HTTP 429. Действует общая пауза отправителя.</p>");
         }
         if q.pending_capped > 1000 || q.oldest_due_seconds.is_some_and(|s| s >= 3600) {
-            out.push_str("<p role=alert>Очередь накопилась. Проверьте отправителя и последний ответ.</p>");
+            out.push_str(
+                "<p role=alert>Очередь накопилась. Проверьте отправителя и последний ответ.</p>",
+            );
         }
-        if matches!(q.last_outcome.as_deref(), Some("rejected" | "key_unavailable")) {
+        if matches!(
+            q.last_outcome.as_deref(),
+            Some("rejected" | "key_unavailable")
+        ) {
             out.push_str("<p role=alert>Проверьте доступность ключа и права на домен.</p>");
         }
     }
@@ -138,7 +147,10 @@ async fn coverage(out: &mut String, search: &PgSearch, provider: Provider, overv
             ("В sitemap", evidence.as_ref().map(|e| e.sitemap)),
             ("Проиндексированы", evidence.as_ref().map(|e| e.indexed)),
             ("Очередь IndexNow", pending),
-            ("Ошибки страниц · 404 за вчера", errors.0.and_then(|n| i64::try_from(n).ok())),
+            (
+                "Ошибки страниц · 404 за вчера",
+                errors.0.and_then(|n| i64::try_from(n).ok()),
+            ),
         ] {
             let mut display = value.map_or_else(|| "—".into(), |n| n.to_string());
             if label == "Очередь IndexNow" && pending == Some(1001) {
@@ -150,8 +162,16 @@ async fn coverage(out: &mut String, search: &PgSearch, provider: Provider, overv
     }
     if let Some(p) = current {
         funnel(out, p);
-        if let Some(old) = previous.filter(|o| o.generation == p.generation && o.revision == p.revision) {
-            write!(out, "<p>Изменение числа подтверждённых глав с {} UTC · {:+}.</p>", old.observed, p.verified - old.verified).unwrap();
+        if let Some(old) =
+            previous.filter(|o| o.generation == p.generation && o.revision == p.revision)
+        {
+            write!(
+                out,
+                "<p>Изменение числа подтверждённых глав с {} UTC · {:+}.</p>",
+                old.observed,
+                p.verified - old.verified
+            )
+            .unwrap();
             if p.verified < old.verified {
                 out.push_str("<p role=alert>Сократилось число подтверждений. Проверьте ограничения и срок действия.</p>");
             }
@@ -166,10 +186,20 @@ async fn coverage(out: &mut String, search: &PgSearch, provider: Provider, overv
         out.push_str("<p role=alert>Статистика каталога недоступна.</p>");
     }
     if let Some(p) = rows.iter().find(|p| p.slot == 0) {
-        write!(out, "<p>Незавершённый проход с {} UTC. Последний шаг {} UTC.</p>", p.started, p.observed).unwrap();
+        write!(
+            out,
+            "<p>Незавершённый проход с {} UTC. Последний шаг {} UTC.</p>",
+            p.started, p.observed
+        )
+        .unwrap();
     }
     if let Some(r) = rollout {
-        write!(out, "<p>Активное поколение {} · готовится {} · ревизия {}.</p>", r.active, r.configured, r.revision).unwrap();
+        write!(
+            out,
+            "<p>Активное поколение {} · готовится {} · ревизия {}.</p>",
+            r.active, r.configured, r.revision
+        )
+        .unwrap();
         if let Some(old) = r.previous {
             write!(out, "<p>Предыдущее поколение · {old}.</p>").unwrap();
         }
@@ -185,7 +215,11 @@ pub(super) async fn page(tab: &str, search: &PgSearch, provider: Provider) -> Ht
         "overview" | "indexing" => coverage(&mut out, search, provider, tab == "overview").await,
         "robots" => {
             out.push_str("<h2>Поисковые роботы</h2><p>Классы определены по заявленному агенту. Подтверждённые посещения и ошибки отдельных поисковиков неизвестны.</p>");
-            out.push_str(&dashboard::crawlers().await.unwrap_or_else(|| "<p>Нет полного свежего отчёта EDGE.</p>".into()));
+            out.push_str(
+                &dashboard::crawlers()
+                    .await
+                    .unwrap_or_else(|| "<p>Нет полного свежего отчёта EDGE.</p>".into()),
+            );
             out.push_str(r#"<a href="/odmen/security/traffic?view=vps">Статусы HTTP и нагрузка всего VPS</a>"#);
         }
         "errors" => {
@@ -204,7 +238,15 @@ pub(super) async fn page(tab: &str, search: &PgSearch, provider: Provider) -> Ht
                 out.push_str("<h2>Диагностика</h2>");
                 if let Ok(p) = SeoRuntimePolicy::from_environment(false) {
                     let flag = |v| if v { "вкл." } else { "выкл." };
-                    write!(out, "<p>Режим публикации книг · {} Глав · {} Подготовка · {} Темы · {}</p>", flag(p.books), flag(p.chapters), flag(p.preparation), flag(seo_http::catalog_topic_origin().is_some())).unwrap();
+                    write!(
+                        out,
+                        "<p>Режим публикации книг · {} Глав · {} Подготовка · {} Темы · {}</p>",
+                        flag(p.books),
+                        flag(p.chapters),
+                        flag(p.preparation),
+                        flag(seo_http::catalog_topic_origin().is_some())
+                    )
+                    .unwrap();
                 } else {
                     out.push_str("<p role=alert>Ошибка конфигурации SEO.</p>");
                 }

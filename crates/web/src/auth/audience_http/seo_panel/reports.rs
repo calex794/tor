@@ -29,7 +29,11 @@ fn load<T: serde::de::DeserializeOwned>(name: &str) -> Option<T> {
         return None;
     }
     let mut data = Vec::new();
-    File::open(path).ok()?.take(8193).read_to_end(&mut data).ok()?;
+    File::open(path)
+        .ok()?
+        .take(8193)
+        .read_to_end(&mut data)
+        .ok()?;
     (data.len() <= 8192).then(|| serde_json::from_slice(&data).ok())?
 }
 
@@ -71,7 +75,13 @@ pub(super) fn coverage(out: &mut String, evidence: Option<&Coverage>, provider: 
         && (0..=100_000_000).contains(&old.sitemap)
         && (0..=old.sitemap).contains(&old.indexed)
     {
-        write!(out, "<p>Изменения относительно предыдущей выгрузки · в карте {:+}, в индексе {:+}.</p>", c.sitemap - old.sitemap, c.indexed - old.indexed).unwrap();
+        write!(
+            out,
+            "<p>Изменения относительно предыдущей выгрузки · в карте {:+}, в индексе {:+}.</p>",
+            c.sitemap - old.sitemap,
+            c.indexed - old.indexed
+        )
+        .unwrap();
         if c.sitemap < old.sitemap || c.indexed < old.indexed {
             out.push_str("<p role=alert>Снижение покрытия. Проверьте причины исключения и ошибки страниц.</p>");
         }
@@ -106,7 +116,14 @@ pub(super) async fn performance(out: &mut String) {
         };
         write!(out, "<p>Сборка {} · оглавление без нагрузки {} · при обновлении {} · подтверждение главы {}.</p>", &s.sha[..12], s.baseline_us, s.mixed_us, s.refresh_us).unwrap();
         if let Some(old) = samples.next() {
-            write!(out, "<p>Предыдущий замер {} · под нагрузкой {} · подтверждение {}.</p>", &old.sha[..12], old.mixed_us, old.refresh_us).unwrap();
+            write!(
+                out,
+                "<p>Предыдущий замер {} · под нагрузкой {} · подтверждение {}.</p>",
+                &old.sha[..12],
+                old.mixed_us,
+                old.refresh_us
+            )
+            .unwrap();
             if s.mixed_us > old.mixed_us || s.refresh_us > old.refresh_us {
                 out.push_str("<p role=alert>Задержка увеличилась. Сверьте ресурсы стенда и повторите замер.</p>");
             }

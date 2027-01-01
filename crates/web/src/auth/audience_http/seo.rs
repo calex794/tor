@@ -68,8 +68,13 @@ pub(super) async fn page(
     }
     let store = PgSeoAnalytics::new(state.accounts.pool().clone());
     let topics = tab == "topics";
-    let query = store.page_report(days, provider, q.after.as_deref(), topics);
-    let report = match timeout_at(deadline, query).await {
+    let query = if topics {
+        let pages = store.page_report(days, provider, q.after.as_deref(), true);
+        timeout_at(deadline, pages).await
+    } else {
+        timeout_at(deadline, store.report(days, provider, q.after.as_deref())).await
+    };
+    let report = match query {
         Ok(Ok(r)) => Some(r),
         Ok(Err(SeoAnalyticsError::Invalid)) => return secure(StatusCode::BAD_REQUEST),
         _ => None,

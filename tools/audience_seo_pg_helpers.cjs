@@ -7,6 +7,8 @@ async function check({adminPage,readerPage,guestPage,base,book,run,sql,privateRe
   try {
     await privateResponse(await guestPage.goto(base+'/odmen/audience/seo?days=bad'),401);
     await privateResponse(await readerPage.goto(base+'/odmen/audience/seo?days=bad'),403);
+    await privateResponse(await guestPage.goto(base+'/odmen/audience/seo?tab=overview'),401);
+    await privateResponse(await readerPage.goto(base+'/odmen/audience/seo?tab=indexnow'),403);
     assert.equal(sql('SELECT count(*) FROM flow_seo_sources WHERE enabled'),'0');
     await adminPage.goto(base+'/odmen/audience?days=7');
     await adminPage.getByTestId('audience-seo-link').click();
@@ -25,6 +27,19 @@ async function check({adminPage,readerPage,guestPage,base,book,run,sql,privateRe
     const before=sql('SELECT (SELECT count(*) FROM rec_subjects)||\'|\'||(SELECT count(*) FROM reader_chapter_completions)||\'|\'||(SELECT count(*) FROM outbox_events)');
     for(const width of [390,1440]) {
       await adminPage.setViewportSize({width,height:width===390?844:900});
+      await privateResponse(await adminPage.goto(base+'/odmen/audience/seo?tab=overview'),200);
+      assert.equal(await adminPage.locator('.seo-metrics dd').count(),6);
+      assert.equal(await adminPage.locator('[data-seo-tab]').count(),9);
+      assert.equal(await adminPage.locator('.seo-metrics dd').nth(3).textContent(),'—');
+      for(const key of ['overview','indexing','indexnow','robots','errors','topics','performance','diagnostics','traffic']){
+        const link=adminPage.locator('[data-seo-tab="'+key+'"]');
+        assert.ok((await link.getAttribute('href')).startsWith('/odmen/audience/seo?tab='));
+        await link.click();
+        await adminPage.waitForURL(u=>u.searchParams.get('tab')===key);
+        assert.equal(await adminPage.locator('.seo-tabs [aria-current=page]').getAttribute('data-seo-tab'),key);
+        assert.ok(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),key);
+        if(key==='topics')assert.equal(await adminPage.getByTestId('seo-page').count(),0);
+      }
       await privateResponse(await adminPage.goto(url),200);
       assert.equal(await count(adminPage,'clicks'),'300');assert.equal(await count(adminPage,'impressions'),'1000');
       assert.equal(await adminPage.getByTestId('seo-page').count(),50);

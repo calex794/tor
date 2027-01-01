@@ -528,9 +528,19 @@ pub(in crate::auth) async fn crawlers() -> Option<String> {
             if matches!(row.key.as_str(), "crawler_claimed" | "ai_crawler_claimed") {
                 let n = row.requests;
                 let label = fixed(&row.key)?;
-                write!(out, "<p>{label} · {n} запросов за сутки, {:.2} в час.</p>", n as f64 / 24.0).ok()?;
+                write!(
+                    out,
+                    "<p>{label} · {n} запросов за сутки, {:.2} в час.</p>",
+                    n as f64 / 24.0
+                )
+                .ok()?;
                 if r.edge_requests > 0 {
-                    write!(out, "<p>Доля запросов EDGE · {:.2}%</p>", n as f64 * 100.0 / r.edge_requests as f64).ok()?;
+                    write!(
+                        out,
+                        "<p>Доля запросов EDGE · {:.2}%</p>",
+                        n as f64 * 100.0 / r.edge_requests as f64
+                    )
+                    .ok()?;
                 }
             }
         }
