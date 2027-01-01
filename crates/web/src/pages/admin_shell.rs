@@ -95,6 +95,9 @@ fn visible_route(route: &str) -> bool {
 }
 
 fn section_title(active: &str) -> &'static str {
+    if active == "/odmen" {
+        return "Обзор";
+    }
     GROUPS
         .iter()
         .flat_map(|group| group.links.iter())
@@ -115,9 +118,9 @@ fn nav_link(html: &mut String, route: &str, title: &str, active: &str) {
 
 fn navigation(active: &str, counts: &AttentionCounts) -> String {
     let mut html = String::from(
-        r#"<nav id="admin-workspace-nav" class="admin-shell__nav" aria-label="Разделы администрирования"><div class="admin-shell__brand">TOR <span>Администрирование</span></div>"#,
+        r#"<nav id="admin-workspace-nav" class="admin-shell__nav" aria-label="Разделы администрирования">"#,
     );
-    nav_link(&mut html, "/odmen", "Администрирование", active);
+    nav_link(&mut html, "/odmen", "Обзор", active);
     for group in GROUPS {
         let open = if group.links.iter().any(|(route, _)| *route == active) {
             " open"
@@ -223,9 +226,8 @@ pub(crate) fn landing_with_security(counts: AttentionCounts, security: &str) -> 
     let deletions = count_markup(counts.deletions);
     let content = format!(
         r#"<header class="ui-page-header admin-dashboard-header"><div class="ui-page-header__content">
-        <h1 class="ui-page-header__title">Администрирование TOR</h1>
-        <p class="ui-page-header__text">Обзор платформы и рабочие очереди.</p>
-        {version}{build_time}</div></header><section class="admin-dashboard-attention" aria-label="Требует внимания">
+        <h1 class="admin-dashboard-heading">Обзор</h1>
+        {version}<div class="admin-dashboard-build-meta">{build_time}</div></div></header><section class="admin-dashboard-attention" aria-label="Требует внимания">
         <h2>Требует внимания</h2>
         <div class="admin-dashboard-attention__grid">
         <article class="book-section-card" data-testid="admin-attention-covers">
