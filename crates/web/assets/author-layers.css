@@ -221,8 +221,13 @@
 
 .package-cover-upload { display:grid; gap:10px; margin:12px 0; padding:12px 14px;
   border:1px solid var(--border-color); border-radius:var(--radius-md); background:var(--bg-secondary); }
-.package-cover-upload label { display:grid; gap:8px; min-width:0; }
-.package-cover-upload input[type=file] { max-width:100%; }
+.package-hero__cover.ui-file-art-trigger { position:relative; cursor:pointer; }
+.package-hero__cover.ui-file-art-trigger:hover { border-color:var(--primary-color); }
+.package-hero:has(.ui-file-input:valid) .package-hero__cover.ui-file-art-trigger::after {
+  content:"✓"; position:absolute; inset:auto 8px 8px auto; padding:4px 8px;
+  color:var(--text-main); background:var(--bg-surface); border:1px solid var(--success-border);
+  border-radius:var(--radius-sm);
+}
 .package-cover-upload .ui-button { justify-self:start; }
 .package-hero__copy img[src*="/cover/preview"] { display:block; object-fit:cover; border-radius:var(--radius-md); }
 

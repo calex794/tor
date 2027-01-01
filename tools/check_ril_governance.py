@@ -877,6 +877,30 @@ def _system_mail_policy(entry: dict[str, str], body: str,
     return []
 
 
+def _admin_reader_view_proof(helper: str) -> bool:
+    # Only the exact shared helper, invoked with the session-bound authority,
+    # can prove access. Check both current-version paths, fail-closed branches
+    # and the metadata recheck before the protected HTML is produced.
+    compact = re.sub(r"\s+", "", helper)
+    required = (
+        "authority.unsealed_version(actor,chapter_id).await.map_err(status)?",
+        "Noneifs3_origin.is_some()=>matchauthority.resolve_entitlement(actor,chapter_id,None).await.map_err(status)?",
+        "EntitlementDecision::Allowed{pinned}ifpinned.chapter_id==chapter_id",
+        "EntitlementDecision::Denied{..}=>returnOk(None)",
+        "None=>returnOk(None)",
+        "authority.current_reader_view(actor,pinned,s3_origin.is_some()).await.map_err(status)?",
+        "returnErr(StatusCode::CONFLICT)",
+        "lethtml=reader_view(",
+        "private_response(html,&cookies)",
+    )
+    return all(marker in compact for marker in required) and (
+        compact.index("authority.unsealed_version(")
+        < compact.index("authority.current_reader_view(")
+        < compact.index("lethtml=reader_view(")
+        < compact.index("private_response(html,&cookies)")
+    )
+
+
 def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root: Path = ROOT) -> list[str]:
     label = f'{entry["method"]} {entry["template"]} [{entry["handler"]}]'
     errors = []
@@ -3804,6 +3828,35 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             if not all(marker in body for marker in required):
                 errors.append(f"{label}: share policy mutation lost CSRF, CAS or session-bound write")
 
+    # The canonical public reader also supports a privileged mode, but only
+    # after its own live role check and the same exact D/current-pointer helper.
+    if flow_route == ("GET", "/reader/{id}", "crates/web/src/lib.rs",
+                      "public_reader_http::routed_reader_page"):
+        canonical = re.sub(r"\s+", "", functions.get("reader_page", ""))
+        private = re.sub(r"\s+", "", functions.get("administrator_private_view", ""))
+        try:
+            admin_source = (root / "crates/web/src/paid_grants_http/admin_reader.rs").read_text(
+                encoding="utf-8")
+            shared = _functions(admin_source).get("authorized_view", "")
+        except OSError:
+            shared = ""
+        if not (
+            "reader_page(" in body
+            and "matchadministrator_private_view(&state,&headers,id,admin_origin.as_ref()).await" in canonical
+            and "Ok(Some(view))=>returnview" in canonical
+            and all(marker in private for marker in (
+                "if!state.private_admin_reader_enabled{returnOk(None);}",
+                "cookies.session_token(headers)",
+                "session_token_digest(&session)",
+                ".session_actor(&digest)",
+                "actor.filter(|actor|actor.administrator)",
+                "PgAdministratorReaderEntitlements::new(accounts.pool().clone(),digest)",
+                "admin_reader::authorized_view(&authority,Actor{user_id:actor_id},chapter_id,cookies,headers,origin,)",
+            ))
+            and _admin_reader_view_proof(shared)
+        ):
+            errors.append(f"{label}: canonical admin mode lacks live A/D reader delegation")
+
     if policy == "admin_reader":
         # Only the exact read-only shell and one session-bound CSRF POST for
         # current unsealed bodies. Never permit a generic paid grant, wallet
@@ -3871,8 +3924,12 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 or "PgAdministratorHistoricalEditionEntitlements::new" in evidence
             )):
                 errors.append(f"{label}: missing live administrator read-entitlement proof")
-        if allowed_shell and ".resolve_entitlement(" not in evidence:
-            errors.append(f"{label}: admin shell lacks sealed D entitlement")
+        if allowed_shell and not (
+            "matchauthorized_view(&authority,Actor{user_id:actor_id},chapter_id,&state.cookies,&headers,s3_origin,).await"
+            in re.sub(r"\s+", "", body)
+            and _admin_reader_view_proof(functions.get("authorized_view", ""))
+        ):
+            errors.append(f"{label}: admin shell lacks sealed D entitlement or current-view delegation")
         if allowed_unsealed and not (
             evidence.count(".unsealed_version(") >= 2
             and "state.admin_unsealed.read(pinned)" in evidence

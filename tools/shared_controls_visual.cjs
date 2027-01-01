@@ -109,6 +109,18 @@ async function checkSharedControls(browser, base, out) {
             '<button class="ui-button" disabled>Недоступное действие</button>' +
             '<label>Сообщение<textarea class="ui-textarea" rows="3"></textarea></label></section>';
         });
+        const {assertFileControls} = require('./ui_file_controls.cjs');
+        await assertFileControls(page,'shared controls');
+        // A bare native field must fail even when added after page load.
+        await page.locator('#main').evaluate(main => {
+          const input = document.createElement('input');
+          input.type = 'file';
+          input.id = 'negative-native-file';
+          main.append(input);
+        });
+        await assert.rejects(() => assertFileControls(page,'negative fixture'),/missing-shared-class/);
+        await page.locator('#negative-native-file').evaluate(node => node.remove());
+        await assertFileControls(page,'shared controls restored');
         const secondary = page.locator('#main .button--secondary');
         await page.mouse.move(0, 0);
         await secondary.hover();
