@@ -14,8 +14,8 @@ async function assertSiteTheme(page, theme, label) {
   assert.equal(state.scheme, theme, label + ": OS setting overrode explicit choice");
 }
 
-async function chooseSiteTheme(page, base, theme) {
-  const response = await page.goto(base + "/", { waitUntil: "load" });
+async function chooseSiteTheme(page, base, theme, route = "/") {
+  const response = await page.goto(base + route, { waitUntil: "load" });
   assert.equal(response.status(), 200);
   const picker = page.locator("[data-tor-appearance]");
   await picker.locator("summary").click();
@@ -28,7 +28,7 @@ async function chooseSiteTheme(page, base, theme) {
 
 async function verifySiteThemeNavigation(page, base, label) {
   const routes = ["/catalog", "/books/1", "/me/settings", "/me/books",
-    "/me/library", "/me/settings/password", "/me", "/notifications"];
+    "/me/library", "/me/settings/password", "/me", "/notifications", "/me/teams", "/mail", "/support"];
   // Catalog and book detail have multiple preexisting CSP modes depending on
   // the active runtime, public visibility and session. Capture each actual
   // policy before changing the preference, then require exact preservation.
@@ -54,7 +54,8 @@ async function verifySiteThemeNavigation(page, base, label) {
   }
   for (const theme of ["dark", "light"]) {
     await page.emulateMedia({ colorScheme: theme === "dark" ? "light" : "dark" });
-    await chooseSiteTheme(page, base, theme);
+    // Change the preference on the formerly script-free account surfaces.
+    await chooseSiteTheme(page, base, theme, theme === "dark" ? "/me" : "/me/library");
     for (const route of routes) {
       const response = await page.goto(base + route, { waitUntil: "load" });
       assert.equal(response.status(), 200, label + ": " + route);
@@ -82,6 +83,40 @@ async function verifySiteThemeNavigation(page, base, label) {
     }
     await page.reload({ waitUntil: "load" });
     await assertSiteTheme(page, theme, label + " reload");
+  }
+  // Real support transport must be lazy and available in both account shells.
+  for (const route of ["/me", "/me/library"]) {
+    const seen = [];
+    const record = request => {
+      if (["/support/widget", "/support/messages"].includes(new URL(request.url()).pathname)) {
+        seen.push(request.method() + " " + new URL(request.url()).pathname);
+      }
+    };
+    page.on("request", record);
+    try {
+      const response = await page.goto(base + route, {waitUntil:"load"});
+      assert.equal(response.status(), 200);
+      const html = await response.text();
+      assert(!html.includes('<script src="/assets/appearance.js"></script>'),
+        label + ": unrelated aggregate loaded on " + route);
+      const trigger = page.locator("[data-support-open]");
+      await trigger.waitFor({state:"visible"});
+      assert.deepEqual(seen, [], label + ": support preloaded history on " + route);
+      const [widget] = await Promise.all([
+        page.waitForResponse(r => new URL(r.url()).pathname === "/support/widget"
+          && r.request().method() === "GET"),
+        trigger.click()
+      ]);
+      assert.equal(widget.status(), 200);
+      await page.waitForFunction(() => !document.querySelector("[data-support-input]").disabled);
+      assert.equal(await page.locator("[data-support-panel]").isVisible(), true);
+      assert.equal(await trigger.getAttribute("aria-expanded"), "true");
+      assert.equal(new URL(page.url()).pathname, route);
+      await page.locator("[data-support-close]").click();
+      assert.equal(await page.locator("[data-support-panel]").isVisible(), false);
+      assert.equal(await trigger.getAttribute("aria-expanded"), "false");
+      assert.equal(seen.filter(r => r === "GET /support/widget").length, 1);
+    } finally { page.off("request", record); }
   }
   await chooseSiteTheme(page, base, "system");
   await page.emulateMedia({ colorScheme: "light" });

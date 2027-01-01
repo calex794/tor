@@ -85,7 +85,8 @@ pub(crate) fn layout_with_seo(
     content: &str,
     seo_markup: &str,
 ) -> Html<String> {
-    let html = crate::header_nav::global_ui::decorate(reader_shell::site_template().to_owned())
+    let template = reader_shell::site_template().to_owned();
+    let html = crate::header_nav::global_ui::decorate(template, content)
         .replace("<!--PAGE_TITLE-->", &escape_html(title))
         .replace("<!--PAGE_DESCRIPTION-->", &escape_html(description))
         .replace("<!--PAGE_SEO_HEAD-->", seo_markup)

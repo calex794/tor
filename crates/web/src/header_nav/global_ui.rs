@@ -27,8 +27,12 @@ pub(crate) fn preferences_source() -> &'static str {
 }
 
 fn preferences_integrity() -> &'static str {
-    static INTEGRITY: LazyLock<String> =
-        LazyLock::new(|| format!("sha256-{}", STANDARD.encode(Sha256::digest(preferences_source()))));
+    static INTEGRITY: LazyLock<String> = LazyLock::new(|| {
+        format!(
+            "sha256-{}",
+            STANDARD.encode(Sha256::digest(preferences_source()))
+        )
+    });
     INTEGRITY.as_str()
 }
 
@@ -38,14 +42,35 @@ fn support_integrity() -> &'static str {
     INTEGRITY.as_str()
 }
 
-tokio::task_local! {
-    static ORDINARY_SHELL: Cell<bool>;
+struct Shell {
+    rendered: Cell<bool>,
+    legacy: bool,
 }
 
-fn ordinary_navigation(method: &Method, path: &str) -> bool {
-    if *method != Method::GET && *method != Method::HEAD {
+tokio::task_local! {
+    static ORDINARY_SHELL: Shell;
+}
+
+const LEGACY_TAG: &str = r#"<script src="/assets/appearance.js"></script>"#;
+
+fn ordinary_navigation(request: &Request) -> bool {
+    if request.method() != Method::GET && request.method() != Method::HEAD {
         return false;
     }
+    let headers = request.headers();
+    if headers
+        .get("sec-fetch-dest")
+        .is_some_and(|value| value != "document")
+        || headers
+            .get("sec-fetch-mode")
+            .is_some_and(|value| value != "navigate")
+        || ["x-tor-auth-dialog", "x-requested-with", "hx-request", "range"]
+            .iter()
+            .any(|name| headers.contains_key(*name))
+    {
+        return false;
+    }
+    let path = request.uri().path();
     ![
         "/api",
         "/assets",
@@ -53,7 +78,6 @@ fn ordinary_navigation(method: &Method, path: &str) -> bool {
         "/sitemaps",
         "/ops",
         "/odmen",
-        "/admin",
         "/moderation",
         "/internal",
         "/reader",
@@ -71,18 +95,45 @@ fn ordinary_navigation(method: &Method, path: &str) -> bool {
     })
 }
 
+// Keep the legacy aggregate for the existing header search and the old
+// enhanced form surfaces. This is not a CSP grant: their original policy
+// still determines whether the aggregate runs. New ordinary pages need no
+// route-specific registration to receive the two global components.
+fn legacy_search_route(path: &str) -> bool {
+    matches!(path, "/" | "/catalog" | "/support") || path.starts_with("/mail/")
+}
+
+fn legacy_form_content(content: &str) -> bool {
+    [
+        "id=\"author-edit-chapter-form\"",
+        "id=\"book-description\"",
+        "data-bp-default=",
+        "id=\"book-guest-mode\"",
+        "data-access-form",
+        "data-property-save-form",
+        "id=\"new-book-form\"",
+        "data-team-book-picker",
+    ]
+    .iter()
+    .any(|marker| content.contains(*marker))
+}
+
 /// Called only on the canonical template, before inserting any page content.
 /// Outside the authenticated site router (unit/demo/reader), keep old markup.
-pub(crate) fn decorate(html: String) -> String {
-    if ORDINARY_SHELL.try_with(|used| used.set(true)).is_err() {
+pub(crate) fn decorate(html: String, content: &str) -> String {
+    let Ok(legacy) = ORDINARY_SHELL.try_with(|shell| {
+        shell.rendered.set(true);
+        shell.legacy || legacy_form_content(content)
+    }) else {
         return html;
-    }
+    };
     let preferences = preferences_integrity();
     let support = support_integrity();
+    let old = if legacy { LEGACY_TAG } else { "" };
     let html = html.replacen(
-        r#"<script src="/assets/appearance.js"></script>"#,
+        LEGACY_TAG,
         &format!(
-            r#"<script src="/assets/appearance.js?preferences=1&amp;v={preferences}" integrity="{preferences}"></script><script src="/assets/appearance.js"></script>"#
+            r#"<script src="/assets/appearance.js?preferences=1&amp;v={preferences}" integrity="{preferences}"></script>{old}"#
         ),
         1,
     );
@@ -112,13 +163,17 @@ pub(super) fn instrument(app: Router) -> Router {
 }
 
 async fn with_ui(request: Request, next: Next) -> Response {
-    if !ordinary_navigation(request.method(), request.uri().path()) {
+    if !ordinary_navigation(&request) {
         return next.run(request).await;
     }
+    let shell = Shell {
+        rendered: Cell::new(false),
+        legacy: legacy_search_route(request.uri().path()),
+    };
     ORDINARY_SHELL
-        .scope(Cell::new(false), async move {
+        .scope(shell, async move {
             let mut response = next.run(request).await;
-            if ORDINARY_SHELL.with(Cell::get)
+            if ORDINARY_SHELL.with(|shell| shell.rendered.get())
                 && response.status() == StatusCode::OK
                 && response
                     .headers()
@@ -145,7 +200,12 @@ mod tests {
         assert_eq!(APPEARANCE.matches(PREFERENCES_END).count(), 1);
         assert!(source.contains("torAppearance.v1"));
         assert!(source.trim_end().ends_with("})();"));
-        for forbidden in ["fetch(", "XMLHttpRequest", "data-access-save", "tor-header-search"] {
+        for forbidden in [
+            "fetch(",
+            "XMLHttpRequest",
+            "data-access-save",
+            "tor-header-search",
+        ] {
             assert!(!source.contains(forbidden), "{forbidden}");
         }
         assert_eq!(
@@ -215,10 +275,81 @@ mod tests {
             assert_eq!(html.contains("appearance.js?preferences=1"), enabled);
             assert_eq!(html.contains("support-widget.js?v="), enabled);
             if enabled {
+                assert!(!html.contains(LEGACY_TAG), "{route}: unrelated aggregate");
                 assert_eq!(html.matches("support-widget.js?v=").count(), 1);
                 assert!(html.contains(&format!("integrity=\"{}\"", preferences_integrity())));
                 assert!(html.contains(&format!("integrity=\"{}\"", support_integrity())));
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn legacy_features_remain_opt_in_and_fragments_do_not_enable_global_ui() {
+        let router = instrument(
+            Router::new()
+                .route("/", get(private_page))
+                .route("/login", get(private_page))
+                .route(
+                    "/me/books/new",
+                    get(|| async {
+                        crate::auth_cookies::private_response(
+                            crate::pages::layout(
+                                "New book",
+                                "Native form",
+                                r#"<form id="new-book-form"></form>"#,
+                            ),
+                            &[],
+                        )
+                    }),
+                ),
+        );
+        for route in ["/", "/me/books/new"] {
+            let response = router
+                .clone()
+                .oneshot(
+                    axum::http::Request::builder()
+                        .uri(route)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let bytes = axum::body::to_bytes(response.into_body(), 128 * 1024)
+                .await
+                .unwrap();
+            let html = String::from_utf8(bytes.to_vec()).unwrap();
+            assert!(html.contains(LEGACY_TAG), "{route}");
+            assert!(html.contains("appearance.js?preferences=1"), "{route}");
+        }
+        for (name, value) in [
+            ("x-tor-auth-dialog", "1"),
+            ("x-requested-with", "fetch"),
+            ("hx-request", "true"),
+            ("sec-fetch-dest", "empty"),
+            ("sec-fetch-mode", "cors"),
+            ("range", "bytes=0-10"),
+        ] {
+            let response = router
+                .clone()
+                .oneshot(
+                    axum::http::Request::builder()
+                        .uri("/login")
+                        .header(name, value)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let csp = response.headers()["content-security-policy"]
+                .to_str()
+                .unwrap();
+            assert!(csp.contains("script-src 'none'"));
+            let bytes = axum::body::to_bytes(response.into_body(), 128 * 1024)
+                .await
+                .unwrap();
+            let html = String::from_utf8(bytes.to_vec()).unwrap();
+            assert!(!html.contains("data-tor-global-ui"), "{name}");
+            assert!(!html.contains("support-widget.js?v="), "{name}");
         }
     }
 

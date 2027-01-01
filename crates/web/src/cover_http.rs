@@ -144,7 +144,8 @@ pub(super) fn book_appearance_from_cookie(
     }
     pages::site_theme::apply_cookie(&mut html.0, headers);
     if script_free {
-        // Do not request a script that the private book CSP intentionally blocks.
+        // The global shell has already omitted unrelated aggregate JS.
+        // Keep the isolated book renderer's script-free fallback.
         html.0 = html
             .0
             .replacen("<script src=\"/assets/appearance.js\"></script>", "", 1);

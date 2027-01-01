@@ -106,7 +106,20 @@ module.exports = async (browser, base, out) => {
       const guestCookie = (await guest.cookies()).find(c => c.name === 'tor-dev-support');
       assert(guestCookie && guestCookie.httpOnly && guestCookie.sameSite === 'Strict');
       await register(page,base,`support.${name}.reader@example.test`,'Поддержка читатель ' + name);
+      // The same authenticated thread must be reachable and writable from the
+      // private library, not just from the public homepage.
+      assert.equal((await page.goto(base + '/me/library')).status(), 200);
+      const libraryTrigger = page.locator('[data-support-open]');
+      await libraryTrigger.click();
+      await page.locator('[data-support-messages]').getByText(widgetBody,{exact:true}).waitFor();
+      const libraryBody = 'Библиотека ' + name + ' — дополнительное подробное сообщение из личного кабинета.';
+      await page.locator('[data-support-input]').fill(libraryBody);
+      await page.locator('[data-support-submit]').click();
+      await page.locator('[data-support-messages]').getByText(libraryBody,{exact:true}).waitFor();
+      await page.locator('[data-support-close]').click();
+      assert.equal(new URL(page.url()).pathname, '/me/library');
       await page.goto(base + '/support');
+      assert((await page.locator('#support-messages').innerText()).includes(libraryBody));
       assert((await page.locator('#support-messages').innerText()).includes(marker),'guest transcript survives login');
       assert(!(await page.locator('main').innerText()).includes('30 дней'));
       assert(!(await guest.cookies()).some(c => c.name === 'tor-dev-support'),'consumed capability cleared');
