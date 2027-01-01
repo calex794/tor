@@ -80,9 +80,11 @@ BEGIN
     IF public.panda_confirm_link(v_second,10302,'test',a,NULL,NULL) IS DISTINCT FROM 0 THEN
         RAISE EXCEPTION 'reverse web confirmation failed';
     END IF;
-    IF public.panda_confirm_link(v_second,10302,'test',NULL,2001,2001) IS DISTINCT FROM v_binding
-       OR (SELECT count(*) FROM public.panda_bot_contacts WHERE binding_id=v_binding)<>2 THEN
+    IF public.panda_confirm_link(v_second,10302,'test',NULL,2001,2001) IS DISTINCT FROM v_binding THEN
         RAISE EXCEPTION 'reverse finalization did not reuse binding';
+    END IF;
+    IF (SELECT count(*) FROM public.panda_bot_contacts WHERE binding_id=v_binding)<>2 THEN
+        RAISE EXCEPTION 'second confirmed bot contact missing';
     END IF;
 
     -- Occupied Telegram identity must not be reassigned to another TOR user.
@@ -133,6 +135,31 @@ BEGIN
     END IF;
     IF EXISTS (SELECT 1 FROM public.panda_identity_bindings WHERE user_id=v_user AND revoked_at IS NULL) THEN
         RAISE EXCEPTION 'old challenge revived revoked identity';
+    END IF;
+
+    -- The original Telegram cannot be changed through a bot-origin request.
+    -- The same new pair may explicitly complete a site-origin request instead.
+    v_second := public.panda_issue_link(10302,'test',sha256('change-from-bot'::bytea),NULL,2003,2003);
+    IF v_second IS NULL OR public.panda_attach_link(10302,'test',sha256('change-from-bot'::bytea),b,NULL,NULL)
+        IS DISTINCT FROM v_second THEN RAISE EXCEPTION 'change fixture attach failed'; END IF;
+    IF public.panda_confirm_link(v_second,10302,'test',b,NULL,NULL) IS DISTINCT FROM 0 THEN
+        RAISE EXCEPTION 'change fixture web confirmation failed';
+    END IF;
+    IF public.panda_confirm_link(v_second,10302,'test',NULL,2003,2003) IS NOT NULL THEN
+        RAISE EXCEPTION 'bot initiated identity change admitted';
+    END IF;
+    UPDATE public.panda_link_challenges SET issued_at=v_now-interval '1 minute',expires_at=v_now+interval '1 minute';
+    v_second := public.panda_issue_link(10301,'test',sha256('change-from-web'::bytea),b,NULL,NULL);
+    IF v_second IS NULL OR public.panda_attach_link(10301,'test',sha256('change-from-web'::bytea),NULL,2003,2003)
+        IS DISTINCT FROM v_second THEN RAISE EXCEPTION 'web change attach failed'; END IF;
+    IF public.panda_confirm_link(v_second,10301,'test',NULL,2003,2003) IS DISTINCT FROM 0 THEN
+        RAISE EXCEPTION 'web change bot confirmation failed';
+    END IF;
+    IF coalesce(public.panda_confirm_link(v_second,10301,'test',b,NULL,NULL),0)<=v_binding THEN
+        RAISE EXCEPTION 'binding revision reused or web change denied';
+    END IF;
+    IF NOT public.panda_revoke_link('test',b,NULL,NULL,NULL) THEN
+        RAISE EXCEPTION 'web revoke failed';
     END IF;
 END;
 $$;

@@ -93,7 +93,7 @@ END;
 $$;
 
 CREATE FUNCTION public.panda_identity_web_actor(p_digest bytea)
-RETURNS TABLE(actor bigint,session uuid) LANGUAGE plpgsql VOLATILE SECURITY INVOKER AS $$
+RETURNS TABLE(actor bigint,session_id uuid) LANGUAGE plpgsql VOLATILE SECURITY INVOKER AS $$
 DECLARE
     v_user bigint;
     v_session uuid;
@@ -102,6 +102,10 @@ BEGIN
     SELECT s.user_id,s.session_id INTO v_user,v_session
     FROM public.sessions s WHERE s.token_hash=p_digest;
     IF NOT FOUND OR NOT public.panda_identity_live_session(v_user,v_session) THEN RETURN; END IF;
+    -- The session is locked; recheck the exact credential, not only its ID.
+    PERFORM 1 FROM public.sessions s WHERE s.token_hash=p_digest
+        AND s.user_id=v_user AND s.session_id=v_session;
+    IF NOT FOUND THEN RETURN; END IF;
     RETURN QUERY SELECT v_user,v_session;
 END;
 $$;
@@ -132,7 +136,7 @@ DECLARE
 BEGIN
     IF p_digest IS NULL OR octet_length(p_digest)<>32 THEN RETURN NULL; END IF;
     IF p_session_digest IS NOT NULL AND p_telegram IS NULL AND p_chat IS NULL THEN
-        SELECT actor,session INTO v_user,v_session FROM public.panda_identity_web_actor(p_session_digest);
+        SELECT actor,session_id INTO v_user,v_session FROM public.panda_identity_web_actor(p_session_digest);
         IF NOT FOUND THEN RETURN NULL; END IF;
         v_direction := 'web';
     ELSIF p_session_digest IS NULL AND p_telegram BETWEEN 1 AND 9007199254740991
@@ -174,7 +178,7 @@ DECLARE
 BEGIN
     IF p_digest IS NULL OR octet_length(p_digest)<>32 THEN RETURN NULL; END IF;
     IF p_session_digest IS NOT NULL AND p_telegram IS NULL AND p_chat IS NULL THEN
-        SELECT actor,session INTO v_user,v_session FROM public.panda_identity_web_actor(p_session_digest);
+        SELECT actor,session_id INTO v_user,v_session FROM public.panda_identity_web_actor(p_session_digest);
         IF NOT FOUND OR NOT public.panda_identity_bot_ready(p_bot,p_stage) THEN RETURN NULL; END IF;
         UPDATE public.panda_link_challenges c SET user_id=v_user,web_session_id=v_session
         WHERE c.bot_id=p_bot AND c.stage=p_stage AND c.challenge_sha256=p_digest AND c.direction='bot'
@@ -215,7 +219,7 @@ BEGIN
     IF NOT FOUND OR c.bot_id<>p_bot OR c.stage<>p_stage OR c.user_id IS NULL
         OR c.telegram_user_id IS NULL THEN RETURN NULL; END IF;
     IF p_session_digest IS NOT NULL AND p_telegram IS NULL AND p_chat IS NULL THEN
-        SELECT actor,session INTO v_user,v_session FROM public.panda_identity_web_actor(p_session_digest);
+        SELECT actor,session_id INTO v_user,v_session FROM public.panda_identity_web_actor(p_session_digest);
         IF NOT FOUND OR v_user<>c.user_id OR v_session<>c.web_session_id THEN RETURN NULL; END IF;
         v_web := true;
     ELSIF p_session_digest IS NULL AND p_telegram=c.telegram_user_id AND p_chat=p_telegram THEN
@@ -246,6 +250,17 @@ BEGIN
         IF c.direction='web' THEN RETURN 0; END IF;
     END IF;
 
+    -- An identity replacement must originate on the TOR website. Reusing the
+    -- same identity for an explicitly confirmed second contact is not a change.
+    IF c.direction='bot' AND EXISTS (
+        SELECT 1 FROM (
+            SELECT b.telegram_user_id FROM public.panda_identity_bindings b
+            WHERE b.stage=p_stage AND b.user_id=c.user_id ORDER BY b.id DESC LIMIT 1
+        ) previous WHERE previous.telegram_user_id<>c.telegram_user_id
+    ) THEN
+        UPDATE public.panda_link_challenges SET cancelled_at=v_now WHERE id=p_id;
+        RETURN NULL;
+    END IF;
     -- Unique active indexes arbitrate concurrent users and Telegram actors.
     -- Do not overwrite any occupied account. Existing exact pair may enroll
     -- only this explicitly confirmed additional bot contact.

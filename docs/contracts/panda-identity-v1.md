@@ -18,7 +18,9 @@ Telegram user are immutable. Confirm requires the exact pair, bot/stage,
 live session and explicit confirmation in the correct order. Web-origin
 ends on web; bot-origin ends on bot. Return NULL denied, 0 first
 confirmation, positive binding revision after committed finalization.
-No automatic replacement of occupied identities. Revoke invalidates
+No automatic replacement of occupied identities. A change to a different
+Telegram identity must originate on the TOR website after revocation;
+re-enrolling the same pair is not an identity change. Revoke invalidates
 the shared binding, contacts, open challenges and unsent delivery intents;
 retain handoff/unknown evidence. A new binding receives a new ID.
 
