@@ -33,12 +33,16 @@ impl PgPandaInbox {
     ) -> Result<(), InboxError> {
         // Recheck the key and scope under a row lock. Rotation/revocation
         // serializes with the state change, not only the initial HTTP check.
-        let query = format!("{PRINCIPAL} FOR SHARE OF p");
-        let row: Option<(i64, String, String)> = sqlx::query_as(&query)
-            .bind(digest.as_slice())
-            .fetch_optional(&mut **tx)
-            .await
-            .map_err(|_| InboxError::Unavailable)?;
+        let row: Option<(i64, String, String)> = sqlx::query_as(
+            "SELECT s.bot_id,s.profile,s.stage
+             FROM public.panda_service_principals p
+             JOIN public.panda_poll_streams s ON s.bot_id=p.bot_id
+             WHERE p.enabled AND p.credential_sha256=$1 FOR SHARE OF p",
+        )
+        .bind(digest.as_slice())
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|_| InboxError::Unavailable)?;
         if scope(row)? != expected {
             return Err(InboxError::Unauthorized);
         }
