@@ -19,6 +19,13 @@ if [[ -n "$FAIL_MATCH" && "$*" == *"$FAIL_MATCH"* ]]; then
 fi
 """
 
+# The fixture harness must never execute a real psql client.
+PANDA_SQL_FIXTURES = ()
+FAKE_PSQL = """#!/bin/bash
+printf '%s\\n' "$*" >> "$SQL_TRACE"
+if [[ -n "$FAIL_MATCH" && "$*" == *"$FAIL_MATCH"* ]]; then exit 17; fi
+"""
+
 
 class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
     def test_real_callers_keep_shard_job_and_surrounding_steps(self):
@@ -54,10 +61,16 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
             stub.write_text(FAKE_CARGO)
             stub.chmod(0o700)
             trace = root / "trace"
+            sql_trace = root / "sql-trace"
+            pg_stub = root / "psql"
+            pg_stub.write_text(FAKE_PSQL)
+            pg_stub.chmod(0o700)
             result = subprocess.run(
                 ["/bin/bash", str(PG_RUNTIME_PATH)], cwd=ROOT,
                 env={"PATH": tmp + ":/usr/bin:/bin", "TRACE": str(trace),
                      "CI_PG_SHARD": shard, "FAIL_MATCH": fail,
+                     "SQL_TRACE": str(sql_trace),
+                     "TEST_DATABASE_URL": "postgresql://fixture@127.0.0.1:1/tor_ci",
                      "TOR_PAID_CHECKOUT_ENABLED": "sentinel",
                      "TOR_DIRECT_SWAP_BROWSER_ENABLED": "sentinel",
                      "TOR_ADMIN_SUPPORT_REFUNDS_ENABLED": "sentinel",
@@ -65,7 +78,23 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                 capture_output=True, text=True, check=False,
             )
             rows = [line.split("\t") for line in trace.read_text().splitlines()] if trace.exists() else []
+            sql = sql_trace.read_text().splitlines() if sql_trace.exists() else []
+            if result.returncode == 0:
+                expected = [
+                    "-X -v ON_ERROR_STOP=1 --dbname postgresql://fixture@127.0.0.1:1/tor_ci"
+                    " -f tests/postgres/" + name
+                    for name in (PANDA_SQL_FIXTURES if shard == "foundation" else ())
+                ]
+                self.assertEqual(sql, expected)
             return result, rows
+
+    def test_panda_sql_failure_stops_foundation(self):
+        for fixture in PANDA_SQL_FIXTURES:
+            with self.subTest(fixture=fixture):
+                result, rows = self.invoke("foundation", fixture)
+                self.assertEqual(result.returncode, 17)
+                self.assertIn("--test panda_inbox_http_pg ", rows[-1][0])
+                self.assertNotIn("CI_PG_PHASE_SECONDS phase=traffic_storage_catalog", result.stdout)
 
     def test_scale_is_required_after_shared_foundation_runtime(self):
         scale = "paid_opening_settings::scale::enot_opening_scale_sweep_sparse_catalog_and_busy_frontier"
@@ -125,7 +154,7 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
 
     def test_all_three_shards_keep_counts_order_timing_and_feature_flags(self):
         cases = (
-            ("foundation", 62, 62, "ril_rollups_pg", "paid_assets_pg",
+            ("foundation", 63, 63, "ril_rollups_pg", "paid_assets_pg",
              ("traffic_storage_catalog", "books_import_authoring")),
             ("reading", 57, 57, "postgres_reading", "book_comments_http_pg",
              ("reading_library", "referrals_recommendations_social")),
@@ -221,7 +250,7 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                     self.assertEqual(tuple(actual[-len(commands):]), commands)
                     self.assertIn("test -p tor-discussions --test text_issues_pg", actual[-len(commands) - 1])
         self.assertEqual(sum(len(self.invoke(shard)[1])
-                             for shard in ("foundation", "reading", "commerce")), 178)
+                             for shard in ("foundation", "reading", "commerce")), 179)
 
     def test_failed_command_stops_each_path_and_invalid_shard_runs_nothing(self):
         for shard, match in (("foundation", "ril_rollups_pg"),
