@@ -23,8 +23,14 @@ dispatch cycle. It uses a global fenced sender lease and persistent provider
 cooldown, so a 429 cannot be bypassed by claiming another due URL. Each cycle
 claims at most 32 paths, checks runtime scope and live eligibility again,
 sends at most one request, and settles only the exact claimed revision.
-HTTP-date and delta-second Retry-After are supported, with bounded exponential
-retry; 202 remains pending. The cycle and PG mock-provider fixture are not
+HTTP-date and delta-second Retry-After are supported, with bounded per-URL
+retry and a separate durable provider-wide deadline. INDEXNOW-RESILIENCE-01
+adds a saturating global HTTP 429 streak (60, 120, 240 seconds, up to 24h;
+only HTTP 200 resets it); idle cycles, different URL batches and restarts do
+not reset it. The provider hint is a floor, not a 24h ceiling. An
+unrepresentably long numeric hint fails closed with an indefinite deadline
+and an operator warning. Manual hour pause works during a lease without
+cancelling the reserved batch or shortening a later deadline. 202 remains pending. The cycle and PG mock-provider fixture are not
 yet runtime registration or production activation. The chapter projection
 now derives the semantic fingerprint and lastmod in one SQL statement from
 the active live verified edition (body SHA and reader-visible metadata).

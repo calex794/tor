@@ -3,13 +3,6 @@
 pub fn account_navigation(active: &str, _csrf: &str) -> String {
     // Logout belongs to the signed-in global header, not section navigation.
     let mut navigation = include_str!("../../../templates/account_nav.html").to_owned();
-    // The creation page itself is only rendered after a verified grant.
-    if active != "/me/books/new" && !crate::header_nav::can_create_books() {
-        navigation = navigation.replace(
-            r#"<a class="dashboard-nav__item" href="/me/books/new">Создать книгу</a>"#,
-            "",
-        );
-    }
     let (target, current, title) = match active {
         "/me" => (active, "page", "Обзор"),
         "/me/library" => (active, "page", "Библиотека"),
@@ -22,7 +15,6 @@ pub fn account_navigation(active: &str, _csrf: &str) -> String {
         path if path.starts_with("/mail/") => ("/mail", "location", "Личная почта"),
         "/me/inbox" => (active, "page", "Обсуждения"),
         "/me/books" => (active, "page", "Мои книги"),
-        "/me/books/new" => (active, "page", "Создать книгу"),
         "/me/stats/continuations" => (active, "page", "Статистика"),
         path if path.starts_with("/me/books/") => ("/me/books", "location", "Мои книги"),
         "/me/layers" => ("/me/books", "location", "Мои книги"),
@@ -94,6 +86,8 @@ mod tests {
             ("/mail/groups", "/mail/groups"),
             ("/mail/group-invitations", "/mail/groups"),
             ("/me/inbox", "/me/inbox"),
+            ("/me/books", "/me/books"),
+            ("/me/books/new", "/me/books"),
             ("/me/rankings", "/me/rankings"),
             ("/me/referrals", "/me/referrals"),
             ("/personal-books", "/personal-books"),
@@ -112,6 +106,7 @@ mod tests {
             assert!(!html.contains("action=\"/logout\""));
             assert!(!html.contains("class=\"account-sidebar__logout\""));
             assert!(!html.contains("href=\"/odmen"));
+            assert!(!html.contains("href=\"/me/books/new\""));
         }
         assert!(account_navigation("/me/rankings", "")
             .contains(r#"<details class="account-nav-group" open>"#));

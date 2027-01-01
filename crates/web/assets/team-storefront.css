@@ -34,7 +34,7 @@
   .team-storefront__stats { gap:4px; }
   .team-storefront__stats > div { padding:7px 2px; }
 }
-/* TEAM-04C3A: keep the selected image, filename and submit control accessible. */
+/* TEAM-04C3A: artwork is the accessible file trigger; retain explicit submission. */
 .team-storefront__cover,.team-storefront__banner { position:relative; overflow:hidden; width:100%; min-width:0; display:grid; place-items:center; box-sizing:border-box; }
 .team-storefront__cover img,.team-storefront__banner img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
 .team-storefront__cover span,.team-storefront__banner span { overflow-wrap:anywhere; text-align:center; }
@@ -42,7 +42,8 @@
 .team-storefront__art-trigger { cursor:pointer; color:var(--text-muted); }
 .team-storefront__art-trigger:hover { outline:2px solid var(--primary-color); outline-offset:-2px; }
 .team-storefront__art-change { position:absolute; inset:auto 0 0; padding:6px; background:var(--bg-surface); color:var(--text-primary); font-size:12px; }
-.team-storefront__art-form input[type="file"] { width:100%; min-width:0; max-width:100%; font-size:12px; }
+.team-storefront__art-form:has(.ui-file-input:valid) .team-storefront__art-trigger { border-color:var(--primary-color); }
+.team-storefront__art-form:has(.ui-file-input:valid) .team-storefront__art-change::before { content:"✓ "; }
 .team-storefront__art-form .ui-button { max-width:100%; white-space:normal; font-size:12px; }
 .team-storefront__art-status { margin:2px 0; font-size:12px; overflow-wrap:anywhere; color:var(--text-muted); }
 @media(max-width:700px) {

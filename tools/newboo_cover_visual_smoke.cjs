@@ -141,7 +141,9 @@ async function checkLayout(page, label) {
         await page.waitForFunction(() =>
           !document.querySelector('[data-cover-picker-image]').hidden
         );
-        const caption = await page.locator('[data-cover-picker-filename]').innerText();
+        await require('./ui_file_controls.cjs').assertFileControls(page,key);
+        assert(await page.locator('[data-cover-picker-filename]').isHidden(),key + ': redundant filename is visible');
+        const caption = await page.locator('[data-cover-picker-filename]').textContent();
         assert(caption === 'ci-cover.png', key + ': original picker preview is inactive');
         await checkLayout(page, key + '/selected');
         await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, 'newboo-cover-fixture-' + key + '-selected.png');
@@ -157,7 +159,7 @@ async function checkLayout(page, label) {
           name: 'ci-replacement.png', mimeType: 'image/png',
           buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9SGOHUgAAAAASUVORK5CYII=', 'base64'),
         });
-        assert(await page.locator('[data-cover-picker-filename]').innerText() === 'ci-replacement.png',
+        assert(await page.locator('[data-cover-picker-filename]').textContent() === 'ci-replacement.png',
           key + ': selected image must open the same native chooser');
         await page.locator('.book-covers-form button[type="reset"]').click();
         assert(await page.locator('[data-cover-picker-image]').isHidden() &&

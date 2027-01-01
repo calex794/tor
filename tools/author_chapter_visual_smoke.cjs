@@ -281,12 +281,12 @@ async function inspectAuthorEditor(page, viewport, width, height, kind) {
     assert(await page.locator('.author-new-book-page .ui-page-header__kicker').count() === 0,
       'decorative new-book kicker must not return');
   }
-  const active = creation
-    ? '.dashboard-nav a[href="/me/books/new"][aria-current="page"]'
-    : '.dashboard-nav a[href="/me/books"][aria-current="location"]';
+  const active = '.dashboard-nav a[href="/me/books"][aria-current="location"]';
   assert(await page.locator(active).count() === 1, 'author form selected the wrong navigation item');
-  assert(await page.locator('.dashboard-nav a[aria-current="page"]').count() === (creation ? 1 : 0),
+  assert(await page.locator('.dashboard-nav a[aria-current="page"]').count() === 0,
     'author form has an incorrect current-page marker');
+  assert(await page.locator('.account-sidebar a[href="/me/books/new"]').count() === 0,
+    'creation must not be duplicated in section navigation');
   const values = await form.evaluate(node => JSON.stringify([...new FormData(node)]));
   for (const size of viewport === 'desktop' ? [1440, 1024, 768, 390] : [390, 320]) {
     await page.setViewportSize({ width: size, height: 844 });
@@ -360,6 +360,11 @@ async function inspectAuthorEditor(page, viewport, width, height, kind) {
 async function inspectBookIndex(page, viewport, width, height, count) {
   assert(await page.locator('.account-sidebar').count() === 1, 'author navigation missing');
   assert(await page.locator('.author-books-page').count() === 1, 'compact author list shell missing');
+  assert(await page.locator('.account-sidebar a[href="/me/books/new"]').count() === 0,
+    'creation must not be duplicated in section navigation');
+  const createAction = page.locator('.account-main a[href="/me/books/new"]');
+  assert(await createAction.count() === 1 && await createAction.isVisible(),
+    'one visible creation action must remain in the owner list');
   assert(await page.locator('.author-books-page .ui-page-header__kicker').count() === 0,
     'decorative author list kicker must not return');
   const active = page.locator('.dashboard-nav a[aria-current="page"]');

@@ -2,9 +2,9 @@
 use image::{DynamicImage, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
 use std::io::Cursor;
 use tor_ingest::services::image_pipeline::{
-    prepare_cover_source, process_cover, process_cover_with_recipe, validate_cover_source,
-    ImagePipelineError as Error, COVER_CARD, COVER_MAIN, LEGACY_RECIPE_VERSION, MAX_SOURCE_BYTES,
-    RECIPE_VERSION,
+    prepare_cover_source, process_cover, process_cover_with_recipe, resolve_cover_upload_mime,
+    validate_cover_source, ImagePipelineError as Error, COVER_CARD, COVER_MAIN,
+    LEGACY_RECIPE_VERSION, MAX_SOURCE_BYTES, RECIPE_VERSION,
 };
 
 fn encode(image: &DynamicImage, format: ImageFormat) -> Vec<u8> {
@@ -188,6 +188,72 @@ fn rejects_jpeg_exif_and_trailing_bytes() {
     assert_eq!(
         process_cover(&trailing, "image/jpeg").unwrap_err(),
         Error::TrailingData
+    );
+}
+
+#[test]
+fn opaque_webp_with_icc_is_normalized_without_reencoding() {
+    // Real lossy VP8, wrapped exactly like a browser-generated WebP with ICC.
+    let original = encode(&colored_landscape(), ImageFormat::Png);
+    let variants = process_cover_with_recipe(&original, "image/png", RECIPE_VERSION).unwrap();
+    let plain = &variants[0].bytes;
+    assert_eq!(&plain[12..16], b"VP8 ");
+    let (width, height) = (variants[0].width, variants[0].height);
+    let mut tagged = plain[..12].to_vec();
+    tagged.extend_from_slice(b"VP8X");
+    tagged.extend_from_slice(&10_u32.to_le_bytes());
+    tagged.extend_from_slice(&[0x20, 0, 0, 0]);
+    tagged.extend_from_slice(&(width - 1).to_le_bytes()[..3]);
+    tagged.extend_from_slice(&(height - 1).to_le_bytes()[..3]);
+    tagged.extend_from_slice(b"ICCP");
+    tagged.extend_from_slice(&456_u32.to_le_bytes());
+    tagged.extend_from_slice(&[0; 456]); // Opaque profile, discarded before decoding.
+    tagged.extend_from_slice(&plain[12..]);
+    let size = (tagged.len() - 8) as u32;
+    tagged[4..8].copy_from_slice(&size.to_le_bytes());
+    assert_eq!(
+        resolve_cover_upload_mime(&tagged, Some("application/octet-stream")),
+        Ok("image/webp")
+    );
+    assert_eq!(resolve_cover_upload_mime(&tagged, None), Ok("image/webp"));
+    assert_eq!(
+        resolve_cover_upload_mime(&tagged, Some("image/png")),
+        Err(Error::ContentTypeMismatch)
+    );
+    assert_eq!(
+        resolve_cover_upload_mime(b"<svg/>", Some("application/octet-stream")),
+        Err(Error::UnsupportedFormat)
+    );
+    assert_eq!(
+        validate_cover_source(&tagged, "image/webp"),
+        Err(Error::MetadataForbidden)
+    );
+    let cleaned = prepare_cover_source(&tagged, "image/webp")
+        .unwrap()
+        .unwrap();
+    assert_eq!(&cleaned, plain);
+    assert_eq!(prepare_cover_source(&cleaned, "image/webp").unwrap(), None);
+    assert_eq!(
+        image::load_from_memory(&cleaned).unwrap().to_rgba8(),
+        image::load_from_memory(plain).unwrap().to_rgba8()
+    );
+
+    let mut wrong_canvas = tagged.clone();
+    wrong_canvas[24] ^= 1;
+    assert_eq!(
+        prepare_cover_source(&wrong_canvas, "image/webp"),
+        Err(Error::InvalidContainer)
+    );
+    let mut animated = tagged.clone();
+    animated[20] |= 2;
+    assert_eq!(
+        prepare_cover_source(&animated, "image/webp"),
+        Err(Error::AnimationForbidden)
+    );
+    tagged.push(0);
+    assert_eq!(
+        prepare_cover_source(&tagged, "image/webp"),
+        Err(Error::TrailingData)
     );
 }
 

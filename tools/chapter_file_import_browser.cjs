@@ -54,7 +54,8 @@ async function inspectImportWorkspace(page, name, width, height) {
         page,'.author-import-page__steps',name+'/import/'+size+'/'+scheme);
       const {assertFormControl,assertFormPanel}=require('./enot_form_roles.cjs');
       const formLabel=name+'/import/'+size+'/'+scheme;
-      await assertFormControl(page,'#chapter-import-file','label[for="chapter-import-file"]',formLabel+'/file');
+      await assertFormControl(page,'label.ui-file-trigger',null,formLabel+'/file');
+      await require('./ui_file_controls.cjs').assertFileControls(page,formLabel+'/file');
       await assertFormControl(page,'#chapter-import-encoding','label[for="chapter-import-encoding"]',formLabel+'/encoding');
       await assertFormControl(page,'#chapter-import-preview',null,formLabel+'/preview');
       await assertFormControl(page,'#chapter-import-confirm',null,formLabel+'/confirm');
@@ -82,6 +83,27 @@ async function inspectImportWorkspace(page, name, width, height) {
   await page.keyboard.press('Enter');
   assert(!await details.evaluate(node => node.open),
     name + ': optional editor must be keyboard-collapsible');
+
+  const file = page.locator('#chapter-import-file');
+  const trigger = page.locator('label.ui-file-trigger');
+  assert((await trigger.innerText()).trim() === 'Выбрать файл', name + ': initial file button');
+  await file.focus();
+  assert(await file.evaluate(node => document.activeElement === node), name + ': file input not keyboard focusable');
+  const [keyboardChooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Space')]);
+  const firstName = 'ui-control-' + 'long-name-'.repeat(12) + '.txt';
+  const content = Buffer.from('Глава 1: Проверка\nТекст', 'utf8');
+  await keyboardChooser.setFiles({ name: firstName, mimeType: 'text/plain', buffer: content });
+  await page.waitForFunction(() => !document.getElementById('chapter-import-preview').disabled);
+  assert((await trigger.innerText()).trim() === 'Изменить файл', name + ': selected file button');
+  assert(!(await page.locator('#chapter-import').innerText()).includes(firstName), name + ': filename leaked');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), trigger.click()]);
+  await chooser.setFiles({ name: 'replacement.txt', mimeType: 'text/plain', buffer: content });
+  await page.waitForFunction(() => !document.getElementById('chapter-import-preview').disabled);
+  assert((await trigger.innerText()).trim() === 'Изменить файл', name + ': replacement state');
+  assert(!(await page.locator('#chapter-import').innerText()).includes('replacement.txt'), name + ': replacement filename leaked');
+  await file.setInputFiles([]);
+  assert((await trigger.innerText()).trim() === 'Выбрать файл', name + ': reset file button');
+  assert(await page.locator('#chapter-import-preview').isDisabled(), name + ': reset did not invalidate preview');
 }
 
 // Exercise terminal UI states against the real owner page and real command

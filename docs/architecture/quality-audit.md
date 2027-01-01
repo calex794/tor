@@ -6,7 +6,7 @@ SQL migrations, deployment or CI-required gate changes.
 
 Initial reference main: 42e7102f543e200c1ae620615ed9ff6028b5615e.
 The actual workflow scans the immutable tested merge SHA (or manually
-selected SHA). All five jobs use that same SHA. Do not compare reports from
+selected SHA). All analyzer jobs use that same SHA. Do not compare reports from
 different revisions as if they were one baseline.
 
 | Analyzer | Version | Scope / limitation |
@@ -18,7 +18,7 @@ different revisions as if they were one baseline.
 | CodeQL | pinned v4 action | Rust, build-mode none, security-extended. Rust analyzer may execute build scripts. Alerts go to GitHub Code Scanning; no raw SARIF or database published as artifacts. |
 
 Trigger only manual or changes to pilot files, same-repository PRs only.
-Five independent jobs, bounded time, no new required checks. A failed
+Independent jobs, bounded time, no new required checks. A failed
 job or missing/incomplete output is NOT a successful zero-finding scan.
 Report exact source SHA, tool version, exit codes, wall time, positive and
 negative controls where applicable, scope, coverage gaps and raw static
@@ -81,3 +81,9 @@ the job. Generated or dependency Rust gaps and parser failures leave the
 report explicitly partial and produce a workflow warning. Review the
 retained logs before drawing conclusions about the affected files.
 A completed analyzer job alone cannot establish complete coverage.
+
+## PERF-STATIC-14 — compiler performance pilot
+
+Two opt-in compiler jobs extend this workflow, not the mandatory Integration
+Clippy gate. See [PERF-STATIC-14](../infra/perf-static-14-compiler-pilot.md).
+The first run is feasibility evidence, not a confirmed optimization.

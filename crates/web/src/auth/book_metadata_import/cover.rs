@@ -15,7 +15,7 @@ use tor_books::{
     },
     services::authoring::OwnedBook,
 };
-use tor_ingest::services::book_metadata::RulateBookRef;
+use tor_ingest::services::{book_metadata::RulateBookRef, image_pipeline::ImagePipelineError};
 
 fn source_refs<'a>(links: impl IntoIterator<Item = &'a str>) -> Vec<RulateBookRef> {
     let mut result = Vec::new();
@@ -66,9 +66,24 @@ impl ImportFeedback {
 
     fn upload_message(&self) -> &'static str {
         match self.cover_error.as_deref() {
-            Some("invalid-image") => "Не удалось обработать обложку. Выберите обычный JPG, PNG или WebP до 8 МиБ, без анимации, размером до 5000 пикселей по каждой стороне.",
+            Some("invalid-image") => {
+                "Не удалось обработать обложку. Поддерживаются изображения JPG, PNG и WebP."
+            }
+            Some("mime-mismatch") => "Формат файла не совпадает с его содержимым.",
+            Some("image-animation") => "Анимированные обложки не поддерживаются.",
+            Some("image-dimensions") => {
+                "Размер обложки превышает 5000 пикселей по стороне или 24 млн пикселей."
+            }
+            Some("image-container") => "Файл изображения повреждён или содержит лишние данные.",
+            Some("image-metadata") => "Обложка содержит неподдерживаемые служебные данные.",
+            Some("image-decode") => "Не удалось прочитать данные изображения.",
+            Some("image-unavailable") => {
+                "Обработка изображений временно недоступна. Повторите попытку."
+            }
             Some("too-large") => "Обложка пуста или превышает допустимый размер 8 МиБ.",
-            Some("invalid-link") => "Укажите прямую HTTPS-ссылку на изображение или сохранённую страницу книги.",
+            Some("invalid-link") => {
+                "Укажите прямую HTTPS-ссылку на изображение или сохранённую страницу книги."
+            }
             Some("missing-input") => "Выберите файл или вставьте ссылку на изображение.",
             _ => "",
         }
@@ -115,12 +130,57 @@ pub(crate) fn upload_failure(id: i64, status: StatusCode) -> Response {
         StatusCode::UNPROCESSABLE_ENTITY => "missing-input",
         _ => "invalid-image",
     };
+    upload_feedback(id, code)
+}
+
+fn upload_feedback(id: i64, code: &'static str) -> Response {
     crate::auth_cookies::private_response(
         Redirect::to(&format!(
             "/me/books/{id}/settings?cover_error={code}#bp-cover"
         )),
         &[],
     )
+}
+
+fn image_error_code(error: &ImagePipelineError) -> &'static str {
+    use ImagePipelineError::*;
+    match error {
+        EmptySource | SourceTooLarge => "too-large",
+        UnsupportedFormat => "invalid-image",
+        ContentTypeMismatch => "mime-mismatch",
+        InvalidContainer | TrailingData => "image-container",
+        MetadataForbidden => "image-metadata",
+        AnimationForbidden => "image-animation",
+        DimensionsExceeded => "image-dimensions",
+        Decode(_) => "image-decode",
+        Transform(_) | Encode(_) => "image-unavailable",
+    }
+}
+
+/// RIL's SQLx-only subscriber does not emit application warnings. Keep this
+/// diagnostic independent of tracing and log only fixed codes, never raw
+/// filenames, image bytes, URLs, credentials or decoder error text.
+pub(crate) fn image_failure(
+    id: i64,
+    imported: bool,
+    stage: &'static str,
+    error: &ImagePipelineError,
+) -> Response {
+    let code = image_error_code(error);
+    eprintln!("TOR_COVER_REJECTED book_id={id} imported={imported} stage={stage} reason={code}");
+    if imported {
+        import_failure(id, StatusCode::UNSUPPORTED_MEDIA_TYPE)
+    } else {
+        upload_feedback(id, code)
+    }
+}
+
+pub(crate) fn image_worker_unavailable(id: i64, imported: bool) -> Response {
+    if imported {
+        import_failure(id, StatusCode::SERVICE_UNAVAILABLE)
+    } else {
+        upload_feedback(id, "image-unavailable")
+    }
 }
 
 fn panel(sources: &[RulateBookRef], feedback: &ImportFeedback) -> String {
