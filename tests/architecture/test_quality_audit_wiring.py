@@ -12,10 +12,10 @@ class QualityAuditWiringTests(unittest.TestCase):
         self.assertIn("  pull_request:\n    paths:", workflow)
         self.assertIn("  workflow_dispatch:", workflow)
         self.assertIn("permissions:\n  contents: read", workflow)
-        self.assertEqual(workflow.count("persist-credentials: false"), 2)
+        self.assertEqual(workflow.count("persist-credentials: false"), 3)
         self.assertEqual(workflow.count(
-            "github.event.pull_request.head.repo.full_name == github.repository"), 2)
-        self.assertEqual(workflow.count("continue-on-error: true"), 2)
+            "github.event.pull_request.head.repo.full_name == github.repository"), 3)
+        self.assertEqual(workflow.count("continue-on-error: true"), 3)
         self.assertIn("tool: [complexity, machete, geiger, squawk]", workflow)
         self.assertIn("fail-fast: false", workflow)
         for forbidden in ("pull_request_target:", "  push:\n", "secrets.",
@@ -25,6 +25,19 @@ class QualityAuditWiringTests(unittest.TestCase):
             self.assertRegex(action, r"@[0-9a-f]{40}$")
         integration = (ROOT / ".github/workflows/tor-integration.yml").read_text()
         self.assertNotIn("tor-quality-audit", integration)
+
+    def test_compiler_pilot_stays_advisory(self):
+        workflow = (ROOT / ".github/workflows/tor-quality-audit.yml").read_text()
+        compiler = workflow.split("\n  compiler_perf:\n", 1)[1].split("\n  codeql:\n", 1)[0]
+        for required in ("tool: clippy", "tool: rapx", "continue-on-error: true",
+                         "test_compiler_report.py", "compiler_pilot.sh", "if: always()"):
+            self.assertIn(required, compiler)
+        runner = (ROOT / "tools/perf_static/compiler_pilot.sh").read_text()
+        for required in ("git archive", "--locked --offline", "RAPX_REPORT_STATS_DIR",
+                         "sha256sum --check", "status=INCOMPLETE", "status=MEASURED"):
+            self.assertIn(required, runner)
+        for forbidden in ("--ignore-rust-version", "cargo clippy --fix", "RUSTC_BOOTSTRAP"):
+            self.assertNotIn(forbidden, runner)
 
     def test_static_tools_and_codeql_permissions_are_separate(self):
         workflow = (ROOT / ".github/workflows/tor-quality-audit.yml").read_text()
