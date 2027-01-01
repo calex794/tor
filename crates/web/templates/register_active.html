@@ -5,7 +5,7 @@
       <header class="auth-card__header">
         <h1 class="auth-card__title" aria-label="Регистрация — Пандаолейт">Пандаолейт</h1>
       </header>
-      <form class="auth-form" method="post" action="/register" autocomplete="on" novalidate>
+      <form class="auth-form auth-form--floating" method="post" action="/register" autocomplete="on" novalidate>
         <!--FORM_ERROR-->
         <input type="hidden" name="csrf_token" value="<!--CSRF_TOKEN-->">
         <div class="auth-form__website-trap" aria-hidden="true">
@@ -13,14 +13,22 @@
           <input id="register-website" name="website" type="text" autocomplete="off" tabindex="-1" value="">
         </div>
         <!--AUTH_RETURN_FIELD-->
-        <label for="register-email">Электронная почта</label>
-        <input id="register-email" name="email" type="email" autocomplete="email" required maxlength="254" value="<!--EMAIL-->">
-        <label for="register-password">Пароль (8–128 символов)</label>
-        <input id="register-password" name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128">
-        <label for="register-confirm-password">Повторите пароль</label>
-        <input id="register-confirm-password" name="confirm_password" type="password" autocomplete="new-password" required minlength="8" maxlength="128">
-        <label for="register-invite">Код приглашения (необязательно)</label>
-        <input id="register-invite" name="manual_invite_code" type="text" autocomplete="off" maxlength="64" value="">
+        <div class="auth-float-field">
+          <input id="register-email" name="email" type="email" autocomplete="email" required maxlength="254" value="<!--EMAIL-->" placeholder=" ">
+          <label for="register-email">Электронная почта</label>
+        </div>
+        <div class="auth-float-field">
+          <input id="register-password" name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" placeholder=" ">
+          <label for="register-password">Пароль (8–128 символов)</label>
+        </div>
+        <div class="auth-float-field">
+          <input id="register-confirm-password" name="confirm_password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" placeholder=" ">
+          <label for="register-confirm-password">Повторите пароль</label>
+        </div>
+        <div class="auth-float-field">
+          <input id="register-invite" name="manual_invite_code" type="text" autocomplete="off" maxlength="64" value="" placeholder=" ">
+          <label for="register-invite">Код приглашения (необязательно)</label>
+        </div>
         <button class="button" type="submit">Создать учётную запись</button>
       </form>
       <p class="auth-card__footer">Уже есть учётная запись? <a href="/login<!--AUTH_LOGIN_NEXT-->">Войти</a></p>

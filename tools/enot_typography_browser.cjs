@@ -67,6 +67,47 @@ module.exports = async function typography(browser, base, out) {
           assert.ok(alignment.offset <= 2, 'auth brand is not centered: ' + JSON.stringify(alignment));
           assert.equal(metrics.lines, 1, 'auth brand wraps');
         }
+        if (route === '/login' || route === '/register') {
+          const fields = page.locator('.auth-form--floating > .auth-float-field');
+          assert.equal(await fields.count(), route === '/login' ? 2 : 4);
+          const names = route === '/login'
+            ? ['Логин или электронная почта', 'Пароль']
+            : ['Электронная почта', 'Пароль (8–128 символов)', 'Повторите пароль', 'Код приглашения (необязательно)'];
+          for (const [i, name] of names.entries()) {
+            const field = fields.nth(i);
+            const input = field.getByLabel(name, {exact:true});
+            const label = field.locator('label');
+            const geometry = () => field.evaluate(node => {
+              const input = node.querySelector('input');
+              const label = node.querySelector('label');
+              const box = input.getBoundingClientRect();
+              const text = label.getBoundingClientRect();
+              return {
+                inside: text.top >= box.top && text.bottom <= box.bottom &&
+                  text.left >= box.left && text.right <= box.right,
+                centerOffset: Math.abs((text.top + text.bottom - box.top - box.bottom) / 2),
+                labelBottom: text.bottom - box.top,
+                paddingTop: parseFloat(getComputedStyle(input).paddingTop)
+              };
+            });
+            assert.equal(await label.isVisible(), true);
+            await input.fill('');
+            await input.blur();
+            let state = await geometry();
+            assert.ok(state.inside && state.centerOffset <= 2, name + ' empty: ' + JSON.stringify(state));
+            await input.focus();
+            state = await geometry();
+            assert.ok(state.inside && state.labelBottom <= state.paddingTop + 1, name + ' focused: ' + JSON.stringify(state));
+            await input.fill(i === 0 ? 'test@example.invalid' : 'Test-only-123');
+            await input.blur();
+            state = await geometry();
+            assert.ok(state.inside && state.labelBottom <= state.paddingTop + 1, name + ' filled: ' + JSON.stringify(state));
+            await input.fill('');
+            await input.blur();
+            state = await geometry();
+            assert.ok(state.inside && state.centerOffset <= 2, name + ' cleared: ' + JSON.stringify(state));
+          }
+        }
         if (route === '/confirm-email') {
           assert.ok(metrics.lines <= (width === 320 ? 3 : 2), route+' excessively tall heading');
           assert.equal(metrics.input,16,route+' field size');
