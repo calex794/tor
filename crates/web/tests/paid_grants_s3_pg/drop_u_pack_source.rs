@@ -22,10 +22,15 @@ mod tariff_seo;
 use tor_contracts::paid_delivery::{DeliveryError, VerifiedChapterSourcePort};
 use tor_reading::{
     repositories::free_s3_ref::PgFreeS3Ref,
-    services::paid_delivery::read_current_encrypted_free_source,
+    services::paid_delivery::{
+        issue_current_encrypted_free_grant, read_current_encrypted_free_source,
+        CurrentEncryptedFreePort,
+    },
 };
 use tor_storage::{
-    repositories::paid_delivery::PgSelectedChapterSource,
+    repositories::paid_delivery::{
+        PgSelectedChapterSource, PgSelectedSingleDelivery, SelectedCipherPlacement,
+    },
     services::encrypted_pack::{EncryptedPackFrame, EncryptedPackFrameStore},
 };
 
@@ -103,6 +108,26 @@ pub(super) async fn verify(
     let before = selections.selection(member, STORE).await.unwrap();
     assert_eq!(before.generation, 4);
     assert!(before.pack.is_none());
+    let direct = PgSelectedSingleDelivery::new(delivery.clone());
+    let initial = authority
+        .current_encrypted_free(member.pinned.chapter_id, None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        direct.placement(&initial.encrypted).await.unwrap(),
+        SelectedCipherPlacement::Single { generation: 4 }
+    );
+    let grant = issue_current_encrypted_free_grant(
+        &authority,
+        &direct,
+        member.pinned.chapter_id,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(grant.pinned, member.pinned);
+    assert_eq!(grant.content.object_sha256, hex::encode(member.object.sha256_ciphertext));
     let tariff = tariff_candidate::single(url, member).await;
     let expected = Some("PACK catalog member 1 😀".to_owned());
     assert_eq!(read(&authority, &source, member).await.unwrap(), expected);
@@ -120,6 +145,15 @@ pub(super) async fn verify(
         selected_reader_http::verify(&reader, member, true).await;
         selected_reader_http::verify(&unavailable, member, false).await;
     }
+    assert_eq!(
+        direct.placement(&initial.encrypted).await.unwrap(),
+        SelectedCipherPlacement::Pack { generation: 5 }
+    );
+    assert!(matches!(
+        issue_current_encrypted_free_grant(&authority, &direct, member.pinned.chapter_id, None)
+            .await,
+        Err(DeliveryError::Conflict)
+    ));
     tariff_candidate::selected(url, member, pack_id, tariff).await;
     tariff_candidate::atomic(url, member, &source, &failed).await;
     tariff_candidate::concurrent_switches(url, member, &source).await;
@@ -165,6 +199,15 @@ pub(super) async fn verify(
         .compare_and_select(member, STORE, 9, None)
         .await
         .unwrap());
+    assert_eq!(
+        direct.placement(&initial.encrypted).await.unwrap(),
+        SelectedCipherPlacement::Single { generation: 10 }
+    );
+    assert!(
+        issue_current_encrypted_free_grant(&authority, &direct, member.pinned.chapter_id, None)
+            .await
+            .is_ok()
+    );
     // Explicit rollback is different from automatic fallback.
     assert_eq!(read(&authority, &failed, member).await.unwrap(), expected);
     // SINGLE must work even when the unused PACK provider is unavailable.

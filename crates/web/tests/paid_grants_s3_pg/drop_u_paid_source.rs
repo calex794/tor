@@ -13,7 +13,7 @@ use tor_commerce::{
     repositories::{checkout::PgCheckout, layers::PgLayers},
 };
 use tor_storage::{
-    repositories::paid_delivery::PgSelectedChapterSource,
+    repositories::paid_delivery::{PgSelectedChapterSource, PgSelectedSingleDelivery},
     services::encrypted_pack::{EncryptedPackFrame, EncryptedPackFrameStore},
 };
 
@@ -123,6 +123,19 @@ pub(super) async fn verify(
     let delivery = Arc::new(
         PgPrivateDelivery::new(pool.clone(), store.clone(), kek.clone(), STORE.to_owned()).unwrap(),
     );
+    let guarded = tor_web::router_with_postgres_reading_auth_paid_grants_browser(
+        catalog.clone(),
+        PgReader::new(pool.clone()),
+        accounts.clone(),
+        false,
+        ORIGIN.to_owned(),
+        (
+            Arc::new(PgSelectedSingleDelivery::new(delivery.clone())),
+            ENDPOINT.to_owned(),
+        ),
+        None,
+    )
+    .unwrap();
     let base = tor_web::router_with_postgres_reading_auth_paid_grants_browser(
         catalog,
         PgReader::new(pool.clone()),
@@ -183,6 +196,10 @@ pub(super) async fn verify(
             .status(),
         StatusCode::SERVICE_UNAVAILABLE
     );
+    assert_eq!(exposure(), 0);
+    let stale = post_grant(&guarded, chapter, Some(&token), Some(&csrf), ORIGIN, &body).await;
+    assert_eq!(stale.status(), StatusCode::CONFLICT);
+    assert!(to_bytes(stale.into_body(), 8192).await.unwrap().is_empty());
     assert_eq!(exposure(), 0);
     assert_eq!(
         request(&base, chapter, &token, &csrf, &body).await.status(),
@@ -326,6 +343,17 @@ pub(super) async fn verify(
         .compare_and_select(member, STORE, 1, None)
         .await
         .unwrap());
+    let direct = post_grant(&guarded, chapter, Some(&token), Some(&csrf), ORIGIN, &body).await;
+    assert_eq!(direct.status(), StatusCode::OK);
+    let direct = decode(direct).await;
+    assert_eq!(direct["version_id"], member.pinned.version_id.wire());
+    assert_eq!(direct["schema"], "tor.paid_delivery.v1");
+    assert_eq!(
+        post_grant(&guarded, chapter, Some(&outsider), Some(&csrf), ORIGIN, &body)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
     // Preserve the original buyer's explicit SINGLE check, too.
     exact(
         request(&app, chapter, &token, &csrf, &body).await,
