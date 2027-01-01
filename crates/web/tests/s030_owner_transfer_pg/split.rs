@@ -73,7 +73,11 @@ pub(super) async fn assert_receipts(
             break;
         }
     }
-    assert_eq!(pg(url, &count), "7", "three edits and four transfer notices");
+    assert_eq!(
+        pg(url, &count),
+        "7",
+        "three edits and four transfer notices"
+    );
     assert_eq!(
         pg(
             url,
