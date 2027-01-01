@@ -345,7 +345,7 @@ mod tests {
         assert!(html.contains("data-bp-default=\"promo\""));
         assert!(
             html.contains(
-                r#"<a class="bp-book-title" href="/me/books/17">&lt;script&gt;unsafe&lt;/script&gt;</a>"#
+                r#"<a class="bp-book-title" href="/books/17">&lt;script&gt;unsafe&lt;/script&gt;</a>"#
             )
         );
         assert_eq!(html.matches("data-bp-tab=").count(), 6);
