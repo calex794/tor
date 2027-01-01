@@ -343,3 +343,29 @@ async fn fnd02_yandex_nonversioned_pack_put_replay_full_and_range_acceptance() {
         returned_bytes
     );
 }
+
+#[path = "pack_direct_support/mod.rs"]
+mod pack_direct_support;
+
+#[tokio::test]
+#[ignore = "MANUAL only: dedicated new empty nonversioned private Yandex bucket"]
+async fn pack_direct_01_yandex_signed_range_capability() {
+    let bucket = disposable_bucket();
+    let client = probe_client();
+    let versioning = client
+        .get_bucket_versioning()
+        .bucket(&bucket)
+        .send()
+        .await
+        .unwrap_or_else(|_| panic!("read-only versioning inspection failed"));
+    assert!(versioning.status().is_none());
+    let listing = client
+        .list_objects_v2()
+        .bucket(&bucket)
+        .max_keys(1)
+        .send()
+        .await
+        .unwrap_or_else(|_| panic!("read-only empty-bucket inspection failed"));
+    assert!(listing.contents().is_empty(), "probe bucket must be empty");
+    pack_direct_support::exercise(&client, &bucket, ENDPOINT).await;
+}
