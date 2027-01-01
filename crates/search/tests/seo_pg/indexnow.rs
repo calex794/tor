@@ -75,6 +75,20 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
         .await
         .unwrap();
 
+    assert_eq!(
+        search.advance_seo_monitor(0).await,
+        Err(SearchError::Invalid)
+    );
+    for _ in 0..100 {
+        if search.advance_seo_monitor(11180).await.unwrap() {
+            break;
+        }
+    }
+    let passes = PgSearch::new(pool.clone()).seo_passes().await.unwrap();
+    let pass = passes.iter().find(|p| p.slot == 1).unwrap();
+    assert!(pass.published > 0 && pass.free > 0 && pass.book_candidates > 0);
+    assert!(pass.verified <= pass.eligible && pass.eligible <= pass.guest_full);
+    assert!(!search.advance_seo_monitor(11180).await.unwrap());
     assert!(search
         .indexnow_observe_public(&path, 1, [1; 32], None, false)
         .await
