@@ -19,14 +19,6 @@
   cursor: pointer;
 }
 
-.book-cover-picker__input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  pointer-events: none;
-}
-
 .book-cover-picker__frame {
   position: relative;
   display: flex;

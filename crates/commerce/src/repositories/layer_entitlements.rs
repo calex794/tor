@@ -48,8 +48,19 @@ impl EntitlementPort for PgLayerChapterEntitlements {
         // An ordinary Book deletion is different: historical Layer terms
         // remain valid until expiry, while new buyers never gain that Book.
         // No direct purchase fact is inferred from Layer membership.
-        let record: Option<(Option<i64>, bool, bool, bool)> = sqlx::query_as(
-            "SELECT cp.version_id,
+        let record: Option<CurrentRecord> = sqlx::query_as(CURRENT_SQL)
+            .bind(actor.user_id.get())
+            .bind(&[chapter_id.get()][..])
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|_| DeliveryError::Unavailable)?;
+        current_decision(chapter_id, record)
+    }
+}
+
+// One authoritative predicate for single grants and bounded TOC checks.
+type CurrentRecord = (i64, Option<i64>, bool, bool, bool);
+const CURRENT_SQL: &str = "SELECT c.id, cp.version_id,
                     ((b.visibility='public' OR b.lifecycle_status='pending_deletion' OR
                        (b.lifecycle_status='ordinary_deleted'
                         AND b.ordinary_deleted_at IS NOT NULL))
@@ -128,44 +139,77 @@ impl EntitlementPort for PgLayerChapterEntitlements {
              JOIN books b ON b.id=c.book_id
              JOIN users AS viewer ON viewer.id=$1
              LEFT JOIN chapter_publications cp ON cp.chapter_id=c.id
-             WHERE c.id=$2",
-        )
-        .bind(actor.user_id.get())
-        .bind(chapter_id.get())
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|_| DeliveryError::Unavailable)?;
+             WHERE c.id=ANY($2::bigint[])";
 
-        let Some((version, readable, entitled, archived)) = record else {
-            return Ok(EntitlementDecision::Denied {
-                reason: DenialReason::Hidden,
-            });
-        };
-        if !readable || version.is_none() {
-            return Ok(EntitlementDecision::Denied {
-                reason: DenialReason::Hidden,
-            });
-        }
-        if !entitled {
-            return Ok(EntitlementDecision::Denied {
-                // Do not let late buyers enumerate a privately retained
-                // Book via different 403/404 responses after ordinary delete.
-                reason: if archived {
-                    DenialReason::Hidden
-                } else {
-                    DenialReason::NotPurchased
-                },
-            });
-        }
-        let version_id = version
-            .and_then(|id| PositiveId::new(id).ok())
-            .ok_or(DeliveryError::Unavailable)?;
-        Ok(EntitlementDecision::Allowed {
-            pinned: ChapterVersionRef {
-                chapter_id,
-                version_id,
+fn current_decision(
+    chapter_id: PositiveId,
+    record: Option<CurrentRecord>,
+) -> Result<EntitlementDecision, DeliveryError> {
+    let Some((id, version, readable, entitled, archived)) = record else {
+        return Ok(EntitlementDecision::Denied {
+            reason: DenialReason::Hidden,
+        });
+    };
+    if id != chapter_id.get() {
+        return Err(DeliveryError::Unavailable);
+    }
+    if !readable || version.is_none() {
+        return Ok(EntitlementDecision::Denied {
+            reason: DenialReason::Hidden,
+        });
+    }
+    if !entitled {
+        return Ok(EntitlementDecision::Denied {
+            // Do not let late buyers enumerate a privately retained
+            // Book via different 403/404 responses after ordinary delete.
+            reason: if archived {
+                DenialReason::Hidden
+            } else {
+                DenialReason::NotPurchased
             },
-        })
+        });
+    }
+    let version_id = version
+        .and_then(|id| PositiveId::new(id).ok())
+        .ok_or(DeliveryError::Unavailable)?;
+    Ok(EntitlementDecision::Allowed {
+        pinned: ChapterVersionRef {
+            chapter_id,
+            version_id,
+        },
+    })
+}
+
+impl PgLayerChapterEntitlements {
+    /// Navigation-only batch. Missing/denied rows reject the entire page.
+    /// The delivery path still rechecks the exact edition independently.
+    async fn verify_paid_toc(&self, actor: PositiveId, ids: &[i64]) -> Result<(), DeliveryError> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let rows: Vec<CurrentRecord> = sqlx::query_as(CURRENT_SQL)
+            .bind(actor.get())
+            .bind(ids)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|_| DeliveryError::Unavailable)?;
+        let mut records = std::collections::HashMap::with_capacity(rows.len());
+        for row in rows {
+            if records.insert(row.0, row).is_some() {
+                return Err(DeliveryError::Unavailable);
+            }
+        }
+        for &id in ids {
+            let chapter = PositiveId::new(id).map_err(|_| DeliveryError::Unavailable)?;
+            match current_decision(chapter, records.remove(&id))? {
+                EntitlementDecision::Allowed { pinned } if pinned.chapter_id == chapter => {}
+                _ => return Err(DeliveryError::Denied),
+            }
+        }
+        if !records.is_empty() {
+            return Err(DeliveryError::Unavailable);
+        }
+        Ok(())
     }
 }
 

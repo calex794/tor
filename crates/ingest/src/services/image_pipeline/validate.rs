@@ -73,11 +73,7 @@ fn discard_metadata(
     Ok(())
 }
 
-fn check_input(
-    bytes: &[u8],
-    declared_content_type: &str,
-    strip: Option<&mut MetadataStripper>,
-) -> Result<(), Error> {
+fn detect_format(bytes: &[u8]) -> Result<InputFormat, Error> {
     if bytes.is_empty() {
         return Err(Error::EmptySource);
     }
@@ -93,6 +89,30 @@ fn check_input(
     } else {
         return Err(Error::UnsupportedFormat);
     };
+    Ok(format)
+}
+
+/// Only a missing or generic browser MIME may be inferred. Explicit conflicting
+/// image types and non-image types still fail closed.
+pub(crate) fn upload_mime(bytes: &[u8], declared: Option<&str>) -> Result<&'static str, Error> {
+    let mime = detect_format(bytes)?.mime_type();
+    let declared = declared.unwrap_or("").trim();
+    if declared.is_empty()
+        || declared.eq_ignore_ascii_case("application/octet-stream")
+        || declared.eq_ignore_ascii_case(mime)
+    {
+        Ok(mime)
+    } else {
+        Err(Error::ContentTypeMismatch)
+    }
+}
+
+fn check_input(
+    bytes: &[u8],
+    declared_content_type: &str,
+    strip: Option<&mut MetadataStripper>,
+) -> Result<(), Error> {
+    let format = detect_format(bytes)?;
     if declared_content_type.trim().to_ascii_lowercase() != format.mime_type() {
         return Err(Error::ContentTypeMismatch);
     }
