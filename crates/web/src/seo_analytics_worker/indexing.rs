@@ -15,7 +15,10 @@ type E = SeoAnalyticsError;
 fn google_generation(source: &Source, chapter_source_ready: bool) -> Option<i64> {
     if !chapter_source_ready
         || !SeoRuntimePolicy::from_environment(false).ok()?.chapters
-        || std::env::var("TOR_PUBLIC_ORIGIN").ok()?.trim_end_matches('/') != source.key.origin
+        || std::env::var("TOR_PUBLIC_ORIGIN")
+            .ok()?
+            .trim_end_matches('/')
+            != source.key.origin
     {
         return None;
     }
@@ -27,19 +30,28 @@ async fn google_sample(
     client: &ProviderClient,
     configured: i64,
 ) -> Result<Option<IndexObservation>, E> {
-    let rollout = search.seo_rollout(configured).await.map_err(|_| E::Unavailable)?;
-    let seed = time::OffsetDateTime::now_utc().unix_timestamp().div_euclid(86400) as u64;
-    let chapters = search.seo_inspection_sample(rollout.active, seed).await
+    let rollout = search
+        .seo_rollout(configured)
+        .await
+        .map_err(|_| E::Unavailable)?;
+    let seed = time::OffsetDateTime::now_utc()
+        .unix_timestamp()
+        .div_euclid(86400) as u64;
+    let chapters = search
+        .seo_inspection_sample(rollout.active, seed)
+        .await
         .map_err(|_| E::Unavailable)?;
     let selected = chapters.len() as u32;
     if selected == 0 {
         return Ok(None);
     }
-    let (mut indexed, mut alternate, mut excluded, mut unknown, mut skipped) = (0,0,0,0,0);
+    let (mut indexed, mut alternate, mut excluded, mut unknown, mut skipped) = (0, 0, 0, 0, 0);
     for chapter in chapters {
         // Recheck the live verified edition immediately before sending.
         // A revocation does not become an outbound inspection URL.
-        if !search.seo_inspection_current(rollout.active, chapter).await
+        if !search
+            .seo_inspection_current(rollout.active, chapter)
+            .await
             .map_err(|_| E::Unavailable)?
         {
             skipped += 1;
@@ -52,15 +64,26 @@ async fn google_sample(
             InspectionVerdict::Unknown => unknown += 1,
         }
     }
-    if search.seo_rollout(configured).await.map_err(|_| E::Unavailable)? != rollout {
+    if search
+        .seo_rollout(configured)
+        .await
+        .map_err(|_| E::Unavailable)?
+        != rollout
+    {
         return Err(E::Stale);
     }
     if skipped == selected {
         return Ok(None);
     }
     Ok(Some(IndexObservation::GoogleSample {
-        generation: rollout.active, revision: rollout.revision, selected,
-        indexed, alternate, excluded, unknown, skipped,
+        generation: rollout.active,
+        revision: rollout.revision,
+        selected,
+        indexed,
+        alternate,
+        excluded,
+        unknown,
+        skipped,
     }))
 }
 
@@ -105,7 +128,9 @@ pub(super) async fn poll(
     let result = tokio::time::timeout(
         Duration::from_secs(120),
         collect(search, client, &claim, generation),
-    ).await.unwrap_or(Err(E::Unavailable));
+    )
+    .await
+    .unwrap_or(Err(E::Unavailable));
     let failure = result.as_ref().err().copied();
     store.finish_index_observation(&claim, result).await?;
     if let Some(error) = failure {

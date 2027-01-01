@@ -11,8 +11,13 @@ impl PgSeoAnalytics {
             "SELECT id FROM flow_seo_sources
              WHERE id=$1 AND provider=$2 AND property=$3 AND origin=$4 AND enabled FOR SHARE",
         )
-        .bind(source.id).bind(source.key.provider.key()).bind(&source.key.property).bind(&source.key.origin)
-        .fetch_optional(&mut *tx).await.map_err(|_| E::Unavailable)?;
+        .bind(source.id)
+        .bind(source.key.provider.key())
+        .bind(&source.key.property)
+        .bind(&source.key.origin)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| E::Unavailable)?;
         if admitted.is_none() {
             return Err(E::Stale);
         }
@@ -21,16 +26,26 @@ impl PgSeoAnalytics {
                 SELECT provider,day FROM flow_seo_index_observations
                 WHERE day<(now() AT TIME ZONE 'UTC')::date-31
                 ORDER BY day LIMIT 32 FOR UPDATE SKIP LOCKED)",
-        ).execute(&mut *tx).await.map_err(|_| E::Unavailable)?;
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| E::Unavailable)?;
         let row: Option<(String, String)> = sqlx::query_as(
             "INSERT INTO flow_seo_index_observations(provider,day,source_id)
              VALUES($1,(now() AT TIME ZONE 'UTC')::date,$2)
              ON CONFLICT(provider,day) DO NOTHING RETURNING day::text,(day-7)::text",
         )
-        .bind(source.key.provider.key()).bind(source.id)
-        .fetch_optional(&mut *tx).await.map_err(|_| E::Unavailable)?;
+        .bind(source.key.provider.key())
+        .bind(source.id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| E::Unavailable)?;
         tx.commit().await.map_err(|_| E::Unavailable)?;
-        Ok(row.map(|(day, from)| IndexClaim { source: source.clone(), day, from }))
+        Ok(row.map(|(day, from)| IndexClaim {
+            source: source.clone(),
+            day,
+            from,
+        }))
     }
 
     pub async fn finish_index_observation(
@@ -45,7 +60,9 @@ impl PgSeoAnalytics {
         }
         let (state, observation, error) = match result {
             Ok(Some(value)) if value.valid(source.key.provider, &claim.from, &claim.day) => (
-                "available", Some(serde_json::to_string(&value).map_err(|_| E::InvalidResponse)?), None,
+                "available",
+                Some(serde_json::to_string(&value).map_err(|_| E::InvalidResponse)?),
+                None,
             ),
             Ok(Some(_)) => return Err(E::InvalidResponse),
             Ok(None) => ("no_data", None, None),
@@ -57,8 +74,13 @@ impl PgSeoAnalytics {
             "SELECT id FROM flow_seo_sources
              WHERE id=$1 AND provider=$2 AND property=$3 AND origin=$4 AND enabled FOR SHARE",
         )
-        .bind(source.id).bind(source.key.provider.key()).bind(&source.key.property).bind(&source.key.origin)
-        .fetch_optional(&mut *tx).await.map_err(|_| E::Unavailable)?;
+        .bind(source.id)
+        .bind(source.key.provider.key())
+        .bind(&source.key.property)
+        .bind(&source.key.origin)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| E::Unavailable)?;
         if admitted.is_none() {
             return Err(E::Stale);
         }
@@ -69,10 +91,16 @@ impl PgSeoAnalytics {
                AND started_at>clock_timestamp()-interval '180 seconds'
                AND day=(now() AT TIME ZONE 'UTC')::date",
         )
-        .bind(source.key.provider.key()).bind(&claim.day).bind(source.id)
-        .bind(state).bind(observation).bind(error)
-        .execute(&mut *tx).await.map_err(|_| E::Unavailable)?;
-        if changed.rows_affected()!=1 {
+        .bind(source.key.provider.key())
+        .bind(&claim.day)
+        .bind(source.id)
+        .bind(state)
+        .bind(observation)
+        .bind(error)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| E::Unavailable)?;
+        if changed.rows_affected() != 1 {
             return Err(E::Stale);
         }
         tx.commit().await.map_err(|_| E::Unavailable)
@@ -94,12 +122,21 @@ struct Stored {
 impl PgSearch {
     /// At most the latest attempt and two available observations, only for
     /// the current enabled FLOW property. No request-time provider access.
-    pub async fn seo_index_observations(&self, provider: Provider) -> Result<Vec<IndexRecord>, SearchError> {
+    pub async fn seo_index_observations(
+        &self,
+        provider: Provider,
+    ) -> Result<Vec<IndexRecord>, SearchError> {
         if self.viewer_digest.is_some() {
             return Err(SearchError::Invalid);
         }
-        let mut tx = self.pool.begin().await.map_err(|_| SearchError::Unavailable)?;
-        limits(&mut tx, true).await.map_err(|_| SearchError::Unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
+        limits(&mut tx, true)
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
         let rows: Vec<Stored> = sqlx::query_as(
             "WITH current_source AS MATERIALIZED (
                  SELECT id,origin FROM flow_seo_sources WHERE provider=$1 AND enabled
@@ -121,16 +158,31 @@ impl PgSearch {
              ORDER BY o.day DESC",
         ).bind(provider.key()).fetch_all(&mut *tx).await.map_err(|_| SearchError::Unavailable)?;
         tx.commit().await.map_err(|_| SearchError::Unavailable)?;
-        rows.into_iter().map(|r| {
-            let observation = r.observation.as_deref().map(serde_json::from_str::<IndexObservation>)
-                .transpose().map_err(|_| SearchError::Unavailable)?;
-            if observation.as_ref().is_some_and(|v| !v.valid(provider, &r.from_day, &r.day))
-                || (r.state=="available") != observation.is_some()
-            {
-                return Err(SearchError::Unavailable);
-            }
-            Ok(IndexRecord { origin:r.origin,day:r.day,measured:r.measured,state:r.state,
-                age_seconds:r.age_seconds,last_error:r.last_error,observation })
-        }).collect()
+        rows.into_iter()
+            .map(|r| {
+                let observation = r
+                    .observation
+                    .as_deref()
+                    .map(serde_json::from_str::<IndexObservation>)
+                    .transpose()
+                    .map_err(|_| SearchError::Unavailable)?;
+                if observation
+                    .as_ref()
+                    .is_some_and(|v| !v.valid(provider, &r.from_day, &r.day))
+                    || (r.state == "available") != observation.is_some()
+                {
+                    return Err(SearchError::Unavailable);
+                }
+                Ok(IndexRecord {
+                    origin: r.origin,
+                    day: r.day,
+                    measured: r.measured,
+                    state: r.state,
+                    age_seconds: r.age_seconds,
+                    last_error: r.last_error,
+                    observation,
+                })
+            })
+            .collect()
     }
 }

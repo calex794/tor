@@ -70,7 +70,10 @@ async fn token(path: PathBuf) -> Option<String> {
 }
 /// One task per process, no network until the explicit flag and full source config.
 /// Configuration errors do not break ordinary reading or invent an empty source.
-pub fn start(accounts: Option<PgAccounts>, chapter_source_ready: bool) -> Option<tokio::task::JoinHandle<()>> {
+pub fn start(
+    accounts: Option<PgAccounts>,
+    chapter_source_ready: bool,
+) -> Option<tokio::task::JoinHandle<()>> {
     if std::env::var("TOR_FLOW_SEO_IMPORT").as_deref() != Ok("1") {
         worker_runtime::record_startup(Worker::SeoAnalytics, true, false, false);
         return None;
@@ -151,7 +154,9 @@ pub fn start(accounts: Option<PgAccounts>, chapter_source_ready: bool) -> Option
                     let observed = match tokio::time::timeout(
                         Duration::from_secs(135),
                         indexing::poll(&store, &search, &client, source, chapter_source_ready),
-                    ).await {
+                    )
+                    .await
+                    {
                         Ok(Ok(true)) => Outcome::Progress,
                         Ok(Ok(false)) => Outcome::Idle,
                         Ok(Err(_)) => Outcome::Failure,

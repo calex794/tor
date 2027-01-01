@@ -41,19 +41,35 @@ impl IndexObservation {
             return false;
         }
         match self {
-            Self::YandexHost { provider_day, in_search } => {
-                provider == Provider::Yandex && valid_day(provider_day)
+            Self::YandexHost {
+                provider_day,
+                in_search,
+            } => {
+                provider == Provider::Yandex
+                    && valid_day(provider_day)
                     && (from..=until).contains(&provider_day.as_str())
                     && *in_search <= MAX_COUNT
             }
             Self::GoogleSample {
-                generation, revision, selected, indexed, alternate, excluded, unknown, skipped,
+                generation,
+                revision,
+                selected,
+                indexed,
+                alternate,
+                excluded,
+                unknown,
+                skipped,
             } => {
-                provider == Provider::Google && *generation > 0 && *revision >= 0
+                provider == Provider::Google
+                    && *generation > 0
+                    && *revision >= 0
                     && (1..=MAX_INSPECTION_SAMPLE).contains(selected)
                     && skipped < selected
                     && [indexed, alternate, excluded, unknown, skipped]
-                        .into_iter().map(|n| u64::from(*n)).sum::<u64>() == u64::from(*selected)
+                        .into_iter()
+                        .map(|n| u64::from(*n))
+                        .sum::<u64>()
+                        == u64::from(*selected)
             }
         }
     }

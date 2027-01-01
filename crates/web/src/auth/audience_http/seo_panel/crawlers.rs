@@ -53,17 +53,25 @@ impl Report {
             && self.invalid <= 150_000
             && self.lookups <= 32
             && self.rows.len() == 3
-            && ["google", "yandex", "bing"].iter().all(|provider| {
-                self.rows.iter().filter(|r| r.provider == *provider).count() == 1
-            })
+            && ["google", "yandex", "bing"]
+                .iter()
+                .all(|provider| self.rows.iter().filter(|r| r.provider == *provider).count() == 1)
             && self.rows.iter().all(|r| {
                 [&r.states.verified, &r.states.mismatch, &r.states.unknown]
                     .iter()
                     .all(|c| c.valid())
             })
-            && self.rows.iter().map(|r| {
-                r.states.verified.requests + r.states.mismatch.requests + r.states.unknown.requests
-            }).sum::<u64>() + self.invalid <= 150_000
+            && self
+                .rows
+                .iter()
+                .map(|r| {
+                    r.states.verified.requests
+                        + r.states.mismatch.requests
+                        + r.states.unknown.requests
+                })
+                .sum::<u64>()
+                + self.invalid
+                <= 150_000
     }
 
     fn render(&self, out: &mut String) {
@@ -75,13 +83,28 @@ impl Report {
         };
         write!(out, "<p>Наблюдаемые запросы к публичным формам URL за час: {} {} — {} {} UTC. Проверок DNS: {}.</p>", start.date(), start.time(), end.date(), end.time(), self.lookups).unwrap();
         if self.partial {
-            write!(out, "<p role=alert>Неполное наблюдение. Некорректных записей: {}.</p>", self.invalid).unwrap();
+            write!(
+                out,
+                "<p role=alert>Неполное наблюдение. Некорректных записей: {}.</p>",
+                self.invalid
+            )
+            .unwrap();
         }
         out.push_str("<table><thead><tr><th>Поисковик</th><th>Подтверждён источник</th><th>DNS не совпадает</th><th>Не проверено</th><th>404 / 5xx подтверждённых</th></tr></thead><tbody>");
-        for (provider, title) in [("google", "Google"), ("yandex", "Яндекс"), ("bing", "Bing")] {
+        for (provider, title) in [("google", "Google"), ("yandex", "Яндекс"), ("bing", "Bing")]
+        {
             if let Some(row) = self.rows.iter().find(|r| r.provider == provider) {
                 let s = &row.states;
-                write!(out, "<tr><td>{title}</td><td>{}</td><td>{}</td><td>{}</td><td>{} / {}</td></tr>", s.verified.requests, s.mismatch.requests, s.unknown.requests, s.verified.http_404, s.verified.http_5xx).unwrap();
+                write!(
+                    out,
+                    "<tr><td>{title}</td><td>{}</td><td>{}</td><td>{}</td><td>{} / {}</td></tr>",
+                    s.verified.requests,
+                    s.mismatch.requests,
+                    s.unknown.requests,
+                    s.verified.http_404,
+                    s.verified.http_5xx
+                )
+                .unwrap();
             }
         }
         out.push_str("</tbody></table><p>Это оценка источника по прямой и обратной DNS-проверке с кешем, не число уникальных роботов или проиндексированных страниц. DNS-сбой не считается подделкой. Наблюдение не меняет права доступа и антибот-лимиты.</p>");
@@ -100,6 +123,8 @@ pub(super) async fn render(out: &mut String) {
     if let Some(report) = report {
         report.render(out);
     } else {
-        out.push_str("<p>Нет свежего отчёта DNS-проверок. Подтверждённые посещения неизвестны.</p>");
+        out.push_str(
+            "<p>Нет свежего отчёта DNS-проверок. Подтверждённые посещения неизвестны.</p>",
+        );
     }
 }
