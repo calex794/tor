@@ -67,8 +67,8 @@ impl ProviderClient {
         }
         let url = format!("{}/v4/user/{}/hosts/{}/search-urls/in-search/history",
             self.base, self.yandex_user.ok_or(E::Invalid)?, segment(&self.source.property));
-        let start = format!("{from}T00:00:00.000+14:00");
-        let end = format!("{until}T23:59:59.999-12:00");
+        let start = format!("{from}T00:00:00.000+03:00");
+        let end = format!("{until}T23:59:59.999+03:00");
         let response = self.read(self.client.get(url).query(&[
             ("date_from", start.as_str()), ("date_to", end.as_str()),
         ])).await?;

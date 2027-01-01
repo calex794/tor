@@ -71,6 +71,7 @@ pub struct IndexRecord {
     pub origin: String,
     pub day: String,
     pub measured: String,
+    pub age_seconds: i64,
     pub state: String,
     pub last_error: Option<String>,
     pub observation: Option<IndexObservation>,

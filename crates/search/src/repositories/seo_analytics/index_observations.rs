@@ -85,6 +85,7 @@ struct Stored {
     day: String,
     from_day: String,
     measured: String,
+    age_seconds: i64,
     state: String,
     last_error: Option<String>,
     observation: Option<String>,
@@ -111,6 +112,7 @@ impl PgSearch {
              )
              SELECT s.origin,o.day::text AS day,(o.day-7)::text AS from_day,
                     to_char(coalesce(o.finished_at,o.started_at) AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI') AS measured,
+                    floor(extract(epoch FROM now()-coalesce(o.finished_at,o.started_at)))::bigint AS age_seconds,
                     CASE WHEN o.state='running' AND o.started_at<now()-interval '180 seconds'
                          THEN 'interrupted' ELSE o.state END AS state,
                     o.last_error,o.observation::text AS observation
@@ -128,7 +130,7 @@ impl PgSearch {
                 return Err(SearchError::Unavailable);
             }
             Ok(IndexRecord { origin:r.origin,day:r.day,measured:r.measured,state:r.state,
-                last_error:r.last_error,observation })
+                age_seconds:r.age_seconds,last_error:r.last_error,observation })
         }).collect()
     }
 }
