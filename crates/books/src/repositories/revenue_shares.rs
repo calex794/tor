@@ -235,7 +235,9 @@ impl PgRevenueShares {
 
         let next = append_revision(&mut tx, actor_id, book_id, current, &shares, reason).await?;
         queue_changes(&mut tx, book_id, current, next).await?;
-        tx.commit().await.map_err(|_| RevenueShareError::Unavailable)?;
+        tx.commit()
+            .await
+            .map_err(|_| RevenueShareError::Unavailable)?;
         Ok(next)
     }
 }

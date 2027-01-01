@@ -46,7 +46,10 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
             tx.commit().await.map_err(unavailable)?;
             break;
         };
-        let financial = matches!(kind.as_str(), "book.revenue.changed" | "book.owner.transferred");
+        let financial = matches!(
+            kind.as_str(),
+            "book.revenue.changed" | "book.owner.transferred"
+        );
         if financial {
             project_book_finance(&mut tx, &event_id).await?;
         }

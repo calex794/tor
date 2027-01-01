@@ -408,7 +408,12 @@ mod tests {
         for input in ["42", " 42 ", "/books/42", "https://pandaolate.ru/books/42"] {
             assert_eq!(related_target_id(input), Some(42));
         }
-        for input in ["0", "-1", "/books/42/chapters/7", "https://other.example/books/42"] {
+        for input in [
+            "0",
+            "-1",
+            "/books/42/chapters/7",
+            "https://other.example/books/42",
+        ] {
             assert_eq!(related_target_id(input), None);
         }
     }

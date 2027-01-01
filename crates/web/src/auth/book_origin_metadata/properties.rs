@@ -53,7 +53,9 @@ pub(super) fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -
     };
     let (schedule, deletion) = if owner {
         (
-            format!(r#"<p><a href="/me/books/{id}/settings/chapter-order">Управление порядком глав</a></p>"#),
+            format!(
+                r#"<p><a href="/me/books/{id}/settings/chapter-order">Управление порядком глав</a></p>"#
+            ),
             format!(
                 r#"<a class="ui-button ui-button--ghost bp-danger" href="/me/books/{id}/settings/delete">Удалить книгу</a>"#
             ),

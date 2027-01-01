@@ -29,11 +29,7 @@ pub(super) fn router() -> Router<AuthState> {
 
 fn tier_fields(book: &ManagedBookAccessLevel, inline: bool) -> Option<String> {
     let current = book.level.as_deref()?;
-    let tiers = [
-        ("basic", "0+"),
-        ("adult", "18+"),
-        ("pro_adult", "21+"),
-    ];
+    let tiers = [("basic", "0+"), ("adult", "18+"), ("pro_adult", "21+")];
     let index = tiers.iter().position(|(tier, _)| *tier == current)?;
     let mut choices = String::new();
     for (value, label) in tiers.iter().skip(index) {

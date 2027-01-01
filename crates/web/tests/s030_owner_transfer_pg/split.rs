@@ -27,12 +27,11 @@ pub(super) async fn prepare(
              VALUES({book},{to},'translator',TRUE,0),({book},{third},'translator',TRUE,0)"
         ),
     );
-    let initial = [(from, 60), (to, 15), (third, 25)].map(|(user_id, share_percent)| {
-        ShareAssignment {
+    let initial =
+        [(from, 60), (to, 15), (third, 25)].map(|(user_id, share_percent)| ShareAssignment {
             user_id,
             share_percent,
-        }
-    });
+        });
     let store = PgRevenueShares::new(accounts.pool().clone());
     assert!(store
         .replace_schedule_in_session(from, book, 1, &initial, "setup", &[0; 32])

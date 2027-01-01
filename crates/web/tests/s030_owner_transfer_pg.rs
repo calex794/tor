@@ -824,8 +824,8 @@ async fn s030_http_owner_forms_origin_csrf_step_up_transfer_and_share_revision()
             ORIGIN,
             &finance_form
         )
-            .await
-            .status(),
+        .await
+        .status(),
         StatusCode::FORBIDDEN,
     );
     assert_eq!(

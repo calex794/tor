@@ -87,8 +87,14 @@ async fn s030_translator_invitation_requires_recipient_and_current_owner() {
         .decide_translator(target, book, invitation, true)
         .await
         .is_err());
-    assert!(members.invite_translator(owner, book, target, 2).await.is_err());
-    members.invite_translator(owner, book, target, 1).await.unwrap();
+    assert!(members
+        .invite_translator(owner, book, target, 2)
+        .await
+        .is_err());
+    members
+        .invite_translator(owner, book, target, 1)
+        .await
+        .unwrap();
     let invitation = members.translator_inbox(target).await.unwrap()[0].0;
     let session = format!("tor-dev-session={target_token}");
     let reply = send(&app, "GET", "/notifications", &session, ORIGIN, "").await;
@@ -98,14 +104,20 @@ async fn s030_translator_invitation_requires_recipient_and_current_owner() {
     assert!(html.contains(&format!(r#"name="invitation" value="{invitation}""#)));
     let csrf = csrf_from(&html);
     let form = format!("action=accept&invitation={invitation}&csrf_token={csrf}");
-    pg(&url, &format!("UPDATE books SET admin_hold=TRUE WHERE id={book}"));
+    pg(
+        &url,
+        &format!("UPDATE books SET admin_hold=TRUE WHERE id={book}"),
+    );
     assert_eq!(
         send(&app, "POST", &path, &auth, ORIGIN, &form)
             .await
             .status(),
         StatusCode::NOT_FOUND
     );
-    pg(&url, &format!("UPDATE books SET admin_hold=FALSE WHERE id={book}"));
+    pg(
+        &url,
+        &format!("UPDATE books SET admin_hold=FALSE WHERE id={book}"),
+    );
     for status in [StatusCode::SEE_OTHER, StatusCode::NOT_FOUND] {
         assert_eq!(
             send(&app, "POST", &path, &auth, ORIGIN, &form)

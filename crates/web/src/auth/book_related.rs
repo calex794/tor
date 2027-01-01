@@ -147,7 +147,9 @@ fn render(
         }
         None => "<p>Автоматическая подборка сейчас недоступна.</p>".to_owned(),
     };
-    let scope = search.and_then(|form| form.scope.as_deref()).unwrap_or("all");
+    let scope = search
+        .and_then(|form| form.scope.as_deref())
+        .unwrap_or("all");
     let query = pages::escape_html(search.map_or("", |form| form.title.as_str()));
     let mut filters = String::new();
     for (key, label) in [
@@ -365,11 +367,9 @@ mod tests {
         };
         let html = render(17, &example, "secret", &[], "", None, Some(&shelves)).0;
         assert!(html.contains("data-bp-default=\"promo\""));
-        assert!(
-            html.contains(
-                r#"<a class="bp-book-title" href="/books/17">&lt;script&gt;unsafe&lt;/script&gt;</a>"#
-            )
-        );
+        assert!(html.contains(
+            r#"<a class="bp-book-title" href="/books/17">&lt;script&gt;unsafe&lt;/script&gt;</a>"#
+        ));
         assert_eq!(html.matches("data-bp-tab=").count(), 6);
         assert!(html.contains("Другие книги переводчика"));
         assert!(!html.contains("<h2>Книги команды</h2>"));

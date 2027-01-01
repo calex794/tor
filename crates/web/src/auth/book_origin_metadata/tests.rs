@@ -76,8 +76,10 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
                     title: "Test title".into(),
                     status: "ongoing".into(),
                     revision: 1,
-                    details: tor_books::services::book_registration::ProjectDetails::parse("", "", "")
-                        .unwrap(),
+                    details: tor_books::services::book_registration::ProjectDetails::parse(
+                        "", "", "",
+                    )
+                    .unwrap(),
                 },
                 "csrf",
             ),

@@ -47,7 +47,11 @@ pub(super) fn property_form(id: i64, book: &OwnedProjectStatus, csrf: &str) -> S
         if matches!(value, "" | "planned") && book.status != value {
             continue;
         }
-        let selected = if book.status == value { " selected" } else { "" };
+        let selected = if book.status == value {
+            " selected"
+        } else {
+            ""
+        };
         write!(
             choices,
             "<option value=\"{value}\"{selected}>{label}</option>"

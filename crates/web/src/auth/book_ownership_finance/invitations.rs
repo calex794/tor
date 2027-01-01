@@ -1,5 +1,5 @@
 //! S030. Search only renders candidates. Invitations and decisions require POST.
-use super::{actor, deny, pages, private_response, transfer_error, AuthState};
+use super::{deny, pages, private_response, session_user, transfer_error, AuthState};
 use axum::{
     extract::{Form, Path, State},
     http::{HeaderMap, StatusCode},
@@ -25,13 +25,13 @@ pub(super) async fn submit(
     headers: HeaderMap,
     Form(form): Form<Decision>,
 ) -> Response {
-    if !state.cookies.same_origin(&headers)
-        || !state.cookies.valid_csrf(&headers, &form.csrf_token)
+    if !state.cookies.same_origin(&headers) || !state.cookies.valid_csrf(&headers, &form.csrf_token)
     {
         return deny(StatusCode::FORBIDDEN);
     }
-    let user = match actor(&state, &headers).await {
-        Ok(user) => user,
+    let user = match session_user(&state, &headers).await {
+        Ok(Some(user)) => user,
+        Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
     let store = PgBookMembers::new(state.accounts.pool().clone());
