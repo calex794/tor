@@ -249,7 +249,9 @@ pub(in super::super) fn selected(query: &str) -> Filter {
 }
 
 pub(in super::super) async fn page(filter: Filter) -> String {
-    let mut out = String::from("<section class=\"section\"><div class=\"container admin-traffic\"><h1>Безопасность: история VPS</h1><p><a href=\"/odmen/security/traffic?view=vps\">Текущая статистика VPS</a> · <a href=\"/odmen/security/traffic?view=process\">Счётчики процесса</a> · <a href=\"/odmen/security/traffic?view=bans\">Блокировки</a> · <a href=\"/odmen/security/traffic?view=errors\">Ошибки страниц</a></p><nav aria-label=\"Детализация\">");
+    let mut out = String::from(
+        "<h2>Безопасность: история VPS</h2><nav aria-label=\"Детализация\">",
+    );
     for grain in [Grain::Quarter, Grain::Hour, Grain::Day, Grain::Month] {
         let current = if grain == filter.grain {
             " aria-current=\"page\""
@@ -312,7 +314,6 @@ pub(in super::super) async fn page(filter: Filter) -> String {
     out.push_str(body.as_deref().unwrap_or(
         "<p>Исторические данные недоступны. Отсутствие архива не означает отсутствие трафика.</p>",
     ));
-    out.push_str("</div></section>");
     out
 }
 

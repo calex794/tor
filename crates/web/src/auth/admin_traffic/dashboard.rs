@@ -1,6 +1,7 @@
 //! Only the bounded dashboard export is readable here; no log or CLI access.
 pub(super) mod bans;
 pub(super) mod history;
+use super::navigation::View;
 use serde::Deserialize;
 use std::{collections::BTreeMap, fmt::Write, fs::File, io::Read, path::Path};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
@@ -206,6 +207,10 @@ fn metrics(out: &mut String, title: &str, rows: &[(&str, String)]) -> Option<()>
 }
 
 fn render(r: &Report, length: u64, stale: u64, now: u64) -> Option<String> {
+    render_view(r, length, stale, now, View::LegacyVps)
+}
+
+fn render_view(r: &Report, length: u64, stale: u64, now: u64, view: View) -> Option<String> {
     if r.version != 1
         || r.to > now
         || r.to.checked_sub(r.from)? != length
@@ -258,6 +263,7 @@ fn render(r: &Report, length: u64, stale: u64, now: u64) -> Option<String> {
     if r.forwarded_denials > 0 {
         out.push_str("<p role=\"alert\">Обнаружены запреты EDGE со следами upstream. Требуется проверка.</p>");
     }
+    let mut header = std::mem::take(&mut out);
     metrics(
         &mut out,
         "Обзор VPS",
@@ -288,7 +294,9 @@ fn render(r: &Report, length: u64, stale: u64, now: u64) -> Option<String> {
             ("Dry-run", r.dry_run.to_string()),
         ],
     )?;
+    let overview = std::mem::take(&mut out);
     metrics(&mut out, "HTTP-статусы SECURITY", &status_rows)?;
+    let traffic = std::mem::take(&mut out);
     groups(
         &mut out,
         "Классификация EDGE",
@@ -328,6 +336,7 @@ fn render(r: &Report, length: u64, stale: u64, now: u64) -> Option<String> {
             )
         },
     )?;
+    let bots = std::mem::take(&mut out);
     groups(
         &mut out,
         "Типы сетей",
@@ -345,6 +354,7 @@ fn render(r: &Report, length: u64, stale: u64, now: u64) -> Option<String> {
         r.external,
         asn,
     )?;
+    let geography = std::mem::take(&mut out);
     let geo = match r.geo.as_str() {
         "available" => "Доступна",
         "previous" => "Резервная база",
@@ -386,8 +396,23 @@ fn render(r: &Report, length: u64, stale: u64, now: u64) -> Option<String> {
             ("Окна с совпадениями проб", r.probe_windows.to_string()),
         ],
     )?;
-    out.push_str("<p>Совпадение агрегатов не доказывает полноту. Пустая минута может означать отсутствие запросов. Заявленные роботы не верифицированы; категории поведения описывают источники, а не число атак. SECURITY и EDGE пересекаются и не суммируются. Исторический локальный трафик может остаться в профильном трафике.</p>");
-    Some(out)
+    let diagnostics = std::mem::take(&mut out);
+    // Validate every group before returning any view. A hidden corrupt group
+    // must not turn a rejected report into a valid partial presentation.
+    let sections: &[&str] = match view {
+        View::Overview => &[&overview],
+        View::Traffic => &[&overview, &traffic],
+        View::Bots => &[&bots],
+        View::Geography => &[&geography],
+        View::Diagnostics => &[&diagnostics],
+        View::LegacyVps => &[&overview, &traffic, &bots, &geography, &diagnostics],
+        _ => return None,
+    };
+    for section in sections {
+        header.push_str(section);
+    }
+    header.push_str("<p>Совпадение агрегатов не доказывает полноту. Пустая минута может означать отсутствие запросов. Заявленные роботы не верифицированы; категории поведения описывают источники, а не число атак. SECURITY и EDGE пересекаются и не суммируются. Исторический локальный трафик может остаться в профильном трафике.</p>");
+    Some(header)
 }
 
 fn compact(r: &Report, now: u64) -> Option<String> {
@@ -464,25 +489,30 @@ pub(super) fn selected(query: &str) -> usize {
         .unwrap_or(2)
 }
 
-pub(super) async fn page(index: usize) -> String {
+pub(super) fn period_key(index: usize) -> &'static str {
+    PERIODS[index].0
+}
+
+pub(super) async fn page(index: usize, view: View) -> String {
     let (period, length, stale, _) = PERIODS[index];
-    let mut out = String::from("<section class=\"section\"><div class=\"container admin-traffic\"><h1>Безопасность: активность VPS</h1><p><a href=\"/odmen/security/traffic?view=process\">Счётчики процесса</a> · <a href=\"/odmen/security/traffic?view=history\">История</a> · <a href=\"/odmen/security/traffic?view=bans\">Блокировки</a> · <a href=\"/odmen/security/traffic?view=errors\">Ошибки страниц</a></p><nav aria-label=\"Период\">");
+    let mut out = format!("<h2>{}</h2><nav aria-label=\"Период\">", view.heading());
     for (key, _, _, label) in PERIODS {
         let current = if key == period {
             " aria-current=\"page\""
         } else {
             ""
         };
+        let view_key = view.key();
         let _ = write!(
             out,
-            "<a href=\"{BASE}?view=vps&amp;period={key}\"{current}>{label}</a> ",
+            "<a href=\"{BASE}?view={view_key}&amp;period={key}\"{current}>{label}</a> ",
         );
     }
     out.push_str("</nav>");
     let body = tokio::task::spawn_blocking(move || {
         let report = load(&Path::new(ROOT).join(format!("{period}.json")))?;
         let now = OffsetDateTime::now_utc().unix_timestamp().try_into().ok()?;
-        render(&report, length, stale, now)
+        render_view(&report, length, stale, now, view)
     })
     .await
     .ok()
@@ -490,8 +520,9 @@ pub(super) async fn page(index: usize) -> String {
     out.push_str(body.as_deref().unwrap_or(
         "<p>Нет доступного отчёта VPS. Это не означает отсутствие запросов или атак.</p>",
     ));
-    out.push_str(&bans::summary().await);
-    out.push_str("</div></section>");
+    if matches!(view, View::Overview | View::LegacyVps) {
+        out.push_str(&bans::summary().await);
+    }
     out
 }
 
@@ -539,6 +570,9 @@ pub(in crate::auth) async fn crawlers() -> Option<String> {
     .ok()
     .flatten()
 }
+
+#[cfg(test)]
+mod sections_tests;
 
 #[cfg(test)]
 mod tests {

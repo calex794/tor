@@ -406,7 +406,7 @@ pub(super) async fn page(f: Filter) -> String {
     .ok()
     .flatten()
     .unwrap_or_else(|| "<p>Сводка временно недоступна.</p>".to_owned());
-    format!("<section class=\"section\"><div class=\"container admin-traffic\"><a href=\"{BASE}\">Активность запросов</a><h1>Ошибки страниц</h1>{body}</div></section>")
+    format!("<h2>Ошибки страниц</h2>{body}")
 }
 
 #[cfg(test)]

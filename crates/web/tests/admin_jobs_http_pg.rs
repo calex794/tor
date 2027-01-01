@@ -205,6 +205,13 @@ async fn g_07_admin_http_retry_is_authorized_fenced_audited_and_idempotent() {
     eprintln!("G07_RETRY_STAGE identity and outbox fixture created");
     for path in [
         "/odmen/security/traffic?view=vps",
+        "/odmen/security/traffic?view=process",
+        "/odmen/security/traffic?view=overview",
+        "/odmen/security/traffic?view=traffic",
+        "/odmen/security/traffic?view=bots",
+        "/odmen/security/traffic?view=geography",
+        "/odmen/security/traffic?view=diagnostics",
+        "/odmen/security/traffic?view=errors",
         "/odmen/security/traffic?view=history",
         "/odmen/security/traffic?view=bans",
     ] {
@@ -252,14 +259,26 @@ async fn g_07_admin_http_retry_is_authorized_fenced_audited_and_idempotent() {
             .to_vec(),
     )
     .unwrap();
-    assert!(markup.contains("Счётчики текущего процесса TOR."));
-    assert!(markup.contains("Это не журнал Nginx"));
+    assert!(markup.contains("data-security-view=\"overview\""));
+    assert!(markup.contains("Безопасность: активность VPS"));
     assert!(!markup.contains(&session));
     for (path, title) in [
         (
             "/odmen/security/traffic?view=vps",
             "Безопасность: активность VPS",
         ),
+        (
+            "/odmen/security/traffic?view=process",
+            "Счётчики текущего процесса TOR.",
+        ),
+        ("/odmen/security/traffic?view=traffic", "Трафик VPS"),
+        (
+            "/odmen/security/traffic?view=bots",
+            "Автоматизированный трафик",
+        ),
+        ("/odmen/security/traffic?view=geography", "География и сети"),
+        ("/odmen/security/traffic?view=diagnostics", "Диагностика VPS"),
+        ("/odmen/security/traffic?view=errors", "Ошибки страниц"),
         (
             "/odmen/security/traffic?view=history",
             "Безопасность: история VPS",
@@ -280,6 +299,7 @@ async fn g_07_admin_http_retry_is_authorized_fenced_audited_and_idempotent() {
         let body = to_bytes(response.into_body(), 128 * 1024).await.unwrap();
         let markup = String::from_utf8_lossy(&body);
         assert!(markup.contains(title));
+        assert_eq!(markup.matches("class=\"security-tabs\"").count(), 1);
         assert!(!markup.contains(&session));
     }
     // Credential alone is insufficient: token and same-origin are mandatory.

@@ -2,6 +2,8 @@
 //! No IP, UA, path, cookie, user identity or speculative unique-bot counts.
 pub(super) mod dashboard;
 pub(super) mod errors;
+mod navigation;
+use navigation::View;
 
 pub(super) async fn overview() -> String {
     dashboard::overview().await
@@ -31,9 +33,7 @@ pub(super) fn router() -> Router<AuthState> {
 fn render(traps: (u64, u64, u64), logins: LoginSnapshot, http: HttpSummary) -> String {
     let (login_traps, registration_traps, route_traps) = traps;
     format!(
-        r#"<section class="section"><div class="container admin-traffic">
-         <h1>Безопасность: активность запросов</h1>
-         <p><a href="/odmen/security/traffic?view=vps">Статистика VPS</a> · <a href="/odmen/security/traffic?view=history">История</a> · <a href="/odmen/security/traffic?view=bans">Блокировки</a> · <a href="/odmen/security/traffic?view=errors">Ошибки страниц</a></p>
+        r#"<h2>Безопасность: активность запросов</h2>
          <p class="admin-traffic__period">Счётчики текущего процесса TOR. Значения накоплены с момента запуска сервера.</p>
          <section aria-label="HTTP-запросы">
            <h2>HTTP-запросы</h2>
@@ -56,8 +56,7 @@ fn render(traps: (u64, u64, u64), logins: LoginSnapshot, http: HttpSummary) -> S
          </section>
          <details class="admin-traffic__note"><summary>Что показывают эти данные</summary>
            <p>Счётчики обнуляются при перезапуске процесса. Это не журнал Nginx, не последние 15 минут, не число уникальных ботов и не доказательство атаки. Для анализа IP, частоты и происхождения запросов необходимы журналы периметра.</p>
-         </details>
-         </div></section>"#,
+         </details>"#,
         invalid = logins.count(LoginOutcome::InvalidCredentials),
         limited = logins.count(LoginOutcome::RateLimited),
         requests = http.requests,
@@ -84,39 +83,33 @@ async fn page(
     if !actor.administrator {
         return deny(StatusCode::FORBIDDEN);
     }
-    let body = if let Some(filter) = errors::filter(query.as_deref().unwrap_or_default()) {
-        errors::page(filter).await
-    } else if query
-        .as_deref()
-        .unwrap_or_default()
-        .split('&')
-        .any(|p| p == "view=bans")
-    {
-        dashboard::bans::page().await
-    } else if query
-        .as_deref()
-        .unwrap_or_default()
-        .split('&')
-        .any(|p| p == "view=history")
-    {
-        dashboard::history::page(dashboard::history::selected(
-            query.as_deref().unwrap_or_default(),
-        ))
-        .await
-    } else if query
-        .as_deref()
-        .unwrap_or_default()
-        .split('&')
-        .any(|p| p == "view=vps")
-    {
-        dashboard::page(dashboard::selected(query.as_deref().unwrap_or_default())).await
-    } else {
-        render(
-            super::honeypot::counts(),
-            crate::observability::login_summary(),
-            crate::observability::http_summary(),
-        )
+    let query = query.as_deref().unwrap_or_default();
+    let view = View::selected(query);
+    let period = dashboard::selected(query);
+    let body = match view {
+        View::Errors => {
+            let Some(filter) = errors::filter(query) else {
+                return deny(StatusCode::BAD_REQUEST);
+            };
+            errors::page(filter).await
+        }
+        View::Bans => dashboard::bans::page().await,
+        View::History => dashboard::history::page(dashboard::history::selected(query)).await,
+        View::LegacyProcess | View::Diagnostics => {
+            let process = render(
+                super::honeypot::counts(),
+                crate::observability::login_summary(),
+                crate::observability::http_summary(),
+            );
+            if view == View::Diagnostics {
+                dashboard::page(period, view).await + &process
+            } else {
+                process
+            }
+        }
+        _ => dashboard::page(period, view).await,
     };
+    let body = navigation::wrap(view, dashboard::period_key(period), &body);
     let mut response = private_response(
         pages::layout(
             "Активность запросов",
