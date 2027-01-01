@@ -134,12 +134,19 @@ struct Soak {
 
 impl Soak {
     fn valid(&self) -> bool {
-        self.elapsed_us >= 600_000_000 && self.proofs > 0 && self.reader_rounds >= 60
-            && self.baseline_toc_p95_us > 0 && self.before_toc_p95_us > 0
-            && self.after_toc_p95_us > 0 && self.baseline_http_p95_us > 0
-            && self.before_http_p95_us > 0 && self.after_http_p95_us > 0
-            && self.publication_before_us > 0 && self.publication_after_us > 0
-            && self.killed_connections > 0 && self.reconnect_us > 0
+        self.elapsed_us >= 600_000_000
+            && self.proofs > 0
+            && self.reader_rounds >= 60
+            && self.baseline_toc_p95_us > 0
+            && self.before_toc_p95_us > 0
+            && self.after_toc_p95_us > 0
+            && self.baseline_http_p95_us > 0
+            && self.before_http_p95_us > 0
+            && self.after_http_p95_us > 0
+            && self.publication_before_us > 0
+            && self.publication_after_us > 0
+            && self.killed_connections > 0
+            && self.reconnect_us > 0
     }
 
     fn render(&self, out: &mut String) {
@@ -157,26 +164,42 @@ struct AutoHistory {
 }
 
 fn valid_sample(r: &Sample) -> bool {
-    r.sha.len() == 40 && r.sha.bytes().all(|b| b.is_ascii_hexdigit())
-        && r.baseline_us > 0 && r.mixed_us > 0 && r.refresh_us > 0
-        && (9..=33).contains(&r.stored) && r.elapsed_us > 0
-        && r.publication_us > 0 && r.mock_us > 0
+    r.sha.len() == 40
+        && r.sha.bytes().all(|b| b.is_ascii_hexdigit())
+        && r.baseline_us > 0
+        && r.mixed_us > 0
+        && r.refresh_us > 0
+        && (9..=33).contains(&r.stored)
+        && r.elapsed_us > 0
+        && r.publication_us > 0
+        && r.mock_us > 0
 }
 
 fn valid_history(history: &AutoHistory, now: i64) -> bool {
-    history.checked_at > 0 && history.checked_at <= now && history.rows.len() <= 6
+    history.checked_at > 0
+        && history.checked_at <= now
+        && history.rows.len() <= 6
         && history.rows.iter().all(|r| {
-            r.run_id > 0 && r.attempt > 0 && r.artifact_id > 0
+            r.run_id > 0
+                && r.attempt > 0
+                && r.artifact_id > 0
                 && (1..=history.checked_at).contains(&r.measured)
-                && r.digest.strip_prefix("sha256:").is_some_and(|s| {
-                    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
-                })
+                && r.digest
+                    .strip_prefix("sha256:")
+                    .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
                 && [200_000, 1_000_000, 5_000_000].contains(&r.sample.chapters)
                 && valid_sample(&r.sample)
-                && r.soak.as_ref().is_none_or(|s| r.sample.chapters == 200_000 && s.valid())
+                && r.soak
+                    .as_ref()
+                    .is_none_or(|s| r.sample.chapters == 200_000 && s.valid())
         })
         && [200_000, 1_000_000, 5_000_000].into_iter().all(|size| {
-            history.rows.iter().filter(|r| r.sample.chapters == size).count() <= 2
+            history
+                .rows
+                .iter()
+                .filter(|r| r.sample.chapters == size)
+                .count()
+                <= 2
         })
 }
 
@@ -184,12 +207,22 @@ pub(super) async fn performance(out: &mut String) {
     out.push_str("<h2>Нагрузочные испытания</h2><p>Задержка p95 в микросекундах на изолированном стенде. Сравнение внутри одного размера каталога.</p>");
     let (auto, rows) = tokio::task::spawn_blocking(|| {
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
-        (load::<AutoHistory>("capacity-auto/history.json").filter(|h| valid_history(h, now)),
-         load::<Vec<Sample>>("capacity.json").unwrap_or_default())
-    }).await.unwrap_or_default();
+        (
+            load::<AutoHistory>("capacity-auto/history.json").filter(|h| valid_history(h, now)),
+            load::<Vec<Sample>>("capacity.json").unwrap_or_default(),
+        )
+    })
+    .await
+    .unwrap_or_default();
     if let Some(h) = &auto {
         if let Ok(date) = time::OffsetDateTime::from_unix_timestamp(h.checked_at) {
-            write!(out, "<p>Автоимпорт GitHub · {} UTC · отклонённых прогонов {}.</p>", date.date(), h.rejected).unwrap();
+            write!(
+                out,
+                "<p>Автоимпорт GitHub · {} UTC · отклонённых прогонов {}.</p>",
+                date.date(),
+                h.rejected
+            )
+            .unwrap();
         }
         if time::OffsetDateTime::now_utc().unix_timestamp() - h.checked_at > 2 * 86400 {
             out.push_str("<p role=alert>Автоимпорт давно не обновлялся.</p>");
@@ -199,8 +232,11 @@ pub(super) async fn performance(out: &mut String) {
     }
     for size in [200_000, 1_000_000, 5_000_000] {
         write!(out, "<h3>{size} глав</h3>").unwrap();
-        let verified: Vec<_> = auto.iter().flat_map(|h| &h.rows)
-            .filter(|r| r.sample.chapters == size).collect();
+        let verified: Vec<_> = auto
+            .iter()
+            .flat_map(|h| &h.rows)
+            .filter(|r| r.sample.chapters == size)
+            .collect();
         let selected: Vec<&Sample> = if let Some(latest) = verified.first() {
             if let Ok(date) = time::OffsetDateTime::from_unix_timestamp(latest.measured) {
                 write!(out, "<p>GitHub Actions · {} UTC · <a href=\"https://github.com/calex794/tor/actions/runs/{}\">прогон {}</a>, попытка {}.</p>", date.date(), latest.run_id, latest.run_id, latest.attempt).unwrap();
@@ -210,7 +246,11 @@ pub(super) async fn performance(out: &mut String) {
             }
             verified.iter().map(|r| &r.sample).collect()
         } else {
-            let manual: Vec<_> = rows.iter().filter(|r| r.chapters == size && valid_sample(r)).take(2).collect();
+            let manual: Vec<_> = rows
+                .iter()
+                .filter(|r| r.chapters == size && valid_sample(r))
+                .take(2)
+                .collect();
             if !manual.is_empty() {
                 out.push_str("<p>Ручной импорт оператора.</p>");
             }

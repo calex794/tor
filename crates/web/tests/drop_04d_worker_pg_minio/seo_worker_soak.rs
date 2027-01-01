@@ -52,12 +52,7 @@ async fn read_page(app: &Router, path: &str) -> u128 {
     tokio::time::timeout(Duration::from_secs(8), async {
         let response = app
             .clone()
-            .oneshot(
-                Request::builder()
-                    .uri(path)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
+            .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
@@ -87,10 +82,8 @@ async fn reader_load(f: &Fixture, app: &Router, path: &str, seconds: u64) -> Rea
     let mut toc = Vec::new();
     let mut http = Vec::new();
     while Instant::now() < deadline {
-        let (left, right, elapsed) = tokio::join!(
-            read_page(app, path),
-            read_page(app, path),
-            async {
+        let (left, right, elapsed) =
+            tokio::join!(read_page(app, path), read_page(app, path), async {
                 let started = Instant::now();
                 let page = tokio::time::timeout(
                     Duration::from_secs(8),
@@ -102,8 +95,7 @@ async fn reader_load(f: &Fixture, app: &Router, path: &str, seconds: u64) -> Rea
                 .unwrap();
                 assert_eq!(page.chapters.len(), 100);
                 started.elapsed().as_micros()
-            }
-        );
+            });
         http.extend([left, right]);
         toc.push(elapsed);
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -161,10 +153,19 @@ pub(super) async fn check(
     generation: i64,
     origin: &TrustedSeoOrigin,
 ) {
-    assert_eq!(std::env::var("TOR_SEO_SCALE_DISPOSABLE").as_deref(), Ok("1"));
-    assert_eq!(std::env::var("TOR_DROP_LOAD_CHAPTERS").as_deref(), Ok("200000"));
+    assert_eq!(
+        std::env::var("TOR_SEO_SCALE_DISPOSABLE").as_deref(),
+        Ok("1")
+    );
+    assert_eq!(
+        std::env::var("TOR_DROP_LOAD_CHAPTERS").as_deref(),
+        Ok("200000")
+    );
     assert_eq!(std::env::var("TOR_INDEXNOW_ENABLED").as_deref(), Ok("0"));
-    assert_eq!(std::env::var("TOR_INDEXNOW_SEND_ENABLED").as_deref(), Ok("0"));
+    assert_eq!(
+        std::env::var("TOR_INDEXNOW_SEND_ENABLED").as_deref(),
+        Ok("0")
+    );
     assert!(f.url.contains("@127.0.0.1:5432/") && f.url.ends_with("/tor_test"));
     let pool = f.catalog.pool();
     let app = tor_web::router_with_postgres_reading_auth_free_s3(
@@ -230,7 +231,10 @@ pub(super) async fn check(
     stop(task).await;
     let end = checkpoint(f, generation);
     assert!(end.0 > middle.0 && end.1 > middle.1);
-    assert!(left.count >= 30 && right.count >= 30, "reader load too sparse");
+    assert!(
+        left.count >= 30 && right.count >= 30,
+        "reader load too sparse"
+    );
     assert!(started.elapsed() >= Duration::from_secs(2 * PHASE_SECONDS));
     println!(
         "SEO_MANAGED_SOAK_PASS seconds=600 elapsed_us={} proofs={} reader_rounds={} \
