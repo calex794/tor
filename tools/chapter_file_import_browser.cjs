@@ -283,6 +283,9 @@ function makeDocxXml(xml) {
           path: path.join(out, 'chapter-import-' + name + '-saved.png'),
           fullPage: true,
         });
+        // Exercise the new, real owner preview with saved chapters. No writes
+        // are possible in this temporary preview-only mode.
+        await require('./chapter_import_local_browser.cjs').inspectLocalPreview(page, base, id, name);
         // A genuine Windows-1251 file is not accepted as UTF-8 by default.
         await importLink.click();
         await page.waitForURL(base + '/me/books/' + id + '/chapters/import');

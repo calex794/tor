@@ -157,6 +157,27 @@ async fn owner_preview_confirm_and_registration() {
     let script = call(&app, "/assets/chapter-import.js", "GET", "", ORIGIN, None).await;
     assert_eq!(script.0, StatusCode::OK);
     assert!(script.1.contains("TextDecoder"));
+    let local_url = format!("{root}?view=local");
+    let local_page = call(&app, &local_url, "GET", &owner_cookie, ORIGIN, None).await;
+    assert_eq!(local_page.0, StatusCode::OK);
+    assert!(local_page.1.contains("data-local-preview=\"true\""));
+    assert!(local_page.1.contains("id=\"import-local-editor\""));
+    assert!(local_page.1.contains("/assets/chapter-import.js?part=local-v1"));
+    assert!(local_page.2.unwrap().contains("worker-src 'self'"));
+    assert!(!page.1.contains("data-local-preview=\"true\""));
+    let worker_asset = call(
+        &app,
+        "/assets/chapter-import.js?part=worker-v1",
+        "GET",
+        "",
+        ORIGIN,
+        None,
+    )
+    .await;
+    assert_eq!(worker_asset.0, StatusCode::OK);
+    assert!(worker_asset.1.contains("async function scanSource"));
+    assert!(worker_asset.1.contains("class FinalImportToc"));
+    assert!(worker_asset.2.unwrap().contains("connect-src 'none'"));
 
     let toc_url = format!("{root}?view=toc&limit=1");
     assert_eq!(

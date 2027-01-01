@@ -29,8 +29,9 @@
           <p class="author-import-page__help" id="author-import-file-help">Добавьте заголовок к каждой главе, например «Глава 1: Название».</p>
           <div class="author-import-page__fields">
             <div class="author-import-page__field ui-file-picker">
-              <input id="chapter-import-file" class="ui-file-input" type="file" required aria-describedby="author-import-file-help" accept="<!--IMPORT_FILE_ACCEPT-->">
+              <input id="chapter-import-file" class="ui-file-input" type="file" required aria-describedby="author-import-file-help<!--LOCAL_FILE_ERROR_REF-->" accept="<!--IMPORT_FILE_ACCEPT-->">
               <!--FILE_PICKER_TRIGGER-->
+              <!--LOCAL_FILE_ERROR-->
             </div>
             <div class="author-import-page__field">
               <label for="chapter-import-encoding">Кодировка файла (TXT и MD)</label>
@@ -39,6 +40,7 @@
                 <option value="windows-1251">Windows-1251 (старые файлы)</option>
               </select>
             </div>
+            <!--LOCAL_PREVIEW_PATTERN-->
             <!--PUBLICATION_OPTION-->
           </div>
           <details class="author-import-page__editor"<!--LEGACY_EDITOR_ATTR-->>
@@ -51,7 +53,7 @@
           </details>
           <details class="author-workspace__more">
             <summary>Форматы и ограничения</summary>
-            <p>Для TXT и MD поддерживаются UTF-8 и Windows-1251, включая файлы внутри ZIP. Для DOCX кодировка не требуется.</p>
+            <p><!--IMPORT_ENCODING_HINT--></p>
             <p><!--IMPORT_FORMAT_HINT--></p>
           </details>
           <div class="author-import-page__panel-actions">

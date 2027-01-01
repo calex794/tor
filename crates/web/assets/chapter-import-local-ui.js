@@ -12,6 +12,7 @@
   const preview = byId('chapter-import-preview');
   const confirm = byId('chapter-import-confirm');
   const status = byId('chapter-import-status');
+  const fileError = local('file-error');
   const pattern = local('pattern');
   const progress = local('progress');
   const editor = local('editor');
@@ -34,6 +35,12 @@
   let splitStart = null;
 
   function message(text) { status.textContent = text; }
+
+  function showFileError(text = '') {
+    fileError.textContent = text;
+    fileError.hidden = !text;
+    if (text) message(text);
+  }
 
   function cancelWorker() {
     generation++;
@@ -93,13 +100,14 @@
   function selectFile() {
     cancelWorker();
     selectedFile = null;
+    showFileError();
     preview.disabled = true;
     const file = fileInput.files?.[0];
     fileInput.toggleAttribute('data-file-selected', Boolean(file));
     if (!file) return message('Выберите TXT-файл.');
-    if (!/\.txt$/i.test(file.name)) return message('В локальном предпросмотре поддерживается TXT.');
-    if (file.size === 0) return message('Файл пуст.');
-    if (file.size > 30_000_000) return message('TXT больше 30 МБ.');
+    if (!/\.txt$/i.test(file.name)) return showFileError('В локальном предпросмотре поддерживается TXT.');
+    if (file.size === 0) return showFileError('Файл пуст.');
+    if (file.size > 30_000_000) return showFileError('TXT больше 30 МБ.');
     selectedFile = file;
     preview.disabled = false;
     message('Файл выбран. Проверьте главы.');
@@ -322,6 +330,7 @@
   async function scan() {
     if (!selectedFile) return;
     cancelWorker();
+    showFileError();
     const serial = generation;
     preview.disabled = true;
     busy = true;
@@ -351,7 +360,7 @@
     } catch (error) {
       if (serial === generation) {
         cancelWorker();
-        message('Не удалось проверить файл: ' + error.message);
+        showFileError('Не удалось проверить файл: ' + error.message);
         preview.disabled = !selectedFile;
       }
     } finally {
