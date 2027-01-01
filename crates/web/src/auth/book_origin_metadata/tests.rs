@@ -36,7 +36,7 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
         "<script>unsafe</script>",
         "csrf",
         Properties {
-            titles: super::super::book_titles::fields(
+            titles: super::super::book_titles::property_fields(
                 &tor_books::repositories::postgres::OwnedBookTitles {
                     title: "Test title".into(),
                     original_title: String::new(),
@@ -70,22 +70,34 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
                 },
                 "source_revision",
             ),
+            project: super::super::book_project_status::property_form(
+                42,
+                &tor_books::repositories::postgres::OwnedProjectStatus {
+                    title: "Test title".into(),
+                    status: "ongoing".into(),
+                    revision: 1,
+                    details: tor_books::services::book_registration::ProjectDetails::parse("", "", "").unwrap(),
+                },
+                "csrf",
+            ),
             ..Properties::default()
         },
     )
     .0;
     assert!(html.contains("Свойства книги"));
     assert!(html.contains(
-        r#"<a class="bp-book-title" href="/me/books/42">&lt;script&gt;unsafe&lt;/script&gt;</a>"#
+        r#"<a class="bp-book-title" href="/books/42">&lt;script&gt;unsafe&lt;/script&gt;</a>"#
     ));
     let header = properties_header(42, "Книга & название");
-    assert!(header.contains(r#"href="/me/books/42">Книга &amp; название</a>"#));
+    assert!(header.contains(r#"href="/books/42">Книга &amp; название</a>"#));
     assert!(!header.contains("Свойства книги"));
     assert!(!header.contains("К книге"));
     assert!(!header.contains("№42"));
     assert!(!html.contains("/me/books/42/settings/ownership"));
     assert!(!html.contains("/me/books/42/settings/delete"));
     assert!(!html.contains("/me/books/42/settings/covers"));
+    assert!(!html.contains("/me/books/42/settings/lifecycle"));
+    assert!(!html.contains("href=\"/me/teams\""));
     assert!(html.contains("&lt;script&gt;"));
     assert!(!html.contains("<script>"));
     for path in [
@@ -93,7 +105,6 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
         "/me/books/42/settings/origin",
         "/me/books/42/settings/project-status",
         "/me/books/42/settings/related",
-        "/me/books/42/settings/lifecycle",
     ] {
         assert!(html.contains(path));
     }
@@ -154,7 +165,8 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
         },
     )
     .0;
-    assert!(enabled.contains("/me/books/42/settings/ownership"));
+    assert!(enabled.contains("bp-main-grid"));
+    assert!(enabled.contains("bp-publication-actions"));
     assert!(!enabled.contains("class=\"bp-index\""));
     assert_eq!(enabled.matches("class=\"bp-tabs\"").count(), 1);
     assert_eq!(enabled.matches("data-bp-tab=").count(), 6);
