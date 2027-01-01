@@ -4,6 +4,78 @@ use serde::{Deserialize, Serialize};
 
 pub const MAX_PAGES: usize = 50_000;
 pub const MAX_COUNT: u64 = 1_000_000_000_000;
+pub const MAX_INSPECTION_SAMPLE: u32 = 12;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InspectionVerdict {
+    IndexedCanonical,
+    AlternateCanonical,
+    ExcludedOrError,
+    Unknown,
+}
+
+/// Separate scopes: a whole Yandex host count and a deliberately bounded
+/// Google sample. Neither can replace chapter-sitemap coverage.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "scope", rename_all = "snake_case", deny_unknown_fields)]
+pub enum IndexObservation {
+    YandexHost {
+        provider_day: String,
+        in_search: u64,
+    },
+    GoogleSample {
+        generation: i64,
+        revision: i64,
+        selected: u32,
+        indexed: u32,
+        alternate: u32,
+        excluded: u32,
+        unknown: u32,
+        skipped: u32,
+    },
+}
+
+impl IndexObservation {
+    pub fn valid(&self, provider: Provider, from: &str, until: &str) -> bool {
+        if !valid_day(from) || !valid_day(until) || from > until {
+            return false;
+        }
+        match self {
+            Self::YandexHost { provider_day, in_search } => {
+                provider == Provider::Yandex && valid_day(provider_day)
+                    && (from..=until).contains(&provider_day.as_str())
+                    && *in_search <= MAX_COUNT
+            }
+            Self::GoogleSample {
+                generation, revision, selected, indexed, alternate, excluded, unknown, skipped,
+            } => {
+                provider == Provider::Google && *generation > 0 && *revision >= 0
+                    && (1..=MAX_INSPECTION_SAMPLE).contains(selected)
+                    && skipped < selected
+                    && [indexed, alternate, excluded, unknown, skipped]
+                        .into_iter().map(|n| u64::from(*n)).sum::<u64>() == u64::from(*selected)
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct IndexClaim {
+    pub source: Source,
+    pub day: String,
+    pub from: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct IndexRecord {
+    pub origin: String,
+    pub day: String,
+    pub measured: String,
+    pub state: String,
+    pub last_error: Option<String>,
+    pub observation: Option<IndexObservation>,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Provider {
