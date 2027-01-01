@@ -30,7 +30,7 @@ pub(super) fn router() -> Router<AuthState> {
 fn tier_fields(book: &ManagedBookAccessLevel, inline: bool) -> Option<String> {
     let current = book.level.as_deref()?;
     let tiers = [
-        ("basic", "Без возрастных ограничений"),
+        ("basic", "0+"),
         ("adult", "18+"),
         ("pro_adult", "21+"),
     ];
