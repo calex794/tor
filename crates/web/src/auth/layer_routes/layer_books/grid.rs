@@ -97,10 +97,9 @@ pub(super) fn detail(
     };
     let can_upload_cover =
         cover_state.upload_enabled && !cover_state.pending && layer.status != "blocked";
-    let cover_form =
-        if can_upload_cover {
-            format!(
-                r#"<form method="post" action="/me/layers/{}/cover"
+    let cover_form = if can_upload_cover {
+        format!(
+            r#"<form method="post" action="/me/layers/{}/cover"
                      enctype="multipart/form-data" class="package-cover-upload">
                  <input type="hidden" name="csrf_token" value="{}">
                  <input id="package-cover-file" class="ui-file-input" type="file" name="cover"
@@ -110,15 +109,14 @@ pub(super) fn detail(
                    Отправить обложку на модерацию
                  </button>
                </form>"#,
-                layer.layer_id,
-                pages::escape_html(csrf),
-            )
-        } else if cover_state.pending {
-            "<p>Новая загрузка доступна после решения по текущей заявке.</p>".to_owned()
-        } else {
-            "<p>Загрузка отдельной обложки недоступна без подключённого хранилища S3.</p>"
-                .to_owned()
-        };
+            layer.layer_id,
+            pages::escape_html(csrf),
+        )
+    } else if cover_state.pending {
+        "<p>Новая загрузка доступна после решения по текущей заявке.</p>".to_owned()
+    } else {
+        "<p>Загрузка отдельной обложки недоступна без подключённого хранилища S3.</p>".to_owned()
+    };
     // The independent form ID lets tile buttons submit without nesting forms.
     // Clearing a choice leaves the independently moderated upload intact.
     let cover_choice_form = if layer.status == "blocked" {
@@ -171,7 +169,11 @@ pub(super) fn detail(
     } else {
         format!(r#"<div class="package-hero__cover">{hero_cover}</div>"#)
     };
-    let picker_class = if can_upload_cover { " ui-file-picker" } else { "" };
+    let picker_class = if can_upload_cover {
+        " ui-file-picker"
+    } else {
+        ""
+    };
     let hero = format!(
         r#"<section class="package-hero{picker_class}" aria-labelledby="package-title">
             {hero_art}
