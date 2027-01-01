@@ -666,9 +666,10 @@ document.addEventListener("DOMContentLoaded", function () {
     value.hidden = true;
     value.tabIndex = -1;
     field.append(chips);
+    chips.append(entry);
     const items = () => value.value.split(",").map(s => s.trim()).filter(Boolean);
     const render = () => {
-      chips.replaceChildren();
+      for (const chip of chips.querySelectorAll(".bp-tag-chip")) chip.remove();
       for (const [index, item] of items().entries()) {
         const chip = document.createElement("span");
         chip.className = "bp-tag-chip";
@@ -679,9 +680,8 @@ document.addEventListener("DOMContentLoaded", function () {
         remove.setAttribute("aria-label", "Удалить " + item);
         remove.addEventListener("click", () => update(items().filter((_, i) => i !== index)));
         chip.append(remove);
-        chips.append(chip);
+        chips.insertBefore(chip, entry);
       }
-      chips.append(entry);
     };
     const update = list => {
       value.value = list.join(", ");
