@@ -111,7 +111,9 @@ pub(super) async fn check(f: &Fixture, ids: &[u64], real: i64, origin: &TrustedS
             .await
             .unwrap());
     }
-    let failure = dispatch_one(&search, &Transport(false), scope).await.unwrap();
+    let failure = dispatch_one(&search, &Transport(false), scope)
+        .await
+        .unwrap();
     assert_eq!(failure.submitted, 32);
     let restart = PgSearch::new(f.catalog.pool());
     assert_eq!(
@@ -126,7 +128,9 @@ pub(super) async fn check(f: &Fixture, ids: &[u64], real: i64, origin: &TrustedS
          UPDATE seo_indexnow_urls SET next_attempt_at=now() WHERE pending",
     );
     let started = Instant::now();
-    let sent = dispatch_one(&restart, &Transport(true), scope).await.unwrap();
+    let sent = dispatch_one(&restart, &Transport(true), scope)
+        .await
+        .unwrap();
     assert_eq!((sent.submitted, sent.settled), (32, 32));
     println!(
         "SEO_MOCK_INDEXNOW settled=32 elapsed_us={}",
