@@ -684,21 +684,41 @@ document.addEventListener("DOMContentLoaded", function () {
       }
     };
     const update = list => {
+      if (list.length > 16 || list.join(", ").length > value.maxLength) {
+        entry.setCustomValidity("Не более 16 значений, до 200 символов каждое.");
+        entry.reportValidity();
+        return false;
+      }
+      entry.setCustomValidity("");
       value.value = list.join(", ");
       render();
       value.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
     };
     const commit = () => {
       const additions = entry.value.split(",").map(s => s.trim()).filter(Boolean);
-      entry.value = "";
-      if (additions.length) update([...new Set([...items(), ...additions])]);
+      if (!additions.length || update([...new Set([...items(), ...additions])])) {
+        entry.value = "";
+        entry.setCustomValidity("");
+      }
     };
     entry.addEventListener("keydown", event => {
       if (event.key === "Enter") { event.preventDefault(); commit(); }
     });
-    entry.addEventListener("input", () => { if (entry.value.includes(",")) commit(); });
+    entry.addEventListener("input", () => {
+      entry.setCustomValidity("");
+      if (entry.value.includes(",")) commit();
+    });
     entry.addEventListener("blur", commit);
-    value.form.addEventListener("reset", () => requestAnimationFrame(() => { entry.value = ""; render(); }));
+    value.form.addEventListener("submit", event => {
+      commit();
+      if (!entry.validity.valid) event.preventDefault();
+    });
+    value.form.addEventListener("reset", () => requestAnimationFrame(() => {
+      entry.value = "";
+      entry.setCustomValidity("");
+      render();
+    }));
     render();
   }
 });
