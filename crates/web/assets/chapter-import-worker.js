@@ -5,6 +5,7 @@
 let index = null;
 let existing = new ExistingImportToc();
 let combined = null;
+let selectedStream = null;
 let queue = Promise.resolve();
 
 self.onmessage = ({ data }) => {
@@ -14,12 +15,27 @@ self.onmessage = ({ data }) => {
       index = null;
       existing = new ExistingImportToc();
       combined = null;
+      selectedStream = null;
       index = await scanSource(data.file, data.encoding, data.pattern, (bytes, total) => {
         self.postMessage({ id, progress: { bytes, total } });
       });
       return index.stats();
     }
     if (!index) throw new Error('Сначала выберите файл.');
+    if (action === 'export-cancel') {
+      selectedStream = null;
+      return null;
+    }
+    if (action === 'export-begin') {
+      if (!combined) combined = new FinalImportToc(existing, index);
+      selectedStream = new SelectedChapterStream(index, combined.summary);
+      return { selected: selectedStream.expected };
+    }
+    if (action === 'export-next') {
+      if (!selectedStream) throw new Error('Подтвердите выбранные главы.');
+      return selectedStream.next();
+    }
+    if (selectedStream) throw new Error('Выбранные главы зафиксированы для отправки.');
     if (action === 'toc-reset') {
       existing = new ExistingImportToc();
       combined = null;
@@ -55,6 +71,12 @@ self.onmessage = ({ data }) => {
       await index.split(data.parentStart, data.start, data.number, data.title, data.useLineAsHeading);
     } else throw new Error('Неизвестная операция.');
     return index.stats();
-  }).then(result => self.postMessage({ id: data.id, result }))
+  }).then(result => {
+    if (data.action === 'export-next' && result) {
+      self.postMessage({ id: data.id, result }, [result.bytes.buffer]);
+    } else {
+      self.postMessage({ id: data.id, result });
+    }
+  })
     .catch(error => self.postMessage({ id: data.id, error: String(error.message || error) }));
 };

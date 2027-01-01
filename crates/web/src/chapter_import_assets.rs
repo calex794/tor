@@ -27,6 +27,8 @@ pub async fn script(Query(query): Query<AssetQuery>) -> Response {
                 "\n",
                 include_str!("../assets/chapter-import-toc.js"),
                 "\n",
+                include_str!("../assets/chapter-import-selection.js"),
+                "\n",
                 include_str!("../assets/chapter-import-worker.js"),
             ),
             true,
