@@ -15,8 +15,8 @@ use tor_reading::repositories::free_open_capture::PgFreeOpenCapture;
 mod encrypted_free;
 mod guest_excerpt;
 mod paid_destination;
-use guest_excerpt::guest_excerpt_response;
 pub(crate) use encrypted_free::EncryptedFreeShell;
+use guest_excerpt::guest_excerpt_response;
 
 type ReaderRouteSources = (
     OriginalUri,
@@ -553,4 +553,3 @@ pub(crate) fn free_reader_csp_for_origin(
     axum::http::HeaderValue::from_str(&format!("default-src 'none'; script-src 'self'; connect-src {connect}; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"))
         .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)
 }
-

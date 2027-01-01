@@ -789,7 +789,10 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
     );
     assert_eq!(
         reader
-            .public_chapter_for_session(free_chapter as u64, Some(&session_token_digest(&reader_token)))
+            .public_chapter_for_session(
+                free_chapter as u64,
+                Some(&session_token_digest(&reader_token))
+            )
             .await
             .unwrap(),
         None

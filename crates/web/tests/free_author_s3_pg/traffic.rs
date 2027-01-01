@@ -137,10 +137,18 @@ pub(super) async fn verify_pending_single(
             .as_u16(),
         404
     );
-    let response = http.get(source).header("cookie", cookie).send().await.unwrap();
+    let response = http
+        .get(source)
+        .header("cookie", cookie)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(response.status().as_u16(), 200);
     assert_eq!(response.headers()["cache-control"], "no-store");
     assert!(!response.headers().contains_key("location"));
-    assert_eq!(response.bytes().await.unwrap().as_ref(), super::MARKDOWN.as_bytes());
+    assert_eq!(
+        response.bytes().await.unwrap().as_ref(),
+        super::MARKDOWN.as_bytes()
+    );
     state02_pending::withdraw(sql, book, revision);
 }
