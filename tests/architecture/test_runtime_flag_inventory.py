@@ -59,7 +59,7 @@ class RuntimeFlagInventoryTests(unittest.TestCase):
 
     def test_real_repository_inventory_is_reviewable_in_ci(self):
         data = report(ROOT)
-        self.assertEqual(data["canonical_booleans_excluding_legacy_aliases"], 26)
+        self.assertEqual(data["canonical_booleans_excluding_legacy_aliases"], 27)
         self.assertFalse(set(data["retired_runtime_switches"])
                          & set(data["additional_rust_switch_shaped_names"]))
         self.assertIn("rust_source", data["references"]["TOR_MAIL_DISPATCH_WORKER_ENABLED"])

@@ -15,9 +15,9 @@ mod request_auth;
 mod text_issues;
 mod toc_window;
 mod upgrade;
-pub use paid_source::{with_paid_verified_asset_source, with_paid_verified_source};
 #[cfg(feature = "s3-free")]
 pub(crate) use paid_source::with_paid_hybrid_source;
+pub use paid_source::{with_paid_verified_asset_source, with_paid_verified_source};
 
 use crate::{
     auth_cookies::{private_response, CookiePolicy},

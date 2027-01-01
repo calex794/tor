@@ -154,7 +154,10 @@ pub(super) async fn verify_hybrid(
     if available {
         assert_eq!(source.status(), StatusCode::OK);
         assert_eq!(
-            to_bytes(source.into_body(), 200_000).await.unwrap().as_ref(),
+            to_bytes(source.into_body(), 200_000)
+                .await
+                .unwrap()
+                .as_ref(),
             "PACK catalog member 1 😀".as_bytes()
         );
     } else {

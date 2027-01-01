@@ -13,11 +13,7 @@ pub(super) async fn verify(
 }
 
 #[cfg(feature = "s3-free")]
-pub(super) async fn verify_direct(
-    app: &Router,
-    pinned: ChapterVersionRef,
-    buyer: (i64, &str),
-) {
+pub(super) async fn verify_direct(app: &Router, pinned: ChapterVersionRef, buyer: (i64, &str)) {
     verify_inner(app, None, pinned, buyer, None, true).await;
 }
 

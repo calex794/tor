@@ -118,14 +118,10 @@ pub(super) async fn verify(
         direct.placement(&initial.encrypted).await.unwrap(),
         SelectedCipherPlacement::Single { generation: 4 }
     );
-    let grant = issue_current_encrypted_free_grant(
-        &authority,
-        &direct,
-        member.pinned.chapter_id,
-        None,
-    )
-    .await
-    .unwrap();
+    let grant =
+        issue_current_encrypted_free_grant(&authority, &direct, member.pinned.chapter_id, None)
+            .await
+            .unwrap();
     assert_eq!(grant.pinned, member.pinned);
     assert_eq!(
         grant.content.object_sha256,
@@ -212,11 +208,14 @@ pub(super) async fn verify(
         direct.placement(&initial.encrypted).await.unwrap(),
         SelectedCipherPlacement::Single { generation: 10 }
     );
-    assert!(
-        issue_current_encrypted_free_grant(&authority, &direct, member.pinned.chapter_id, None)
-            .await
-            .is_ok()
-    );
+    assert!(issue_current_encrypted_free_grant(
+        &authority,
+        &direct,
+        member.pinned.chapter_id,
+        None
+    )
+    .await
+    .is_ok());
     #[cfg(feature = "s3-free")]
     selected_reader_http::verify_hybrid(&hybrid, member, true, true).await;
     // Explicit rollback is different from automatic fallback.

@@ -33,7 +33,8 @@ impl<S: PrivateObjectStore> PgSelectedSingleDelivery<S> {
         &self,
         object: &EncryptedObjectRef,
     ) -> Result<SelectedCipherPlacement, DeliveryError> {
-        if object.object.kind != EncryptedObjectKind::Chapter || object.codec != ContentCodec::Gzip {
+        if object.object.kind != EncryptedObjectKind::Chapter || object.codec != ContentCodec::Gzip
+        {
             return Err(DeliveryError::Invalid);
         }
         let pinned = chapter_identity(&object.aad, &object.object.object_id)?;

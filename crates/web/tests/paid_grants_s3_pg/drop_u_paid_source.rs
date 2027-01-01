@@ -433,9 +433,16 @@ pub(super) async fn verify(
     assert_eq!(direct["version_id"], member.pinned.version_id.wire());
     assert_eq!(direct["schema"], "tor.paid_delivery.v1");
     assert_eq!(
-        post_grant(&guarded, chapter, Some(&outsider), Some(&csrf), ORIGIN, &body)
-            .await
-            .status(),
+        post_grant(
+            &guarded,
+            chapter,
+            Some(&outsider),
+            Some(&csrf),
+            ORIGIN,
+            &body
+        )
+        .await
+        .status(),
         StatusCode::FORBIDDEN
     );
     #[cfg(feature = "s3-free")]

@@ -85,8 +85,11 @@ impl VerifiedReaderRuntime {
         direct: Arc<dyn SelectedSingleDeliveryPort>,
         s3_origin: String,
     ) -> Result<Router, &'static str> {
-        let app =
-            crate::paid_grants_http::with_paid_hybrid_source(app, self.text.clone(), direct.clone());
+        let app = crate::paid_grants_http::with_paid_hybrid_source(
+            app,
+            self.text.clone(),
+            direct.clone(),
+        );
         let app = crate::with_paid_verified_asset_source(app, self.assets.clone());
         let app = with_encrypted_layer_source(app, self.text.clone());
         let app = with_encrypted_layer_asset_source(app, self.assets.clone());
