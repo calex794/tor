@@ -65,9 +65,9 @@ pub(super) async fn preview_under_lock(
     check_payment_fence: bool,
 ) -> Result<VolumeCheckoutPreview, BatchCheckoutError> {
     let locked: Option<Option<i64>> = sqlx::query_scalar(
-        "SELECT owner_user_id FROM books WHERE id=$1 AND visibility='public' AND visibility_status='active'
-         AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-         AND NOT is_deleted AND NOT admin_hold FOR SHARE",
+        "SELECT b.owner_user_id FROM books b
+         WHERE b.id=$1 AND tor_book_direct_current_eligible(b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id)
+           AND b.visibility_status='active' AND NOT b.is_deleted AND NOT b.admin_hold FOR SHARE",
     )
     .bind(book.get())
     .fetch_optional(&mut **tx)

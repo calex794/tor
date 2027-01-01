@@ -54,7 +54,8 @@ pub(super) async fn selectable_batch_offers_in<'e>(
          JOIN users viewer ON viewer.id=$2 AND viewer.account_state='active'
          JOIN chapter_publications p ON p.chapter_id=c.id
          JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
-         WHERE b.id=$1 AND b.visibility='public' AND b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted
+         WHERE b.id=$1 AND tor_book_direct_current_eligible(b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id)
+           AND b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted
            AND (
                b.access_level='basic'
                OR (b.access_level='adult' AND viewer.adult_enabled)
@@ -280,7 +281,8 @@ impl PgCheckout {
                  WHERE c.id=$1 AND c.visibility='public' AND c.access_level='paid'
                    AND c.price_amount>0 AND NOT c.admin_hold AND NOT c.is_deleted
                    AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-                   AND b.visibility='public' AND b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted
+                   AND tor_book_direct_current_eligible(b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id)
+                   AND b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted
                    AND b.access_level IS NOT NULL
                    AND (b.owner_user_id IS NULL OR b.owner_user_id<>$2)
                    AND NOT tor_package_chapter_locked(b.package_only_layer_id, b.package_only_until, b.package_only_days, c.registered_at)
