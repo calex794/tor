@@ -1,5 +1,8 @@
 //! G-owned PostgreSQL queue. No chapter writes or S3 I/O occur in this repository.
-use crate::domain::{ChapterImportClaim, ChapterImportStatus, ImportJobsError};
+use crate::domain::{
+    structured_source::{MAX_MANIFEST_BYTES, MIN_MANIFEST_BYTES, SOURCE_FILENAME},
+    ChapterImportClaim, ChapterImportStatus, ImportJobsError,
+};
 use sqlx::{PgPool, Row};
 
 #[derive(Clone)]
@@ -191,8 +194,10 @@ impl PgImportJobs {
             || filename.contains('/')
             || filename.contains('\\')
             || filename.chars().any(char::is_control)
-            || !(lower.ends_with(".txt") || lower.ends_with(".md"))
+            || !(lower.ends_with(".txt") || lower.ends_with(".md") || filename == SOURCE_FILENAME)
             || !(1..=700_000).contains(&size)
+            || (filename == SOURCE_FILENAME
+                && !(MIN_MANIFEST_BYTES as i64..=MAX_MANIFEST_BYTES as i64).contains(&size))
             || count <= 0
         {
             return Err(ImportJobsError::Invalid);

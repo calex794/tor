@@ -1,5 +1,8 @@
 //! S023 private staging objects for owner-confirmed chapter imports.
-use crate::services::{ChapterImportObjectStore, ChapterImportStoreError as StoreError};
+use crate::{
+    domain::structured_source::{is_part_key, MAX_PART_BYTES},
+    services::{ChapterImportObjectStore, ChapterImportStoreError as StoreError},
+};
 use aws_sdk_s3::{error::ProvideErrorMetadata, primitives::ByteStream, Client};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt;
@@ -37,9 +40,21 @@ impl S3ChapterImportStore {
             })
     }
 
-    fn validated_read_size(expected_size: i64, max_bytes: usize) -> Result<usize, StoreError> {
+    fn object_limit(key: &str) -> usize {
+        if is_part_key(key) {
+            MAX_PART_BYTES
+        } else {
+            700_000
+        }
+    }
+
+    fn validated_read_size(
+        key: &str,
+        expected_size: i64,
+        max_bytes: usize,
+    ) -> Result<usize, StoreError> {
         let size = usize::try_from(expected_size).map_err(|_| StoreError::Invalid)?;
-        if size == 0 || size > max_bytes || max_bytes > 700_000 {
+        if size == 0 || size > max_bytes || max_bytes > Self::object_limit(key) {
             return Err(StoreError::Invalid);
         }
         Ok(size)
@@ -86,7 +101,8 @@ impl ChapterImportObjectStore for S3ChapterImportStore {
         sha256: &[u8; 32],
     ) -> Result<(), StoreError> {
         let actual: [u8; 32] = Sha256::digest(bytes).into();
-        if !Self::valid_key(key) || bytes.is_empty() || bytes.len() > 700_000 || actual != *sha256 {
+        let limit = Self::object_limit(key);
+        if !Self::valid_key(key) || bytes.is_empty() || bytes.len() > limit || actual != *sha256 {
             return Err(StoreError::Invalid);
         }
         let size = i64::try_from(bytes.len()).map_err(|_| StoreError::Invalid)?;
@@ -119,7 +135,7 @@ impl ChapterImportObjectStore for S3ChapterImportStore {
                 if !self.verify_head(key, size, sha256).await? {
                     return Err(StoreError::Conflict);
                 }
-                let existing = self.get_verified(key, size, sha256, 700_000).await?;
+                let existing = self.get_verified(key, size, sha256, limit).await?;
                 return if existing == bytes {
                     Ok(())
                 } else {
@@ -130,7 +146,7 @@ impl ChapterImportObjectStore for S3ChapterImportStore {
         if !self.verify_head(key, size, sha256).await? {
             return Err(StoreError::Corrupt);
         }
-        let stored = self.get_verified(key, size, sha256, 700_000).await?;
+        let stored = self.get_verified(key, size, sha256, limit).await?;
         if stored != bytes {
             return Err(StoreError::Corrupt);
         }
@@ -144,7 +160,7 @@ impl ChapterImportObjectStore for S3ChapterImportStore {
         sha256: &[u8; 32],
         max_bytes: usize,
     ) -> Result<Vec<u8>, StoreError> {
-        let size = Self::validated_read_size(expected_size, max_bytes)?;
+        let size = Self::validated_read_size(key, expected_size, max_bytes)?;
         if !Self::valid_key(key) {
             return Err(StoreError::Invalid);
         }
