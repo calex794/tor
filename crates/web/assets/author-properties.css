@@ -373,7 +373,7 @@ html:has(.author-new-book-page) { scrollbar-gutter: stable; overflow-anchor: non
   min-height: 38px; gap: 12px; font-size: 16px; font-weight: 700; cursor: pointer; position: relative;
 }
 .bp .bp-switch-row[hidden], .bp [data-bp-opening-fallback][hidden] { display: none; }
-.bp .bp-switch-row input[type=checkbox] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.bp .bp-switch-row input[type=checkbox] { position: absolute; inset-inline-end: 0; width: 36px; height: 21px; opacity: 0; cursor: pointer; z-index: 1; }
 .bp .bp-switch {
   flex: 0 0 36px; width: 36px; height: 21px; border-radius: 20px; background: var(--border-color); position: relative;
 }
