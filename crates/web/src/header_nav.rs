@@ -13,6 +13,8 @@ use tor_accounts::{repositories::PgAccounts, services::security::session_token_d
 
 use crate::auth_cookies::CookiePolicy;
 
+mod pinned_assets;
+
 #[derive(Clone, Default)]
 struct Visitor {
     authenticated: bool,
@@ -108,24 +110,7 @@ pub(crate) fn dialog_integrity() -> &'static str {
 /// arbitrary same-origin scripts or third-party connections. The caller checks
 /// the guest route, HTML content type and successful status before applying it.
 fn allow_pinned_dialog(response: &mut Response) {
-    let name = "content-security-policy";
-    if response.headers().get_all(name).iter().count() != 1 {
-        return;
-    }
-    let Some(policy) = response.headers().get(name).and_then(|v| v.to_str().ok()) else {
-        return;
-    };
-    if !policy.contains("script-src 'none';") || policy.contains("connect-src") {
-        return;
-    }
-    let updated = policy.replacen(
-        "script-src 'none';",
-        &format!("script-src '{}'; connect-src 'self';", dialog_integrity()),
-        1,
-    );
-    if let Ok(value) = HeaderValue::from_str(&updated) {
-        response.headers_mut().insert(name, value);
-    }
+    pinned_assets::allow(response, &[], &[dialog_integrity()], true);
 }
 
 fn search_integrity() -> &'static str {
@@ -139,37 +124,7 @@ fn search_integrity() -> &'static str {
 // Only / and /catalog may opt into this exact existing browser asset.
 // Private account, admin and reader policies are deliberately unchanged.
 fn allow_pinned_search(response: &mut Response) {
-    let name = "content-security-policy";
-    if response.headers().get_all(name).iter().count() != 1 {
-        return;
-    }
-    let Some(policy) = response.headers().get(name).and_then(|v| v.to_str().ok()) else {
-        return;
-    };
-    let updated = if policy.contains("script-src 'none';") && !policy.contains("connect-src") {
-        policy.replacen(
-            "script-src 'none';",
-            &format!("script-src '{}'; connect-src 'self';", search_integrity()),
-            1,
-        )
-    } else {
-        let dialog = format!("script-src '{}';", dialog_integrity());
-        if !policy.contains(&dialog) || !policy.contains("connect-src 'self';") {
-            return;
-        }
-        policy.replacen(
-            &dialog,
-            &format!(
-                "script-src '{}' '{}';",
-                dialog_integrity(),
-                search_integrity()
-            ),
-            1,
-        )
-    };
-    if let Ok(value) = HeaderValue::from_str(&updated) {
-        response.headers_mut().insert(name, value);
-    }
+    pinned_assets::allow(response, &[dialog_integrity()], &[search_integrity()], true);
 }
 
 // Read-only administrative reports must neither issue CSRF cookies nor expose
