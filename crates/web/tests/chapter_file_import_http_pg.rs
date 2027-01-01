@@ -367,10 +367,11 @@ async fn owner_preview_confirm_and_registration() {
              registration_approval_decision_id=approved.id
          FROM approved WHERE b.id=approved.book_id RETURNING b.visibility"
     );
-    let approved =
-        tokio::task::spawn_blocking(move || book_creation_fixture::sql(&approval_url, &approval_sql))
-            .await
-            .expect("registration approval fixture joined");
+    let approved = tokio::task::spawn_blocking(move || {
+        book_creation_fixture::sql(&approval_url, &approval_sql)
+    })
+    .await
+    .expect("registration approval fixture joined");
     assert_eq!(approved, "public");
     let public = call(&app, &format!("/books/{id}"), "GET", "", ORIGIN, None).await;
     assert_eq!(public.0, StatusCode::OK);
