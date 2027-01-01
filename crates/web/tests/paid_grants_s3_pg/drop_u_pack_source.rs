@@ -135,9 +135,13 @@ pub(super) async fn verify(
     let expected = Some("PACK catalog member 1 😀".to_owned());
     assert_eq!(read(&authority, &source, member).await.unwrap(), expected);
     #[cfg(feature = "s3-free")]
-    let (reader, unavailable) = selected_reader_http::routers(&catalog, client, &delivery, packs);
+    let (reader, unavailable, hybrid, hybrid_unavailable) =
+        selected_reader_http::routers(&catalog, client, &delivery, packs);
     #[cfg(feature = "s3-free")]
-    selected_reader_http::verify(&unavailable, member, true).await;
+    {
+        selected_reader_http::verify(&unavailable, member, true).await;
+        selected_reader_http::verify_hybrid(&hybrid_unavailable, member, true, true).await;
+    }
     assert!(selections
         .compare_and_select(member, STORE, 4, Some(pack_id))
         .await
@@ -147,6 +151,8 @@ pub(super) async fn verify(
     {
         selected_reader_http::verify(&reader, member, true).await;
         selected_reader_http::verify(&unavailable, member, false).await;
+        selected_reader_http::verify_hybrid(&hybrid, member, false, true).await;
+        selected_reader_http::verify_hybrid(&hybrid_unavailable, member, false, false).await;
     }
     assert_eq!(
         direct.placement(&initial.encrypted).await.unwrap(),
@@ -211,6 +217,8 @@ pub(super) async fn verify(
             .await
             .is_ok()
     );
+    #[cfg(feature = "s3-free")]
+    selected_reader_http::verify_hybrid(&hybrid, member, true, true).await;
     // Explicit rollback is different from automatic fallback.
     assert_eq!(read(&authority, &failed, member).await.unwrap(), expected);
     // SINGLE must work even when the unused PACK provider is unavailable.

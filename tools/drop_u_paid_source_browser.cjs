@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { chromium } = require("playwright");
 const SITE = "http://127.0.0.1:3098";
+const S3 = "http://127.0.0.1:9000";
 const f = JSON.parse(fs.readFileSync(0, "utf8"));
 assert.equal(process.env.GITHUB_ACTIONS, "true");
 for (const value of [f.chapter, f.version, f.purchase]) assert.match(value, /^[1-9]\d*$/);
@@ -10,6 +11,8 @@ assert.match(f.buyer, /^[A-Za-z0-9_-]{43}$/);
 if (f.layer !== null) assert.match(f.layer, /^[A-Za-z0-9_-]{43}$/);
 const path = "/api/v1/reader/chapters/" + f.chapter + "/delivery-grants";
 const witness = "PACK catalog member 2 😀";
+const direct = f.direct === true;
+assert(!(direct && (f.failure || f.layer !== null)));
 
 async function open(browser, layer, viewport) {
   const context = await browser.newContext({ viewport });
@@ -22,10 +25,13 @@ async function open(browser, layer, viewport) {
     let external = 0, posts = 0, bad = false, verified = 0;
     page.on("request", r => {
       const u = new URL(r.url());
-      if (u.origin !== SITE) external++;
-      if (u.pathname === path) {
+      if (u.origin !== SITE) {
+        external++;
+        if (!direct || u.origin !== S3 || !u.pathname.endsWith(".enc") || r.method() !== "GET") bad = true;
+      }
+      if (u.origin === SITE && u.pathname === path) {
         posts++;
-        if (r.method() !== "POST" || r.headers().accept !== "text/plain") bad = true;
+        if (r.method() !== "POST" || (r.headers().accept === "text/plain") === direct) bad = true;
       }
     });
     page.on("response", r => {
@@ -33,7 +39,11 @@ async function open(browser, layer, viewport) {
       const h = r.headers();
       if (f.failure) {
         if (r.status() !== 503) bad = true;
-      } else if (r.status() === 200 && h["x-tor-paid-chapter-id"] === f.chapter &&
+      } else if (direct && r.status() === 200 &&
+          h["cache-control"] === "private, no-store" &&
+          /^application\/json\b/i.test(h["content-type"] || "")) {
+        verified++;
+      } else if (!direct && r.status() === 200 && h["x-tor-paid-chapter-id"] === f.chapter &&
           h["x-tor-paid-version-id"] === f.version &&
           h["cache-control"] === "private, no-store" &&
           h["content-type"] === "text/plain; charset=utf-8") {
@@ -45,9 +55,9 @@ async function open(browser, layer, viewport) {
     const shell = await page.goto(SITE + target);
     assert.equal(shell.status(), 200);
     assert(!(await shell.text()).includes(witness));
-    assert.equal(await page.locator("[data-paid-verified-source='1']").count(), 1);
+    assert.equal(await page.locator("[data-paid-verified-source='1']").count(), direct ? 0 : 1);
     if (!layer) assert.equal(await page.locator("[data-paid-chapter-reader]")
-      .getAttribute("data-expected-version"), f.version);
+      .getAttribute("data-expected-version"), direct ? null : f.version);
     const article = layer ? "[data-layer-content]" : "[data-paid-content]";
     const status = layer ? "[data-layer-status]" : "[data-paid-status]";
     await page.waitForFunction(({status, article, failure}) => {
@@ -65,7 +75,7 @@ async function open(browser, layer, viewport) {
     }
     assert.equal(posts, 1);
     assert.equal(bad, false);
-    assert.equal(external, 0);
+    assert.equal(external, direct ? 1 : 0);
     assert.equal(verified, f.failure ? 0 : 1);
   } finally { await context.close(); }
 }

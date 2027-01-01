@@ -9,6 +9,26 @@ pub(super) async fn verify(
     (purchase, buyer): (i64, &str),
     layer: Option<&str>,
 ) {
+    verify_inner(app, failing, pinned, (purchase, buyer), layer, false).await;
+}
+
+#[cfg(feature = "s3-free")]
+pub(super) async fn verify_direct(
+    app: &Router,
+    pinned: ChapterVersionRef,
+    buyer: (i64, &str),
+) {
+    verify_inner(app, None, pinned, buyer, None, true).await;
+}
+
+async fn verify_inner(
+    app: &Router,
+    failing: Option<&Router>,
+    pinned: ChapterVersionRef,
+    (purchase, buyer): (i64, &str),
+    layer: Option<&str>,
+    direct: bool,
+) {
     for (app, failure) in std::iter::once((app, false)).chain(failing.map(|app| (app, true))) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:3098")
             .await
@@ -29,6 +49,7 @@ pub(super) async fn verify(
             "buyer": buyer,
             "layer": layer,
             "failure": failure,
+            "direct": direct,
         });
         let script = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tools/drop_u_paid_source_browser.cjs");
@@ -67,5 +88,8 @@ pub(super) async fn verify(
     }
     if layer.is_some() {
         println!("DROP_U_PAID_SELECTED_SOURCE_CHROMIUM_OK");
+    }
+    if direct {
+        println!("DIRECT_PAID_SINGLE_CHROMIUM_OK");
     }
 }

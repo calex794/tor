@@ -3,6 +3,9 @@ use super::*;
 
 #[path = "drop_u_paid_source_browser.rs"]
 mod browser;
+#[cfg(feature = "s3-free")]
+#[path = "drop_u_paid_hybrid.rs"]
+mod hybrid_transport;
 
 use tor_books::repositories::paid_storage::{ManualTariffChange, TariffCandidate};
 use tor_commerce::{
@@ -213,6 +216,8 @@ pub(super) async fn verify(
         None,
     )
     .unwrap();
+    #[cfg(feature = "s3-free")]
+    let hybrid = hybrid_transport::router(&catalog, &accounts, &delivery, packs);
     let base = tor_web::router_with_postgres_reading_auth_paid_grants_browser(
         catalog,
         PgReader::new(pool.clone()),
@@ -294,6 +299,8 @@ pub(super) async fn verify(
     )
     .await;
     assert_eq!(exposure(), 1);
+    #[cfg(feature = "s3-free")]
+    hybrid_transport::verify(&hybrid, member, (purchase_id, &token, &csrf), false).await;
     // Existing JSON clients keep the signed SINGLE compatibility transport.
     let legacy = post_grant(&app, chapter, Some(&token), Some(&csrf), ORIGIN, &body).await;
     assert_eq!(legacy.status(), StatusCode::OK);
@@ -431,6 +438,11 @@ pub(super) async fn verify(
             .status(),
         StatusCode::FORBIDDEN
     );
+    #[cfg(feature = "s3-free")]
+    {
+        hybrid_transport::verify(&hybrid, member, (purchase_id, &token, &csrf), true).await;
+        browser::verify_direct(&hybrid, member.pinned, (historical_id, &historical_token)).await;
+    }
     // Preserve the original buyer's explicit SINGLE check, too.
     exact(
         request(&app, chapter, &token, &csrf, &body).await,
