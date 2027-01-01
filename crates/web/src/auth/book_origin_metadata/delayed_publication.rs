@@ -191,7 +191,7 @@ pub(super) fn legacy_transition_fields(id: i64, preview: &QueuePreview, csrf: &s
     )
 }
 
-pub(super) fn queue_summary(id: i64, preview: &QueuePreview) -> String {
+pub(super) fn queue_summary(_id: i64, preview: &QueuePreview) -> String {
     let count = preview.waiting;
     let mut html = format!(
         r#"<div class="author-editor__panel"><h3>Очередь выпуска</h3><p>Ожидают выпуска: <strong>{count}</strong></p>"#
@@ -221,9 +221,7 @@ pub(super) fn queue_summary(id: i64, preview: &QueuePreview) -> String {
             preview.legacy_schedules
         ));
     }
-    html.push_str(&format!(
-        r#"<p><a href="/me/books/{id}#author-book-chapters">Перейти к оглавлению</a></p></div>"#
-    ));
+    html.push_str("</div>");
     html
 }
 
