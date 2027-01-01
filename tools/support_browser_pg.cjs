@@ -83,7 +83,33 @@ module.exports = async (browser, base, out) => {
       const page = await guest.newPage();
       assert.equal((await guest.request.get(base + '/odmen/security/traffic')).status(), 401);
       await page.goto(base + '/');
-      await page.getByRole('button',{name:'Поддержка',exact:true}).click();
+      const trigger = page.getByRole('button',{name:'Поддержка',exact:true});
+      await trigger.waitFor({state:'visible'});
+      const button = await trigger.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        const icon = el.querySelector('.support-widget__brand');
+        const iconRect = icon.getBoundingClientRect();
+        return {
+          width: rect.width, height: rect.height,
+          radius: getComputedStyle(el).borderRadius,
+          text: el.textContent.trim(),
+          generatedText: getComputedStyle(el, '::after').content,
+          iconWidth: iconRect.width, iconHeight: iconRect.height,
+          iconImage: getComputedStyle(icon).backgroundImage,
+          decorative: icon.getAttribute('aria-hidden'),
+        };
+      });
+      assert.equal(button.width, 56);
+      assert.equal(button.height, 56);
+      assert.equal(button.radius, '50%');
+      assert.equal(button.text, '');
+      assert(['none','normal'].includes(button.generatedText), 'no mobile text replacement');
+      assert.equal(button.iconWidth, 45);
+      assert.equal(button.iconHeight, 36);
+      assert(button.iconImage.includes('/assets/brand/pandaolate-header.png'));
+      assert.equal(button.decorative, 'true');
+      assert.equal((await guest.request.get(base + '/assets/brand/pandaolate-header.png')).status(), 200);
+      await trigger.click();
       await page.locator('[data-support-input]').fill('Коротко');
       assert.equal(await page.locator('[data-support-submit]').isDisabled(),true);
       await page.locator('[data-support-input]').fill('а' + ' '.repeat(100) + 'б');
