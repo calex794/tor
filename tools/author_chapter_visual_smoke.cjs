@@ -654,6 +654,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await page.locator('#new-book-pane-main').isVisible(), 'keyboard tab navigation lost');
       assert(await createForm.evaluate(form => JSON.stringify([...new FormData(form)])) === creationSnapshot,
         'switching creation tabs lost form data');
+      await require('./new_book_tab_geometry.cjs').assertCreationTabGeometry(page, viewport);
       await inspectAuthorEditor(page, viewport, width, height, 'book');
       await page.getByRole('button', { name: 'Создать книгу' }).click();
       await page.waitForURL(url => /^\/books\/\d+$/.test(url.pathname));

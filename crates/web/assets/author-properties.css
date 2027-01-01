@@ -255,7 +255,15 @@ html:has(.bp-layout) { scrollbar-gutter: stable; overflow-anchor: none; }
 
 /* Registration uses the same horizontal tab bar, but one native form.
    Without JS the bar stays hidden and every field remains available. */
-html:has(.author-new-book-page) { scrollbar-gutter: stable; overflow-anchor: none; }
+html:has(.author-new-book-page) {
+  overflow-y: scroll; scrollbar-gutter: stable; overflow-anchor: none;
+}
+.author-new-book-page .account-layout {
+  min-block-size: var(--new-book-scroll-floor, 0px);
+}
+@media (max-width: 800px) {
+  .author-new-book-page .account-layout { align-content: start; }
+}
 .new-book-tabs button {
   border: 0; background: transparent; font-family: inherit; cursor: pointer;
 }

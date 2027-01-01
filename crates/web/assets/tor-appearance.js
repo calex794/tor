@@ -731,11 +731,27 @@ document.addEventListener("DOMContentLoaded", function () {
   const form = document.getElementById("new-book-form");
   const nav = document.getElementById("new-book-tabs");
   if (!form || !nav) return;
+  const layout = form.closest(".account-layout");
+  const sidebar = layout?.querySelector(".account-sidebar");
   const tabs = [...nav.querySelectorAll("[data-new-book-tab]")];
   const panes = [...form.querySelectorAll("[data-new-book-pane]")];
   if (!tabs.length || tabs.length !== panes.length || tabs.some(tab =>
     !panes.some(pane => pane.dataset.newBookPane === tab.dataset.newBookTab))) return;
-  function select(key) {
+  function select(key, preserveViewport = false) {
+    const previousY = window.scrollY;
+    if (layout && preserveViewport && previousY > 0) {
+      // Preserve the scroll range and sticky sidebar before hiding a tall pane.
+      // Reserve only the minimum required height; the footer may move naturally.
+      const root = document.scrollingElement;
+      const bounds = layout.getBoundingClientRect();
+      const trailing = Math.max(0, root.scrollHeight - previousY - bounds.bottom);
+      const sidebarFloor = sidebar && getComputedStyle(sidebar).position === "sticky"
+        ? sidebar.getBoundingClientRect().bottom - bounds.top : 0;
+      const floor = Math.max(0, root.clientHeight - bounds.top - trailing, sidebarFloor);
+      layout.style.setProperty("--new-book-scroll-floor", `${Math.ceil(floor)}px`);
+    } else {
+      layout?.style.removeProperty("--new-book-scroll-floor");
+    }
     for (const tab of tabs) {
       const active = tab.dataset.newBookTab === key;
       tab.setAttribute("aria-selected", String(active));
@@ -746,9 +762,12 @@ document.addEventListener("DOMContentLoaded", function () {
       pane.hidden = pane.dataset.newBookPane !== key;
     }
     document.dispatchEvent(new Event("bp:tabchange"));
+    if (preserveViewport && window.scrollY !== previousY) {
+      window.scrollTo({ top: previousY, behavior: "instant" });
+    }
   }
   for (const tab of tabs) {
-    tab.addEventListener("click", () => select(tab.dataset.newBookTab));
+    tab.addEventListener("click", () => select(tab.dataset.newBookTab, true));
     tab.addEventListener("keydown", event => {
       const index = tabs.indexOf(tab);
       let target;
@@ -758,8 +777,13 @@ document.addEventListener("DOMContentLoaded", function () {
       else if (event.key === "End") target = tabs[tabs.length - 1];
       else return;
       event.preventDefault();
-      select(target.dataset.newBookTab);
-      target.focus();
+      select(target.dataset.newBookTab, true);
+      target.focus({ preventScroll: true });
+      // Reveal a keyboard-selected tab horizontally, never by scrolling the page.
+      const view = nav.getBoundingClientRect();
+      const item = target.getBoundingClientRect();
+      if (item.left < view.left) nav.scrollBy({ left: item.left - view.left, behavior: "instant" });
+      else if (item.right > view.right) nav.scrollBy({ left: item.right - view.right, behavior: "instant" });
     });
   }
   // Native constraint validation still checks hidden controls. Reveal the
@@ -770,6 +794,10 @@ document.addEventListener("DOMContentLoaded", function () {
     const pane = first.closest("[data-new-book-pane]");
     if (pane) select(pane.dataset.newBookPane);
   }, true);
+  window.addEventListener("scroll", () => {
+    if (window.scrollY === 0) layout?.style.removeProperty("--new-book-scroll-floor");
+  }, { passive: true });
+  window.addEventListener("resize", () => layout?.style.removeProperty("--new-book-scroll-floor"));
   nav.hidden = false;
   select(tabs[0].dataset.newBookTab);
 });
