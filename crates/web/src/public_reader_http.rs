@@ -200,6 +200,15 @@ pub(super) async fn reader_page(
             .public_chapter_with_transport_for_session(id, digest.as_ref())
             .await
     };
+    let (resolved, pending_read) = match resolved {
+        Ok(None) if digest.is_some() => (
+            reader
+                .pending_chapter_with_transport_for_session(id, digest.as_ref())
+                .await,
+            true,
+        ),
+        other => (other, false),
+    };
     let (chapter, requires_same_origin) = match resolved {
         Ok(Some(chapter)) => chapter,
         Ok(None) => {
@@ -348,7 +357,9 @@ pub(super) async fn reader_page(
     // E-02/S011: comments are scoped to the currently published *free*
     // edition. Querying the canonical E tables never inherits book-level or
     // purchased chapter visibility, and keyset reading stays bounded.
-    let discussion = if let Some(catalog) = state.postgres.as_ref() {
+    let discussion = if !pending_read
+        && let Some(catalog) = state.postgres.as_ref()
+    {
         let (Ok(chapter_id), Ok(version_id)) =
             (i64::try_from(id), i64::try_from(chapter.version_id))
         else {
@@ -386,7 +397,8 @@ pub(super) async fn reader_page(
         query.comment.as_deref(),
         transport,
     );
-    let html = if let (Some(actor), Some(catalog)) = (verified_open_actor, state.postgres.as_ref())
+    let html = if !pending_read
+        && let (Some(actor), Some(catalog)) = (verified_open_actor, state.postgres.as_ref())
     {
         let ids = (chapter.book_id as i64, id as i64);
         let authoring = tor_books::repositories::postgres::PgAuthoring::new(catalog.pool());
@@ -394,7 +406,9 @@ pub(super) async fn reader_page(
     } else {
         html
     };
-    let html = if let Some(editorial) = &state.editorial {
+    let html = if !pending_read
+        && let Some(editorial) = &state.editorial
+    {
         editorial
             .attach(
                 &headers,
@@ -417,6 +431,20 @@ pub(super) async fn reader_page(
             }
             Err(_) => auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
         };
+    }
+    // A pending-removal shell must still match the exact live edition and
+    // session after transport selection and all asynchronous decoration.
+    if pending_read {
+        match reader
+            .pending_chapter_with_transport_for_session(id, digest.as_ref())
+            .await
+        {
+            Ok(Some((current, true))) if current == chapter => {}
+            Ok(_) => return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]),
+            Err(_) => {
+                return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[])
+            }
+        }
     }
     let mut response = auth_cookies::private_response(html, &progress_cookies);
     let policy = match cipher_origin {
@@ -461,13 +489,19 @@ pub(super) async fn reader_page(
             .await
         {
             Ok(true) => {
-                if let Some(binding) = digest {
+                if !pending_read && let Some(binding) = digest {
                     let page = crate::flow_exposure::ReadingPage {
                         edition: version_id,
                         binding,
                     };
                     response.extensions_mut().insert(page);
                 }
+            }
+            Err(_) if pending_read => {
+                return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[])
+            }
+            Ok(false) if pending_read => {
+                return auth_cookies::private_response(StatusCode::NOT_FOUND, &[])
             }
             Err(error) => tracing::warn!(?error, "exact FREE open not recorded"),
             Ok(false) => {}
@@ -489,7 +523,11 @@ pub(super) async fn reader_page(
                 source: crate::flow_exposure::ReadingSource::Guest,
             });
     }
-    crate::recommendation_http::visits::book_response(response, chapter.book_id, 1)
+    if pending_read {
+        response
+    } else {
+        crate::recommendation_http::visits::book_response(response, chapter.book_id, 1)
+    }
 }
 
 /// No full reader, open/progress evidence, comment/quote data or provider grant

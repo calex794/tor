@@ -55,16 +55,19 @@ impl PgFreeS3Ref {
                ON g.chapter_id=a.chapter_id AND g.version_id=a.version_id
               AND g.generation=a.generation
              CROSS JOIN LATERAL (
-                 SELECT auth_read_free_decision(
+                 SELECT tor_book_current_free_decision(
+                    b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id,$2::bytea,
+                    auth_read_free_decision(
                     b.guest_read_mode,b.guest_open_through_chapter_no,
                     b.guest_preview_percent,b.guest_policy_revision,
                     c.chapter_no,b.access_level,$2::bytea
+                 )
                  ) AS decision
              ) acl
              WHERE c.id=$1 AND c.visibility='public' AND c.access_level='free'
                AND c.price_amount=0 AND NOT c.admin_hold AND NOT c.is_deleted
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-               AND b.visibility='public' AND b.visibility_status='active'
+               AND b.visibility_status='active'
                AND NOT b.admin_hold AND NOT b.is_deleted
                AND acl.decision IN ('full_open','full_authenticated','full_restricted')
                AND (a.generation IS NULL OR (
@@ -117,16 +120,19 @@ impl PgFreeS3Ref {
               AND g.content_sha256=v.content_sha256
              JOIN free_storage_packs pack ON pack.id=g.pack_id
              CROSS JOIN LATERAL (
-                 SELECT auth_read_free_decision(
+                 SELECT tor_book_current_free_decision(
+                    b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id,$2::bytea,
+                    auth_read_free_decision(
                     b.guest_read_mode,b.guest_open_through_chapter_no,
                     b.guest_preview_percent,b.guest_policy_revision,
                     c.chapter_no,b.access_level,$2::bytea
+                 )
                  ) AS decision
              ) acl
              WHERE c.id=$1 AND c.visibility='public' AND c.access_level='free'
                AND c.price_amount=0 AND NOT c.admin_hold AND NOT c.is_deleted
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-               AND b.visibility='public' AND b.visibility_status='active'
+               AND b.visibility_status='active'
                AND NOT b.admin_hold AND NOT b.is_deleted
                AND acl.decision IN ('full_open','full_authenticated','full_restricted')",
         )

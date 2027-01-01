@@ -422,6 +422,28 @@ impl PgReader {
         id: u64,
         session_digest: Option<&[u8; 32]>,
     ) -> Result<Option<(PublicChapterPage, bool)>, ReadingError> {
+        self.free_chapter_in_scope(id, session_digest, false).await
+    }
+
+    /// The canonical reader alone may open a verified pending-removal Book.
+    /// No guest access or transferable storage capability is granted here.
+    pub async fn pending_chapter_with_transport_for_session(
+        &self,
+        id: u64,
+        session_digest: Option<&[u8; 32]>,
+    ) -> Result<Option<(PublicChapterPage, bool)>, ReadingError> {
+        if session_digest.is_none() {
+            return Ok(None);
+        }
+        self.free_chapter_in_scope(id, session_digest, true).await
+    }
+
+    async fn free_chapter_in_scope(
+        &self,
+        id: u64,
+        session_digest: Option<&[u8; 32]>,
+        pending_only: bool,
+    ) -> Result<Option<(PublicChapterPage, bool)>, ReadingError> {
         let Ok(id) = i64::try_from(id) else {
             return Ok(None);
         };
@@ -451,10 +473,13 @@ impl PgReader {
              JOIN chapter_publications AS p ON p.chapter_id = c.id \
              JOIN chapter_versions AS v ON v.id = p.version_id AND v.chapter_id = c.id \
              CROSS JOIN LATERAL ( \
-                 SELECT auth_read_free_decision( \
+                 SELECT tor_book_current_free_decision(\
+                    b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id,$2::bytea,\
+                    auth_read_free_decision( \
                    b.guest_read_mode,b.guest_open_through_chapter_no, \
                    b.guest_preview_percent,b.guest_policy_revision, \
                    c.chapter_no,b.access_level,$2::bytea \
+                 )\
                  ) AS decision \
              ) AS acl \
              LEFT JOIN LATERAL ( \
@@ -470,7 +495,11 @@ impl PgReader {
                 ORDER BY COALESCE(following.display_order_key,following.chapter_no::BIGINT * 4294967296) LIMIT 1 \
              ) AS next_public ON TRUE \
              WHERE c.id = $1 AND b.id=(SELECT target.book_id FROM chapters target WHERE target.id=$1) \
-               AND b.visibility = 'public' AND b.visibility_status = 'active' AND NOT b.admin_hold \
+               AND (CASE WHEN $3::boolean THEN b.lifecycle_status='pending_deletion' \
+                         AND tor_book_direct_current_eligible(b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id) \
+                    ELSE b.visibility='public' AND b.lifecycle_status<>'ordinary_deleted' \
+                         AND NOT (b.lifecycle_status='pending_deletion' AND tor_book_direct_current_eligible(b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id)) END) \
+               AND b.visibility_status='active' AND NOT b.admin_hold \
                AND NOT b.is_deleted AND c.visibility = 'public' AND c.access_level = 'free' \
                AND NOT c.admin_hold AND NOT c.is_deleted \
                AND (c.reader_released_at IS NULL OR c.reader_released_at <= now()) \
@@ -479,6 +508,7 @@ impl PgReader {
         )
         .bind(id)
         .bind(session_digest.map(|digest| digest.as_slice()))
+        .bind(pending_only)
         .fetch_optional(&self.pool)
         .await
         .map_err(map_db)?;

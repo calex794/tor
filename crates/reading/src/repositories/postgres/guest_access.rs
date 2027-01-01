@@ -44,11 +44,14 @@ impl PgReader {
         let row = sqlx::query(
             "SELECT b.id AS book_id,c.id AS chapter_id,p.version_id,
                     b.guest_policy_revision,b.guest_preview_percent,
+                    tor_book_current_free_decision(
+                    b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id,$2::bytea,
                     auth_read_free_decision(
                         b.guest_read_mode,b.guest_open_through_chapter_no,
                         b.guest_preview_percent,b.guest_policy_revision,
                         c.chapter_no,b.access_level,$2::bytea
-                    ) AS decision
+                    )
+                 ) AS decision
              FROM chapters c
              JOIN books b ON b.id=c.book_id
              JOIN chapter_publications p ON p.chapter_id=c.id
@@ -56,7 +59,7 @@ impl PgReader {
              WHERE c.id=$1 AND c.visibility='public' AND c.access_level='free'
                AND c.price_amount=0 AND NOT c.admin_hold AND NOT c.is_deleted
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-               AND b.visibility='public' AND b.visibility_status='active'
+               AND b.visibility_status='active'
                AND NOT b.admin_hold AND NOT b.is_deleted",
         )
         .bind(id)

@@ -650,6 +650,31 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
              VALUES({book},2,'UNRELEASED STATE02 TITLE','draft','free',0)"
         ),
     );
+    let free_chapter: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
+             VALUES({book},3,'Pending free chapter','public','free',0) RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    let free_version: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
+             VALUES({free_chapter},1,'Exact pending FREE text') RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    pg(
+        &url,
+        &format!(
+            "INSERT INTO chapter_publications(chapter_id,version_id)
+             VALUES({free_chapter},{free_version})"
+        ),
+    );
     let reader = PgReader::new(pool.clone());
     let app = tor_web::router_with_postgres_reading_auth(
         catalog,
@@ -678,6 +703,11 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
 
     let direct = format!("/books/{book}");
     let paid = format!("/reader/{chapter}");
+    let free = format!("/reader/{free_chapter}");
+    assert_eq!(
+        call(&app, "GET", &free, "", "").await.status(),
+        StatusCode::NOT_FOUND
+    );
     assert_eq!(
         call(&app, "GET", &direct, "", "").await.status(),
         StatusCode::NOT_FOUND
@@ -733,11 +763,42 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
     let library = PgLibrary::new(pool.clone());
     let saved = library.list_books(reader_id, 10, None).await.unwrap();
     assert_eq!(saved.items.len(), 1);
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT count(*) FROM reader_saved_free_chapters WHERE user_id={reader_id}")
+        ),
+        "0"
+    );
+    let free_response = call(&app, "GET", &free, &cookie, "").await;
+    assert_eq!(free_response.status(), StatusCode::OK);
+    assert_eq!(free_response.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(free_response.headers()["x-robots-tag"], "noindex, nofollow");
+    let free_html = body(free_response).await;
+    assert!(free_html.contains("Exact pending FREE text"));
+    assert!(!free_html.contains("property=\"og:title\""));
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT version_id FROM reader_saved_free_chapters
+                 WHERE user_id={reader_id} AND chapter_id={free_chapter}"
+            )
+        ),
+        free_version.to_string()
+    );
+    assert_eq!(
+        reader
+            .public_chapter_for_session(free_chapter as u64, Some(&session_token_digest(&reader_token)))
+            .await
+            .unwrap(),
+        None
+    );
     pg(
         &url,
         &format!("UPDATE books SET visibility_status='blocked' WHERE id={book}"),
     );
-    for path in [&direct, &paid] {
+    for path in [&direct, &paid, &free] {
         assert_eq!(
             call(&app, "GET", path, &cookie, "").await.status(),
             StatusCode::NOT_FOUND
@@ -751,9 +812,11 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
         .revoke_session(&session_token_digest(&reader_token))
         .await
         .unwrap());
-    assert_eq!(
-        call(&app, "GET", &direct, &cookie, "").await.status(),
-        StatusCode::NOT_FOUND
-    );
+    for path in [&direct, &paid, &free] {
+        assert_eq!(
+            call(&app, "GET", path, &cookie, "").await.status(),
+            StatusCode::NOT_FOUND
+        );
+    }
     pool.close().await;
 }

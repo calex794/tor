@@ -42,6 +42,8 @@ impl PgReader {
                AND c.price_amount=0 AND NOT c.admin_hold AND NOT c.is_deleted
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
                AND b.visibility='public' AND b.visibility_status='active'
+               AND b.lifecycle_status<>'ordinary_deleted'
+               AND NOT (b.lifecycle_status='pending_deletion' AND tor_book_direct_current_eligible(b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id))
                AND NOT b.admin_hold AND NOT b.is_deleted
                AND auth_read_free_decision(
                     b.guest_read_mode,b.guest_open_through_chapter_no,
