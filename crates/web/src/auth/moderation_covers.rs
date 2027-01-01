@@ -9,6 +9,7 @@ use axum::{
     routing::{get, post},
     Router,
 };
+use pages::admin_shell::queue_card::{self, QueueDecision};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
@@ -27,6 +28,7 @@ pub(super) struct CoverQueueQuery {
 
 /// Keep search and the three independent queue filters together.
 struct CoverQueueFilters<'a> {
+    administrator: bool,
     search: Option<&'a str>,
     kind: Option<&'a str>,
     level: Option<&'a str>,
@@ -80,6 +82,12 @@ fn queue_body(
     deletion_count: i64,
     filters: CoverQueueFilters<'_>,
 ) -> String {
+    let escaped_csrf = pages::escape_html(csrf);
+    let legacy_note = if filters.administrator {
+        ""
+    } else {
+        "<p>Обработанное изображение не становится публичным без отдельного решения.</p>"
+    };
     let search = pages::escape_html(filters.search.unwrap_or(""));
     let kind = filters.kind.unwrap_or("");
     let level = filters.level.unwrap_or("");
@@ -110,6 +118,38 @@ fn queue_body(
             "Замена обложки"
         };
         let title = pages::escape_html(&item.title);
+        if filters.administrator {
+            let image = if item.can_review {
+                format!(
+                    r#"<details class="admin-queue-card__cover"><summary><img src="/moderation/covers/{}/preview" width="80" height="120" loading="lazy" alt="Новая обложка"><span>Новая обложка</span></summary></details>"#,
+                    item.id,
+                )
+            } else {
+                String::new()
+            };
+            let note = if item.can_review {
+                ""
+            } else {
+                "<p>Заявку должен рассмотреть другой модератор.</p>"
+            };
+            let body = format!(
+                r#"<div class="admin-queue-card__media">{image}<div><h2>{title}</h2>
+                <p>Книга #{book} · {label} · Кандидат #{review}</p><p>Загрузил пользователь #{actor}</p>
+                <p><a href="/moderation/books/{book}/cover-history">История обложек</a> · <a href="/moderation/books/{book}/history">История книги</a></p>{note}</div></div>"#,
+                book = item.book_id,
+                review = item.id,
+                actor = item.submitted_by_user_id,
+            );
+            cards.push_str(&queue_card::render(
+                &body,
+                item.can_review.then_some(QueueDecision::Cover {
+                    review: item.id,
+                    revision: item.expected_slot_revision,
+                }),
+                csrf,
+            ));
+            continue;
+        }
         if !item.can_review {
             write!(
                 cards,
@@ -129,7 +169,7 @@ fn queue_body(
                 alt="Приватный предпросмотр кандидата">
             <p>Одобрение заменит публичную обложку; отказ оставит прежнюю версию.</p>
             <form method="post" action="/moderation/covers/{review}/decision" class="admin-form">
-              <input type="hidden" name="csrf_token" value="{csrf}">
+              <input type="hidden" name="csrf_token" value="{escaped_csrf}">
               <input type="hidden" name="expected_slot_revision" value="{rev}">
               <input type="hidden" name="confirmed" value="yes">
               <div class="moderation-review-actions"><button class="ui-button" type="submit" name="action" value="approve" formnovalidate>Одобрить обложку</button></div>
@@ -209,7 +249,7 @@ fn queue_body(
                 </div><button class="ui-button" type="submit">Найти</button>
                 <a class="ui-button ui-button--ghost" href="/moderation/covers">Сбросить</a>
               </form>
-              <p>Обработанное изображение не становится публичным без отдельного решения.</p>
+              {legacy_note}
               {cards}</div></section>"#
     )
 }
@@ -267,10 +307,11 @@ pub(super) async fn page(
     let content = queue_body(
         &items,
         count,
-        &pages::escape_html(&csrf),
+        &csrf,
         registration_count,
         deletion_count,
         CoverQueueFilters {
+            administrator,
             search: query.q.as_deref(),
             kind: query.kind.as_deref(),
             level: query.level.as_deref(),
