@@ -794,10 +794,11 @@ document.addEventListener("DOMContentLoaded", function () {
   if (!form) return;
   const tools = form.querySelector("[data-pool-tools]");
   const count = form.querySelector("[data-pool-count]");
-  const rows = [...form.querySelectorAll("[data-pool-row]")];
-  const query = tools.querySelector("input");
-  const add = tools.querySelector("button");
   const cards = form.querySelector("[data-pool-cards]");
+  const query = tools?.querySelector("input");
+  const add = tools?.querySelector("button");
+  if (!query || !add || !count || !cards) return;
+  const rows = [...form.querySelectorAll("[data-pool-row]")];
   const entries = rows.map(row => {
     const field = row.querySelector("input");
     const title = row.querySelector("strong").textContent;
