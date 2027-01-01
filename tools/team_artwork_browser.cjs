@@ -17,6 +17,18 @@ module.exports = async function teamArtwork(owner, reviewer, browser, base, png)
   await owner.goto(base + slug);
   await require('./ui_file_controls.cjs').assertFileControls(owner,'team artwork');
   assert.equal(await owner.locator('.team-storefront__art-form input[type="file"]').count(),2);
+  // Both image slots must open the real chooser; only the cover is submitted
+  // in the existing moderation journey.
+  const banner = owner.locator('form[action="'+legacy+'/media/banner"]');
+  const [bannerChooser] = await Promise.all([
+    owner.waitForEvent('filechooser'),
+    banner.locator('label.ui-file-art-trigger').click(),
+  ]);
+  await bannerChooser.setFiles({name:'team-banner-ci.png',mimeType:'image/png',buffer:png});
+  assert.equal(await banner.locator('.team-storefront__art-change').evaluate(node=>
+    getComputedStyle(node,'::before').content.includes('✓')),true);
+  assert.equal((await banner.innerText()).includes('team-banner-ci.png'),false);
+  await banner.locator('input[type="file"]').setInputFiles([]);
   const form = owner.locator('form[action="'+legacy+'/media/cover"]');
   const [chooser] = await Promise.all([
     owner.waitForEvent('filechooser'),

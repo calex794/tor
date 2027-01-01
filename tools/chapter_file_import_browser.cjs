@@ -89,11 +89,18 @@ async function inspectImportWorkspace(page, name, width, height) {
   assert((await trigger.innerText()).trim() === 'Выбрать файл', name + ': initial file button');
   await file.focus();
   assert(await file.evaluate(node => document.activeElement === node), name + ': file input not keyboard focusable');
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), trigger.click()]);
-  await chooser.setFiles({ name: 'ui-control.txt', mimeType: 'text/plain',
-    buffer: Buffer.from('Глава 1: Проверка\nТекст', 'utf8') });
+  const [keyboardChooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Space')]);
+  const firstName = 'ui-control-' + 'long-name-'.repeat(12) + '.txt';
+  const content = Buffer.from('Глава 1: Проверка\nТекст', 'utf8');
+  await keyboardChooser.setFiles({ name: firstName, mimeType: 'text/plain', buffer: content });
   await page.waitForFunction(() => !document.getElementById('chapter-import-preview').disabled);
   assert((await trigger.innerText()).trim() === 'Изменить файл', name + ': selected file button');
+  assert(!(await page.locator('#chapter-import').innerText()).includes(firstName), name + ': filename leaked');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), trigger.click()]);
+  await chooser.setFiles({ name: 'replacement.txt', mimeType: 'text/plain', buffer: content });
+  await page.waitForFunction(() => !document.getElementById('chapter-import-preview').disabled);
+  assert((await trigger.innerText()).trim() === 'Изменить файл', name + ': replacement state');
+  assert(!(await page.locator('#chapter-import').innerText()).includes('replacement.txt'), name + ': replacement filename leaked');
   await file.setInputFiles([]);
   assert((await trigger.innerText()).trim() === 'Выбрать файл', name + ': reset file button');
   assert(await page.locator('#chapter-import-preview').isDisabled(), name + ': reset did not invalidate preview');

@@ -75,9 +75,9 @@ impl Artwork {
             let input = format!("team-art-{kind}");
             write!(
                 html,
-                r#"<form method="post" enctype="multipart/form-data" action="/me/teams/{team}/media/{kind}" class="team-storefront__art-form">
+                r#"<form method="post" enctype="multipart/form-data" action="/me/teams/{team}/media/{kind}" class="team-storefront__art-form ui-file-picker">
 <input type="hidden" name="csrf_token" value="{}">
-<label class="{class} team-storefront__art-trigger" for="{input}" title="Выбрать новое изображение">{content}<span class="team-storefront__art-change">Изменить</span></label>
+<label class="{class} team-storefront__art-trigger ui-file-art-trigger" for="{input}" title="Выбрать новое изображение">{content}<span class="team-storefront__art-change">Изменить</span></label>
 <input id="{input}" class="ui-file-input" type="file" name="image" accept="image/jpeg,image/png,image/webp" aria-label="Выбрать: {title}" required>
 <button class="ui-button ui-button--ghost" type="submit">Отправить на проверку</button>
 </form>"#,

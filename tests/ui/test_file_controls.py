@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2] / "crates" / "web"
-INPUT = re.compile(r"<input\b[^>]*>", re.IGNORECASE | re.DOTALL)
+INPUT = re.compile(r"""<input\b(?:[^"'<>]|"[^"]*"|'[^']*')*>""", re.IGNORECASE | re.DOTALL)
 
 
 class InputParser(HTMLParser):
@@ -26,11 +26,11 @@ class InputParser(HTMLParser):
 
 
 def violations(source):
+    # Normalize escaped Rust/JS string quotes before identifying complete tags.
+    source = source.replace('\\"', '"').replace("\\'", "'")
     for match in INPUT.finditer(source):
-        # Rust escaped string literals and JS markup strings share this syntax.
-        tag = match.group().replace('\\"', '"').replace("\\'", "'")
         parser = InputParser()
-        parser.feed(tag)
+        parser.feed(match.group())
         if parser.unstyled:
             yield source.count("\n", 0, match.start()) + 1
 
@@ -41,6 +41,7 @@ class FileControlContract(unittest.TestCase):
             '<input type="file">',
             "<input class='other' type='file' />",
             '<input TYPE=FILE>',
+            '<input title="a > b" type="file">',
             '<input\n type="file" class="ui-file-input-other">',
             r'<input id=\"cover\" type=\"file\">',
         ):

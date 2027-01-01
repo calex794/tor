@@ -137,14 +137,15 @@ input.ui-file-input[type="file"] {
 }
 .ui-file-picker { position:relative; }
 .ui-file-trigger { justify-self:start; }
-.ui-file-trigger__empty,.ui-file-trigger__selected {
+.ui-file-picker:not(:has(.ui-file-input:valid,.ui-file-input:disabled[data-file-selected])) .ui-file-trigger__empty,
+.ui-file-picker:has(.ui-file-input:valid,.ui-file-input:disabled[data-file-selected]) .ui-file-trigger__selected {
   display:inline-flex; align-items:center; gap:8px;
 }
-.ui-file-trigger__selected,
-.ui-file-picker:has(.ui-file-input:valid) .ui-file-trigger__empty { display:none; }
-.ui-file-picker:has(.ui-file-input:valid) .ui-file-trigger__selected { display:inline-flex; }
-:is(.ui-file-picker,.new-book-cover-picker,.team-storefront__art-form):has(.ui-file-input:focus-visible)
-  :is(.ui-file-trigger,.book-cover-picker__frame,.team-storefront__art-trigger) {
+.ui-file-picker:has(.ui-file-input:valid,.ui-file-input:disabled[data-file-selected]) .ui-file-trigger__empty,
+.ui-file-picker:not(:has(.ui-file-input:valid,.ui-file-input:disabled[data-file-selected])) .ui-file-trigger__selected {
+  display:none;
+}
+.ui-file-picker:has(.ui-file-input:focus-visible) :is(.ui-file-trigger,.ui-file-art-trigger) {
   outline:3px solid var(--focus-ring-color); outline-offset:2px;
 }
 .ui-file-picker:has(.ui-file-input:disabled) .ui-file-trigger {
