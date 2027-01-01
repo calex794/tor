@@ -177,6 +177,9 @@ fn paid_controls_explain_unavailability_and_require_enabled_author() {
     assert!(illustrated.contains("href=\"/me/books\" aria-current=\"page\""));
     assert!(illustrated.contains("enctype=\"multipart/form-data\""));
     assert!(illustrated.contains("name=\"illustration\""));
+    assert!(illustrated.contains(r#"class="ui-file-input" id="illustrated-file" type="file""#));
+    assert!(illustrated.contains(r#"for="illustrated-file" class="ui-button ui-button--ghost ui-file-trigger""#));
+    assert!(!illustrated.contains("<!--FILE_INPUT_ID-->"));
     assert!(illustrated.contains("name=\"csrf_token\" value=\"csrf\""));
     let trusted = r#"<script src="/assets/appearance.js"></script>"#;
     assert_eq!(illustrated.matches(trusted).count(), 1);

@@ -76,7 +76,9 @@ fn embedded_cover_form_preserves_native_upload_guards() {
     assert!(page.contains("src=\"/assets/cover-picker.js\""));
     assert_eq!(page.matches("data-cover-picker-input").count(), 1);
     assert_eq!(page.matches("data-cover-picker-image").count(), 1);
-    assert!(page.contains(r#"<label class="book-cover-picker__frame" for="cover-file""#));
+    assert!(page.contains(r#"<label class="book-cover-picker__frame ui-file-art-trigger" for="cover-file""#));
+    assert!(page.contains(r#"class="book-cover-picker__input ui-file-input" type="file""#));
+    assert!(page.contains(r#"data-cover-picker-filename hidden"#));
     assert!(page.contains(r#"aria-labelledby="cover-file-label""#));
     assert!(page.contains("Обложка ожидает обработки."));
     assert!(page.contains(">Сохранить</button>"));

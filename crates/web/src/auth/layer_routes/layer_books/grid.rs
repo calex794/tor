@@ -95,16 +95,17 @@ pub(super) fn detail(
     } else {
         String::new()
     };
+    let can_upload_cover =
+        cover_state.upload_enabled && !cover_state.pending && layer.status != "blocked";
     let cover_form =
-        if cover_state.upload_enabled && !cover_state.pending && layer.status != "blocked" {
+        if can_upload_cover {
             format!(
                 r#"<form method="post" action="/me/layers/{}/cover"
                      enctype="multipart/form-data" class="package-cover-upload">
                  <input type="hidden" name="csrf_token" value="{}">
-                 <label>Собственная обложка пакета (PNG, JPEG, WebP до 8 МиБ)
-                   <input type="file" name="cover"
+                 <input id="package-cover-file" class="ui-file-input" type="file" name="cover"
+                     aria-label="Выбрать обложку пакета (PNG, JPEG, WebP до 8 МиБ)"
                      accept="image/png,image/jpeg,image/webp" required>
-                 </label>
                  <button class="ui-button ui-button--ghost" type="submit">
                    Отправить обложку на модерацию
                  </button>
@@ -163,9 +164,17 @@ pub(super) fn detail(
     } else {
         "<span class=\"package-hero__note\">Страница для читателей появится после публикации предложения.</span>".to_owned()
     };
+    let hero_art = if can_upload_cover {
+        format!(
+            r#"<label class="package-hero__cover ui-file-art-trigger" for="package-cover-file" title="Выбрать обложку пакета">{hero_cover}</label>"#
+        )
+    } else {
+        format!(r#"<div class="package-hero__cover">{hero_cover}</div>"#)
+    };
+    let picker_class = if can_upload_cover { " ui-file-picker" } else { "" };
     let hero = format!(
-        r#"<section class="package-hero" aria-labelledby="package-title">
-            <div class="package-hero__cover">{hero_cover}</div>
+        r#"<section class="package-hero{picker_class}" aria-labelledby="package-title">
+            {hero_art}
             <div class="package-hero__copy">
               <p class="author-layer-card__eyebrow">Пакет №{id} · {status}</p>
               <h1 id="package-title">{title}</h1>
