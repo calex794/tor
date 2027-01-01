@@ -289,19 +289,21 @@ pub(super) async fn assert_administrator_can_read_without_purchase(
             assert!(to_bytes(r.into_body(), 8192).await.unwrap().is_empty());
         }
     }
-    // The original NEwBOO reader link must lead an active administrator to
-    // the private reader, regardless of a forged preview/purchase query.
+    // The ordinary chapter URL renders the common protected reader directly,
+    // regardless of a forged preview/purchase query.
     let canonical = format!("/reader/{chapter}");
     for target in [&canonical, &old_preview] {
-        let redirect = read_page(reader, target, Some(&admin_session)).await;
-        assert_eq!(redirect.status(), StatusCode::SEE_OTHER);
-        assert_eq!(
-            redirect.headers()[header::LOCATION],
-            format!("/read/odmen/{chapter}")
-        );
-        assert_eq!(redirect.headers()[header::CACHE_CONTROL], "no-store");
-        assert_eq!(redirect.headers()[header::REFERRER_POLICY], "no-referrer");
-        let body = to_bytes(redirect.into_body(), 8192).await.unwrap();
+        let view = read_page(reader, target, Some(&admin_session)).await;
+        assert_eq!(view.status(), StatusCode::OK);
+        assert!(!view.headers().contains_key(header::LOCATION));
+        assert_eq!(view.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(view.headers()[header::REFERRER_POLICY], "no-referrer");
+        let body = to_bytes(view.into_body(), 256 * 1024).await.unwrap();
+        let html = String::from_utf8_lossy(&body);
+        assert!(html.contains("data-admin-chapter-reader"));
+        assert!(html.contains("id=\"reader-title\""));
+        assert!(html.contains("data-reader-settings-open"));
+        assert!(html.contains("data-paid-toc"));
         assert!(!body.windows(BODY.len()).any(|part| part == BODY.as_bytes()));
         assert!(!body
             .windows(b"X-Amz-Signature".len())
@@ -651,12 +653,11 @@ pub(super) async fn assert_administrator_can_read_without_purchase(
 
     // Even held/draft sealed content remains reachable from the same
     // canonical URL, without disclosing its identity to a guest.
-    let held_redirect = read_page(reader, &canonical, Some(&admin_session)).await;
-    assert_eq!(held_redirect.status(), StatusCode::SEE_OTHER);
-    assert_eq!(
-        held_redirect.headers()[header::LOCATION],
-        format!("/read/odmen/{chapter}")
-    );
+    let held_view = read_page(reader, &canonical, Some(&admin_session)).await;
+    assert_eq!(held_view.status(), StatusCode::OK);
+    assert!(!held_view.headers().contains_key(header::LOCATION));
+    let html = to_bytes(held_view.into_body(), 256 * 1024).await.unwrap();
+    assert!(String::from_utf8_lossy(&html).contains("data-admin-chapter-reader"));
     assert_eq!(
         read_page(reader, &canonical, Some(&outsider))
             .await

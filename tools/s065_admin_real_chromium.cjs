@@ -51,6 +51,7 @@ function assertNoMoney() {
 }
 
 const readerPath = "/read/odmen/" + chapter_id;
+const canonicalPath = "/reader/" + chapter_id;
 const chapterGrant = "/api/v1/reader/chapters/" + chapter_id + "/delivery-grants";
 const assetGrant = "/api/v1/reader/chapters/" + chapter_id +
   "/assets/" + asset_object_id + "/delivery-grants";
@@ -121,13 +122,27 @@ async function positive(browser, viewport, device) {
     }
   });
   try {
-    const response = await page.goto(SITE + readerPath, {
+    const response = await page.goto(SITE + canonicalPath, {
       waitUntil: "domcontentloaded",
     });
     assert.equal(response.status(), 200, "real admin SSR");
+    assert.equal(page.url(), SITE + canonicalPath, "administrator must stay at the ordinary reader URL");
+    assert.equal(await page.locator("#reader-title").innerText(),
+      pg("SELECT title FROM chapters WHERE id=" + chapter_id));
+    assert.equal(await page.locator(".reader-topbar__book").innerText(),
+      pg("SELECT b.title FROM books b JOIN chapters c ON c.book_id=b.id WHERE c.id=" + chapter_id));
+    assert.equal(await page.locator("[data-admin-chapter-reader]").getAttribute("data-chapter-number"),
+      pg("SELECT chapter_no FROM chapters WHERE id=" + chapter_id));
+    await page.locator("[data-reader-settings-open]").click();
+    await page.locator("#reader-settings").waitFor({ state: "visible" });
+    await page.locator("[data-reader-settings-close]").click();
+    await page.locator("[data-paid-toc] summary").click();
+    await page.locator("[data-paid-toc-modal]").waitFor({ state: "visible" });
+    assert.equal(await page.locator('[data-paid-toc] [aria-current="page"]').count(), 1);
+    await page.locator("[data-paid-toc-close]").click();
     assert((response.headers()["cache-control"] || "").includes("no-store"));
     assert.equal(response.headers()["referrer-policy"], "no-referrer");
-    assert.equal(response.headers()["x-robots-tag"], "noindex");
+    assert.equal(response.headers()["x-robots-tag"], "noindex, nofollow");
     if (device === "desktop") await require("./reader_script_failure.cjs")(browser, response, "admin");
     const shell = await response.text();
     for (const secret of ["Оплаченная V1: кириллица", "ciphertext_url",
@@ -136,9 +151,8 @@ async function positive(browser, viewport, device) {
     }
 
     try {
-      await page.locator("[data-admin-status]").filter({
-        hasText: "Защищённая загрузка завершена",
-      }).waitFor({ timeout: 30000 });
+      const versionNo = count("SELECT version_no FROM chapter_versions WHERE id=" + version_id);
+      await page.locator('[data-admin-loaded-version-no="' + versionNo + '"]').waitFor({ timeout: 30000 });
     } catch {
       const safeStatus = (await page.locator("[data-admin-status]").textContent() || "");
       const safeOutcome = {
@@ -153,21 +167,20 @@ async function positive(browser, viewport, device) {
       throw new Error("S065 admin reader did not reach protected state: " +
         JSON.stringify(safeOutcome));
     }
-    assert((await page.locator("[data-admin-status]").textContent())
-      .includes("Редакция " + version_id));
+    assert.equal(await page.locator("[data-admin-status]").textContent(), "");
     const article = page.locator("[data-admin-content]");
     assert((await article.textContent()).includes("New V2, not purchased"),
       "canonical administrator reader must open CURRENT sealed V2");
     assert.equal(await article.locator(".reader-content__image-frame").count(), 0,
       "V2 has no image; historical V1 image must not leak into current edition");
-    const history = page.locator('select[aria-label="История зашифрованных редакций"]');
+    const history = page.locator('select[aria-label="История редакций"]');
     await history.waitFor({ timeout: 30000 });
     assert.equal(await history.locator("option").count(), 2,
       "only V1 and V2 sealed editions are attached");
     await history.selectOption(String(historical_version_id));
-    await page.locator("[data-admin-status]").filter({
-      hasText: "Редакция " + historical_version_id + " · Защищённый просмотр",
-    }).waitFor({ timeout: 30000 });
+    const historicalNo = count("SELECT version_no FROM chapter_versions WHERE id=" + historical_version_id);
+    await page.locator('[data-admin-loaded-version-no="' + historicalNo + '"]').waitFor({ timeout: 30000 });
+    assert.equal(await history.locator("option:checked").innerText(), "Редакция " + historicalNo);
     assert((await article.textContent()).includes("Оплаченная V1: кириллица"),
       "historical V1 must decrypt through its own scoped S3 grant");
     assert(!(await article.textContent()).includes("New V2, not purchased"),
