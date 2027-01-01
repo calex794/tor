@@ -47,7 +47,7 @@ impl PgAuthoring {
             bool,
             bool,
         ) = sqlx::query_as(
-                "SELECT b.chapter_display_order_revision,
+            "SELECT b.chapter_display_order_revision,
                         COALESCE((SELECT MAX(c.chapter_no)
                           FROM chapters c WHERE c.book_id=b.id),0),
                         b.visibility='public',
@@ -61,14 +61,14 @@ impl PgAuthoring {
                     AND NOT b.is_deleted AND NOT b.admin_hold
                     AND b.visibility_status<>'blocked'
                     AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')",
-            )
-            .bind(book)
-            .bind(actor)
-            .bind(session_digest.as_slice())
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(|_| AuthorError::Unavailable)?
-            .ok_or(AuthorError::Missing)?;
+        )
+        .bind(book)
+        .bind(actor)
+        .bind(session_digest.as_slice())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?
+        .ok_or(AuthorError::Missing)?;
         let after_key = if let Some(cursor) = after {
             if cursor.revision != revision
                 || cursor.highest != highest

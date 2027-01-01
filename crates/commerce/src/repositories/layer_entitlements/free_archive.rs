@@ -4,7 +4,6 @@
 //! This is a *version resolver*, not a signed URL, TOC or public entitlement.
 //! No direct V1 purchase and no saved-free pin are created.
 use super::PgLayerChapterEntitlements;
-use sqlx::query_scalar;
 use tor_contracts::paid_delivery::{DeliveryError, PositiveId};
 
 impl PgLayerChapterEntitlements {
@@ -16,8 +15,57 @@ impl PgLayerChapterEntitlements {
         actor: PositiveId,
         chapter: PositiveId,
     ) -> Result<Option<PositiveId>, DeliveryError> {
-        let version: Option<i64> = query_scalar(
-            "SELECT snapshot.version_id
+        let row: Option<(i64, i64)> = sqlx::query_as(ARCHIVE_SQL)
+            .bind(actor.get())
+            .bind(&[chapter.get()][..])
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|_| DeliveryError::Unavailable)?;
+        row.map(|(id, version)| archive_version(chapter.get(), id, version))
+            .transpose()
+    }
+
+    pub(super) async fn verify_archived_free_toc(
+        &self,
+        actor: PositiveId,
+        ids: &[i64],
+    ) -> Result<(), DeliveryError> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let rows: Vec<(i64, i64)> = sqlx::query_as(ARCHIVE_SQL)
+            .bind(actor.get())
+            .bind(ids)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|_| DeliveryError::Unavailable)?;
+        let mut records = std::collections::HashMap::with_capacity(rows.len());
+        for (id, version) in rows {
+            if records.insert(id, version).is_some() {
+                return Err(DeliveryError::Unavailable);
+            }
+        }
+        for &id in ids {
+            let version = records.remove(&id).ok_or(DeliveryError::Denied)?;
+            archive_version(id, id, version)?;
+        }
+        if !records.is_empty() {
+            return Err(DeliveryError::Unavailable);
+        }
+        Ok(())
+    }
+}
+
+fn archive_version(expected: i64, id: i64, version: i64) -> Result<PositiveId, DeliveryError> {
+    if id != expected {
+        return Err(DeliveryError::Unavailable);
+    }
+    PositiveId::new(version).map_err(|_| DeliveryError::Unavailable)
+}
+
+// DISTINCT ON retains the original newest eligible snapshot for each chapter.
+// Both the signer and navigation use exactly this historical term predicate.
+const ARCHIVE_SQL: &str = "SELECT DISTINCT ON (c.id) c.id, snapshot.version_id
              FROM book_layer_free_archive_versions snapshot
              JOIN chapters c ON c.id=snapshot.chapter_id
                AND c.book_id=snapshot.book_id
@@ -27,7 +75,7 @@ impl PgLayerChapterEntitlements {
              JOIN book_ordinary_deletion_requests req
                ON req.book_id=b.id AND req.request_revision=snapshot.request_revision
              JOIN users viewer ON viewer.id=$1 AND viewer.account_state='active'
-             WHERE c.id=$2 AND c.access_level='free' AND c.price_amount=0
+             WHERE c.id=ANY($2::bigint[]) AND c.access_level='free' AND c.price_amount=0
                AND c.visibility='public' AND NOT c.admin_hold AND NOT c.is_deleted
                AND (
                  (b.lifecycle_status='pending_deletion'
@@ -76,15 +124,4 @@ impl PgLayerChapterEntitlements {
                                  OR legacy.expires_at>req.requested_at)
                       )
                )
-             ORDER BY snapshot.request_revision DESC LIMIT 1",
-        )
-        .bind(actor.get())
-        .bind(chapter.get())
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|_| DeliveryError::Unavailable)?;
-        version
-            .map(|id| PositiveId::new(id).map_err(|_| DeliveryError::Unavailable))
-            .transpose()
-    }
-}
+             ORDER BY c.id, snapshot.request_revision DESC";

@@ -47,7 +47,7 @@ module.exports = async function sealedHistoryAcceptance({
           asset_object_id + ".enc")) seen.s3Image++;
       }
     });
-    const pageResponse = await page.goto(SITE + "/read/odmen/" + chapter_id, {
+    const pageResponse = await page.goto(SITE + "/reader/" + chapter_id, {
       waitUntil: "domcontentloaded",
     });
     assert.equal(pageResponse.status(), 200);
@@ -62,7 +62,7 @@ module.exports = async function sealedHistoryAcceptance({
       await page.locator("[data-admin-chapter-reader]").getAttribute("data-admin-unsealed"),
       "true", "current unsealed draft must take precedence"
     );
-    const select = page.getByLabel("История зашифрованных редакций");
+    const select = page.getByLabel("История редакций");
     await select.waitFor();
     assert.equal(await select.locator("option[value='" + version_id + "']").count(), 1);
     const csrf = await page.locator("[data-admin-chapter-reader]")
@@ -74,9 +74,8 @@ module.exports = async function sealedHistoryAcceptance({
       " AND version_id=" + version_id + " AND action='sealed_chapter_grant'");
     // Only the explicitly selected historical version may trigger D->B->G->D.
     await select.selectOption(String(version_id));
-    await page.locator("[data-admin-status]").filter({
-      hasText: "Защищённый просмотр",
-    }).waitFor({ timeout: 30000 });
+    const historicalNo = count("SELECT version_no FROM chapter_versions WHERE id=" + version_id);
+    await page.locator('[data-admin-loaded-version-no="' + historicalNo + '"]').waitFor({ timeout: 30000 });
     const article = page.locator("[data-admin-content]");
     assert((await article.textContent()).includes("Оплаченная V1: кириллица"));
     assert(!(await article.textContent()).includes("S065-HIST-CURRENT-PRIVATE"));
@@ -102,12 +101,11 @@ module.exports = async function sealedHistoryAcceptance({
       " AND version_id=" + version_id +
       " AND action='sealed_chapter_grant'") > auditBefore);
 
-    // The two history selectors share one rendering generation. Hold a real
+    // The unified history selector shares one rendering generation. Hold a real
     // encrypted grant response, choose the current unsealed edition, then
     // release the old grant: it must not repaint the newer private selection.
-    const unsealedSelect = page.getByLabel("История редакций");
-    await unsealedSelect.waitFor();
-    assert.equal(await unsealedSelect.locator(
+    assert.equal(await page.getByLabel("История редакций").count(), 1);
+    assert.equal(await select.locator(
       "option[value='" + draft + "']").count(), 1);
     const delayedPattern = "**/odmen-sealed-history/" + version_id +
       "/delivery-grants";
@@ -123,13 +121,11 @@ module.exports = async function sealedHistoryAcceptance({
     try {
       await select.dispatchEvent("change");
       await intercepted;
-      await unsealedSelect.selectOption(String(draft));
-      await page.locator("[data-admin-status]").filter({
-        hasText: "Административный просмотр",
-      }).waitFor({ timeout: 30000 });
+      await select.selectOption(String(draft));
+      await page.locator('[data-admin-loaded-version-no="' + nextNo + '"]').waitFor({ timeout: 30000 });
       assert((await article.textContent()).includes("S065-HIST-CURRENT-PRIVATE"));
-      assert.equal(await select.inputValue(), "",
-        "sealed selector must reset so a sole historical edition can be chosen again");
+      assert.equal(await select.inputValue(), String(draft),
+        "the single selector must reflect the latest edition choice");
       const finished = page.waitForEvent("requestfinished", {
         predicate: (request) => request.url() === SITE + edition,
       });
