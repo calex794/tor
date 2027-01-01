@@ -48,6 +48,7 @@ main() {
   PGDATABASE=tor_migrations_fresh python3 tests/postgres/quality_guardian_smoke.py
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_fresh -f tests/postgres/migrations-smoke.sql
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_fresh -f tests/postgres/panda-inbox.sql
+  psql -X -v ON_ERROR_STOP=1 -d tor_migrations_fresh -f tests/postgres/panda-delivery.sql
 
   # Data installed before the remaining additive migrations must survive.
   apply tor_migrations_upgrade "${migrations[@]:0:6}"
@@ -141,6 +142,7 @@ SQL
     "SELECT count(*) FROM books WHERE source_identity='ci-preexisting'" | grep -qx '1'
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_upgrade -f tests/postgres/migrations-smoke.sql
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_upgrade -f tests/postgres/panda-inbox.sql
+  psql -X -v ON_ERROR_STOP=1 -d tor_migrations_upgrade -f tests/postgres/panda-delivery.sql
 
   bash tests/postgres/verify-migration-modes.sh
   echo 'PG18: fresh SQL migrations PASS, retained FREE S3-only V1/V2 + purchased PAID V1/V2 upgrade PASS, privacy/constraints PASS'
