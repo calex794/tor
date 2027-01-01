@@ -144,7 +144,7 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
   await assertPinnedPublicCsp(bookResponse, [], where, true);
   const picker = page.locator('[data-tor-appearance]');
   await picker.locator('summary').waitFor({state:'visible'});
-  assert.equal(await picker.count(), 1, where + ': global picker duplicated');
+  assert(await picker.count() === 1, where + ': global picker duplicated');
   await page.locator('[data-support-open]').waitFor({state:'visible'});
   // UI-12: native details must reveal all three distinct public actions,
   // work from keyboard without a UI script, and return to closed state.

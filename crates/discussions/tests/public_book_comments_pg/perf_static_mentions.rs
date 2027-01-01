@@ -1,6 +1,7 @@
 //! E-02/E-03: exercise batched handle resolution and mention insertion on PG.
 use super::{CreateResult, PgPublicBookComments};
 use std::time::{SystemTime, UNIX_EPOCH};
+use tor_discussions::{domain::mentions::MentionKey, repositories::mentions::PgMentions};
 
 #[tokio::test]
 #[ignore = "requires isolated TEST_DATABASE_URL ending /tor_ci"]
@@ -61,6 +62,45 @@ async fn e_02_e03_mention_batch_preserves_order_limit_visibility_and_replay() {
     .execute(&pool)
     .await
     .unwrap();
+
+    // Standalone E-03 resolver: input order, duplicate tokens, hidden and
+    // foreign participants, and the original first-100-token bound.
+    let resolver = PgMentions::new(pool.clone());
+    let keys = vec![
+        MentionKey::Handle(handles[2].clone()),
+        MentionKey::User(users[1]),
+        MentionKey::InvalidUserToken,
+        MentionKey::Handle(handles[2].clone()),
+        MentionKey::User(users[7]),
+        MentionKey::Handle(handles[8].clone()),
+        MentionKey::User(0),
+        MentionKey::Handle("missing_mention".into()),
+    ];
+    assert_eq!(
+        resolver.verified_candidates(book, &keys).await.unwrap(),
+        vec![
+            (keys[0].clone(), users[2]),
+            (keys[1].clone(), users[1]),
+            (keys[3].clone(), users[2]),
+        ]
+    );
+    let mut limit = vec![MentionKey::InvalidUserToken; 99];
+    limit.push(MentionKey::User(users[1]));
+    limit.push(MentionKey::User(users[2]));
+    assert_eq!(
+        resolver.verified_candidates(book, &limit).await.unwrap(),
+        vec![(MentionKey::User(users[1]), users[1])]
+    );
+    assert!(resolver
+        .verified_candidates(book, &[])
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(resolver
+        .verified_candidates(i64::MAX, &keys)
+        .await
+        .unwrap()
+        .is_empty());
 
     let body = format!(
         "@{} @{} @[user:{}] @{} @{} @{} @{} @{} @{} @{} @[user:{}] @[user:{}] ||@{}|| @missing_mention",
