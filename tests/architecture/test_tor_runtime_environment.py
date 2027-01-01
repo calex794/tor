@@ -960,6 +960,14 @@ stat() {
                                   result.stderr)
         self.install(content({**values, tariff: "0"}))
         self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        # Either public transport is legal with the same worker profile.
+        for direct in ("0", "1"):
+            for scheduled in ("0", "1"):
+                self.install(content({**values, tariff: scheduled,
+                                      "TOR_DIRECT_SINGLE_READER_ENABLED": direct}))
+                original = self.runtime.read_bytes()
+                self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+                self.assertEqual(self.runtime.read_bytes(), original)
 
     def test_diagnostics_report_invalid_database_without_echoing_url(self):
         invalid = DB_LINE.replace("127.0.0.1", "private-host.invalid")

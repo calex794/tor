@@ -64,6 +64,9 @@ fn validate(
     if flags.direct_single_reader && !(flags.selected_reader && flags.s3_only) {
         return Err("DIRECT reader requires selected reader and S3-only PAID author mode");
     }
+    // Require a complete encrypted reader capability, not a particular
+    // public transport. Opening a PACK/restricted edition must never leave
+    // it unreadable just because ordinary SINGLE uses direct S3.
     if flags.scheduled_tariff && !(flags.selected_reader && flags.s3_only) {
         return Err("DROP-U tariff worker requires selected reader and S3-only PAID author mode");
     }
@@ -188,11 +191,13 @@ mod tests {
                 let mut config = flags(true, true, s3_only);
                 config.selected_reader = selected;
                 config.direct_single_reader = true;
-                assert_eq!(
-                    validate(config, false, true, true, true).is_ok(),
-                    selected && s3_only
-                );
-                assert!(!config.scheduled_tariff);
+                for scheduled in [false, true] {
+                    config.scheduled_tariff = scheduled;
+                    assert_eq!(
+                        validate(config, false, true, true, true).is_ok(),
+                        selected && s3_only
+                    );
+                }
             }
         }
     }

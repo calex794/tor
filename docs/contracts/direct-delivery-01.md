@@ -1,6 +1,6 @@
 # DIRECT-DELIVERY-01 — direct-first reader
 
-Status: guarded direct signer and opt-in hybrid reader implemented; not production activation.
+Status: guarded direct signer, opt-in hybrid reader and tariff/transport separation implemented; not production activation.
 
 Keep one configured bucket, immutable editions, live C/D rights, encryption
 and the existing verified server source. Separate G physical placement
@@ -67,11 +67,29 @@ same dependency. This does not start the tariff worker.
   rollout. Provider CORS, private policy, KEK backup and exact-head
   full CI are separate prerequisites.
 
+## DIRECT-04 — scheduled tariff and transport independence
+
+The startup prepares trusted selected-source workers separately from public
+reader assembly. The tariff worker and both derivative workers use verified
+selected bytes, not a browser URL or a DEK response. The selected-reader
+capability remains mandatory so opened PACK, restricted and illustrated
+editions always have a valid reader. The direct transport flag and tariff
+worker flag can independently be enabled or disabled.
+
+The existing actual-process PG18/MinIO fixture starts hybrid with the
+tariff worker disabled, opens the first chapter in selected-only mode, then
+restarts with hybrid transport while the same scheduled occurrence is
+pending. The second opening must commit exactly once, with the original
+two immutable versions and encrypted object identities. The same-origin
+source still works; both opened SINGLE editions must also return their
+original version and ciphertext digest and decrypt via a real signed GET
+and WebCrypto. No new PUT, re-encryption or version is part of the tariff
+transition. Existing read-only provider, CAS, PACK and derivative-worker
+tests remain authoritative.
+
 ## Next slices
 
-- DIRECT-04: split automatic tariff worker's verified internal source
-  requirement from public reader transport. Preserve same-version tariff,
-  purchase pins, guest prefix, SEO, hold/revoke and opening receipts.
+
 - DIRECT-05: decide hot/cold PACK policy only with measured costs; no
   repack/delete/backfill, no migration or runtime flag change in this slice.
 - DIRECT-06/07: equal-workload HTTP/browser and PG/S3 measurements, test
