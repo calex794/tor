@@ -349,12 +349,15 @@ async fn grant(
         current_grant(&state, pinned, digest.as_ref(), actor).await
     };
     match result {
-        Ok(wire) => super::reading_delivery(
-            free_response(private_response(Json(wire), &[])),
-            version_id.get(),
-            digest,
-            saved,
-        ),
+        Ok(wire) => {
+            crate::observability::record_free_direct_grant(true);
+            super::reading_delivery(
+                free_response(private_response(Json(wire), &[])),
+                version_id.get(),
+                digest,
+                saved,
+            )
+        }
         Err(status) => deny(status),
     }
 }

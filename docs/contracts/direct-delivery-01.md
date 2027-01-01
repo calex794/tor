@@ -138,6 +138,37 @@ non-sliding expiry, failure cooldown, timeout and memory bounds. Production
 interval export and distinct-key admission/rate limits remain DIRECT-06b.
 No persistent storage or runtime setting is changed.
 
+## DIRECT-06b — operation counters and bounded cold admission
+
+The existing authenticated local `/metrics` endpoint exports cumulative
+logical SDK invocations (HEAD, GET, Range GET, PUT, LIST, DELETE) by four
+fixed chapter-adapter scopes. Presigning itself is not a remote operation.
+Verified server read bytes and successful HTTP grant/source construction
+counters are separate. No per-reader, per-object or URL labels. The
+counters include internal adapter use, not just public reading; source
+responses are built responses (including possible HEAD handling), not
+proof of a completed download. Browser GETs, SDK retry attempts, other
+storage services and provider-billed traffic are not captured by these
+counters. Reconcile intervals against provider operation and billing data.
+Existing security metrics collector is unchanged; scrape the protected
+endpoint independently and treat a process restart as a counter reset.
+
+A direct reader's cold metadata cache now permits at most 16 simultaneous
+logical HEADs, 32 new HEADs/s sustained and 64 burst per cache instance.
+Warm entries do not spend this budget. Admission fails closed without
+an extra provider call; canceled calls still spend the token, but release
+the concurrent slot. This is an initial technical guard, not a global
+monthly spending cap. The existing per-actor PAID and request concurrency
+limits remain. In direct-first FREE mode, reject HEAD and speculative or
+cross-site grant requests before resolving the edition. Browser signed
+URLs can be replayed until expiry, so backend counts cannot cap their
+actual provider GETs; keep TTL, provider policy and spend alerts independent.
+
+Unit tests exercise burst/refill, warm reads with exhausted tokens,
+concurrent rejection and fixed metrics cardinality. Retain the prior
+real-provider and authorization witnesses. No change to production flags,
+SDK retry defaults, publication verification, or signed capability TTL.
+
 ## Next slices
 
 - DIRECT-05b: after collecting real read/transport/provider counts, measure

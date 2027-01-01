@@ -218,7 +218,10 @@ impl PaidVerifiedSource {
         })
         .await;
         match result {
-            Ok(Ok(response)) => response,
+            Ok(Ok(response)) => {
+                crate::observability::record_paid_source_response();
+                response
+            }
             Ok(Err(error)) => deny(status(error)),
             Err(_) => deny(StatusCode::SERVICE_UNAVAILABLE),
         }

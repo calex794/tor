@@ -148,6 +148,7 @@ pub(super) async fn grant(
             {
                 return deny(status(error));
             }
+            crate::observability::record_paid_direct_grant();
             let mut response = private_response(Json(grant), &[]);
             response.headers_mut().insert(
                 header::CACHE_CONTROL,
