@@ -166,7 +166,25 @@ pub(super) async fn check(
         std::env::var("TOR_INDEXNOW_SEND_ENABLED").as_deref(),
         Ok("0")
     );
-    assert!(f.url.contains("@127.0.0.1:5432/") && f.url.ends_with("/tor_test"));
+    // Stronger admission than the ordinary ignored fixture: the connection
+    // interruption must never run on a developer or production database.
+    for (name, value) in [
+        ("GITHUB_ACTIONS", "true"),
+        ("RUNNER_ENVIRONMENT", "github-hosted"),
+        ("GITHUB_REPOSITORY", "calex794/tor"),
+        ("GITHUB_REF", "refs/heads/main"),
+        (
+            "GITHUB_WORKFLOW_REF",
+            "calex794/tor/.github/workflows/tor-seo-capacity.yml@refs/heads/main",
+        ),
+        ("TOR_TEST_S3_ENDPOINT", "http://127.0.0.1:9000"),
+    ] {
+        assert_eq!(std::env::var(name).as_deref(), Ok(value));
+    }
+    assert_eq!(
+        f.url,
+        "postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_test"
+    );
     let pool = f.catalog.pool();
     let app = tor_web::router_with_postgres_reading_auth_free_s3(
         f.catalog.clone(),
