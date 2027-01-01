@@ -62,7 +62,8 @@ impl PgBookMembers {
 
     /// Serializes every membership mutation behind the owner Book row. A
     /// separate transfer boundary must acquire this same lock before changing
-    /// owner_user_id; there is no transfer/Layer-bypass endpoint in this slice.
+    /// owner_user_id. This mutation guard is stricter than the role reader:
+    /// pending/ordinary deletion and hard blocking freeze membership writes.
     async fn require_owner(
         tx: &mut Transaction<'_, Postgres>,
         actor: i64,
@@ -72,6 +73,8 @@ impl PgBookMembers {
             "SELECT b.id FROM books b
              WHERE b.id=$1 AND b.owner_user_id=$2
                AND NOT b.admin_hold AND NOT b.is_deleted
+               AND b.visibility_status<>'blocked'
+               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
                AND EXISTS (
                  SELECT 1 FROM book_members m
                  WHERE m.book_id=b.id AND m.user_id=$2

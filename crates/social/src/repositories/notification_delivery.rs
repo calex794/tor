@@ -89,6 +89,7 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
                    AND e.aggregate_id=i.id
                  WHERE i.id=$1 AND i.owner_id=$2 AND i.recipient_id=$3 AND i.decision IS NULL
                    AND NOT b.admin_hold AND NOT b.is_deleted
+                   AND b.visibility_status<>'blocked'
                    AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted'))",
             )
             .bind(object_id)
@@ -284,6 +285,9 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
 
 /// Financial notifications are system receipts, not messages from a user.
 /// Check the immutable revision and transfer facts before projecting them.
+// Transfer outbox recipients are the membership snapshot taken under the
+// Book lock. Verify the immutable transfer and exact recipient dedupe key;
+// a later membership edit must not erase a notice of an earlier transfer.
 async fn project_book_finance(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     event_id: &str,
@@ -294,9 +298,14 @@ async fn project_book_finance(
          SELECT u.id,NULL,e.id,'book_finance',
                 CASE WHEN t.new_owner_user_id=u.id THEN 'Вам передали книгу'
                      WHEN t.previous_owner_user_id=u.id THEN 'Вы передали книгу'
+                     WHEN t.id IS NOT NULL THEN 'Изменился владелец книги'
                      ELSE 'Изменилась ваша доля' END,
-                format('Книга №%s. Ваша доля будущих доходов была %s%%, теперь %s%%.',
-                       e.aggregate_id,COALESCE(a.share_percent,0),COALESCE(b.share_percent,0)),
+                CASE WHEN t.id IS NOT NULL
+                      AND u.id NOT IN (t.previous_owner_user_id,t.new_owner_user_id)
+                     THEN format('Книга №%s. Владелец книги изменился.',e.aggregate_id)
+                     ELSE format('Книга №%s. Ваша доля будущих доходов была %s%%, теперь %s%%.',
+                                 e.aggregate_id,COALESCE(a.share_percent,0),COALESCE(b.share_percent,0))
+                     END,
                 '/books/' || e.aggregate_id,e.created_at
          FROM outbox_events e
          JOIN users u ON u.id=(e.payload->>'recipient_user_id')::bigint AND u.account_state='active'
@@ -309,8 +318,8 @@ async fn project_book_finance(
          LEFT JOIN book_owner_transfer_events t ON t.book_id=v.book_id AND t.share_revision=v.revision
          WHERE e.id=$1::uuid AND e.aggregate_kind='book' AND e.schema_version=1
            AND e.payload->>'object_id'=e.aggregate_id::text AND e.payload->>'actor_user_id'='0'
-           AND ((e.event_type='book.owner.transferred'
-                 AND u.id IN (t.previous_owner_user_id,t.new_owner_user_id))
+           AND ((e.event_type='book.owner.transferred' AND t.id IS NOT NULL
+                 AND e.dedupe_key='book-transfer:' || v.book_id || ':' || v.revision || ':' || u.id)
              OR (e.event_type='book.revenue.changed' AND t.id IS NULL
                  AND COALESCE(a.share_percent,0)<>COALESCE(b.share_percent,0)))
          ON CONFLICT(source_event_id) DO NOTHING",

@@ -118,6 +118,22 @@ async fn s030_translator_invitation_requires_recipient_and_current_owner() {
         &url,
         &format!("UPDATE books SET admin_hold=FALSE WHERE id={book}"),
     );
+    pg(
+        &url,
+        &format!("UPDATE books SET visibility_status='blocked' WHERE id={book}"),
+    );
+    assert!(members.translator_inbox(target).await.unwrap().is_empty());
+    assert_eq!(
+        send(&app, "POST", &path, &auth, ORIGIN, &form)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(members.active_role(target, book).await.unwrap(), None);
+    pg(
+        &url,
+        &format!("UPDATE books SET visibility_status='hidden' WHERE id={book}"),
+    );
     for status in [StatusCode::SEE_OTHER, StatusCode::NOT_FOUND] {
         assert_eq!(
             send(&app, "POST", &path, &auth, ORIGIN, &form)

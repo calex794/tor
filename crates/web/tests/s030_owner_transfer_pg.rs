@@ -209,6 +209,14 @@ async fn s030_pg_one_owner_team_and_immutable_share_revisions() {
     assert!(owner_service.settings(from, book).await.unwrap().is_some());
     assert!(owner_service.settings(to, book).await.unwrap().is_none());
     let token = transfer_token(&accounts, from, book, &recipient_name, &from_session, &hash).await;
+    split::assert_blocked_finance(
+        &accounts,
+        &url,
+        book,
+        from,
+        (&recipient_name, &from_session, &token),
+    )
+    .await;
     owner_service
         .transfer(
             from,
@@ -261,10 +269,10 @@ async fn s030_pg_one_owner_team_and_immutable_share_revisions() {
                  FROM book_members m LEFT JOIN revenue_share_assignments a
                    ON m.book_id=a.book_id AND m.user_id=a.user_id AND a.revision=3
                  WHERE m.book_id={book} AND m.is_active
-                 ORDER BY CASE m.user_id WHEN {from} THEN 0 WHEN {to} THEN 1 ELSE 2 END"
+                 ORDER BY CASE m.user_id WHEN {from} THEN 0 WHEN {to} THEN 1 ELSE 2 END,m.user_id"
             )
         ),
-        "translator|0\nowner|75\ntranslator|25",
+        "translator|0\nowner|75\ntranslator|25\ntranslator|0",
     );
     assert_eq!(
         owner_service

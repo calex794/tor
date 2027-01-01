@@ -89,6 +89,7 @@ impl PgOwnerTransfer {
              LEFT JOIN revenue_share_states s ON s.book_id=b.id
              WHERE b.id=$1 AND b.owner_user_id=$2
                AND NOT b.admin_hold AND NOT b.is_deleted
+               AND b.visibility_status<>'blocked'
                AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
                AND EXISTS(SELECT 1 FROM book_members m
                           WHERE m.book_id=b.id AND m.user_id=$2
@@ -247,6 +248,7 @@ impl PgOwnerTransfer {
 
         let row = sqlx::query(
             "SELECT owner_user_id, NOT admin_hold AND NOT is_deleted
+               AND visibility_status<>'blocked'
                AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted') AS available
              FROM books WHERE id=$1 FOR UPDATE",
         )
@@ -439,8 +441,8 @@ impl PgOwnerTransfer {
         .execute(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        // A transfer already includes the resulting share for both parties.
-        // Do not also enqueue a separate share change for the same revision.
+        // Snapshot all active participants under the same Book lock as the
+        // membership swap. Do not enqueue a second share notice for this revision.
         sqlx::query(
             "INSERT INTO outbox_events
                (event_type,schema_version,aggregate_kind,aggregate_id,dedupe_key,payload,required_consumers)
@@ -449,13 +451,14 @@ impl PgOwnerTransfer {
                     jsonb_build_object('actor_user_id',0,'recipient_user_id',target,
                                        'object_id',$1::bigint,'revision',$2::bigint),
                     ARRAY['user_notifications']::text[]
-             FROM unnest(ARRAY[$3::bigint,$4::bigint]) AS recipients(target)
+             FROM (
+                 SELECT DISTINCT user_id AS target FROM book_members
+                 WHERE book_id=$1 AND is_active
+             ) AS recipients
              ON CONFLICT(dedupe_key) DO NOTHING",
         )
         .bind(book_id)
         .bind(next)
-        .bind(expected_owner)
-        .bind(recipient)
         .execute(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;

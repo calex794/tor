@@ -27,6 +27,7 @@ impl PgBookMembers {
              WHERE (u.id=$3 OR u.display_name=$4) AND u.id<>$2
                AND u.account_state='active' AND strpos(u.display_name,'@')=0
                AND NOT b.admin_hold AND NOT b.is_deleted
+               AND b.visibility_status<>'blocked'
                AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
                AND NOT EXISTS (SELECT 1 FROM book_members x
                                WHERE x.book_id=b.id AND x.user_id=u.id AND x.is_active)
@@ -159,6 +160,7 @@ impl PgBookMembers {
              JOIN books b ON b.id=i.book_id AND b.owner_user_id=i.owner_id
              JOIN users u ON u.id=i.owner_id AND u.account_state='active'
              WHERE i.recipient_id=$1 AND i.decision IS NULL AND NOT b.admin_hold AND NOT b.is_deleted
+               AND b.visibility_status<>'blocked'
                AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
                AND NOT EXISTS (SELECT 1 FROM social_user_blocks x
                                WHERE (x.blocker_id=$1 AND x.blocked_id=i.owner_id)
@@ -225,7 +227,10 @@ impl PgBookMembers {
             "SELECT i.id,i.recipient_id FROM book_translator_invitations i
              JOIN books b ON b.id=i.book_id AND b.owner_user_id=i.owner_id
              WHERE i.owner_id=$1 AND i.book_id=$2 AND i.decision IS NULL
-               AND NOT b.admin_hold AND NOT b.is_deleted ORDER BY i.id DESC LIMIT 50",
+               AND NOT b.admin_hold AND NOT b.is_deleted
+               AND b.visibility_status<>'blocked'
+               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+             ORDER BY i.id DESC LIMIT 50",
         )
         .bind(owner)
         .bind(book)
