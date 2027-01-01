@@ -22,20 +22,17 @@ fn release_version_shows_short_and_full_sha_or_explicit_unknown() {
     let unknown = version_markup(None);
     assert!(unknown.contains("сборка не определена"));
     assert!(!unknown.contains("data-build-sha"));
-    assert!(
-        landing(AttentionCounts::default()).contains("data-testid=\"admin-release-version\"")
-    );
+    assert!(landing(AttentionCounts::default()).contains("data-testid=\"admin-release-version\""));
 }
 
 #[test]
 fn build_time_shows_moscow_minute_or_explicit_unknown() {
     let now = time::macros::datetime!(2027-01-01 00:00 UTC);
     let known = build_time_markup(Some("2026-12-31T21:59:00Z"), now);
+    assert!(known.contains(r#"data-build-age-seconds="7260">С момента сборки: 2 часа 1 минута"#));
     assert!(
-        known.contains(r#"data-build-age-seconds="7260">С момента сборки: 2 часа 1 минута"#)
+        known.contains(r#"<time datetime="2026-12-31T21:59:00Z">01.01.2027 в 00:59 МСК</time>"#)
     );
-    assert!(known
-        .contains(r#"<time datetime="2026-12-31T21:59:00Z">01.01.2027 в 00:59 МСК</time>"#));
     for value in [None, Some("<script>"), Some("2026-12-31T21:59:00+03:00")] {
         let unknown = build_time_markup(value, now);
         assert!(unknown.contains("Возраст сборки неизвестен"));
@@ -100,7 +97,9 @@ fn traffic_page_has_a_unique_current_section() {
 fn shared_navigation_has_eight_sections_and_all_existing_destinations_remain_reachable() {
     let overview = navigation("/odmen");
     assert_eq!(
-        overview.matches("class=\"admin-shell__section-link\"").count(),
+        overview
+            .matches("class=\"admin-shell__section-link\"")
+            .count(),
         8
     );
     assert!(!overview.contains("<details "));
@@ -171,8 +170,7 @@ fn moderation_navigation_has_one_active_route_and_no_fake_counts() {
 #[test]
 fn moderation_history_has_a_role_specific_shared_navigation() {
     let route = "/moderation/covers";
-    let moderator =
-        moderation_history_layout(false, route, "Test", "Test", "<h1>History</h1>").0;
+    let moderator = moderation_history_layout(false, route, "Test", "Test", "<h1>History</h1>").0;
     assert!(moderator.contains("class=\"moderation-queues\""));
     assert!(moderator.contains("href=\"/moderation/covers\" aria-current=\"location\""));
     assert!(!moderator.contains("admin-workspace-nav"));
