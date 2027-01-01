@@ -1,5 +1,7 @@
 //! S020: directed promotional related-book management.
 //! Search uses a full main title or exact ID; no private candidate information.
+mod creator;
+
 use super::{
     book_origin_metadata::{properties_header, properties_tabs},
     deny, session_user, AuthState,
@@ -40,7 +42,10 @@ pub(super) struct LinkForm {
 
 pub(super) fn router() -> Router<AuthState> {
     Router::new()
-        .route("/me/books/{id}/settings/related", get(page))
+        .route(
+            "/me/books/{id}/settings/related",
+            get(page).post(creator::save),
+        )
         .route("/me/books/{id}/settings/related/search", post(search))
         .route("/me/books/{id}/settings/related/add", post(add))
         .route("/me/books/{id}/settings/related/remove", post(remove))
@@ -93,7 +98,7 @@ fn render(
     candidates: &[RelatedBookCard],
     info: &str,
     search: Option<&SearchForm>,
-    shelves: Option<&BookPageShelves>,
+    automatic: (Option<&BookPageShelves>, &str),
 ) -> Html<String> {
     let mut current = String::new();
     for link in &book.linked {
@@ -140,6 +145,7 @@ fn render(
     seen.insert(id);
     // Keep deduplication against the public team shelf, without exposing a
     // separate team-shelf editor in properties.
+    let (shelves, editor) = automatic;
     let author = match shelves {
         Some(shelves) => {
             let _ = automatic_list(&shelves.team, &mut seen);
@@ -180,7 +186,9 @@ fn render(
          <fieldset class="bp-promo-filters" aria-label="Область поиска">{filters}</fieldset>
          </form><div aria-live="polite"><p>{info}</p>{options}</div>
          <div class="bp-owner-group"><h2>Автоматические подборки</h2>
-         <h3>Предпросмотр рекомендаций</h3><p>Другие книги переводчика</p>{author}
+         {editor}<div class="bp-preview-heading"><h3>Предпросмотр рекомендаций</h3>
+         <a href="/me/books/{id}/settings/related">Обновить выборку</a></div>
+         <div aria-label="Другие книги переводчика">{author}</div>
          <p>Автоматические подборки зависят от доступности книг для конкретного читателя.</p></div>
          </section></div></div>"#,
         header = properties_header(id, &book.title),
@@ -215,9 +223,22 @@ pub(super) async fn page(
         Err(error) => return error_response(error),
     };
     let (csrf, set_cookies) = state.cookies.csrf_for_page(&headers);
+    let editor = match state.authoring.creator_promo(actor, id).await {
+        Ok(Some(data)) => creator::fields(id, &data, &csrf),
+        Ok(None) => String::new(),
+        Err(error) => return error_response(error),
+    };
     let shelves = automatic_shelves(&state, actor, id).await;
     private_response(
-        render(id, &book, &csrf, &[], "", None, shelves.as_ref()),
+        render(
+            id,
+            &book,
+            &csrf,
+            &[],
+            "",
+            None,
+            (shelves.as_ref(), &editor),
+        ),
         &set_cookies,
     )
 }
@@ -265,6 +286,11 @@ pub(super) async fn search(
     } else {
         "Выберите книгу из результатов поиска."
     };
+    let editor = match state.authoring.creator_promo(actor, id).await {
+        Ok(Some(data)) => creator::fields(id, &data, &csrf),
+        Ok(None) => String::new(),
+        Err(error) => return error_response(error),
+    };
     let shelves = automatic_shelves(&state, actor, id).await;
     private_response(
         render(
@@ -274,7 +300,7 @@ pub(super) async fn search(
             &matches,
             info,
             Some(&form),
-            shelves.as_ref(),
+            (shelves.as_ref(), &editor),
         ),
         &cookies,
     )
@@ -365,7 +391,8 @@ mod tests {
             }],
             ..BookPageShelves::default()
         };
-        let html = render(17, &example, "secret", &[], "", None, Some(&shelves)).0;
+        let preview = (Some(&shelves), "");
+        let html = render(17, &example, "secret", &[], "", None, preview).0;
         assert!(html.contains("data-bp-default=\"promo\""));
         assert!(html.contains(
             r#"<a class="bp-book-title" href="/books/17">&lt;script&gt;unsafe&lt;/script&gt;</a>"#
@@ -389,7 +416,17 @@ mod tests {
             scope: Some("mine".into()),
             csrf_token: None,
         };
-        let result = render(17, &example, "secret", &[candidate], "", Some(&form), None).0;
+        let automatic = (None, "");
+        let result = render(
+            17,
+            &example,
+            "secret",
+            &[candidate],
+            "",
+            Some(&form),
+            automatic,
+        )
+        .0;
         assert!(result.contains(r#"name="scope" value="mine" checked"#));
         assert!(result.contains(r#"name="title" value="&lt;unsafe&gt;""#));
         assert!(result.contains(r#"name="target_id" value="53""#));

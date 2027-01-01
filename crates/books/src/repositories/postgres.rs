@@ -15,6 +15,8 @@ mod book_ordinary_deletion;
 pub use book_ordinary_deletion::OrdinaryDeletionView;
 mod book_related;
 pub use book_related::{ManagedRelatedBooks, RelatedBookCard};
+mod creator_promo;
+pub use creator_promo::CreatorPromo;
 mod book_source_links;
 mod book_titles;
 pub use book_titles::OwnedBookTitles;

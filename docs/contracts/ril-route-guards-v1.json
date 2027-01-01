@@ -1978,6 +1978,13 @@
     },
     {
       "method": "POST",
+      "template": "/me/books/{id}/settings/related",
+      "source": "crates/web/src/auth/book_related.rs",
+      "handler": "creator::save",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
       "template": "/me/books/{id}/settings/related/search",
       "source": "crates/web/src/auth/book_related.rs",
       "handler": "search",

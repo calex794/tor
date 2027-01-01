@@ -377,9 +377,11 @@ POST	/me/books/{id}/settings/guest-reading	crates/web/src/auth/book_origin_metad
 POST	/me/books/{id}/settings/delete	crates/web/src/auth/book_ordinary_deletion.rs	submit	action_review	
 POST	/me/books/{id}/settings/lifecycle	crates/web/src/auth/book_lifecycle.rs	save	action_review	
 POST	/me/books/{id}/settings/origin	crates/web/src/auth/book_origin_metadata.rs	save	action_review	
+POST	/me/books/{id}/settings/ownership	crates/web/src/auth/book_ownership_finance.rs	invitations::submit	action_review	""
 POST	/me/books/{id}/settings/ownership/shares	crates/web/src/auth/book_ownership_finance.rs	save_shares	action_review	
 POST	/me/books/{id}/settings/ownership/transfer	crates/web/src/auth/book_ownership_finance.rs	transfer	action_review	
 POST	/me/books/{id}/settings/project-status	crates/web/src/auth/book_project_status.rs	save	action_review	
+POST	/me/books/{id}/settings/related	crates/web/src/auth/book_related.rs	creator::save	action_review	""
 POST	/me/books/{id}/settings/related/add	crates/web/src/auth/book_related.rs	add	action_review	
 POST	/me/books/{id}/settings/related/remove	crates/web/src/auth/book_related.rs	remove	action_review	
 POST	/me/books/{id}/settings/related/search	crates/web/src/auth/book_related.rs	search	action_review	

@@ -467,3 +467,14 @@ html:has(.author-new-book-page) { scrollbar-gutter: stable; overflow-anchor: non
 @media (max-width: 500px) {
   .bp #bp-team .bp-invite-search { grid-template-columns: minmax(0,1fr); }
 }
+
+.bp #bp-promo .bp-creator { max-width: none; grid-template-columns: minmax(0,1fr); }
+.bp .bp-creator:not(:has([name=enabled]:checked)) .bp-creator-settings,
+.bp .bp-creator:not(:has(option[value=pool]:checked)) .bp-creator-pool,
+.bp .bp-pool-choices [hidden], .bp [data-pool-tools][hidden] { display: none; }
+.bp .bp-creator-pool summary { cursor: pointer; color: var(--primary-color); }
+.bp .bp-pool-choices { max-height: 340px; overflow-y: auto; margin-block: 10px; }
+.bp .bp-pool-choices label { display: flex; align-items: center; gap: 10px; padding: 9px; overflow-wrap: anywhere; }
+.bp .bp-pool-choices input[type=checkbox] { flex: 0 0 18px; width: 18px; height: 18px; }
+.bp .bp-preview-heading, .bp [data-pool-tools] { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.bp [data-pool-tools] input { flex: 1 1 175px; min-width: 0; }

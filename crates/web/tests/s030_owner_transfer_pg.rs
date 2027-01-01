@@ -974,3 +974,6 @@ mod split;
 
 #[path = "s030_owner_transfer_pg/invitations.rs"]
 mod invitations;
+
+#[path = "s030_owner_transfer_pg/promo.rs"]
+mod promo;

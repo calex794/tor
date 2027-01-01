@@ -787,3 +787,40 @@ document.addEventListener("DOMContentLoaded", function () {
     window.location.assign(close.href);
   });
 });
+
+// S020. Filtering is local. Hidden rows remain in the native revision POST.
+document.addEventListener("DOMContentLoaded", function () {
+  const form = document.querySelector("[data-creator-promo]");
+  if (!form) return;
+  const tools = form.querySelector("[data-pool-tools]");
+  const count = form.querySelector("[data-pool-count]");
+  const rows = [...form.querySelectorAll("[data-pool-row]")];
+  const query = tools.querySelector("input");
+  const add = tools.querySelector("button");
+  const refresh = () => {
+    const term = query.value.trim().toLocaleLowerCase("ru");
+    let selected = 0;
+    let available = 0;
+    for (const row of rows) {
+      const field = row.querySelector("input");
+      row.hidden = !row.textContent.toLocaleLowerCase("ru").includes(term);
+      if (field.checked) selected++;
+      else if (!row.hidden) available++;
+    }
+    count.textContent = String(selected);
+    add.disabled = !available;
+  };
+  add.addEventListener("click", () => {
+    for (const row of rows) if (!row.hidden) row.querySelector("input").checked = true;
+    form.dispatchEvent(new Event("input", { bubbles: true }));
+    refresh();
+  });
+  query.addEventListener("keydown", event => {
+    if (event.key === "Enter") event.preventDefault();
+  });
+  query.addEventListener("input", refresh);
+  form.addEventListener("change", refresh);
+  form.addEventListener("reset", () => requestAnimationFrame(refresh));
+  tools.hidden = false;
+  refresh();
+});
