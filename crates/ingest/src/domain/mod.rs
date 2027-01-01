@@ -1,4 +1,4 @@
 //! G-owned media job types. No SQL, HTTP or S3 SDK dependencies.
 pub mod cover;
-pub mod panda_inbox;
 pub mod panda_community;
+pub mod panda_inbox;

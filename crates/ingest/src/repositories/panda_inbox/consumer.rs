@@ -69,18 +69,17 @@ impl PgPandaInbox {
             Action::Diagnostic => ("diagnostic", None),
             Action::InvalidateMembership(chat) => ("membership", Some(chat)),
         };
-        let result: Option<String> = sqlx::query_scalar(
-            "SELECT public.panda_finish_promo_event($1,$2,$3,$4,$5,$6)",
-        )
-        .bind(scope.bot_id)
-        .bind(scope.stage)
-        .bind(id)
-        .bind(envelope)
-        .bind(kind)
-        .bind(chat)
-        .fetch_one(&self.pool)
-        .await
-        .map_err(database_error)?;
+        let result: Option<String> =
+            sqlx::query_scalar("SELECT public.panda_finish_promo_event($1,$2,$3,$4,$5,$6)")
+                .bind(scope.bot_id)
+                .bind(scope.stage)
+                .bind(id)
+                .bind(envelope)
+                .bind(kind)
+                .bind(chat)
+                .fetch_one(&self.pool)
+                .await
+                .map_err(database_error)?;
         match result.as_deref() {
             Some("diagnostic") => Ok(Consumption::Diagnostic),
             Some("invalidated") => Ok(Consumption::Invalidated),

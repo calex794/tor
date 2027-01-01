@@ -22,11 +22,7 @@ impl PandaInbox {
     /// projection, and remove the source row in the same SQL transaction.
     /// Two readers may decrypt concurrently; only one can finish.
     /// Corrupt envelopes and unsupported events are never acknowledged.
-    pub async fn consume_promo(
-        &self,
-        scope: Scope,
-        id: i64,
-    ) -> Result<Consumption, InboxError> {
+    pub async fn consume_promo(&self, scope: Scope, id: i64) -> Result<Consumption, InboxError> {
         check_scope(scope)?;
         let Some(envelope) = self.repository.promo_envelope(scope, id).await? else {
             return Ok(Consumption::Missing);
@@ -36,6 +32,8 @@ impl PandaInbox {
         let Some(action) = classify(scope, id, &event)? else {
             return Ok(Consumption::Unsupported);
         };
-        self.repository.finish_promo(scope, id, &envelope, action).await
+        self.repository
+            .finish_promo(scope, id, &envelope, action)
+            .await
     }
 }

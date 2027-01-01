@@ -43,7 +43,10 @@ pub(crate) fn classify(scope: Scope, id: i64, event: &Value) -> Result<Option<Ac
         return Ok(None);
     };
     if !(-MAX_ID..=-1).contains(&chat)
-        || !matches!(member["chat"]["type"].as_str(), Some("group" | "supergroup" | "channel"))
+        || !matches!(
+            member["chat"]["type"].as_str(),
+            Some("group" | "supergroup" | "channel")
+        )
         || !member["date"].as_i64().is_some_and(|date| date > 0)
     {
         return Ok(None);
@@ -84,9 +87,15 @@ mod tests {
     #[test]
     fn only_exact_bot_membership_invalidates_even_if_promoted() {
         let mut event = membership();
-        assert_eq!(classify(scope(), 8, &event), Ok(Some(Action::InvalidateMembership(-42))));
+        assert_eq!(
+            classify(scope(), 8, &event),
+            Ok(Some(Action::InvalidateMembership(-42)))
+        );
         event["my_chat_member"]["new_chat_member"]["status"] = json!("administrator");
-        assert_eq!(classify(scope(), 8, &event), Ok(Some(Action::InvalidateMembership(-42))));
+        assert_eq!(
+            classify(scope(), 8, &event),
+            Ok(Some(Action::InvalidateMembership(-42)))
+        );
         event["my_chat_member"]["new_chat_member"]["user"]["id"] = json!(9);
         assert_eq!(classify(scope(), 8, &event), Ok(None));
         assert_eq!(classify(scope(), 9, &event), Err(InboxError::Invalid));
@@ -108,13 +117,16 @@ mod tests {
 
     #[test]
     fn only_exact_diagnostic_is_discardable_other_business_events_remain() {
-        assert_eq!(classify(scope(), 8, &json!({"update_id":8,"panda_unhandled":true})), Ok(Some(Action::Diagnostic)));
+        assert_eq!(
+            classify(scope(), 8, &json!({"update_id":8,"panda_unhandled":true})),
+            Ok(Some(Action::Diagnostic))
+        );
         for event in [
             json!({"update_id":8,"panda_unhandled":true,"message":{}}),
             json!({"update_id":8,"panda_unhandled":false}),
             json!({"update_id":8,"poll":{}}),
             json!({"update_id":8,"message":{}}),
-            json!({"update_id":8,"chat_member":{}})
+            json!({"update_id":8,"chat_member":{}}),
         ] {
             assert_eq!(classify(scope(), 8, &event), Ok(None));
         }
