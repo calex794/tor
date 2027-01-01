@@ -35,7 +35,7 @@ async fn d_05_deleted_book_free_version_requires_old_term_and_frozen_publication
     // must retain its historical snapshot even if the public V2 later moves.
     let paid_chapter: i64 = sqlx::query_scalar(
         "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
-         VALUES($1,2,'Paid anchor','public','paid',50) RETURNING id",
+         VALUES($1,4,'Paid anchor','public','paid',50) RETURNING id",
     )
     .bind(book)
     .fetch_one(&pool)
@@ -52,6 +52,28 @@ async fn d_05_deleted_book_free_version_requires_old_term_and_frozen_publication
     sqlx::query("INSERT INTO chapter_publications(chapter_id,version_id) VALUES($1,$2)")
         .bind(paid_chapter)
         .bind(paid_version)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let free_second: i64 = sqlx::query_scalar(
+        "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
+         VALUES($1,3,'Second frozen free','public','free',0) RETURNING id",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let second_version: i64 = sqlx::query_scalar(
+        "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
+         VALUES($1,1,'second historical free V1') RETURNING id",
+    )
+    .bind(free_second)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO chapter_publications(chapter_id,version_id) VALUES($1,$2)")
+        .bind(free_second)
+        .bind(second_version)
         .execute(&pool)
         .await
         .unwrap();
@@ -107,6 +129,18 @@ async fn d_05_deleted_book_free_version_requires_old_term_and_frozen_publication
     .bind(revision)
     .bind(free)
     .bind(v1)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO book_layer_free_archive_versions
+         (book_id,request_revision,chapter_id,version_id)
+         VALUES($1,$2,$3,$4)",
+    )
+    .bind(book)
+    .bind(revision)
+    .bind(free_second)
+    .bind(second_version)
     .execute(&mut *tx)
     .await
     .unwrap();
@@ -179,7 +213,7 @@ async fn d_05_deleted_book_free_version_requires_old_term_and_frozen_publication
             id(buyer),
             id(paid_chapter),
             MixedTocCursor {
-                chapter_no: 2,
+                chapter_no: 4,
                 chapter_id: paid_chapter,
             },
             MixedTocSide::Before,
@@ -187,16 +221,27 @@ async fn d_05_deleted_book_free_version_requires_old_term_and_frozen_publication
         )
         .await
         .unwrap();
-    assert_eq!(window.chapters.len(), 1);
+    assert_eq!(window.chapters.len(), 2);
     assert_eq!(window.chapters[0].chapter_id, free);
-    assert_eq!(window.chapters[0].access, LayerTocAccess::ArchivedFree);
+    assert_eq!(window.chapters[1].chapter_id, free_second);
+    assert!(window
+        .chapters
+        .iter()
+        .all(|chapter| chapter.access == LayerTocAccess::ArchivedFree));
+    assert_eq!(
+        resolver
+            .archived_free_version(id(buyer), id(free_second))
+            .await
+            .unwrap(),
+        Some(id(second_version))
+    );
     assert!(
         resolver
             .layer_toc_window(
                 id(owner),
                 id(paid_chapter),
                 MixedTocCursor {
-                    chapter_no: 2,
+                    chapter_no: 4,
                     chapter_id: paid_chapter,
                 },
                 MixedTocSide::Before,
