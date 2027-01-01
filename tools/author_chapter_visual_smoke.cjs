@@ -10,6 +10,7 @@ const { performance } = require('node:perf_hooks');
 const { reviewWithSupport } = require('./enot_registration_review.cjs');
 
 const { inspectChapterRelease } = require('./author_release_visual.cjs');
+const { inspectChapterSpellcheck } = require('./chapter_spellcheck_browser.cjs');
 const openingSettings = require('./author_opening_settings_visual.cjs');
 const { assertPinnedPublicCsp } = require('./flow_csp_fixture.cjs');
 const { reviewPrivateMatrix } = require('./ui_private_matrix.cjs');
@@ -1030,6 +1031,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.getByLabel('Название главы').fill('Глава для проверки');
       await page.getByLabel('Текст главы').fill('Проверочный текст: **важная строка**.');
       await inspectAuthorEditor(page, viewport, width, height, 'new-chapter');
+      await inspectChapterSpellcheck(page, viewport);
       await inspect(page, viewport, 'editor');
       await page.getByRole('button', { name: 'Сохранить главу' }).click();
       await page.waitForURL(base + '/books/' + bookId);
