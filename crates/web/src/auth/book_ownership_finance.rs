@@ -51,28 +51,28 @@ pub(super) fn router() -> Router<AuthState> {
         .layer(DefaultBodyLimit::max(8192))
 }
 
-fn render(id: i64, view: &BookOwnershipSettings, csrf: &str) -> Html<String> {
-    let title = pages::escape_html(&view.title);
-    let navigation_csrf = csrf;
+/// Reuse native financial actions in the Team pane and on the compatibility URL.
+/// The backend guards and current transfer semantics are deliberately unchanged.
+pub(super) fn ownership_fields(id: i64, view: &BookOwnershipSettings, csrf: &str) -> String {
     let csrf = pages::escape_html(csrf);
     let ownership_revision = view.ownership_revision;
-    let tier = match view.access_level.as_deref() {
-        Some("basic") => "Без ограничений",
-        Some("adult") => "18+",
-        Some("pro_adult") => "21+",
-        _ => "Не подтверждён",
-    };
     let mut rows = String::new();
+    let mut total = 0i32;
     for member in &view.contributors {
+        let role = match member.role.as_str() {
+            "owner" => "Владелец",
+            "translator" => "Переводчик",
+            "moderator" => "Модератор",
+            _ => "Участник",
+        };
+        total += i32::from(member.share_percent);
         write!(
             rows,
-            "<label for=\"share_{}\">{} (#{}, {}) — доля, %</label>\
-             <input id=\"share_{}\" name=\"share_{}\" type=\"number\" min=\"0\" max=\"100\"\
-               step=\"1\" value=\"{}\" required>",
-            member.user_id,
+            r#"<div class="bp-participant"><div class="bp-participant-name"><strong>{}</strong><small>#{}, {role}</small></div>
+<label for="share_{}">Доля, %</label><input id="share_{}" name="share_{}" type="number" min="0" max="100" step="1" value="{}" required></div>"#,
             pages::escape_html(&member.display_name),
             member.user_id,
-            pages::escape_html(&member.role),
+            member.user_id,
             member.user_id,
             member.user_id,
             member.share_percent,
@@ -81,37 +81,29 @@ fn render(id: i64, view: &BookOwnershipSettings, csrf: &str) -> Html<String> {
     }
     let shares = if let Some(revision) = view.share_revision {
         format!(
-            r#"<h2>Доли авторского дохода</h2>
-            <p>Изменение применяется только к будущим продажам. Старые покупки
-            сохраняют первоначальную редакцию долей. Сумма положительных долей
-            должна составлять ровно 100%.</p>
-            <form class="auth-form" method="post"
-                  action="/me/books/{id}/settings/ownership/shares">
+            r#"<form class="auth-form bp-shares-form" method="post" action="/me/books/{id}/settings/ownership/shares" data-bp-shares>
               <input type="hidden" name="csrf_token" value="{csrf}">
               <input type="hidden" name="expected_revision" value="{revision}">
-              {rows}
+              <div class="bp-participant-grid">{rows}</div>
+              <p>Изменения действуют только для будущих продаж. История доходов и покупок сохраняется.</p>
               <label for="share-reason">Причина изменения</label>
               <input id="share-reason" name="reason" maxlength="160" required>
               <label for="share-password">Подтвердите пароль аккаунта</label>
               <input id="share-password" name="account_password" type="password"
                      autocomplete="current-password" required>
-              <button class="button" type="submit">Сохранить новую редакцию долей</button>
+              <div class="ui-form-actions bp-share-actions"><span>Общая доля: <output data-bp-share-total>{total}%</output></span>
+              <button class="ui-button" type="submit">Подтвердить изменение долей</button>
+              <button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button></div>
+              <p>Сумма долей должна составлять 100%.</p>
             </form>"#
         )
     } else {
         String::from("<p>Историческое распределение не подтверждено. Изменение долей закрыто.</p>")
     };
-    let content = format!(
-        r#"<div class="author-editor__panel"><h1>Владелец и доли — {title}</h1>
-        <p>Возрастной уровень: {tier}. Владелец аккаунта: #{owner}.</p>
-        <h2>Передать книгу</h2>
-        <p>Передача не изменяет команду, доли и уже приобретённые редакции.
-        Получатель должен иметь подходящий возрастной допуск. Книга с любой
-        историей участия в Layer пока не может быть передана: будущие продления
-        могут восстанавливать права из прежних составов Layer. Для книги,
-        привязанной к команде, получатель должен состоять в этой команде.</p>
-        <form class="auth-form" method="post"
-              action="/me/books/{id}/settings/ownership/transfer">
+    format!(
+        r#"<div class="bp-owner-group"><h2>Участники перевода</h2>{shares}</div>
+        <div class="bp-owner-group"><h2>Передача книги</h2>
+        <form class="auth-form bp-transfer-form" method="post" action="/me/books/{id}/settings/ownership/transfer">
           <input type="hidden" name="csrf_token" value="{csrf}">
           <input type="hidden" name="expected_owner_id" value="{owner}">
           <input type="hidden" name="expected_ownership_revision" value="{ownership_revision}">
@@ -121,20 +113,29 @@ fn render(id: i64, view: &BookOwnershipSettings, csrf: &str) -> Html<String> {
           <label for="transfer-password">Подтвердите пароль аккаунта</label>
           <input id="transfer-password" name="account_password" type="password"
                  autocomplete="current-password" required>
-          <button class="button" type="submit">Передать книгу</button>
-        </form>
-        {shares}
-        <p><a href="/me/books/{id}/settings">Все настройки книги</a></p>
-        </div>"#,
+          <p>До обновления серверной операции передача сохраняет действующие доли и команду.
+          Получателю необходим подходящий возрастной допуск; для книги команды требуется членство.
+          Книга с историей участия в Layer пока не может быть передана. Купленные редакции сохраняются.</p>
+          <div class="ui-form-actions"><button class="ui-button bp-danger" type="submit">Передать книгу</button></div>
+        </form></div>"#,
         owner = view.owner_id,
+    )
+}
+
+fn render(id: i64, view: &BookOwnershipSettings, csrf: &str) -> Html<String> {
+    let title = pages::escape_html(&view.title);
+    let fields = ownership_fields(id, view, csrf);
+    let content = format!(
+        r#"<div class="author-editor__panel"><h1>Владелец и доли — {title}</h1>
+        {fields}<p><a href="/me/books/{id}/settings?tab=team">Все настройки книги</a></p></div>"#
     );
     pages::private_account_layout(
         "Владелец и доли доходов",
         "Приватные настройки книги.",
         &pages::account_workspace(
             &format!("/me/books/{id}/settings/ownership"),
-            navigation_csrf,
-            "author-workspace author-editor",
+            csrf,
+            "author-workspace author-editor bp",
             &content,
         ),
     )
@@ -394,7 +395,7 @@ async fn save_shares(
             let key = session_token_digest(&format!("auth:s030-sensitive:{actor}"));
             let _ = state.accounts.clear_auth_attempt(&key).await;
             private_response(
-                Redirect::to(&format!("/me/books/{id}/settings/ownership")),
+                Redirect::to(&format!("/me/books/{id}/settings?tab=team")),
                 &[],
             )
         }
