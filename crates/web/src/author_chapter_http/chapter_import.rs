@@ -3,15 +3,16 @@
 use super::{deny, session_actor, AuthorChapterState};
 use crate::{auth_cookies::private_response, author_chapter_pages};
 use axum::{
-    extract::{Json, Path, State},
+    extract::{Json, Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode},
     response::{Redirect, Response},
 };
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write;
-use tor_accounts::services::security::generate_session_token;
+use tor_accounts::services::security::{generate_session_token, session_token_digest};
 use tor_books::services::{
+    author_toc::ImportTocCursor,
     authoring::AuthorError,
     chapter_file_import::{
         fingerprint_for_mode, is_append_after, parse_text, ChapterImportMode, ImportError,
@@ -177,14 +178,65 @@ fn import_error(error: ImportError) -> Response {
     fail(code, message)
 }
 
+#[derive(Deserialize)]
+pub(super) struct ImportPageQuery {
+    view: Option<String>,
+    after: Option<String>,
+    limit: Option<u16>,
+}
+
+// The existing owner-only GET route also serves a private JSON metadata view.
+// No new public endpoint, CSRF exception or access policy is introduced.
+async fn toc_page(
+    state: &AuthorChapterState,
+    headers: &HeaderMap,
+    actor: i64,
+    id: i64,
+    query: ImportPageQuery,
+) -> Response {
+    let Some(token) = state.cookies.session_token(headers) else {
+        return deny(StatusCode::UNAUTHORIZED);
+    };
+    let after = match query.after.as_deref() {
+        Some(raw) => match ImportTocCursor::parse(raw) {
+            Some(cursor) => Some(cursor),
+            None => return deny(StatusCode::BAD_REQUEST),
+        },
+        None => None,
+    };
+    match state
+        .authoring
+        .import_toc_page(
+            actor,
+            id,
+            &session_token_digest(&token),
+            after,
+            query.limit.unwrap_or(100),
+        )
+        .await
+    {
+        Ok(page) => private_response(Json(page), &[]),
+        Err(AuthorError::Invalid) => deny(StatusCode::BAD_REQUEST),
+        Err(AuthorError::Missing | AuthorError::Forbidden) => deny(StatusCode::NOT_FOUND),
+        Err(AuthorError::Conflict) => fail(
+            StatusCode::CONFLICT,
+            "Оглавление изменилось. Обновите предварительный просмотр.",
+        ),
+        Err(AuthorError::Unavailable) => deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
 pub(super) async fn page(
     State(state): State<AuthorChapterState>,
     Path(id): Path<i64>,
+    Query(query): Query<ImportPageQuery>,
     headers: HeaderMap,
 ) -> Response {
     // The handler explicitly repeats both guards for static RIL governance.
+    let metadata = query.view.as_deref() == Some("toc");
     let actor = match session_actor(&state, &headers).await {
         Ok(Some(actor)) => actor,
+        Ok(None) if metadata => return deny(StatusCode::UNAUTHORIZED),
         Ok(None) => return private_response(Redirect::to("/login"), &[]),
         Err(status) => return deny(status),
     };
@@ -192,6 +244,9 @@ pub(super) async fn page(
         Ok(Some(_)) => (),
         Ok(None) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
+    if metadata {
+        return toc_page(&state, &headers, actor, id, query).await;
     }
     let published = match state.authoring.owned_book_is_public(actor, id).await {
         Ok(value) => value,

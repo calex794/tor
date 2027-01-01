@@ -158,6 +158,24 @@ async fn owner_preview_confirm_and_registration() {
     assert_eq!(script.0, StatusCode::OK);
     assert!(script.1.contains("TextDecoder"));
 
+    let toc_url = format!("{root}?view=toc&limit=1");
+    assert_eq!(
+        call(&app, &toc_url, "GET", "", ORIGIN, None).await.0,
+        StatusCode::UNAUTHORIZED,
+    );
+    assert_eq!(
+        call(&app, &toc_url, "GET", &other_cookie, ORIGIN, None)
+            .await
+            .0,
+        StatusCode::NOT_FOUND,
+    );
+    let empty_toc = call(&app, &toc_url, "GET", &owner_cookie, ORIGIN, None).await;
+    assert_eq!(empty_toc.0, StatusCode::OK, "{}", empty_toc.1);
+    let empty: Value = serde_json::from_str(&empty_toc.1).unwrap();
+    assert_eq!(empty["entries"], json!([]));
+    assert_eq!(empty["highest_number"], 0);
+    assert!(empty["next"].is_null());
+
     let source = "Глава 1: Начало\nПервый текст\nГлава 2: Продолжение\nВторой текст";
     let key = generate_session_token();
     let preview_json = json!({
@@ -304,6 +322,20 @@ async fn owner_preview_confirm_and_registration() {
     assert_eq!(saved_chapters.len(), 2);
     assert_eq!(saved_chapters[0].number, 1);
     assert_eq!(saved_chapters[1].number, 2);
+    let first_toc = call(&app, &toc_url, "GET", &owner_cookie, ORIGIN, None).await;
+    assert_eq!(first_toc.0, StatusCode::OK, "{}", first_toc.1);
+    let first: Value = serde_json::from_str(&first_toc.1).unwrap();
+    assert_eq!(first["entries"][0]["number"], 1);
+    assert_eq!(first["entries"][0]["state"], "ready");
+    assert_eq!(first["highest_number"], 2);
+    assert!(!first_toc.1.contains("Первый текст"));
+    let old_cursor = first["next"].as_str().unwrap();
+    let next_toc_url = format!("{toc_url}&after={old_cursor}");
+    let second_toc = call(&app, &next_toc_url, "GET", &owner_cookie, ORIGIN, None).await;
+    assert_eq!(second_toc.0, StatusCode::OK, "{}", second_toc.1);
+    let second: Value = serde_json::from_str(&second_toc.1).unwrap();
+    assert_eq!(second["entries"][0]["number"], 2);
+    assert!(second["next"].is_null());
     // The B-owned PostgreSQL test separately verifies no first-release event.
     // This HTTP test also proves a guest still receives 404 on the book.
     assert_eq!(
@@ -530,6 +562,54 @@ async fn owner_preview_confirm_and_registration() {
             .collect::<Vec<_>>(),
         [(1, true), (2, true), (3, false), (4, false), (5, true)]
     );
+    assert_eq!(
+        call(&app, &next_toc_url, "GET", &owner_cookie, ORIGIN, None)
+            .await
+            .0,
+        StatusCode::CONFLICT,
+    );
+    let fresh = call(&app, &toc_url, "GET", &owner_cookie, ORIGIN, None).await;
+    assert_eq!(fresh.0, StatusCode::OK);
+    let fresh: Value = serde_json::from_str(&fresh.1).unwrap();
+    assert_eq!(fresh["entries"][0]["state"], "published");
+    let before_move = format!("{toc_url}&after={}", fresh["next"].as_str().unwrap());
+    let movement = author
+        .preview_owned_chapter_display_move_by_number(owner, id, 2, Some(1))
+        .await
+        .unwrap();
+    author
+        .apply_owned_chapter_display_move(owner, &session_token_digest(&owner_token), movement)
+        .await
+        .unwrap();
+    assert_eq!(
+        call(&app, &before_move, "GET", &owner_cookie, ORIGIN, None)
+            .await
+            .0,
+        StatusCode::CONFLICT,
+    );
+    let combined = call(
+        &app,
+        &format!("{root}?view=toc"),
+        "GET",
+        &owner_cookie,
+        ORIGIN,
+        None,
+    )
+    .await;
+    assert_eq!(combined.0, StatusCode::OK, "{}", combined.1);
+    assert!(!combined.1.contains("Приватный текст"));
+    let combined: Value = serde_json::from_str(&combined.1).unwrap();
+    let entries = combined["entries"].as_array().unwrap();
+    assert_eq!(
+        entries
+            .iter()
+            .map(|entry| entry["number"].as_i64().unwrap())
+            .collect::<Vec<_>>(),
+        [2, 1, 3, 4, 5]
+    );
+    assert_eq!(entries[2]["state"], "delayed");
+    assert_eq!(entries[3]["state"], "delayed");
+    assert_eq!(combined["highest_number"], 5);
     pool.close().await;
 
     // Closed disposable pool: fail before writing and give the author the
