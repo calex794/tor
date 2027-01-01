@@ -83,6 +83,26 @@ class ErrorTrack(unittest.TestCase):
             self.assertEqual(calls.count(urls[1]), 2)
             self.assertGreater(state["offsets"][shard], 40)
 
+    def test_still_listed_defects_are_counted_without_exporting_paths(self):
+        shard = "/sitemaps/books/0"
+        state = dict(version=1, times=[], seen={}, shard=0, offsets={})
+        def send(path):
+            if path == p.READY:
+                return html(path)
+            if path == p.INDEX:
+                return xml([shard], True)
+            if path == shard:
+                return xml(["/books/1", "/books/2", "/books/3"])
+            if path == "/books/1":
+                return 200, "text/html", "", b"<head><title>404</title></head>"
+            if path == "/books/2":
+                return html("/books/3")
+            return 503, "", "", b""
+        summary = p.cycle(state, {"days": {}}, send, lambda _: None, lambda: 100000)
+        self.assertEqual(summary["defects"], {"soft404": 1, "canonical": 1})
+        self.assertEqual(summary["findings"], 2)
+        self.assertEqual(summary["rows"], {})
+
     def test_opaque_separation(self):
         fmt = (ROOT / "ops/edge/nginx-http.conf").read_text().split("log_format tor_error_v1")[1].split(";")[0]
         for field in ("$remote_addr", "$request_uri", "$args", "$http_", "$uri", "$cookie"):

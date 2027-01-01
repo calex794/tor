@@ -1,5 +1,6 @@
 # SEO-SCALE-01 — F-08 / F-13 / G-10 / S060
 
+See [SEO-UNIFIED-01](seo-unified-01.md) for dashboard, acceptance and rollback.
 Draft implementation, not release acceptance. No VPS deployment or provider
 notification is authorized by opening this PR.
 

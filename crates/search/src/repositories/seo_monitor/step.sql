@@ -8,7 +8,7 @@ WITH chapters_page AS MATERIALIZED (
     SELECT id FROM books WHERE id > $3 AND id <= $4 ORDER BY id LIMIT 32
 ), book_counts AS (
     SELECT count(*) AS total,
-           count(*) FILTER (WHERE EXISTS (SELECT 1 {books} AND b.id=k.id)) AS candidates
+           count(*) FILTER (WHERE EXISTS (SELECT 1 {books} AND b.id=k.id OFFSET 0)) AS candidates
     FROM books_page k
 ), published AS MATERIALIZED (
     SELECT c.id, ({free}) AS is_free,
@@ -25,8 +25,8 @@ WITH chapters_page AS MATERIALIZED (
 ), counts AS (
     SELECT count(*) AS total, count(*) FILTER (WHERE k.is_free) AS free,
            count(*) FILTER (WHERE k.is_free AND k.full_access) AS guest_full,
-           count(*) FILTER (WHERE EXISTS (SELECT 1 {eligible} AND c.id=k.id)) AS eligible,
-           count(*) FILTER (WHERE EXISTS (SELECT 1 {verified} AND c.id=k.id)) AS verified
+           count(*) FILTER (WHERE EXISTS (SELECT 1 {eligible} AND c.id=k.id OFFSET 0)) AS eligible,
+           count(*) FILTER (WHERE EXISTS (SELECT 1 {verified} AND c.id=k.id OFFSET 0)) AS verified
     FROM published k
 )
 UPDATE seo_monitor m SET
