@@ -97,7 +97,7 @@ fn render(
     for link in &book.linked {
         write!(
             current,
-            r#"<li><a href="/books/{target}">{title}</a>
+            r#"<li class="bp-promo-row"><div><a href="/books/{target}">{title}</a><small>№{target}</small></div>
               <form method="post" action="/me/books/{id}/settings/related/remove" class="author-editor__actions">
               <input type="hidden" name="csrf_token" value="{csrf}">
               <input type="hidden" name="target_id" value="{target}">
@@ -118,36 +118,32 @@ fn render(
         }
         write!(
             options,
-            r#"<option value="{target}">{title} · №{target}</option>"#,
+            r#"<li class="bp-promo-row"><div><a href="/books/{target}">{title}</a><small>№{target}</small></div>
+              <form method="post" action="/me/books/{id}/settings/related/add" class="author-editor__actions">
+              <input type="hidden" name="csrf_token" value="{csrf}">
+              <input type="hidden" name="target_id" value="{target}">
+              <button type="submit" class="ui-button">Добавить книгу</button></form></li>"#,
             title = pages::escape_html(&link.title),
             target = link.id,
+            csrf = pages::escape_html(csrf),
         )
         .expect("String");
     }
     let options = if options.is_empty() {
         String::new()
     } else {
-        format!(
-            r#"<form class="auth-form" method="post" action="/me/books/{id}/settings/related/add">
-            <input type="hidden" name="csrf_token" value="{csrf}">
-            <label for="related-target">Выберите найденную книгу</label>
-            <select class="ui-input" id="related-target" name="target_id" required>
-            <option value="">Выберите книгу</option>{options}</select>
-            <button type="submit" class="ui-button">Добавить книгу</button></form>"#,
-            csrf = pages::escape_html(csrf),
-        )
+        format!(r#"<ul class="bp-promo-list">{options}</ul>"#)
     };
     let mut seen: HashSet<i64> = book.linked.iter().map(|card| card.id).collect();
     seen.insert(id);
-    let (team, author) = match shelves {
-        Some(shelves) => (
-            automatic_list(&shelves.team, &mut seen),
-            automatic_list(&shelves.creator_top, &mut seen),
-        ),
-        None => (
-            "<p>Автоматическая подборка сейчас недоступна.</p>".to_owned(),
-            "<p>Автоматическая подборка сейчас недоступна.</p>".to_owned(),
-        ),
+    // Keep deduplication against the public team shelf, without exposing a
+    // separate team-shelf editor in properties.
+    let author = match shelves {
+        Some(shelves) => {
+            let _ = automatic_list(&shelves.team, &mut seen);
+            automatic_list(&shelves.creator_top, &mut seen)
+        }
+        None => "<p>Автоматическая подборка сейчас недоступна.</p>".to_owned(),
     };
     let tabs = properties_tabs(id, true);
     let content = format!(
@@ -157,16 +153,15 @@ fn render(
          <p>Связи односторонние: выбранные книги рекомендуются только на странице этой книги. Добавлять можно только существующие публичные книги.
          Скрытые и заблокированные книги никогда не появляются среди кандидатов.</p>
          <ul class="bp-promo-list">{current}</ul>
-         <form method="post" class="auth-form"
+         <form method="post" class="auth-form bp-promo-search"
                action="/me/books/{id}/settings/related/search">
          <input type="hidden" name="csrf_token" value="{csrf}">
-         <label for="related-name">Полное название или ID публичной книги</label>
-         <input id="related-name" name="title" maxlength="200" required class="ui-input">
+         <label class="bp-float-field"><input id="related-name" name="title" maxlength="200" required class="ui-input" placeholder=" "><span>Полное название или ID публичной книги</span></label>
          <button type="submit" class="ui-button">Найти</button>
          </form><p>{info}</p>{options}
-         <h2>Книги команды</h2>{team}
-         <h2>Другие книги переводчика</h2>{author}
-         <p>Автоматические подборки зависят от доступности книг для конкретного читателя.</p>
+         <div class="bp-owner-group"><h2>Автоматические подборки</h2>
+         <h3>Другие книги переводчика — текущий предпросмотр</h3>{author}
+         <p>Автоматические подборки зависят от доступности книг для конкретного читателя.</p></div>
          </section></div></div>"#,
         header = properties_header(id, &book.title),
         csrf = pages::escape_html(csrf),
@@ -350,7 +345,7 @@ mod tests {
         );
         assert_eq!(html.matches("data-bp-tab=").count(), 6);
         assert!(html.contains("Другие книги переводчика"));
-        assert!(html.contains("Книги команды"));
+        assert!(!html.contains("<h2>Книги команды</h2>"));
         assert!(html.contains("Другая &amp; книга"));
         assert!(!html.contains("Не повторять связь"));
         assert!(html.contains("&lt;script&gt;unsafe&lt;/script&gt;"));
@@ -362,8 +357,8 @@ mod tests {
             title: "<unsafe>".into(),
         };
         let result = render(17, &example, "secret", &[candidate], "", None).0;
-        assert!(result.contains(r#"name="target_id" required"#));
-        assert!(result.contains(r#"<option value="53">&lt;unsafe&gt; · №53</option>"#));
+        assert!(result.contains(r#"name="target_id" value="53""#));
+        assert!(result.contains(r#"href="/books/53">&lt;unsafe&gt;</a>"#));
         assert!(!result.contains("<unsafe>"));
     }
 }
