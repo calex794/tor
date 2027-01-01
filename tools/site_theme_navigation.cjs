@@ -1,5 +1,5 @@
 // ENOT global site theme: actual authenticated PostgreSQL browser navigation.
-// Only the reader shell has separate preferences; private CSP stays unchanged.
+// GLOBAL-UI-01: only the exact global assets may enter a strict private shell.
 const assert = require("node:assert/strict");
 
 async function assertSiteTheme(page, theme, label) {
@@ -40,8 +40,14 @@ async function verifySiteThemeNavigation(page, base, label) {
     const headers = response.headers();
     baseline.set(route, headers["content-security-policy"] || "");
     if (route.startsWith("/me") || route === "/notifications") {
-      assert((headers["content-security-policy"] || "").includes("script-src 'none'"),
-        label + ": private page lacks strict CSP at " + route);
+      const policy = headers["content-security-policy"] || "";
+      const scripts = policy.match(/(?:^|;)\s*script-src\s+([^;]+)/)?.[1].trim().split(/\s+/) || [];
+      const source = await response.text();
+      const pins = [...source.matchAll(/<script[^>]+(?:appearance\.js\?preferences=1|support-widget\.js\?v=)[^>]+integrity="(sha256-[A-Za-z0-9+/=]+)"/g)]
+        .map(match => "'" + match[1] + "'");
+      assert.equal(pins.length, 2, label + ": global script integrity missing at " + route);
+      assert.deepEqual(scripts.sort(), pins.sort(), label + ": private page permits unrelated scripts at " + route);
+      assert(policy.includes("connect-src 'self';"), label + ": support lacks same-origin transport");
       assert((headers["cache-control"] || "").includes("no-store"),
         label + ": private page lacks no-store at " + route);
     }
@@ -69,6 +75,10 @@ async function verifySiteThemeNavigation(page, base, label) {
       assert(root.includes('data-tor-theme="' + theme + '"'),
         label + ": server-rendered theme missing at " + route);
       await assertSiteTheme(page, theme, label + " " + route);
+      await page.locator("[data-tor-appearance] summary").waitFor({state:"visible"});
+      await page.locator("[data-support-open]").waitFor({state:"visible"});
+      assert.equal(await page.locator("[data-support-open]").count(), 1);
+      assert.equal(await page.locator("[data-support-panel]").isVisible(), false);
     }
     await page.reload({ waitUntil: "load" });
     await assertSiteTheme(page, theme, label + " reload");

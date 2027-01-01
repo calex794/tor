@@ -13,6 +13,7 @@ use tor_accounts::{repositories::PgAccounts, services::security::session_token_d
 
 use crate::auth_cookies::CookiePolicy;
 
+pub(crate) mod global_ui;
 mod pinned_assets;
 
 #[derive(Clone, Default)]
@@ -38,9 +39,8 @@ struct NavigationState {
 }
 
 pub(crate) fn instrument(app: Router, accounts: PgAccounts, cookies: CookiePolicy) -> Router {
-    crate::pages::site_theme::instrument(app.layer(axum::middleware::from_fn_with_state(
-        NavigationState { accounts, cookies },
-        with_visitor,
+    global_ui::instrument(crate::pages::site_theme::instrument(app.layer(
+        axum::middleware::from_fn_with_state(NavigationState { accounts, cookies }, with_visitor),
     )))
 }
 

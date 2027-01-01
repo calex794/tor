@@ -7,19 +7,18 @@ const CSP: &str = "content-security-policy";
 fn script_directive(hashes: &[&str]) -> String {
     format!(
         "script-src {}",
-        hashes.iter().map(|hash| format!("'{hash}'")).collect::<Vec<_>>().join(" ")
+        hashes
+            .iter()
+            .map(|hash| format!("'{hash}'"))
+            .collect::<Vec<_>>()
+            .join(" ")
     )
 }
 
 // Only a strict script-free policy or an exact previously approved hash list
 // may acquire additional pinned assets. Unknown policies stay untouched.
 // Callers must supply integrity hashes computed from the actual served bytes.
-pub(super) fn allow(
-    response: &mut Response,
-    prior: &[&str],
-    extra: &[&str],
-    needs_connect: bool,
-) {
+pub(super) fn allow(response: &mut Response, prior: &[&str], extra: &[&str], needs_connect: bool) {
     if extra.is_empty() || response.headers().get_all(CSP).iter().count() != 1 {
         return;
     }
@@ -111,12 +110,16 @@ mod tests {
             "script-src 'none'",
         ] {
             let mut reply = crate::auth_cookies::private_response("page", &[]);
-            reply.headers_mut().insert(CSP, HeaderValue::from_static(original));
+            reply
+                .headers_mut()
+                .insert(CSP, HeaderValue::from_static(original));
             allow(&mut reply, &[], &[A], true);
             assert_eq!(reply.headers()[CSP].to_str().unwrap(), original);
         }
         let mut reply = crate::auth_cookies::private_response("page", &[]);
-        reply.headers_mut().append(CSP, HeaderValue::from_static("script-src 'none';"));
+        reply
+            .headers_mut()
+            .append(CSP, HeaderValue::from_static("script-src 'none';"));
         let before = reply.headers().clone();
         allow(&mut reply, &[], &[A], true);
         assert_eq!(reply.headers(), &before);

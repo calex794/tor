@@ -71,6 +71,10 @@ pub async fn appearance_script(query: axum::extract::RawQuery) -> impl IntoRespo
                     .is_some_and(|v| v.len() == 40 && v.bytes().all(|b| b.is_ascii_hexdigit()))
         }) {
             include_str!("../../assets/newboo-free-reader.js")
+        } else if query.0.as_deref().is_some_and(|q| {
+            q == "preferences=1" || q.starts_with("preferences=1&v=")
+        }) {
+            crate::header_nav::global_ui::preferences_source()
         } else {
             include_str!("../../assets/tor-appearance.js")
         },
