@@ -646,6 +646,63 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 });
 
+// Enhance only the real properties taxonomy inputs. Without JS, comma-separated
+// text remains fully usable. The original form value and reset stay authoritative.
+document.addEventListener("DOMContentLoaded", function () {
+  for (const field of document.querySelectorAll("[data-bp-tags]")) {
+    const value = field.querySelector("input[name]");
+    const label = field.querySelector("label");
+    if (!value || !label || !value.form) continue;
+    const chips = document.createElement("div");
+    chips.className = "bp-tag-chips";
+    const entry = document.createElement("input");
+    entry.type = "text";
+    entry.className = "ui-input bp-tag-entry";
+    entry.id = value.id;
+    entry.placeholder = "Добавить через Enter или запятую";
+    entry.maxLength = 200;
+    entry.autocomplete = "off";
+    value.removeAttribute("id");
+    value.hidden = true;
+    value.tabIndex = -1;
+    field.append(chips);
+    const items = () => value.value.split(",").map(s => s.trim()).filter(Boolean);
+    const render = () => {
+      chips.replaceChildren();
+      for (const [index, item] of items().entries()) {
+        const chip = document.createElement("span");
+        chip.className = "bp-tag-chip";
+        chip.textContent = item;
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.textContent = "×";
+        remove.setAttribute("aria-label", "Удалить " + item);
+        remove.addEventListener("click", () => update(items().filter((_, i) => i !== index)));
+        chip.append(remove);
+        chips.append(chip);
+      }
+      chips.append(entry);
+    };
+    const update = list => {
+      value.value = list.join(", ");
+      render();
+      value.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const commit = () => {
+      const additions = entry.value.split(",").map(s => s.trim()).filter(Boolean);
+      entry.value = "";
+      if (additions.length) update([...new Set([...items(), ...additions])]);
+    };
+    entry.addEventListener("keydown", event => {
+      if (event.key === "Enter") { event.preventDefault(); commit(); }
+    });
+    entry.addEventListener("input", () => { if (entry.value.includes(",")) commit(); });
+    entry.addEventListener("blur", commit);
+    value.form.addEventListener("reset", () => requestAnimationFrame(() => { entry.value = ""; render(); }));
+    render();
+  }
+});
+
 // The unsaved book has one native POST. Switching sections never disables or
 // replaces controls: imported and manually entered values all submit together.
 document.addEventListener("DOMContentLoaded", function () {
