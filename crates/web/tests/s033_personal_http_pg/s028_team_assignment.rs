@@ -140,9 +140,9 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
     let html = body(owner_settings).await;
     assert!(html.contains(&format!(r#"action="{path}""#)));
     assert!(html.contains(&format!(r#"name="expected_team_id" value="{a}""#)));
-    assert!(html.contains(&format!(r#"name="target_team_id" value="{a}" checked"#)));
-    assert!(html.contains(&format!(r#"name="target_team_id" value="{b}""#)));
-    assert!(!html.contains(&format!(r#"name="target_team_id" value="{c}""#)));
+    assert!(html.contains(&format!(r#"<option value="{a}" selected>"#)));
+    assert!(html.contains(&format!(r#"<option value="{b}""#)));
+    assert!(!html.contains(&format!(r#"<option value="{c}""#)));
     assert!(html.contains(r#"name="confirm_transfer" value="true""#));
     assert_eq!(
         send(&app, "GET", &settings, &other, "").await.status(),
@@ -253,7 +253,7 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
         assert_eq!(credits, "0", "a prior public credit must not revive");
     }
     let detached_settings = body(send(&app, "GET", &settings, &owner, "").await).await;
-    assert!(detached_settings.contains(r#"name="target_team_id" value="0" checked"#));
+    assert!(detached_settings.contains(r#"<option value="0" selected>"#));
     assert!(!detached_settings.contains("name=\"confirm_transfer\""));
 
     let historical = book_creation_fixture::sql(
