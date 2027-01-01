@@ -14,19 +14,22 @@ const ENDPOINT: &str = "https://api.indexnow.org/indexnow";
 
 fn retry_after_seconds(value: Option<&str>, now: SystemTime) -> u64 {
     value
+        .map(str::trim)
         .and_then(|value| {
-            value.parse::<u64>().ok().or_else(|| {
-                let deadline = httpdate::parse_http_date(value).ok()?;
-                let remaining = deadline.duration_since(now).unwrap_or_default();
-                Some(
-                    remaining
-                        .as_secs()
-                        .saturating_add(u64::from(remaining.subsec_nanos() != 0)),
-                )
-            })
+            if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) {
+                // An overflowing decimal still represents a large restriction.
+                return Some(value.parse::<u64>().unwrap_or(u64::MAX));
+            }
+            let deadline = httpdate::parse_http_date(value).ok()?;
+            let remaining = deadline.duration_since(now).unwrap_or_default();
+            Some(
+                remaining
+                    .as_secs()
+                    .saturating_add(u64::from(remaining.subsec_nanos() != 0)),
+            )
         })
         .unwrap_or(60)
-        .clamp(60, 86_400)
+        .max(60)
 }
 
 fn classify(status: u16, retry_after: Option<&str>) -> IndexNowResponse {
@@ -177,13 +180,27 @@ mod tests {
         assert_eq!(
             classify(503, Some("9999999")),
             IndexNowResponse::RetryAfter {
-                seconds: 86_400,
+                seconds: 9_999_999,
                 status: Some(503),
             }
         );
+        assert_eq!(
+            classify(429, Some("172800")),
+            IndexNowResponse::RetryAfter {
+                seconds: 172_800,
+                status: Some(429),
+            }
+        );
+        assert_eq!(
+            retry_after_seconds(Some("184467440737095516160"), SystemTime::now()),
+            u64::MAX
+        );
+        assert_eq!(retry_after_seconds(Some("invalid"), SystemTime::now()), 60);
         let now = SystemTime::UNIX_EPOCH;
         let date = httpdate::fmt_http_date(now + Duration::from_secs(180));
         assert_eq!(retry_after_seconds(Some(&date), now), 180);
+        let date = httpdate::fmt_http_date(now + Duration::from_secs(172_800));
+        assert_eq!(retry_after_seconds(Some(&date), now), 172_800);
         for status in [301, 400, 403, 422] {
             assert_eq!(classify(status, None), IndexNowResponse::Rejected(status));
         }

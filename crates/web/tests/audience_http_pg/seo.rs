@@ -186,6 +186,12 @@ pub(super) async fn check(app: &Router, url: &str, cookies: &[String], book: i64
     let pause = format!("action=pause_indexnow&csrf_token={csrf}");
     let bad = refresh(app, &cookie, "https://foreign.invalid", &pause).await;
     assert_denied(bad, StatusCode::FORBIDDEN).await;
+    // The pause is a soft stop: the active lease must survive the POST.
+    pg(
+        url,
+        "UPDATE seo_indexnow_sender SET lease_epoch=lease_epoch+1,
+         lease_until=now()+interval '60 seconds',next_attempt_at=now() WHERE singleton",
+    );
     let paused = refresh(app, &cookie, ORIGIN, &pause).await;
     assert_eq!(paused.status(), StatusCode::SEE_OTHER);
     private(&paused);
@@ -193,13 +199,30 @@ pub(super) async fn check(app: &Router, url: &str, cookies: &[String], book: i64
         pg(
             url,
             "SELECT count(*) FROM seo_indexnow_sender
-             WHERE singleton AND next_attempt_at>now()+interval '59 minutes'"
+             WHERE singleton AND next_attempt_at>now()+interval '59 minutes'
+               AND lease_until>now()"
         ),
         "1"
     );
     pg(
         url,
-        "UPDATE seo_indexnow_sender SET next_attempt_at=now() WHERE singleton",
+        "UPDATE seo_indexnow_sender SET next_attempt_at=now()+interval '5 hours' WHERE singleton",
+    );
+    assert_eq!(
+        refresh(app, &cookie, ORIGIN, &pause).await.status(),
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        pg(
+            url,
+            "SELECT count(*) FROM seo_indexnow_sender
+             WHERE singleton AND next_attempt_at>now()+interval '4 hours 59 minutes'"
+        ),
+        "1"
+    );
+    pg(
+        url,
+        "UPDATE seo_indexnow_sender SET next_attempt_at=now(),lease_until=NULL WHERE singleton",
     );
     for (origin, body) in [
         (ORIGIN, "provider=google&csrf_token=bad"),

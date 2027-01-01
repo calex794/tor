@@ -62,6 +62,9 @@ fn queue(out: &mut String, value: Option<&IndexNowDiagnostics>) {
         if q.last_http_status == Some(429) && q.sender_pause_seconds > 0 {
             out.push_str("<p role=alert>HTTP 429. Действует общая пауза отправителя.</p>");
         }
+        if q.sender_pause_seconds > 86_400 {
+            out.push_str("<p role=alert>Длительное ограничение отправки. Проверьте ответ провайдера; не сокращайте паузу без подтверждения.</p>");
+        }
         if q.pending_capped > 1000 || q.oldest_due_seconds.is_some_and(|s| s >= 3600) {
             out.push_str(
                 "<p role=alert>Очередь накопилась. Проверьте отправителя и последний ответ.</p>",
@@ -264,7 +267,7 @@ pub(super) async fn page(
             queue(&mut out, diagnostics.as_ref());
             if only_queue && diagnostics.is_some() {
                 let token = pages::escape_html(csrf);
-                write!(out, r#"<form method="post" action="/odmen/audience/seo/refresh"><input type="hidden" name="csrf_token" value="{token}"><button class="button" name="action" value="pause_indexnow">Приостановить отправку на час</button></form><p>Более долгая пауза сохраняется. Если отправка уже идёт, повторите действие после её завершения.</p>"#).unwrap();
+                write!(out, r#"<form method="post" action="/odmen/audience/seo/refresh"><input type="hidden" name="csrf_token" value="{token}"><button class="button" name="action" value="pause_indexnow">Приостановить отправку на час</button></form><p>Более долгая пауза сохраняется. Текущая зарезервированная партия может завершиться; новые партии будут ожидать окончания паузы.</p>"#).unwrap();
             }
             out.push_str("<p>Локальные наблюдения с запуска процесса. Отправка требует отдельного допуска. Повторы и паузы выполняются автоматически.</p>");
             runtime(&mut out, only_queue);

@@ -3,9 +3,14 @@
 use super::{PgSearch, SearchError};
 use crate::domain::indexnow::IndexNowResponse;
 
+// A finite delay of roughly 8,000 years covers the HTTP-date range.
+// Larger decimal hints fail closed rather than overflowing an interval.
+const MAX_FINITE_PROVIDER_PAUSE: u64 = 253_402_300_799;
+
 impl PgSearch {
-    /// Extend the global quiet period. Never interrupt a leased submission,
-    /// shorten provider backoff, enqueue a URL, or enable the sender.
+    /// Extend the global quiet period even during an existing lease. The
+    /// reserved batch may finish; no subsequent lease can start until due.
+    /// Never shorten provider backoff, enqueue a URL, or enable the sender.
     pub async fn indexnow_pause_hour(&self) -> Result<bool, SearchError> {
         if self.viewer_digest.is_some() {
             return Err(SearchError::Invalid);
@@ -13,7 +18,7 @@ impl PgSearch {
         let result = sqlx::query(
             "UPDATE seo_indexnow_sender
              SET next_attempt_at=GREATEST(next_attempt_at,clock_timestamp()+interval '1 hour')
-             WHERE singleton AND (lease_until IS NULL OR lease_until<=clock_timestamp())",
+             WHERE singleton",
         )
         .execute(&self.pool)
         .await
@@ -54,7 +59,8 @@ impl PgSearch {
 
     /// Commit provider-wide cooldown before individual row acknowledgements.
     /// A crash after this commit may retry URL rows, but cannot skip the pause.
-    /// Idle cycles preserve the last real provider outcome.
+    /// Idle cycles preserve the last real provider outcome and rate-limit streak.
+    /// The caller's bounded minimum is independent of the full provider hint.
     pub async fn indexnow_release_sender(
         &self,
         epoch: i64,
@@ -64,6 +70,17 @@ impl PgSearch {
         if self.viewer_digest.is_some() || epoch <= 0 || !(30..=86_400).contains(&pause_seconds) {
             return Err(SearchError::Invalid);
         }
+        // NULL represents an unrepresentably long provider hint.
+        let provider_seconds = match response {
+            Some(IndexNowResponse::RetryAfter { seconds, .. }) => {
+                if seconds > MAX_FINITE_PROVIDER_PAUSE {
+                    None
+                } else {
+                    Some(seconds.max(60) as i64)
+                }
+            }
+            _ => Some(0),
+        };
         let (outcome, status) = match response {
             None => (None, None),
             Some(IndexNowResponse::Accepted) => (Some("accepted"), Some(200)),
@@ -77,7 +94,16 @@ impl PgSearch {
         let result = sqlx::query(
             "UPDATE seo_indexnow_sender
              SET lease_until=NULL,next_attempt_at=GREATEST(next_attempt_at,
-                 clock_timestamp()+$2::bigint*interval '1 second'),
+                 CASE WHEN $5::bigint IS NULL THEN 'infinity'::timestamptz
+                 ELSE clock_timestamp()+GREATEST($2::bigint,$5::bigint,
+                   CASE WHEN $3::text='retry' AND $4::integer=429
+                     THEN LEAST(86400::bigint,60::bigint << LEAST(rate_limit_streak,11))
+                     ELSE 0 END)*interval '1 second' END),
+                 rate_limit_streak=CASE
+                   WHEN $3::text='accepted' THEN 0
+                   WHEN $3::text='retry' AND $4::integer=429
+                     THEN LEAST(rate_limit_streak+1,12)
+                   ELSE rate_limit_streak END,
                  last_attempt_at=CASE WHEN $3::text IS NULL THEN last_attempt_at
                                       ELSE clock_timestamp() END,
                  last_outcome=COALESCE($3,last_outcome),
@@ -88,6 +114,7 @@ impl PgSearch {
         .bind(pause_seconds)
         .bind(outcome)
         .bind(status)
+        .bind(provider_seconds)
         .execute(&self.pool)
         .await
         .map_err(|_| SearchError::Unavailable)?;
