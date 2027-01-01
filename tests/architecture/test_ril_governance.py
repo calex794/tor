@@ -49,6 +49,34 @@ class RilGovernanceTests(unittest.TestCase):
     def test_current_registration_and_guards_are_consistent(self):
         self.assertEqual([], check(self.root))
 
+    def test_admin_reader_alias_requires_the_shared_view(self):
+        self.mutate("crates/web/src/paid_grants_http/admin_reader.rs",
+                    "match authorized_view(", "match unverified_view(")
+        self.assert_detected("admin shell lacks sealed D entitlement or current-view delegation")
+
+    def test_admin_reader_shared_view_requires_the_sealed_entitlement(self):
+        self.mutate("crates/web/src/paid_grants_http/admin_reader.rs",
+                    ".resolve_entitlement(actor, chapter_id, None)",
+                    ".unverified_entitlement(actor, chapter_id, None)")
+        self.assert_detected("admin shell lacks sealed D entitlement or current-view delegation")
+        self.assert_detected("canonical admin mode lacks live A/D reader delegation")
+
+    def test_admin_reader_shared_view_requires_current_metadata(self):
+        self.mutate("crates/web/src/paid_grants_http/admin_reader.rs",
+                    ".current_reader_view(actor, pinned, s3_origin.is_some())",
+                    ".unverified_reader_view(actor, pinned, s3_origin.is_some())")
+        self.assert_detected("canonical admin mode lacks live A/D reader delegation")
+
+    def test_canonical_admin_reader_requires_live_role(self):
+        self.mutate("crates/web/src/public_reader_http.rs",
+                    "actor.filter(|actor| actor.administrator)", "actor.filter(|_| true)")
+        self.assert_detected("canonical admin mode lacks live A/D reader delegation")
+
+    def test_canonical_admin_reader_requires_shared_view(self):
+        self.mutate("crates/web/src/public_reader_http.rs",
+                    "admin_reader::authorized_view(", "admin_reader::unverified_view(")
+        self.assert_detected("canonical admin mode lacks live A/D reader delegation")
+
     def test_seo_rollout_requires_a_live_admin(self):
         self.mutate("crates/web/src/auth/admin_seo.rs", "!actor.administrator", "false")
         self.assert_detected("S060 requires administrator")

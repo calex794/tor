@@ -241,7 +241,23 @@ pub(super) async fn upload_and_show(
         .status(),
         StatusCode::NOT_FOUND
     );
-    // Ordinary metadata must not prevent a real owner upload from reaching
+    let stored_before_wrong_mime = store.objects.lock().unwrap().len();
+    let wrong_mime = send(
+        app,
+        upload_request(&path, csrf, cookies, ORIGIN, "image/webp", &source),
+    )
+    .await;
+    assert_eq!(wrong_mime.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        wrong_mime.headers()[header::LOCATION],
+        format!("/me/books/{book_id}/settings?cover_error=mime-mismatch#bp-cover")
+    );
+    assert_eq!(
+        store.objects.lock().unwrap().len(),
+        stored_before_wrong_mime
+    );
+    // Ordinary metadata and an unspecified browser MIME must not prevent an
+    // owner upload from reaching
     // the existing worker and independent moderation flow.
     let mut tagged = source[..source.len() - 12].to_vec();
     tagged.extend_from_slice(&[0, 0, 0, 0]);
@@ -250,7 +266,14 @@ pub(super) async fn upload_and_show(
     tagged.extend_from_slice(&source[source.len() - 12..]);
     let posted = send(
         app,
-        upload_request(&path, csrf, cookies, ORIGIN, "image/png", &tagged),
+        upload_request(
+            &path,
+            csrf,
+            cookies,
+            ORIGIN,
+            "application/octet-stream",
+            &tagged,
+        ),
     )
     .await;
     assert_eq!(posted.status(), StatusCode::SEE_OTHER);
