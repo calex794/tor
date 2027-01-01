@@ -89,6 +89,10 @@
         {
           "file": "team-storefront.css",
           "owner": "public translation team storefront and roster"
+        },
+        {
+          "file": "admin-seo.css",
+          "owner": "S060 administrator search promotion reports and indexing funnel"
         }
       ]
     },
