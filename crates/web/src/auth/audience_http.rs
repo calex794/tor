@@ -14,6 +14,7 @@ mod reading_hours;
 mod render;
 mod returns;
 mod seo;
+mod seo_panel;
 mod signals;
 mod visits;
 

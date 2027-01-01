@@ -275,6 +275,7 @@ pub(super) async fn check(f: &Fixture, total: usize) {
             p95_us(mixed_toc),
             p95_us(refresh_times)
         );
+        super::seo_worker_sample::check(f, &ids, REAL, &origin).await;
     }
 
     // Reject a short stale tail without overlooking a lower exact receipt.

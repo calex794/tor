@@ -83,6 +83,8 @@ pub(super) async fn check(app: &Router, url: &str, cookies: &[String], book: i64
     ] {
         for route in [
             "/odmen/audience/seo?days=bad",
+            "/odmen/audience/seo?tab=overview",
+            "/odmen/audience/seo?tab=indexnow",
             "/odmen/audience/seo/refresh",
         ] {
             if route.ends_with("refresh") {
@@ -101,6 +103,22 @@ pub(super) async fn check(app: &Router, url: &str, cookies: &[String], book: i64
     );
     let empty = page(call(app, "GET", "/odmen/audience/seo", &cookies[0], "", "").await).await;
     assert!(empty.contains("seo-unconfigured"));
+    for tab in [
+        "overview",
+        "indexing",
+        "indexnow",
+        "robots",
+        "errors",
+        "topics",
+        "performance",
+        "diagnostics",
+    ] {
+        let target = format!("/odmen/audience/seo?tab={tab}");
+        let html = page(call(app, "GET", &target, &cookies[0], "", "").await).await;
+        assert!(html.contains("Поисковое продвижение"));
+        assert_eq!(html.matches("data-seo-tab=").count(), 9);
+        assert!(!html.contains("TOR_INDEXNOW_KEY"));
+    }
     assert_ne!(value(&empty, "current", "clicks"), "0");
     let source:i64=pg(url,&format!("INSERT INTO flow_seo_sources(provider,property,origin) VALUES('google','https://seo-http-{stamp}.test/','https://seo-http-{stamp}.test') RETURNING id")).parse().unwrap();
     pg(url,&format!("INSERT INTO flow_seo_daily(source_id,day,status,total_clicks,total_impressions,total_position,provider_rows,omitted_rows,limit_reached) VALUES({source},(now() AT TIME ZONE 'UTC')::date-3,'available',20,100,3,1,0,false); INSERT INTO flow_seo_pages(source_id,day,path,clicks,impressions,position) VALUES({source},(now() AT TIME ZONE 'UTC')::date-3,'/books/{book}',2,10,4)"));
@@ -127,6 +145,9 @@ pub(super) async fn check(app: &Router, url: &str, cookies: &[String], book: i64
     for query in [
         "days=2",
         "provider=other",
+        "tab=unknown",
+        "tab=overview&after=/odmen",
+        "tab=overview&tab=errors",
         "after=/odmen",
         "after=/books/01",
         "days=7&days=7",
@@ -162,6 +183,24 @@ pub(super) async fn check(app: &Router, url: &str, cookies: &[String], book: i64
     let csrf = generate_session_token();
     let cookie = format!("{}; tor-dev-csrf={csrf}", cookies[0]);
     let good = format!("provider=google&csrf_token={csrf}");
+    let pause = format!("action=pause_indexnow&csrf_token={csrf}");
+    let bad = refresh(app, &cookie, "https://foreign.invalid", &pause).await;
+    assert_denied(bad, StatusCode::FORBIDDEN).await;
+    let paused = refresh(app, &cookie, ORIGIN, &pause).await;
+    assert_eq!(paused.status(), StatusCode::SEE_OTHER);
+    private(&paused);
+    assert_eq!(
+        pg(
+            url,
+            "SELECT count(*) FROM seo_indexnow_sender
+             WHERE singleton AND next_attempt_at>now()+interval '59 minutes'"
+        ),
+        "1"
+    );
+    pg(
+        url,
+        "UPDATE seo_indexnow_sender SET next_attempt_at=now() WHERE singleton",
+    );
     for (origin, body) in [
         (ORIGIN, "provider=google&csrf_token=bad"),
         ("https://foreign.invalid", good.as_str()),

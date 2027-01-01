@@ -65,6 +65,7 @@ fn start_inner(
         tracing::info!("chapter SEO preparation worker started");
         let mut last_cleanup = None::<Instant>;
         let mut counts = Counts::default();
+        let mut next_monitor = Instant::now();
         loop {
             let cycle = worker_runtime::cycle(Worker::ChapterSeo);
             let source = encrypted.as_ref().map(|(authority, source)| {
@@ -141,8 +142,27 @@ fn start_inner(
                 counts = Counts::default();
                 last_cleanup = Some(Instant::now());
             }
+            // Spend only spare sleep time on diagnostics. No new task, lease,
+            // source reads or changes to the publication worker's cadence.
+            let wake = Instant::now() + delay;
+            if Instant::now() >= next_monitor
+                && delay >= Duration::from_secs(1)
+                && search.seo_sweep_has_capacity()
+                && !super::reader_activity::READERS.concurrent()
+            {
+                let step = search.advance_seo_monitor(generation);
+                let pause = match tokio::time::timeout(Duration::from_millis(500), step).await {
+                    Ok(Ok(true)) => 900,
+                    Ok(Ok(false)) => 5,
+                    _ => {
+                        tracing::warn!("SEO aggregate observation deferred");
+                        60
+                    }
+                };
+                next_monitor = Instant::now() + Duration::from_secs(pause);
+            }
             cycle.finish(outcome);
-            tokio::time::sleep(delay).await;
+            tokio::time::sleep_until(wake).await;
         }
     })
 }

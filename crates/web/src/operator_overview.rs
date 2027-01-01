@@ -1,7 +1,7 @@
 //! Read-only system overview with the same independent operator password as traces.
 //! No business records or private URLs; unavailable observations stay unknown.
 mod flow;
-mod workers;
+pub(crate) mod workers;
 
 use crate::cover_worker::CoverRunnerSnapshot;
 use crate::{cover_worker, observability, operator_traces, ril, worker_health, AppState};

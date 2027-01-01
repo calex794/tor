@@ -22,11 +22,13 @@ pub(super) struct Selection {
     days: Option<i32>,
     provider: Option<String>,
     after: Option<String>,
+    tab: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Refresh {
-    provider: String,
+    provider: Option<String>,
+    action: Option<String>,
     csrf_token: String,
 }
 pub(super) async fn page(
@@ -50,9 +52,31 @@ pub(super) async fn page(
     let Some(provider) = Provider::parse(q.provider.as_deref().unwrap_or("google")) else {
         return secure(StatusCode::BAD_REQUEST);
     };
+    let tab = q.tab.as_deref().unwrap_or("traffic");
+    if !super::seo_panel::valid(tab) || !matches!(days, 1 | 7 | 30 | 90) {
+        return secure(StatusCode::BAD_REQUEST);
+    }
+    if !matches!(tab, "traffic" | "topics") {
+        if q.after.is_some() {
+            return secure(StatusCode::BAD_REQUEST);
+        }
+        let search = tor_search::PgSearch::new(state.accounts.pool().clone());
+        let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+        let panel = super::seo_panel::page(tab, &search, provider, &csrf);
+        return match timeout_at(deadline, panel).await {
+            Ok(html) => secure(private_response(html, &cookies)),
+            Err(_) => secure(StatusCode::SERVICE_UNAVAILABLE),
+        };
+    }
     let store = PgSeoAnalytics::new(state.accounts.pool().clone());
-    let report = match timeout_at(deadline, store.report(days, provider, q.after.as_deref())).await
-    {
+    let topics = tab == "topics";
+    let query = if topics {
+        let pages = store.page_report(days, provider, q.after.as_deref(), true);
+        timeout_at(deadline, pages).await
+    } else {
+        timeout_at(deadline, store.report(days, provider, q.after.as_deref())).await
+    };
+    let report = match query {
         Ok(Ok(r)) => Some(r),
         Ok(Err(SeoAnalyticsError::Invalid)) => return secure(StatusCode::BAD_REQUEST),
         _ => None,
@@ -66,7 +90,7 @@ pub(super) async fn page(
     secure(private_response(
         (
             status,
-            super::render::seo::page(days, provider, report.as_ref(), &csrf),
+            super::render::seo::page(days, provider, report.as_ref(), &csrf, topics),
         ),
         &cookies,
     ))
@@ -89,7 +113,18 @@ pub(super) async fn refresh(
     {
         return secure(StatusCode::FORBIDDEN);
     }
-    let Some(provider) = Provider::parse(&body.provider) else {
+    if let Some(action) = body.action {
+        if action != "pause_indexnow" || body.provider.is_some() {
+            return secure(StatusCode::BAD_REQUEST);
+        }
+        let search = tor_search::PgSearch::new(state.accounts.pool().clone());
+        return match timeout_at(deadline, search.indexnow_pause_hour()).await {
+            Ok(Ok(true)) => secure(Redirect::to("/odmen/audience/seo?tab=indexnow")),
+            Ok(Ok(false)) => secure(StatusCode::CONFLICT),
+            _ => secure(StatusCode::SERVICE_UNAVAILABLE),
+        };
+    }
+    let Some(provider) = body.provider.as_deref().and_then(Provider::parse) else {
         return secure(StatusCode::BAD_REQUEST);
     };
     let store = PgSeoAnalytics::new(state.accounts.pool().clone());

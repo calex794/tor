@@ -129,7 +129,18 @@ pub(super) fn prepare_rendered_page(
         return None;
     }
     let canonical_url = origin.chapter_url(chapter_url);
-    let html = indexed_head(html, &canonical_url, decision.robots.meta())?;
+    let mut html = indexed_head(html, &canonical_url, decision.robots.meta())?;
+    let book = tor_search::domain::seo_urls::BookUrl::from_id(identity.book_id)?;
+    let parent = origin.book_url(book);
+    let chapter = proof.chapter();
+    let schema = super::structured::graph(
+        "Chapter",
+        &chapter.chapter_title,
+        &canonical_url,
+        Some((&chapter.book_title, &parent)),
+    );
+    let end = html.0.find("</head>")?;
+    html.0.insert_str(end, &schema);
     let csp = free_reader_csp(false).ok()?;
     let mut response = auth_cookies::private_response(html, &[]);
     response

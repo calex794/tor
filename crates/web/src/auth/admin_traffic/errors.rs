@@ -63,6 +63,8 @@ struct Probes {
     checked: u64,
     sampled: u64,
     findings: u64,
+    #[serde(default)]
+    defects: BTreeMap<String, u64>,
     rows: BTreeMap<String, (u64, String)>,
 }
 
@@ -112,6 +114,54 @@ fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     let mut bytes = vec![];
     file.take(LIMIT + 1).read_to_end(&mut bytes).ok()?;
     (bytes.len() <= LIMIT as usize).then(|| serde_json::from_slice(&bytes).ok())?
+}
+
+pub(in crate::auth) async fn seo() -> (Option<u64>, String) {
+    tokio::task::spawn_blocking(|| {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+        let today = now / DAY;
+        let mut html = String::new();
+        let mut latest = None;
+        if let Some(r) = read::<Report>(&Path::new(EXPORT).join("summary.json")) {
+            if r.version != 1 || r.partial || r.updated > now || now - r.updated >= 1800 {
+                html.push_str("<p>Отчёт 404 устарел или неполон.</p>");
+            } else {
+                let hits = |day| {
+                    let d = r.days.get(&day)?;
+                    (r.start <= day * DAY && d.invalid == 0).then_some(d.eligible)
+                };
+                latest = hits(today - 1);
+                if let (Some(a), Some(b)) = (latest, hits(today - 2)) {
+                    write!(html, "<p>HTTP 404 без сканеров и исключённых адресов за два завершённых дня UTC: {b} → {a}.</p>").ok()?;
+                    if a > b {
+                        html.push_str("<p role=alert>Рост 404. Проверьте внутренние ссылки и страницы перехода.</p>");
+                    }
+                }
+            }
+        }
+        let path = Path::new("/var/lib/tor-errors/checks/probes.json");
+        if let Some(p) = read::<Probes>(path)
+            && p.version == 1
+            && p.updated <= now
+            && now - p.updated < 7200
+            && p.findings <= p.sampled
+            && p.sampled <= 40
+        {
+            write!(html, "<p>Проверено URL из sitemap: {}. Расхождения после повторной сверки: {}.</p>", p.sampled, p.findings).ok()?;
+            for key in ["404", "soft404", "redirect", "canonical", "noindex"] {
+                if let Some(n) = p.defects.get(key) {
+                    write!(html, "<p role=alert>{key} · {n}</p>").ok()?;
+                }
+            }
+        } else {
+            html.push_str("<p>Нет свежей выборочной проверки sitemap.</p>");
+        }
+        Some((latest, html))
+    })
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or_default()
 }
 
 fn public(path: &str) -> bool {

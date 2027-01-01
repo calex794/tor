@@ -53,6 +53,8 @@ struct Report {
     p95_ms: Option<u64>,
     statuses: BTreeMap<String, u64>,
     classes: Groups,
+    #[serde(default)]
+    crawler_costs: BTreeMap<String, [u64; 3]>,
     activity: Groups,
     networks: Groups,
     countries: Groups,
@@ -491,6 +493,51 @@ pub(super) async fn page(index: usize) -> String {
     out.push_str(&bans::summary().await);
     out.push_str("</div></section>");
     out
+}
+
+pub(in crate::auth) async fn crawlers() -> Option<String> {
+    tokio::task::spawn_blocking(|| {
+        let now = OffsetDateTime::now_utc().unix_timestamp().try_into().ok()?;
+        let r = load(&Path::new(ROOT).join("daily.json"))?;
+        render(&r, 86400, 5400, now)?;
+        if r.partial || now - r.to > 5400 {
+            return None;
+        }
+        let mut out = format!("<p>Окно UTC {} — {}.</p>", date(r.from), date(r.to));
+        if !r.classes.rows.iter().any(|r| r.key == "crawler_claimed") {
+            out.push_str("<p>Запросов с меткой поискового краулера в отчёте нет.</p>");
+        }
+        for row in &r.classes.rows {
+            if matches!(row.key.as_str(), "crawler_claimed" | "ai_crawler_claimed") {
+                let n = row.requests;
+                let label = fixed(&row.key)?;
+                write!(
+                    out,
+                    "<p>{label} · {n} запросов за сутки, {:.2} в час.</p>",
+                    n as f64 / 24.0
+                )
+                .ok()?;
+                if let Some([bytes, errors, upstream]) = r.crawler_costs.get(&row.key)
+                    && *errors <= n
+                    && *upstream <= n
+                {
+                    write!(out, "<p>Получено байт · {bytes}. Запросов к приложению · {upstream}. Ответов 5xx · {errors}.</p>").ok()?;
+                }
+                if r.edge_requests > 0 {
+                    write!(
+                        out,
+                        "<p>Доля запросов EDGE · {:.2}%</p>",
+                        n as f64 * 100.0 / r.edge_requests as f64
+                    )
+                    .ok()?;
+                }
+            }
+        }
+        Some(out)
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 #[cfg(test)]

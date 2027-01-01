@@ -18,6 +18,7 @@ pub mod seo_analytics;
 pub mod seo_chapter_candidates;
 pub mod seo_chapter_checkpoint;
 pub mod seo_chapter_evidence;
+pub mod seo_monitor;
 pub mod seo_provider;
 pub mod seo_rollout;
 mod seo_topics;

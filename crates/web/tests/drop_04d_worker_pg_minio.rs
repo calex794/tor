@@ -378,3 +378,5 @@ fn linux_cpu_ticks() -> u64 {
 
 #[path = "drop_04d_worker_pg_minio/seo_catalog_load.rs"]
 mod seo_catalog_load;
+#[path = "drop_04d_worker_pg_minio/seo_worker_sample.rs"]
+mod seo_worker_sample;

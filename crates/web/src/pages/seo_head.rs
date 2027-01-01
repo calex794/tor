@@ -108,9 +108,11 @@ pub(super) fn catalog_topic_head(
     }) else {
         return default_head().to_owned();
     };
-    let url = escape_html(&origin.catalog_topic_url(topic));
+    let canonical = origin.catalog_topic_url(topic);
+    let schema = crate::seo_http::structured::graph("CollectionPage", title, &canonical, None);
+    let url = escape_html(&canonical);
     format!(
-        "<meta name=\"robots\" content=\"index,follow\">\n<link rel=\"canonical\" href=\"{url}\">{}{}\n<meta property=\"og:url\" content=\"{url}\">",
+        "<meta name=\"robots\" content=\"index,follow\">\n<link rel=\"canonical\" href=\"{url}\">{}{}\n<meta property=\"og:url\" content=\"{url}\">{schema}",
         social_text("website", title, description),
         social_image(None),
     )
@@ -339,7 +341,11 @@ pub(super) fn disabled_chapter_head(
     format!(
         "{}{}{}",
         default_head(),
-        social_text("article", chapter_title, &description),
+        social_text(
+            "article",
+            &format!("{chapter_title} — {book}"),
+            &description
+        ),
         social_image(None),
     )
 }

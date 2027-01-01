@@ -69,6 +69,7 @@ const GROUPS: &[NavGroup] = &[
         icon: "M3 3v18h18 M8 16v-4 M13 16V8 M18 16V5",
         links: &[
             ("/odmen/audience", "Аудитория"),
+            ("/odmen/audience/seo?tab=overview", "Поисковое продвижение"),
             ("/odmen/audience/reading", "Чтение книг"),
         ],
     },

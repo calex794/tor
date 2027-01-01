@@ -27,7 +27,9 @@ impl CatalogTopicPresentation {
             CatalogTopicKind::Tag => format!("Книги с тегом «{name}»"),
             CatalogTopicKind::Fandom => format!("Книги по фэндому «{name}»"),
         };
-        let description = format!("{title}: каталог опубликованных произведений и переводов.");
+        let description = format!(
+            "{title}. На первой странице произведений с опубликованными главами — {published_books}. Откройте книгу, чтобы увидеть аннотацию и оглавление."
+        );
         let mode = if origin.is_some() {
             SeoMode::Public
         } else {

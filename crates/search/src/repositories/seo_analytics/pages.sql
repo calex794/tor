@@ -9,7 +9,7 @@ WITH visible_keys AS MATERIALIZED (
   FROM (
     SELECT DISTINCT ON (path) path
     FROM flow_seo_pages
-    WHERE source_id=$1 AND day >= $2::text::date AND day < $3::text::date AND path>$4
+    WHERE NOT $5::boolean AND source_id=$1 AND day >= $2::text::date AND day < $3::text::date AND path>$4
     ORDER BY path
   ) v
   LEFT JOIN LATERAL (

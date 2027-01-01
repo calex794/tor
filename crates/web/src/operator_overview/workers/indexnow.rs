@@ -1,7 +1,7 @@
 //! Only numeric/closed-enum diagnostic values enter the existing operator UI.
 use tor_search::repositories::indexnow_diagnostics::IndexNowDiagnostics;
 
-pub(super) fn summary(value: Option<&IndexNowDiagnostics>) -> String {
+pub(crate) fn summary(value: Option<&IndexNowDiagnostics>) -> String {
     let Some(value) = value else {
         return "Очередь IndexNow: нет измерения.".to_owned();
     };
