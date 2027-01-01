@@ -226,9 +226,7 @@ async fn create_chapter(
                 &[],
             );
         };
-        // A pre-approval Save is private even if approval wins during storage.
-        // This read selects the return page only; the paid writer rechecks the
-        // locked book and authorizes staging/publication in its transaction.
+        // The writer rechecks the locked book; this read only selects the return page.
         let is_public = match state
             .authoring
             .owned_book_is_public(actor, request.book_id)
