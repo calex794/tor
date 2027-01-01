@@ -1,10 +1,10 @@
-//! PERF-STATIC-06: maximum bounded SINGLE metadata finalization on real PG18.
+//! PERF-STATIC-06 / S023: large SINGLE metadata finalization on real PG18.
 use super::{count, fixture, job, metadata};
 use tor_books::{
     repositories::free_s3_publish::VerifiedFreeImportEdition,
     services::{
         authoring::AuthorError,
-        chapter_file_import::{ImportedChapter, MAX_IMPORT_CHAPTERS},
+        chapter_file_import::ImportedChapter,
     },
 };
 
@@ -12,7 +12,9 @@ use tor_books::{
 #[ignore = "requires disposable PostgreSQL18 /tor_ci"]
 async fn s349_perf_static_max_batch_proofs_materialization_and_replay() {
     let (pool, actor, book, store) = fixture("perf-static-max-batch", "draft").await;
-    let max_chapters = i32::try_from(MAX_IMPORT_CHAPTERS).unwrap();
+    // Deliberately exceed both the former 500-count cap and 1000 chapters.
+    const TEST_CHAPTERS: usize = 1001;
+    let max_chapters = i32::try_from(TEST_CHAPTERS).unwrap();
     let sources: Vec<_> = (1..=max_chapters)
         .map(|n| ImportedChapter {
             number: n,
@@ -115,13 +117,13 @@ async fn s349_perf_static_max_batch_proofs_materialization_and_replay() {
         store
             .finish_import_job((job_id, 1), &sources, bucket, &mismatched)
             .await,
-        Ok(MAX_IMPORT_CHAPTERS)
+        Ok(TEST_CHAPTERS)
     );
     assert_eq!(
         store
             .finish_import(actor, book, &key, &sources, bucket, &mismatched)
             .await,
-        Ok(MAX_IMPORT_CHAPTERS),
+        Ok(TEST_CHAPTERS),
         "same command replays without materializing another edition"
     );
     let exact: i64 = sqlx::query_scalar(

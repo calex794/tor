@@ -193,7 +193,7 @@ impl PgImportJobs {
             || filename.chars().any(char::is_control)
             || !(lower.ends_with(".txt") || lower.ends_with(".md"))
             || !(1..=700_000).contains(&size)
-            || !(1..=500).contains(&count)
+            || count <= 0
         {
             return Err(ImportJobsError::Invalid);
         }

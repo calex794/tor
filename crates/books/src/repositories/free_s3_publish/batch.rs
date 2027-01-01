@@ -4,7 +4,7 @@ use crate::services::{
     authoring::{valid_command_key, AuthorError},
     chapter_file_import::{
         fingerprint_for_mode, is_append_after, mode_for_fingerprint, ChapterImportMode,
-        ImportedChapter, MAX_IMPORT_CHAPTERS,
+        ImportedChapter,
     },
 };
 use sqlx::{PgConnection, Postgres, Row, Transaction};
@@ -181,7 +181,6 @@ async fn finish_transaction(
         || book <= 0
         || !valid_command_key(key)
         || chapters.is_empty()
-        || chapters.len() > MAX_IMPORT_CHAPTERS
         || chapters.len() != editions.len()
     {
         return Err(AuthorError::Invalid);

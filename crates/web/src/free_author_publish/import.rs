@@ -5,7 +5,7 @@ use tor_books::{
         FreeImportTransport, ImportTransportRequest, VerifiedFreeImportEdition,
     },
     services::chapter_file_import::{
-        mode_for_fingerprint, ChapterImportMode, ImportedChapter, MAX_IMPORT_CHAPTERS,
+        mode_for_fingerprint, ChapterImportMode, ImportedChapter,
     },
 };
 
@@ -119,7 +119,6 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         mode: ChapterImportMode,
     ) -> Result<Vec<VerifiedFreeImportEdition>, AuthorError> {
         if chapters.is_empty()
-            || chapters.len() > MAX_IMPORT_CHAPTERS
             || !tor_books::services::authoring::valid_command_key(key)
         {
             return Err(AuthorError::Invalid);

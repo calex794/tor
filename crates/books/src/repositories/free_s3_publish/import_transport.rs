@@ -3,13 +3,26 @@
 use super::{write_error, PgFreeS3Publication};
 use crate::services::{
     authoring::AuthorError,
-    chapter_file_import::{mode_for_fingerprint, ImportedChapter},
+    chapter_file_import::{
+        mode_for_fingerprint, ImportedChapter, MAX_DIRECT_PACK_IMPORT_CHAPTERS, MAX_IMPORT_BYTES,
+    },
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FreeImportTransport {
     Single,
     Pack,
+}
+
+// Keep the existing conservative physical PACK admission envelope. A
+// larger book is still ONE logical import, using SINGLE object storage.
+// Already pinned transports are never silently changed on a retry.
+fn fits_direct_pack(chapters: &[ImportedChapter]) -> bool {
+    chapters.len() <= MAX_DIRECT_PACK_IMPORT_CHAPTERS
+        && chapters
+            .iter()
+            .try_fold(0_usize, |sum, chapter| sum.checked_add(chapter.body.len()))
+            .is_some_and(|bytes| bytes <= MAX_IMPORT_BYTES)
 }
 
 pub struct ImportTransportRequest<'a> {
@@ -93,7 +106,7 @@ impl PgFreeS3Publication {
             .map_err(write_error)?;
             let reserved:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM free_chapter_import_reservations WHERE user_id=$1 AND command_key=$2)")
                 .bind(actor).bind(command_key).fetch_one(&mut *tx).await.map_err(write_error)?;
-            let mode = if staged || (prefer_pack && !reserved) {
+            let mode = if staged || (prefer_pack && !reserved && fits_direct_pack(chapters)) {
                 "pack"
             } else {
                 "single"
@@ -111,5 +124,32 @@ impl PgFreeS3Publication {
             "pack" => Ok(FreeImportTransport::Pack),
             _ => Err(AuthorError::Conflict),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn large_logical_batches_use_single_not_a_pack_count_rejection() {
+        let chapters: Vec<_> = (1..=1001)
+            .map(|number| ImportedChapter {
+                number,
+                title: format!("Chapter {number}"),
+                body: "body".into(),
+            })
+            .collect();
+        assert!(fits_direct_pack(&chapters[..500]));
+        assert!(!fits_direct_pack(&chapters[..501]));
+        assert!(!fits_direct_pack(&chapters));
+        let large: Vec<_> = (1..=15)
+            .map(|number| ImportedChapter {
+                number,
+                title: format!("Chapter {number}"),
+                body: "x".repeat(50_000),
+            })
+            .collect();
+        assert!(!fits_direct_pack(&large));
     }
 }

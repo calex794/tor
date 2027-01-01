@@ -4,7 +4,7 @@ use crate::services::{
     authoring::{valid_command_key, AuthorError},
     chapter_file_import::{
         fingerprint_for_mode, is_append_after, mode_for_fingerprint, ChapterImportMode,
-        ImportedChapter, MAX_IMPORT_CHAPTERS,
+        ImportedChapter,
     },
 };
 use sha2::{Digest, Sha256};
@@ -17,12 +17,7 @@ pub(crate) fn validate_batch(
     command_key: &str,
     chapters: &[ImportedChapter],
 ) -> Result<(), AuthorError> {
-    if actor <= 0
-        || book_id <= 0
-        || !valid_command_key(command_key)
-        || chapters.is_empty()
-        || chapters.len() > MAX_IMPORT_CHAPTERS
-    {
+    if actor <= 0 || book_id <= 0 || !valid_command_key(command_key) || chapters.is_empty() {
         return Err(AuthorError::Invalid);
     }
     let mut seen = HashSet::new();

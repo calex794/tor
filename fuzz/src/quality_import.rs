@@ -12,9 +12,9 @@ fn text_exact_limits() {
         let text = format!("Глава 1: A\n{}", "x".repeat(count));
         assert_eq!(parse_text("test.txt", &text).is_ok(), count <= 50_000);
     }
-    for count in [500, 501] {
+    for count in [499, 500, 501, 1001] {
         let source: String = (1..=count).map(|n| format!("Глава {n}: A\nbody\n")).collect();
-        assert_eq!(parse_text("test.txt", &source).is_ok(), count <= 500);
+        assert_eq!(parse_text("test.txt", &source).unwrap().len(), count);
     }
     let mut text = String::from("Глава 1: A\nbody\n");
     text.push_str(&" ".repeat(700_000 - text.len()));

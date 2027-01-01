@@ -146,9 +146,9 @@ fn import_error(error: ImportError) -> Response {
             StatusCode::UNPROCESSABLE_ENTITY,
             "Ошибка кодировки: требуется UTF-8 без повреждённых символов.",
         ),
-        ImportError::TooLarge | ImportError::TooManyChapters => (
+        ImportError::TooLarge => (
             StatusCode::PAYLOAD_TOO_LARGE,
-            "Файл, глава или количество глав превышают допустимый размер.",
+            "Файл или глава превышают допустимый размер.",
         ),
         ImportError::InvalidArchive => (
             StatusCode::UNPROCESSABLE_ENTITY,

@@ -92,16 +92,11 @@ fn check_structure_boundary(spec: &[u8]) {
     } else {
         let count = 499 + delta;
         let source: String = (1..=count).map(|n| format!("Глава {n}: A\nbody\n")).collect();
-        let parsed = parse_text("boundary.txt", &source);
-        if count <= 500 {
-            let chapters = parsed.unwrap();
-            assert_eq!(chapters.len(), count);
-            for (index, chapter) in chapters.iter().enumerate() {
-                assert_eq!(chapter.number, i32::try_from(index + 1).unwrap());
-                assert_eq!(chapter.body, "body");
-            }
-        } else {
-            assert_eq!(parsed, Err(ImportError::TooManyChapters));
+        let chapters = parse_text("boundary.txt", &source).unwrap();
+        assert_eq!(chapters.len(), count);
+        for (index, chapter) in chapters.iter().enumerate() {
+            assert_eq!(chapter.number, i32::try_from(index + 1).unwrap());
+            assert_eq!(chapter.body, "body");
         }
     }
 }

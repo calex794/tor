@@ -3,8 +3,12 @@
 S023 continues to execute only durable owner-approved imports of canonical
 UTF-8 files. The worker and its queue HTTP routes share one resolved readiness
 decision. Existing owner/session/CSRF checks, holds, fingerprint validation,
-700,000-byte/500-chapter bounds, lease epochs, verified S3 writes and atomic
-publication are unchanged. No remote URL/crawler or new import path is added.
+legacy 700,000-byte source bound, lease epochs, verified S3 writes and atomic
+publication remain. S023 IMPORT-30MB removes the separate 500-chapter batch
+cap; large logical batches may use SINGLE when they do not fit the existing
+physical PACK envelope. No remote URL/crawler is introduced. The local TXT
+preview does not upload the source; structured confirmation is a separate
+implementation step.
 
 | Setting | Dependencies | Schema | Outcome |
 | --- | --- | --- | --- |
@@ -23,7 +27,8 @@ S3 build. Explicit PACK-direct still needs its separate reader/worker/storage
 gates and requires schema readiness even when the queue mode is automatic.
 Default transport remains SINGLE; previously pinned PACK jobs follow existing
 recovery policy. Configuration presence is not proof of provider access.
-No migrations, credentials, storage cutovers or VPS changes.
+No credentials, storage cutovers or VPS changes in this PR. S023 uses an
+additive migration to remove the obsolete logical batch-count checks.
 
 Acceptance: 32 runtime combinations, missing schema outcomes, real PostgreSQL
 queue probe in the existing owner/cancel/worker test, real production-profile

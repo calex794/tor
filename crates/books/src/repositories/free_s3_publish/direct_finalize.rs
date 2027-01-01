@@ -8,7 +8,7 @@ use crate::services::{
     authoring::{valid_command_key, AuthorError},
     chapter_file_import::{
         is_append_after, mode_for_fingerprint, ChapterImportMode, ImportedChapter,
-        MAX_IMPORT_CHAPTERS,
+        MAX_DIRECT_PACK_IMPORT_CHAPTERS,
     },
 };
 use sha2::{Digest, Sha256};
@@ -53,7 +53,7 @@ impl PgFreeS3Publication {
             || book <= 0
             || !valid_command_key(command_key)
             || chapters.is_empty()
-            || chapters.len() > MAX_IMPORT_CHAPTERS
+            || chapters.len() > MAX_DIRECT_PACK_IMPORT_CHAPTERS
             || receipt.frames.len() != chapters.len()
             || !target.pack_key.starts_with("private/free-packs/import/")
             || target.pack_sha256 == [0; 32]
