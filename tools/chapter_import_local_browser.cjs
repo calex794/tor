@@ -13,8 +13,28 @@ async function inspectLocalPreview(page, base, id, name) {
   };
   page.on('request', record);
   const oldViewport = page.viewportSize();
+  const latest = base+'/me/books/'+id+'/chapters/import-jobs/latest';
+  let queueMounted = false;
+  const noActiveJob = route => queueMounted
+    ? route.fulfill({status:404,json:{error:'Активное задание не найдено.'}})
+    : route.fulfill({status:404,body:'Not Found',contentType:'text/plain'});
+  await page.route(latest,noActiveJob);
   try {
-    await page.goto(root + '?view=local');
+    await page.goto(root);
+    await page.waitForFunction(()=>!document.getElementById('chapter-import-file').disabled);
+    assert.equal(await page.locator('#chapter-import').getAttribute('data-local-preview'),'true');
+    assert.match(await page.locator('#chapter-import-queue-notice').textContent(),/очередь импорта не подключена/);
+    await page.locator('#chapter-import-file').setInputFiles({
+      name:'unavailable.txt',mimeType:'text/plain',buffer:Buffer.from('Глава 3: Новая\nТекст'),
+    });
+    await page.locator('#chapter-import-preview').click();
+    await page.locator('#import-local-editor').waitFor({state:'visible'});
+    assert.equal(await page.locator('#chapter-import-confirm').isDisabled(),true);
+    await page.locator('#import-local-resume-reset').click();
+    await page.waitForFunction(()=>document.getElementById('import-local-editor').hidden
+      && !document.getElementById('chapter-import-file').disabled);
+    queueMounted = true;
+    await page.goto(root);
     const file = page.locator('#chapter-import-file');
     await page.waitForFunction(() => !document.getElementById('chapter-import-file').disabled);
     await require('./chapter_import_regex_browser.cjs').inspectRegex(page, file);
@@ -90,7 +110,7 @@ async function inspectLocalPreview(page, base, id, name) {
     assert(network.every(entry => entry.method === 'GET' && entry.data === null),
       'preview transferred source data to the server');
     await require('./chapter_import_confirmation_browser.cjs').inspectConfirmation(page,base,id,fixture);
-    await page.goto(root + '?view=local');
+    await page.goto(root);
     await page.waitForFunction(() => !document.getElementById('chapter-import-file').disabled);
     await file.setInputFiles([]);
     assert.equal(await page.locator('#chapter-import-preview').isDisabled(), true);
@@ -101,6 +121,7 @@ async function inspectLocalPreview(page, base, id, name) {
     console.log('TOR_IMPORT_LOCAL_PREVIEW_OK', name, 'worker + PG metadata + split/merge/undo; no source POST');
   } finally {
     page.off('request', record);
+    await page.unroute(latest,noActiveJob);
     if (oldViewport) await page.setViewportSize(oldViewport);
     await page.emulateMedia({ colorScheme: 'light' });
     await page.goto(base + '/books/' + id);

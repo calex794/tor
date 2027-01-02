@@ -13,6 +13,17 @@ function assert(ok, why) {
   if (!ok) throw new Error(why);
 }
 
+async function openLegacy(page,id) {
+  const url=base+'/me/books/'+id+'/chapters/import';
+  await page.waitForURL(url);
+  assert(await page.locator('#chapter-import').getAttribute('data-local-preview')==='true',
+    'canonical owner import must open local TXT');
+  await page.waitForFunction(()=>!document.getElementById('chapter-import-file').disabled);
+  await page.locator('#chapter-import-format-switch').click();
+  await page.waitForURL(url+'?view=legacy');
+  await page.waitForFunction(()=>!document.getElementById('chapter-import-file').disabled);
+}
+
 async function inspectImportWorkspace(page, name, width, height) {
   assert(await page.locator('.account-sidebar').count() === 1,
     name + ': import page lost shared account navigation');
@@ -90,17 +101,21 @@ async function inspectImportWorkspace(page, name, width, height) {
   await file.focus();
   assert(await file.evaluate(node => document.activeElement === node), name + ': file input not keyboard focusable');
   const [keyboardChooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Space')]);
-  const firstName = 'ui-control-' + 'long-name-'.repeat(12) + '.txt';
+  const firstName = 'ui-control-' + 'long-name-'.repeat(12) + '.md';
   const content = Buffer.from('Глава 1: Проверка\nТекст', 'utf8');
   await keyboardChooser.setFiles({ name: firstName, mimeType: 'text/plain', buffer: content });
   await page.waitForFunction(() => !document.getElementById('chapter-import-preview').disabled);
   assert((await trigger.innerText()).trim() === 'Изменить файл', name + ': selected file button');
   assert(!(await page.locator('#chapter-import').innerText()).includes(firstName), name + ': filename leaked');
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), trigger.click()]);
-  await chooser.setFiles({ name: 'replacement.txt', mimeType: 'text/plain', buffer: content });
+  await chooser.setFiles({ name: 'replacement.md', mimeType: 'text/plain', buffer: content });
   await page.waitForFunction(() => !document.getElementById('chapter-import-preview').disabled);
   assert((await trigger.innerText()).trim() === 'Изменить файл', name + ': replacement state');
-  assert(!(await page.locator('#chapter-import').innerText()).includes('replacement.txt'), name + ': replacement filename leaked');
+  assert(!(await page.locator('#chapter-import').innerText()).includes('replacement.md'), name + ': replacement filename leaked');
+  await file.setInputFiles({name:'wrong-mode.txt',mimeType:'text/plain',buffer:content});
+  await page.getByText('Для TXT используйте импорт до 30 МБ по ссылке выше.').waitFor();
+  assert(await page.locator('#chapter-import-preview').isDisabled(),name+': legacy controller accepted direct TXT');
+  assert(await page.locator('#chapter-import-text').inputValue()==='',name+': legacy TXT content was read');
   await file.setInputFiles([]);
   assert((await trigger.innerText()).trim() === 'Выбрать файл', name + ': reset file button');
   assert(await page.locator('#chapter-import-preview').isDisabled(), name + ': reset did not invalidate preview');
@@ -110,7 +125,7 @@ async function inspectImportWorkspace(page, name, width, height) {
 // generation, using synthetic read-only status responses. The separate PG
 // queue tests still prove actual cancellation, ownership and atomic writes.
 async function inspectTerminalRecovery(page, bookId, name) {
-  const url = base + '/me/books/' + bookId + '/chapters/import';
+  const url = base + '/me/books/' + bookId + '/chapters/import?view=legacy';
   const cases = [
     { id: 910001, state: 'failed', code: 'import_conflict', hint: 'Проверьте номера уже сохранённых глав' },
     { id: 910002, state: 'cancelled', code: null, hint: 'Импорт отменён' },
@@ -124,7 +139,7 @@ async function inspectTerminalRecovery(page, bookId, name) {
     } });
     await page.route(statusUrl, reply);
     try {
-      await page.goto(url + '?job=' + fixture.id);
+      await page.goto(url + '&job=' + fixture.id);
       const restart = page.getByRole('link', { name: 'Начать новый импорт', exact: true });
       await restart.waitFor({ state: 'visible' });
       const oldKey = await page.locator('#chapter-import-command').inputValue();
@@ -137,6 +152,7 @@ async function inspectTerminalRecovery(page, bookId, name) {
         name + ': terminal command still offers cancellation');
       await restart.click();
       await page.waitForURL(url);
+      await page.waitForFunction(()=>!document.getElementById('chapter-import-file').disabled);
       assert(await page.locator('#chapter-import-command').inputValue() !== oldKey,
         name + ': new import reused the terminal command key');
       assert(await page.locator('#chapter-import-file').isEnabled() &&
@@ -238,7 +254,7 @@ function makeDocxXml(xml) {
           { name: 'Импорт глав из файла', exact: true }).count() === 1,
           name + ': import must be discoverable next to adding a chapter');
         await importLink.click();
-        await page.waitForURL(base + '/me/books/' + id + '/chapters/import');
+        await openLegacy(page,id);
         await inspectImportWorkspace(page, name, width, height);
         await inspectTerminalRecovery(page, id, name);
         assert(await page.getByRole('button', { name: 'Подтвердить и создать главы' }).isDisabled(),
@@ -247,7 +263,7 @@ function makeDocxXml(xml) {
           '# Глава 1: Начало\nПервый **текст**\n'
           + 'Глава 2: <img src=x onerror=window.importX=1>\nВторой текст';
         await page.locator('#chapter-import-file').setInputFiles({
-          name: 'chapters.txt',
+          name: 'chapters.md',
           mimeType: 'text/plain',
           buffer: Buffer.from(source, 'utf8'),
         });
@@ -288,9 +304,9 @@ function makeDocxXml(xml) {
         await require('./chapter_import_local_browser.cjs').inspectLocalPreview(page, base, id, name);
         // A genuine Windows-1251 file is not accepted as UTF-8 by default.
         await importLink.click();
-        await page.waitForURL(base + '/me/books/' + id + '/chapters/import');
+        await openLegacy(page,id);
         await page.locator('#chapter-import-file').setInputFiles({
-          name: 'chapters-legacy.txt', mimeType: 'text/plain',
+          name: 'chapters-legacy.md', mimeType: 'text/plain',
           buffer: Buffer.from([0xc3,0xeb,0xe0,0xe2,0xe0,0x20,0x33,0x3a,0x20,0xd2,0xf0,0xe5,0xf2,0xfc,0xff,0xa,0xd2,0xe5,0xea,0xf1,0xf2,0x20,0xe2,0x20,0xf1,0xf2,0xe0,0xf0,0xee,0xe9,0x20,0xea,0xee,0xe4,0xe8,0xf0,0xee,0xe2,0xea,0xe5]),
         });
         await page.getByText(/Файл повреждён или имеет другую кодировку/).waitFor();
@@ -309,10 +325,10 @@ function makeDocxXml(xml) {
 
         // Original 350001-byte CP1251 can expand beyond 700000 UTF-8 bytes.
         await importLink.click();
-        await page.waitForURL(base + '/me/books/' + id + '/chapters/import');
+        await openLegacy(page,id);
         await page.getByLabel('Кодировка файла').selectOption('windows-1251');
         await page.locator('#chapter-import-file').setInputFiles({
-          name: 'expanded-too-large.txt', mimeType: 'text/plain',
+          name: 'expanded-too-large.md', mimeType: 'text/plain',
           buffer: Buffer.alloc(350001, 0xc0),
         });
         await page.getByText(/После преобразования в UTF-8 текст больше 700 КБ/).waitFor();
@@ -351,7 +367,7 @@ function makeDocxXml(xml) {
 
         // A ZIP with out-of-order member names must preview in natural order.
         await importLink.click();
-        await page.waitForURL(base + '/me/books/' + id + '/chapters/import');
+        await openLegacy(page,id);
         const zipped = makeZip([
           ['10.txt', 'Глава 10: Десятая\nТекст десятой главы'],
           ['5.txt', 'Глава 5: Пятая\nТекст пятой главы'],
@@ -377,7 +393,7 @@ function makeDocxXml(xml) {
           name + ': ZIP chapter batch not saved');
 
         await importLink.click();
-        await page.waitForURL(base + '/me/books/' + id + '/chapters/import');
+        await openLegacy(page,id);
         const unsafe = makeZip([
           ['../escape.txt', 'Глава 6: Опасная\nТекст'],
         ]);
@@ -421,9 +437,9 @@ function makeDocxXml(xml) {
           && await appendLink.getAttribute('href') === '/me/books/' + id + '/chapters/import',
           name + ': public owner import action missing');
         await appendLink.click();
-        await page.waitForURL(base + '/me/books/' + id + '/chapters/import');
+        await openLegacy(page,id);
         await page.locator('#chapter-import-file').setInputFiles({
-          name: 'append.txt', mimeType: 'text/plain',
+          name: 'append.md', mimeType: 'text/plain',
           buffer: Buffer.from('Глава 11: Новое продолжение\nНовый закрытый текст', 'utf8'),
         });
         await page.getByRole('button', { name: 'Проверить главы' }).click();
@@ -485,9 +501,10 @@ function makeDocxXml(xml) {
           && await pendingAppend.locator('.book-detail-v14__read').count() === 0,
           name + ': delayed append must remain private');
 
-        await page.goto(base + '/me/books/' + id + '/chapters/import');
+        await page.goto(base + '/me/books/' + id + '/chapters/import?view=legacy');
+        await page.waitForFunction(()=>!document.getElementById('chapter-import-file').disabled);
         await page.locator('#chapter-import-file').setInputFiles({
-          name: 'immediate.txt', mimeType: 'text/plain',
+          name: 'immediate.md', mimeType: 'text/plain',
           buffer: Buffer.from('Глава 12: Сразу доступна\nОбычная новая глава', 'utf8'),
         });
         assert(!(await page.locator('#chapter-import-delayed').isChecked()),

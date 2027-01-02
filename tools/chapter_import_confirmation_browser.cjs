@@ -110,7 +110,7 @@ async function inspectConfirmation(page,base,id,fixture){
     assert.equal(await confirm.isDisabled(),true);
     assert.match(await page.locator('#chapter-import-status').textContent(),/Главы не сохранены/);
     const restart=page.locator('#chapter-import-restart');
-    assert.match(await restart.getAttribute('href'),/\?view=local$/);
+    assert.match(await restart.getAttribute('href'),/\/chapters\/import$/);
     console.log('TOR_IMPORT_LOCAL_CONFIRMATION_OK',id,'same command after lost reply; only selected exact records');
   }finally{
     await page.unroute(queue,onQueue);

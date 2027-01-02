@@ -35,7 +35,15 @@ async function inspectResume(page,fixture) {
   assert(!JSON.stringify(stored.current).includes('Первая строка'));
   assert(!JSON.stringify(stored.current).includes('local-preview.txt'));
 
-  await page.reload();
+  const canonical=page.url().split('?')[0];
+  await page.locator('#chapter-import-format-switch').click();
+  assert.equal(page.url(),canonical,'format switch discarded manual edits');
+  assert.match(await page.locator('#chapter-import-status').textContent(),/сбросьте локальные правки/);
+  await page.goto(canonical+'?view=legacy');
+  await page.getByText(/Есть сохранённая разметка TXT/).waitFor();
+  assert.equal(await file.isDisabled(),true,'direct archive view bypassed local journal');
+  await page.locator('#chapter-import-format-switch').click();
+  await page.waitForURL(canonical);
   await page.waitForFunction(()=>!document.getElementById('chapter-import-file').disabled);
   assert.equal(await confirm.isDisabled(),true);
   assert.match(await page.locator('#import-local-resume-notice').textContent(),/Найдена сохранённая разметка/);

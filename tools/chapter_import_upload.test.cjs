@@ -61,3 +61,13 @@ test('invalid receipt bitmap prevents sending any binary part',async()=>{
   }));
   await assert.rejects(()=>client.transfer(manifest,()=>{throw Error('worker called');},()=>false,()=>{}),/квитанции/);
 });
+
+test('unmounted queue is distinct from mounted queue with no active job',async()=>{
+  for(const [json,expected] of [[null,false],[{error:'Активное задание не найдено.'},true]]){
+    const client=new ImportUploadClient('8','a'.repeat(43),'csrf',async()=>({
+      ok:false,status:404,json:async()=>json,
+    }));
+    assert.equal(await client.latest(),null);
+    assert.equal(client.queueAvailable,expected);
+  }
+});
