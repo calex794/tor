@@ -54,34 +54,69 @@ BEGIN
     IF public.panda_record_delivery(v_bot,'promo','test',v_intent,v_epoch,v_attempt,'sent',9,NULL) THEN
         RAISE EXCEPTION 'foreign receipt accepted';
     END IF;
-    IF NOT public.panda_record_delivery(v_bot,'admin','test',v_intent,v_epoch,v_attempt,'rate_limited',NULL,3600)
-       OR (SELECT due_at FROM public.panda_delivery_intents WHERE id=v_intent)
-           < clock_timestamp()+interval '3599 seconds'
-       OR EXISTS (SELECT FROM public.panda_claim_delivery(v_bot,'admin','test')) THEN
-        RAISE EXCEPTION 'retry_after shortened or ignored';
+    -- Mutations and their postconditions must be separate SQL statements.
+    -- A subquery in the same expression can see the pre-mutation snapshot.
+    IF public.panda_record_delivery(v_bot,'admin','test',v_intent,v_epoch,v_attempt,
+        'rate_limited',NULL,3600) IS NOT TRUE THEN
+        RAISE EXCEPTION 'rate limit receipt rejected';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM public.panda_delivery_intents i
+        JOIN public.panda_delivery_attempts a ON a.intent_id=i.id AND a.epoch=i.epoch
+        WHERE i.id=v_intent AND i.status='deferred' AND i.lease_until IS NULL
+          AND a.id=v_attempt AND a.outcome='rate_limited' AND a.retry_after_s=3600
+          AND i.due_at=a.recorded_at+interval '3600 seconds'
+    ) THEN
+        RAISE EXCEPTION 'retry_after not preserved from the receipt timestamp';
+    END IF;
+    IF EXISTS (SELECT FROM public.panda_claim_delivery(v_bot,'admin','test')) THEN
+        RAISE EXCEPTION 'rate-limited delivery claimed early';
     END IF;
     UPDATE public.panda_delivery_intents SET due_at=clock_timestamp()-interval '1 second'
     WHERE id=v_intent;
     SELECT epoch INTO STRICT v_epoch FROM public.panda_claim_delivery(v_bot,'admin','test');
     v_second := public.panda_mark_delivery_handoff(v_bot,'admin','test',v_intent,v_epoch,1);
-    IF v_second IS NULL OR NOT public.panda_record_delivery(v_bot,'admin','test',v_intent,v_epoch-1,
-        v_attempt,'rate_limited',NULL,3600)
-       OR public.panda_record_delivery(v_bot,'admin','test',v_intent,v_epoch-1,v_attempt,'sent',9,NULL)
-       OR (SELECT status FROM public.panda_delivery_intents WHERE id=v_intent)<>'handoff' THEN
+    IF v_second IS NULL THEN RAISE EXCEPTION 'second handoff missing'; END IF;
+    IF public.panda_record_delivery(v_bot,'admin','test',v_intent,v_epoch-1,
+        v_attempt,'rate_limited',NULL,3600) IS NOT TRUE THEN
+        RAISE EXCEPTION 'duplicate rate limit receipt rejected';
+    END IF;
+    IF public.panda_record_delivery(v_bot,'admin','test',v_intent,v_epoch-1,v_attempt,
+        'sent',9,NULL) IS NOT FALSE THEN
+        RAISE EXCEPTION 'conflicting old receipt accepted';
+    END IF;
+    IF (SELECT status FROM public.panda_delivery_intents WHERE id=v_intent) IS DISTINCT FROM 'handoff' THEN
         RAISE EXCEPTION 'old receipt changed new attempt';
     END IF;
     UPDATE public.panda_delivery_intents SET lease_until=clock_timestamp()-interval '1 second'
     WHERE id=v_intent;
-    IF public.panda_reap_delivery(v_bot)<>1 OR
-       (SELECT status FROM public.panda_delivery_intents WHERE id=v_intent)<>'unknown'
-       OR EXISTS (SELECT FROM public.panda_claim_delivery(v_bot,'admin','test')) THEN
+    IF public.panda_reap_delivery(v_bot) IS DISTINCT FROM 1 THEN
+        RAISE EXCEPTION 'abandoned handoff was not reaped';
+    END IF;
+    IF (SELECT status FROM public.panda_delivery_intents WHERE id=v_intent) IS DISTINCT FROM 'unknown' THEN
+        RAISE EXCEPTION 'abandoned handoff missing unknown state';
+    END IF;
+    IF EXISTS (SELECT FROM public.panda_claim_delivery(v_bot,'admin','test')) THEN
         RAISE EXCEPTION 'abandoned handoff was requeued';
     END IF;
-    IF NOT public.panda_record_delivery(v_bot,'admin','test',v_intent,v_epoch,v_second,'sent',12,NULL)
-       OR NOT public.panda_record_delivery(v_bot,'admin','test',v_intent,v_epoch,v_second,'sent',12,NULL)
-       OR (SELECT status FROM public.panda_delivery_intents WHERE id=v_intent)<>'sent'
-       OR EXISTS (SELECT FROM public.panda_claim_delivery(v_bot,'admin','test')) THEN
+    IF public.panda_record_delivery(v_bot,'admin','test',v_intent,v_epoch,v_second,
+        'sent',12,NULL) IS NOT TRUE THEN
+        RAISE EXCEPTION 'late confirmed receipt rejected';
+    END IF;
+    IF public.panda_record_delivery(v_bot,'admin','test',v_intent,v_epoch,v_second,
+        'sent',12,NULL) IS NOT TRUE THEN
+        RAISE EXCEPTION 'duplicate confirmed receipt rejected';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM public.panda_delivery_intents i
+        JOIN public.panda_delivery_attempts a ON a.intent_id=i.id AND a.epoch=i.epoch
+        WHERE i.id=v_intent AND i.status='sent' AND a.id=v_second
+          AND a.outcome='sent' AND a.message_id=12
+    ) THEN
         RAISE EXCEPTION 'late confirmed receipt not reconciled';
+    END IF;
+    IF EXISTS (SELECT FROM public.panda_claim_delivery(v_bot,'admin','test')) THEN
+        RAISE EXCEPTION 'confirmed delivery requeued';
     END IF;
     IF (SELECT count(*) FROM public.panda_delivery_attempts WHERE intent_id=v_intent)<>2
        OR (SELECT delivered_at FROM public.outbox_events WHERE id=v_event) IS NOT NULL THEN
@@ -92,11 +127,13 @@ BEGIN
         v_due,v_due+interval '2 days');
     SELECT epoch INTO STRICT v_epoch FROM public.panda_claim_delivery(v_bot,'admin','test');
     v_attempt := public.panda_mark_delivery_handoff(v_bot,'admin','test',v_late,v_epoch,1);
-    IF NOT public.panda_record_delivery(v_bot,'admin','test',v_late,v_epoch,v_attempt,
-        'rate_limited',NULL,9223372036854775807)
-       OR (SELECT status FROM public.panda_delivery_intents WHERE id=v_late)<>'cancelled'
+    IF public.panda_record_delivery(v_bot,'admin','test',v_late,v_epoch,v_attempt,
+        'rate_limited',NULL,9223372036854775807) IS NOT TRUE THEN
+        RAISE EXCEPTION 'extreme retry_after receipt rejected';
+    END IF;
+    IF (SELECT status FROM public.panda_delivery_intents WHERE id=v_late) IS DISTINCT FROM 'cancelled'
        OR (SELECT retry_after_s FROM public.panda_delivery_attempts WHERE id=v_attempt)
-           <>9223372036854775807 THEN
+           IS DISTINCT FROM 9223372036854775807 THEN
         RAISE EXCEPTION 'expiry or extreme retry_after mishandled';
     END IF;
 END;
