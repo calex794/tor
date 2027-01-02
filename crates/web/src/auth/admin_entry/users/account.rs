@@ -1,5 +1,5 @@
 //! Shared account header and native tabs.
-use super::{AdminUserRow, Lookup, PATH, account_state, creation_label, roles};
+use super::{AdminUserRow, Lookup, account_state, creation_label, roles};
 use crate::pages;
 use std::fmt::Write as _;
 

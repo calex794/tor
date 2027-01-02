@@ -4,8 +4,7 @@ use crate::{auth::AuthState, pages};
 use axum::http::StatusCode;
 use std::fmt::Write as _;
 use tor_accounts::repositories::{
-    admin_account_history::AccountHistoryEvent,
-    admin_users::AdminUsersError,
+    admin_account_history::AccountHistoryEvent, admin_users::AdminUsersError,
 };
 
 fn operation(event: &AccountHistoryEvent) -> String {

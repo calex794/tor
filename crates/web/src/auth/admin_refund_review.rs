@@ -158,6 +158,22 @@ pub(super) async fn page(
     page_shell(&body, &[])
 }
 
+fn purchase_time_msk(acquired_utc: &str) -> String {
+    let format = time::macros::format_description!("[year]-[month]-[day] [hour]:[minute]");
+    time::PrimitiveDateTime::parse(acquired_utc, &format)
+        .ok()
+        .and_then(|stamp| {
+            stamp.assume_utc()
+                .to_offset(time::macros::offset!(+3))
+                .format(&format)
+                .ok()
+        })
+        .map_or_else(
+            || format!("{acquired_utc} UTC"),
+            |local| format!("{local} МСК"),
+        )
+}
+
 fn render_purchase(
     p: &RefundPurchase,
     buyer_id: i64,
@@ -168,13 +184,13 @@ fn render_purchase(
 ) -> String {
     let mut body = format!(
         "<article class=\"admin-record\"><h2>{} / {}</h2>
-         <div class=\"admin-record__meta\"><p><code>Покупка №{}</code> · {} UTC</p>
+         <div class=\"admin-record__meta\"><p><code>Покупка №{}</code> · {}</p>
          <p>Стоимость: {} PC</p>
          <p>Доступ к главе: {} · Возврат/отзыв: {}</p></div>",
         pages::escape_html(&p.book),
         pages::escape_html(&p.chapter),
         p.id,
-        pages::escape_html(&p.acquired),
+        pages::escape_html(&purchase_time_msk(&p.acquired)),
         crate::pc_amount::amount(p.amount_minor),
         if p.first_exposed {
             "выдавался"
@@ -317,8 +333,7 @@ pub(super) fn account_purchase_cards(
         .expect("case link");
     } else {
         body.push_str(
-            "<p>Пользователь ещё не оставил подтверждённого обращения.
-                       Возврат через эту панель невозможен.</p>",
+            "<p>Нет подтверждённого обращения: подготовка исключительного возврата недоступна.</p>",
         );
     }
     if detail.purchases.is_empty() {
@@ -352,6 +367,12 @@ pub(super) fn account_purchase_cards(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn purchase_time_uses_moscow_date_and_explicit_fallback() {
+        assert_eq!(purchase_time_msk("2026-12-31 22:30"), "2027-01-01 01:30 МСК");
+        assert_eq!(purchase_time_msk("invalid"), "invalid UTC");
+    }
 
     #[test]
     fn s036_admin_purchase_cards_escape_title_and_bind_to_exact_purchase() {

@@ -13,9 +13,13 @@ pub(super) async fn render(
     csrf: &str,
 ) -> Result<String, StatusCode> {
     let before = query.purchase_cursor()?;
-    let detail = PgSupportRefunds::new(state.accounts.pool().clone())
-        .user_purchases(digest, target, before)
+    let store = PgSupportRefunds::new(state.accounts.pool().clone());
+    let detail = tokio::time::timeout(
+        std::time::Duration::from_millis(1500),
+        store.user_purchases(digest, target, before),
+    )
         .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         .map_err(|error| match error {
             SupportRefundError::Invalid => StatusCode::BAD_REQUEST,
             SupportRefundError::Forbidden => StatusCode::FORBIDDEN,

@@ -93,3 +93,41 @@ fn mail_cursors_and_account_paths_are_typed() {
     };
     assert!(wrong_tab.filters().is_err());
 }
+
+
+#[test]
+fn finance_and_history_cursors_are_restricted_to_their_own_tabs() {
+    let finance = Lookup {
+        user_id: Some(42),
+        tab: Some("finance".into()),
+        purchase_before: Some(7),
+        ..Default::default()
+    };
+    assert_eq!(finance.purchase_cursor().unwrap(), Some(7));
+    assert!(finance.filters().is_ok());
+    let history = Lookup {
+        user_id: Some(42),
+        tab: Some("history".into()),
+        history_before: Some("123.3.8".into()),
+        ..Default::default()
+    };
+    let cursor = history.history_cursor().unwrap().unwrap();
+    assert_eq!((cursor.micros, cursor.kind, cursor.id), (123, 3, 8));
+    assert!(history.filters().is_ok());
+    for invalid in ["123.4.8", "123.3.0", "123.3.8.extra", "-1.2.3"] {
+        let query = Lookup {
+            user_id: Some(42),
+            tab: Some("history".into()),
+            history_before: Some(invalid.into()),
+            ..Default::default()
+        };
+        assert!(query.filters().is_err());
+    }
+    let wrong = Lookup {
+        user_id: Some(42),
+        tab: Some("main".into()),
+        purchase_before: Some(1),
+        ..Default::default()
+    };
+    assert!(wrong.filters().is_err());
+}

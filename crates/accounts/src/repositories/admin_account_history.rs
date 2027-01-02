@@ -1,6 +1,9 @@
 //! Read-only administrative account history. Never expose session UUIDs,
 //! credentials, login IPs, message bodies or unrelated users' history.
-use super::{admin_users::{lock_administrator, AdminUsersError}, PgAccounts};
+use super::{
+    PgAccounts,
+    admin_users::{AdminUsersError, lock_administrator},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HistoryCursor {
