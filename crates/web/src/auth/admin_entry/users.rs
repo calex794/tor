@@ -21,6 +21,10 @@ use tor_accounts::{
 
 #[path = "users/books.rs"]
 mod books;
+#[path = "users/finance.rs"]
+mod finance;
+#[path = "users/history.rs"]
+mod history;
 #[path = "users/messages.rs"]
 mod messages;
 #[path = "users/registry.rs"]
@@ -134,6 +138,18 @@ async fn page(
         }
         "messages" => {
             match messages::render(&state, &digest, &query, target).await {
+                Ok(content) => content,
+                Err(status) => return deny(status),
+            }
+        }
+        "finance" => {
+            match finance::render(&state, &digest, &query, target, &csrf).await {
+                Ok(content) => content,
+                Err(status) => return deny(status),
+            }
+        }
+        "history" => {
+            match history::render(&state, &digest, &query, target).await {
                 Ok(content) => content,
                 Err(status) => return deny(status),
             }

@@ -1,0 +1,37 @@
+//! Exact-buyer purchase history. The existing refund command endpoints own
+//! preparation, approval, rejection, password verification and money movement.
+use super::registry::Lookup;
+use crate::auth::AuthState;
+use axum::http::StatusCode;
+use tor_commerce::repositories::admin_support_refunds::{PgSupportRefunds, SupportRefundError};
+
+pub(super) async fn render(
+    state: &AuthState,
+    digest: &[u8; 32],
+    query: &Lookup,
+    target: i64,
+    csrf: &str,
+) -> Result<String, StatusCode> {
+    let before = query.purchase_cursor()?;
+    let detail = PgSupportRefunds::new(state.accounts.pool().clone())
+        .user_purchases(digest, target, before)
+        .await
+        .map_err(|error| match error {
+            SupportRefundError::Invalid => StatusCode::BAD_REQUEST,
+            SupportRefundError::Forbidden => StatusCode::FORBIDDEN,
+            SupportRefundError::NotFound => StatusCode::NOT_FOUND,
+            SupportRefundError::Conflict => StatusCode::CONFLICT,
+            SupportRefundError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+        })?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    if detail.user.id != target {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    let next_prefix = format!("{}&purchase_before=", query.path(Some((target, "finance"))));
+    let cards = crate::auth::admin_refund_review::account_purchase_cards(
+        state, &detail, csrf, &next_prefix,
+    );
+    Ok(format!(
+        r#"<section class="admin-user-finance"><h2>Покупки глав</h2>{cards}<p><a href="/odmen/finance/refunds">Общая очередь возвратов</a></p></section>"#
+    ))
+}

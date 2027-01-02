@@ -1823,6 +1823,38 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                                        .read_text(encoding="utf-8"))
             support_repo = _production((root / "crates/support/src/repositories/attention.rs")
                                        .read_text(encoding="utf-8"))
+            finance_view = _production((root / "crates/web/src/auth/admin_entry/users/finance.rs")
+                                       .read_text(encoding="utf-8"))
+            finance_repo = _production((root / "crates/commerce/src/repositories/admin_support_refunds.rs")
+                                       .read_text(encoding="utf-8"))
+            history_view = _production((root / "crates/web/src/auth/admin_entry/users/history.rs")
+                                       .read_text(encoding="utf-8"))
+            history_repo = _production((root / "crates/accounts/src/repositories/admin_account_history.rs")
+                                       .read_text(encoding="utf-8"))
+            purchase_read = finance_repo.split("pub async fn user_purchases(", 1)
+            store_guard = store_guard and all(marker in body for marker in (
+                "finance::render(&state, &digest, &query, target, &csrf).await",
+                "history::render(&state, &digest, &query, target).await",
+            )) and all(marker in finance_view for marker in (
+                ".user_purchases(digest, target, before)", "detail.user.id != target",
+                "account_purchase_cards",
+            )) and len(purchase_read) == 2 and all(marker in finance_repo for marker in (
+                "FOR SHARE OF s,u,a", "a.role='administrator'",
+                "s.revoked_at IS NULL", "s.expires_at>clock_timestamp()",
+                "finance_direct_refund_admin_access_audit",
+            )) and all(marker in purchase_read[1] for marker in (
+                "Self::administrator(&mut tx, digest).await?",
+                "WHERE p.user_id=$1", ".bind(user_id)", "LIMIT 30",
+                '"view_purchases"', "tx.commit()",
+            ))
+            store_guard = store_guard and ".administrator_account_history(digest, target, before)" in history_view
+            store_guard = store_guard and all(marker in history_repo for marker in (
+                "lock_administrator(&mut tx, digest).await?", "statement_timeout",
+                "FROM account_role_events WHERE user_id=$1",
+                "FROM account_book_creation_events WHERE user_id=$1",
+                "FROM account_admin_session_revocation_events WHERE target_user_id=$1",
+                ".bind(target)", "LIMIT 31", "tx.commit().await?",
+            ))
             store_guard = store_guard and "support::account_inbox(&state, &digest, target).await" in body
             store_guard = store_guard and all(marker in support_view for marker in (
                 ".admin_inbox(digest, Some(target), None, \"all\", 20)",
