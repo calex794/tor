@@ -46,10 +46,8 @@ fs.mkdirSync(out, { recursive: true });
             if (width === 390 && style === "showcase" && theme === "light") {
               await require("./verify_fixture_links.cjs").verify(page);
             }
-            const csp = (await response.allHeaders())["content-security-policy"] || "";
-            assert(csp.includes("script-src '" + integrity + "';") &&
-              csp.includes("connect-src 'self';") &&
-              !csp.includes("script-src 'self'") && !csp.includes("unsafe-inline"));
+            require("./site_theme_navigation.cjs").assertGlobalShellCsp(
+              await response.allHeaders(), "mixed public book", [integrity]);
             assert.equal(await page.locator('script[src^="/assets/auth-dialog.js"]').getAttribute('integrity'), integrity);
             assert.equal(await page.locator("html").getAttribute("data-tor-style"), style);
             assert.equal(await page.locator("html").getAttribute("data-tor-theme"), theme);

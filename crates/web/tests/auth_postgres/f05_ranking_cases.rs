@@ -175,13 +175,24 @@ async fn f_05_http_browser_form_skip_and_resume() {
     let q = before.next_question().unwrap().unwrap();
     let (csrf_cookie, token) = csrf(&app, &session).await;
     let cookies = format!("{session}; {csrf_cookie}");
-    let html =
-        body_of(send(&app, request("GET", "/me/rankings", "", &cookies, ORIGIN)).await).await;
+    let response = send(&app, request("GET", "/me/rankings", "", &cookies, ORIGIN)).await;
+    crate::global_ui_csp::assert_private_shell(&response);
+    let html = body_of(response).await;
     assert!(html.contains("Первая лучше") && html.contains("Отложить вторую"));
-    // The global appearance asset is allowed; no other executable markup is.
-    let appearance_asset = "<script src=\"/assets/appearance.js\"></script>";
-    assert_eq!(html.matches(appearance_asset).count(), 1);
-    assert!(!html.replacen(appearance_asset, "", 1).contains("<script"));
+    // Only the two exact globally approved assets may execute here.
+    let [preferences, support] = crate::global_ui_csp::global_pins();
+    let appearance_asset = format!(
+        r#"<script src="/assets/appearance.js?preferences=1&amp;v={preferences}" integrity="{preferences}"></script>"#
+    );
+    let support_asset = format!(
+        r#"<script src="/assets/support-widget.js?v={support}" integrity="{support}" defer></script>"#
+    );
+    assert_eq!(html.matches(&appearance_asset).count(), 1);
+    assert_eq!(html.matches(&support_asset).count(), 1);
+    assert!(!html
+        .replacen(&appearance_asset, "", 1)
+        .replacen(&support_asset, "", 1)
+        .contains("<script"));
     let form=format!(
         "csrf_token={token}&expected_revision={}&expected_state_version={}&comparison_id={}&outcome=skip",
         before.revision,q.state_version,q.comparison_id,

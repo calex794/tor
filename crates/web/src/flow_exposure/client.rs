@@ -39,7 +39,9 @@ fn script_free_directive(directive: &str) -> bool {
 }
 
 fn pinned_directive(directive: &str) -> bool {
-    dialog_only_directive(directive) || script_free_directive(directive)
+    dialog_only_directive(directive)
+        || script_free_directive(directive)
+        || crate::header_nav::global_ui::matches_pinned_directive(directive)
 }
 
 const READING_SCRIPT: &str = concat!(
@@ -302,7 +304,9 @@ fn asset_policy(policy: &str, integrity: &str) -> String {
         let mut tokens = directive.split_ascii_whitespace();
         let name = tokens.next().unwrap_or_default();
         has_connect |= name == "connect-src";
-        if dialog_only_directive(directive) {
+        if dialog_only_directive(directive)
+            || crate::header_nav::global_ui::matches_pinned_directive(directive)
+        {
             directives.push(format!("{directive} '{integrity}'"));
         } else if script_free_directive(directive) {
             // A proof-bearing page needs this reviewed asset, not general
