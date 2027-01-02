@@ -10,7 +10,9 @@ use axum::{
 };
 use sha2::{Digest, Sha256};
 use tor_accounts::services::security::session_token_digest;
-use tor_books::repositories::cover_slots::{PgCoverSlots, PrivateBookCover, PublicCoverKind};
+use tor_books::repositories::cover_slots::{
+    ModerationCurrentCover, PgCoverSlots, PrivateBookCover, PublicCoverKind,
+};
 
 pub(super) fn routes() -> Router<AuthState> {
     Router::new()
@@ -18,6 +20,10 @@ pub(super) fn routes() -> Router<AuthState> {
         .route(
             "/moderation/books/{id}/cover/card.webp",
             get(registration_preview),
+        )
+        .route(
+            "/odmen/moderation/cover-preview/{kind}/{id}/{revision}/{slot}",
+            get(admin_current_preview),
         )
 }
 
@@ -129,6 +135,56 @@ async fn registration_preview(
         .flatten()
         .as_ref()
         != Some(&candidate)
+    {
+        return deny(StatusCode::NOT_FOUND);
+    }
+    image(bytes)
+}
+
+async fn admin_current_preview(
+    State(state): State<AuthState>,
+    Path((kind, id, revision, slot)): Path<(String, i64, i64, i64)>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(token) = state.cookies.session_token(&headers) else {
+        return deny(StatusCode::UNAUTHORIZED);
+    };
+    let digest = session_token_digest(&token);
+    match state.accounts.session_actor(&digest).await {
+        Ok(Some(actor)) if actor.administrator => {}
+        Ok(Some(_)) => return deny(StatusCode::FORBIDDEN),
+        Ok(None) => return deny(StatusCode::UNAUTHORIZED),
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
+    let scope = match kind.as_str() {
+        "replacement" if revision == slot => ModerationCurrentCover::Replacement {
+            request: id,
+            slot_revision: slot,
+        },
+        "deletion" => ModerationCurrentCover::Deletion {
+            book: id,
+            request_revision: revision,
+            slot_revision: slot,
+        },
+        _ => return deny(StatusCode::NOT_FOUND),
+    };
+    let slots = PgCoverSlots::new(state.accounts.pool().clone());
+    let cover = match slots.moderation_current_preview(&digest, scope).await {
+        Ok(Some(cover)) => cover,
+        Ok(None) => return deny(StatusCode::NOT_FOUND),
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    let bytes = match read(&state, &cover).await {
+        Ok(bytes) => bytes,
+        Err(status) => return deny(status),
+    };
+    if slots
+        .moderation_current_preview(&digest, scope)
+        .await
+        .ok()
+        .flatten()
+        .as_ref()
+        != Some(&cover)
     {
         return deny(StatusCode::NOT_FOUND);
     }
