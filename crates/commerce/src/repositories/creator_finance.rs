@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Transaction};
 
 mod owner_cards;
-pub use owner_cards::OwnerCardIncome;
+pub use owner_cards::{CreatorOverviewIncome, OwnerCardIncome};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CreatorFinanceError {

@@ -9,6 +9,14 @@ pub struct OwnerCardIncome {
     pub month_minor: i64,
 }
 
+/// Account-wide historical chapter-sale cohorts, independent of current Book roles.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreatorOverviewIncome {
+    pub today_minor: i64,
+    pub month_minor: i64,
+    pub daily: Vec<(String, i64)>,
+}
+
 #[derive(FromRow)]
 struct IncomeRow {
     id: i64,
@@ -17,6 +25,78 @@ struct IncomeRow {
 }
 
 impl PgCreatorFinance {
+    /// Same recipient-only net sale-cohort accounting as the card projection.
+    /// No history or revoked session yields None, not a fictional author graph.
+    pub async fn overview_income(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        days: u16,
+    ) -> Result<Option<CreatorOverviewIncome>, CreatorFinanceError> {
+        if actor <= 0 || !matches!(days, 7 | 14 | 30 | 90) {
+            return Err(CreatorFinanceError::Invalid);
+        }
+        let mut tx = self.pool.begin_with("BEGIN READ ONLY").await
+            .map_err(|_| CreatorFinanceError::Unavailable)?;
+        sqlx::query("SET LOCAL statement_timeout = '200ms'")
+            .execute(&mut *tx).await.map_err(|_| CreatorFinanceError::Unavailable)?;
+        let rows = sqlx::query_as::<_, (String, i64, i64, i64)>(
+            "WITH actor AS MATERIALIZED (
+                 SELECT u.id FROM users u JOIN sessions s ON s.user_id=u.id
+                 WHERE u.id=$1 AND u.account_state='active'
+                   AND s.token_hash=$2 AND s.revoked_at IS NULL AND s.expires_at>now()
+                   AND EXISTS (SELECT 1 FROM finance_creator_earnings h
+                       WHERE h.user_id=u.id AND h.origin_type='chapter_purchase')
+             ), period AS (
+                 SELECT (now() AT TIME ZONE 'UTC')::date AS today,
+                        date_trunc('month',now() AT TIME ZONE 'UTC')::date AS month_start,
+                        (now() AT TIME ZONE 'UTC')::date-($3::int-1) AS graph_start
+             ), income AS (
+                 SELECT (e.created_at AT TIME ZONE 'UTC')::date AS day,
+                        sum(e.amount_minor-COALESCE(r.amount_minor,0)-COALESCE(s.amount_minor,0)) AS minor
+                 FROM finance_creator_earnings e JOIN actor a ON a.id=e.user_id
+                 JOIN finance_chapter_postings p ON p.purchase_id=e.purchase_id
+                 CROSS JOIN period
+                 LEFT JOIN finance_direct_refund_creator_reversals r
+                   ON r.purchase_id=e.purchase_id AND r.user_id=e.user_id
+                 LEFT JOIN finance_direct_swap_creator_reversals s
+                   ON s.source_purchase_id=e.purchase_id AND s.user_id=e.user_id
+                 WHERE e.origin_type='chapter_purchase'
+                   AND e.created_at>=((LEAST(period.month_start,period.graph_start))::timestamp AT TIME ZONE 'UTC')
+                   AND e.created_at<=now()
+                 GROUP BY (e.created_at AT TIME ZONE 'UTC')::date
+             ), totals AS (
+                 SELECT COALESCE(sum(i.minor) FILTER (WHERE i.day=period.today),0)::bigint AS today_minor,
+                        COALESCE(sum(i.minor) FILTER (WHERE i.day>=period.month_start),0)::bigint AS month_minor
+                 FROM period LEFT JOIN income i ON TRUE
+             )
+             SELECT to_char(d.day,'YYYY-MM-DD'),COALESCE(i.minor,0)::bigint,
+                    totals.today_minor,totals.month_minor
+             FROM actor CROSS JOIN period CROSS JOIN totals
+             CROSS JOIN LATERAL generate_series(period.graph_start::timestamp,
+                                                 period.today::timestamp,interval '1 day') d(day)
+             LEFT JOIN income i ON i.day=d.day::date
+             ORDER BY d.day",
+        )
+        .bind(actor)
+        .bind(digest.as_slice())
+        .bind(i32::from(days))
+        .fetch_all(&mut *tx).await.map_err(|_| CreatorFinanceError::Unavailable)?;
+        tx.commit().await.map_err(|_| CreatorFinanceError::Unavailable)?;
+        let Some(first) = rows.first() else {
+            return Ok(None);
+        };
+        if rows.len() != usize::from(days) {
+            return Err(CreatorFinanceError::Unavailable);
+        }
+        let (today_minor, month_minor) = (first.2, first.3);
+        Ok(Some(CreatorOverviewIncome {
+            today_minor,
+            month_minor,
+            daily: rows.into_iter().map(|(day, minor, _, _)| (day, minor)).collect(),
+        }))
+    }
+
     /// Calendar UTC sale cohorts, after actual refunds and swap reversals.
     /// Wallet settlement is NOT subtracted: it moves, rather than cancels,
     /// earnings. This is not mature payout capacity or forecast income.

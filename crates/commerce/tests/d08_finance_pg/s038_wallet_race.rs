@@ -61,6 +61,15 @@ async fn owner_card_income_is_recipient_scoped_and_excludes_platform_share() {
     let finance = PgCreatorFinance::new(f.pool.clone());
     assert!(!finance.has_book_earning_history(f.owner).await.unwrap());
     assert!(!finance.has_book_earning_history(f.buyer).await.unwrap());
+    let owner_digest = [81_u8; 32];
+    let buyer_digest = [82_u8; 32];
+    for (actor, digest) in [(f.owner, owner_digest), (f.buyer, buyer_digest)] {
+        sqlx::query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 hour')")
+            .bind(digest.as_slice()).bind(actor).execute(&f.pool).await.unwrap();
+    }
+    assert_eq!(finance.reader_wallet_balance(f.buyer, &buyer_digest).await.unwrap(), Some(1000));
+    assert_eq!(finance.reader_wallet_balance(f.owner, &buyer_digest).await.unwrap(), None);
+    assert!(finance.overview_income(f.owner, &owner_digest, 7).await.unwrap().is_none());
     let zero = finance.owner_card_income(f.owner, &[f.book]).await.unwrap();
     assert_eq!(zero[&f.book].today_minor, 0);
     assert_eq!(zero[&f.book].month_minor, 0);
@@ -75,6 +84,16 @@ async fn owner_card_income_is_recipient_scoped_and_excludes_platform_share() {
     // The buyer paid 250 minor units, but only 200 were posted to the owner.
     assert_eq!(income[&f.book].today_minor, 200);
     assert_eq!(income[&f.book].month_minor, 200);
+    for days in [7,14,30,90] {
+        let summary = finance.overview_income(f.owner, &owner_digest, days).await.unwrap().unwrap();
+        assert_eq!(summary.today_minor, income[&f.book].today_minor);
+        assert_eq!(summary.month_minor, income[&f.book].month_minor);
+        assert_eq!(summary.daily.len(), usize::from(days));
+        assert_eq!(summary.daily.last().unwrap().1, 200);
+    }
+    assert_eq!(finance.reader_wallet_balance(f.buyer, &buyer_digest).await.unwrap(), Some(750));
+    assert!(finance.overview_income(f.buyer, &buyer_digest, 7).await.unwrap().is_none());
+    assert!(finance.overview_income(f.owner, &buyer_digest, 7).await.unwrap().is_none());
     let ranked = finance
         .owner_order_income(f.owner, &[f.book])
         .await

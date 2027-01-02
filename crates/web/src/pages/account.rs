@@ -7,6 +7,8 @@ use tor_recommendations::repositories::ReaderAchievements;
 mod account_resume;
 mod overview_metrics;
 pub(crate) use overview_metrics::OverviewReaderMetrics;
+mod overview_author;
+pub(crate) use overview_author::overview_author_metrics;
 pub(crate) mod section_tabs;
 mod workspace;
 pub use account_resume::account_resume_cards;

@@ -30,6 +30,39 @@ struct SummaryRow {
 }
 
 impl PgBookStats {
+    /// Current day's existing UTC open counter for all live workspace Books.
+    /// No reader identities or paid entitlements; no workspace gives no row.
+    pub async fn workspace_overview_opens(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+    ) -> Result<Option<i64>, sqlx::Error> {
+        let mut tx = self.pool.begin_with("BEGIN READ ONLY").await?;
+        sqlx::query("SET LOCAL statement_timeout = '200ms'")
+            .execute(&mut *tx).await?;
+        let count = sqlx::query_scalar(
+            "WITH scope AS MATERIALIZED (
+                 SELECT DISTINCT b.id FROM books b
+                 JOIN book_members m ON m.book_id=b.id
+                 JOIN users u ON u.id=m.user_id AND u.account_state='active'
+                 JOIN sessions s ON s.user_id=u.id AND s.token_hash=$2
+                   AND s.revoked_at IS NULL AND s.expires_at>now()
+                 WHERE m.user_id=$1 AND m.is_active AND NOT b.is_deleted AND NOT b.admin_hold
+                   AND ((m.role='owner' AND b.owner_user_id=$1)
+                        OR m.role IN ('translator','moderator'))
+             )
+             SELECT COALESCE(sum(d.opens),0)::bigint FROM scope b
+             LEFT JOIN book_chapter_open_daily d ON d.book_id=b.id
+               AND d.day=(now() AT TIME ZONE 'UTC')::date
+             HAVING count(b.id)>0",
+        )
+        .bind(actor)
+        .bind(digest.as_slice())
+        .fetch_optional(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(count)
+    }
+
     /// One bounded full-candidate projection, only when creating a ranking.
     pub async fn owner_order_opens(
         &self,

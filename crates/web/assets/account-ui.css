@@ -625,6 +625,15 @@
 .me-home-metric { display:flex; align-items:baseline; flex-wrap:wrap; gap:3px 8px; min-width:0; font-size:13px; }
 .me-home-metric dt { color:var(--text-secondary); }
 .me-home-metric dd { margin:0; color:var(--text-main); font-weight:600; font-variant-numeric:tabular-nums; }
+.me-home-author .me-home-metrics { border-block:0; }
+.me-income-periods { display:flex; flex-wrap:wrap; gap:4px; }
+.me-income-periods .ui-button[aria-pressed="true"] { background:var(--bg-secondary); color:var(--text-main); }
+.me-income-graph { display:block; width:100%; max-height:180px; color:var(--text-secondary); }
+.me-income-axis { display:flex; justify-content:space-between; color:var(--text-muted); font-size:12px; }
+.me-income-values { margin-top:8px; font-size:13px; }
+.me-income-values summary { cursor:pointer; padding:6px 0; }
+.me-income-values table { width:100%; font-variant-numeric:tabular-nums; text-align:left; }
+.me-income-values td:last-child,.me-income-values th:last-child { text-align:right; }
 .me-home-columns { display:grid; grid-template-columns:minmax(0,1fr); align-items:start; gap:var(--tor-space-3); min-width:0; }
 .me-home-updates:not(:has(.me-now-item)) { display:none; }
 @media (min-width:1101px) {

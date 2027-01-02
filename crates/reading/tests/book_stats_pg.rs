@@ -166,6 +166,14 @@ async fn b_stats_pg_book_uniqueness_repeat_visibility_and_purchases() {
     assert_eq!(report.translation_rating, RatingStat { sum: 4, votes: 1 });
     assert_eq!(report.translation_rating.average().as_deref(), Some("4.00"));
     // Same facts on the current owner's list, without exposing reader data.
+    let owner_digest = [91_u8; 32];
+    let participant_digest = [92_u8; 32];
+    for (actor, digest) in [(owner, owner_digest), (second_user, participant_digest)] {
+        sqlx::query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 hour')")
+            .bind(digest.as_slice()).bind(actor).execute(&pool).await.unwrap();
+    }
+    assert_eq!(repo.workspace_overview_opens(owner, &owner_digest).await.unwrap(), Some(12));
+    assert_eq!(repo.workspace_overview_opens(second_user, &participant_digest).await.unwrap(), None);
     let card = repo.owner_card_summaries(owner, &[book]).await.unwrap();
     let card = card.get(&book).unwrap();
     assert_eq!(card.opens_today, 12);
@@ -202,6 +210,7 @@ async fn b_stats_pg_book_uniqueness_repeat_visibility_and_purchases() {
         .await
         .unwrap();
     assert_eq!(participant.get(&book), Some(card));
+    assert_eq!(repo.workspace_overview_opens(second_user, &participant_digest).await.unwrap(), Some(12));
     let rank = repo
         .workspace_order_opens(second_user, &[book])
         .await
@@ -223,6 +232,8 @@ async fn b_stats_pg_book_uniqueness_repeat_visibility_and_purchases() {
         .await
         .unwrap()
         .is_empty());
+    assert_eq!(repo.workspace_overview_opens(second_user, &participant_digest).await.unwrap(), None);
+    assert_eq!(repo.workspace_overview_opens(owner, &participant_digest).await.unwrap(), None);
     assert_eq!(report.chapters[0].thanks, 2);
     assert_eq!(report.chapters[1].thanks, 1);
     assert_eq!(report.top_by_thanks.first().map(|row| row.count), Some(2));
