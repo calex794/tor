@@ -25,7 +25,11 @@ pub(super) async fn verify(
         .await
         .expect("disposable SINGLE fixture key");
     let mut content = serde_json::to_value(grant).unwrap();
-    assert!(content.as_object_mut().unwrap().remove("ciphertext_url").is_some());
+    assert!(content
+        .as_object_mut()
+        .unwrap()
+        .remove("ciphertext_url")
+        .is_some());
 
     let request = client
         .get_object()
@@ -102,7 +106,10 @@ pub(super) async fn verify(
             println!("{line}");
         }
     }
-    assert!(output.status.success(), "signed PACK Chromium witness failed");
+    assert!(
+        output.status.success(),
+        "signed PACK Chromium witness failed"
+    );
     assert!(log.lines().any(|line| line == "PACK_DIRECT_BROWSER_PASS"));
     println!("PACK_DIRECT_BROWSER_PASS");
     println!("PACK_DIRECT_BROWSER_CATALOG_OK");

@@ -121,8 +121,7 @@ async fn pack_direct_02_chromium_range_and_webcrypto() {
         "wrap_aad": hex::encode(wrap_aad(&chosen.object_id)),
         "text": texts[1],
     });
-    let script =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/pack_direct_browser.cjs");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/pack_direct_browser.cjs");
     let output = tokio::task::spawn_blocking(move || {
         let mut command = Command::new("timeout");
         command
@@ -159,7 +158,12 @@ async fn pack_direct_02_chromium_range_and_webcrypto() {
             println!("{line}");
         }
     }
-    assert!(output.status.success(), "PACK direct Chromium witness failed");
-    assert!(stdout.lines().any(|line| line == "PACK_DIRECT_BROWSER_PASS"));
+    assert!(
+        output.status.success(),
+        "PACK direct Chromium witness failed"
+    );
+    assert!(stdout
+        .lines()
+        .any(|line| line == "PACK_DIRECT_BROWSER_PASS"));
     println!("PACK_DIRECT_BROWSER_SYNTHETIC_OK");
 }
