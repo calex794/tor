@@ -3,6 +3,8 @@
 mod book_creation_fixture;
 #[path = "chapter_import_queue_http_pg/structured_parts.rs"]
 mod structured_parts;
+#[path = "chapter_import_queue_http_pg/upload_admission.rs"]
+mod upload_admission;
 use async_trait::async_trait;
 use axum::{
     body::{to_bytes, Body},
@@ -735,6 +737,18 @@ async fn s023_queue_http_worker_status_and_cancel_are_owner_scoped() {
     assert!(store.0.lock().await.is_empty());
     structured_parts::round_trip(&pool, &authoring, &worker, &store, owner, book_id).await;
     structured_parts::cancelled_parts(
+        &pool,
+        &app,
+        &worker,
+        &store,
+        owner,
+        book_id,
+        &owner_cookie,
+        &stranger_cookie,
+        &csrf,
+    )
+    .await;
+    upload_admission::exercise(
         &pool,
         &app,
         &worker,

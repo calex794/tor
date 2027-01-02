@@ -30,7 +30,11 @@ ALTER TABLE chapter_import_jobs
                 OR source_filename='selected.torimp')),
     ADD CONSTRAINT chapter_import_jobs_structured_manifest_size_check
         CHECK (source_filename<>'selected.torimp'
-            OR (source_bytes BETWEEN 52 AND 1292 AND (source_bytes-12)%40=0));
+            OR (source_bytes BETWEEN 52 AND 1292 AND (source_bytes-12)%40=0)),
+    ADD CONSTRAINT chapter_import_jobs_structured_namespace_check
+        CHECK (source_filename<>'selected.torimp'
+            OR source_key='staging/chapters/'||actor_user_id::text||'/'||
+                book_id::text||'/'||command_key||'/selected');
 
 -- Upload admission owns only immutable descriptors and receipts, never text.
 -- A command tombstone is retained so a cancelled command cannot be revived.

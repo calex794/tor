@@ -26,6 +26,15 @@ impl PgImportJobs {
         .execute(&self.pool)
         .await
         .map_err(|_| ImportJobsError::Unavailable)?;
+        sqlx::query(
+            "SELECT actor_user_id,book_id,command_key,manifest,fingerprint,
+                    reviewed_revision,reviewed_highest,public_book,reader_visible_book,
+                    publish_now,verified_mask,phase,lease_epoch,lease_op,lease_until,expires_at
+             FROM chapter_import_upload_sessions LIMIT 0",
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(|_| ImportJobsError::Unavailable)?;
         Ok(())
     }
 
