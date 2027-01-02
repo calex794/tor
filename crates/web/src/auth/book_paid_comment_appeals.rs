@@ -148,7 +148,11 @@ pub(super) async fn decide(
         .await
     {
         Ok(()) => super::private_response(
-            Redirect::to(super::review_inbox::decision_destination(&uri, "/odmen/paid-comment-appeals", true)),
+            Redirect::to(super::review_inbox::decision_destination(
+                &uri,
+                "/odmen/paid-comment-appeals",
+                true,
+            )),
             &[],
         ),
         Err(error) => deny(status(error)),

@@ -24,13 +24,15 @@ impl ControlFilters<'_> {
             || self.after.is_some_and(|id| id <= 0)
             || (self.before.is_some() && self.after.is_some())
             || !matches!(self.size, 20 | 50 | 100)
-            || self.search.is_some_and(|q| q.len() > 120 || q.contains('\0'))
+            || self
+                .search
+                .is_some_and(|q| q.len() > 120 || q.contains('\0'))
             || self.status.is_some_and(|s| {
                 !matches!(s, "active" | "hidden" | "pending_moderation" | "blocked")
             })
-            || self.level.is_some_and(|s| {
-                !matches!(s, "basic" | "adult" | "pro_adult" | "legacy")
-            })
+            || self
+                .level
+                .is_some_and(|s| !matches!(s, "basic" | "adult" | "pro_adult" | "legacy"))
         {
             return Err(ModerationBooksError::Invalid);
         }
@@ -176,8 +178,16 @@ impl PgAccounts {
         }
         Ok(ControlPage {
             rows,
-            has_previous: if backwards { extra } else { filters.before.is_some() },
-            has_next: if backwards { filters.after.is_some() } else { extra },
+            has_previous: if backwards {
+                extra
+            } else {
+                filters.before.is_some()
+            },
+            has_next: if backwards {
+                filters.after.is_some()
+            } else {
+                extra
+            },
         })
     }
 }

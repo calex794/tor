@@ -231,9 +231,8 @@ const MODERATION_DELETION: &str = moderation_current_query!(
     )"
 );
 
-const MODERATION_CONTROL: &str = moderation_current_query!(
-    " AND b.id=$2 AND b.visibility_status_revision=$3"
-);
+const MODERATION_CONTROL: &str =
+    moderation_current_query!(" AND b.id=$2 AND b.visibility_status_revision=$3");
 
 impl PgCoverSlots {
     /// Private approved variant for a live administrator and an exact registry

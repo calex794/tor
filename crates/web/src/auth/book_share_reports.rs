@@ -97,7 +97,11 @@ pub(super) async fn decide(
         .decide(&digest, share_id, &form.decision, &form.note)
         .await
     {
-        Ok(()) => deny_redirect(super::review_inbox::decision_destination(&uri, "/odmen/recommendation-reports", false)),
+        Ok(()) => deny_redirect(super::review_inbox::decision_destination(
+            &uri,
+            "/odmen/recommendation-reports",
+            false,
+        )),
         Err(error) => deny(status(error)),
     }
 }

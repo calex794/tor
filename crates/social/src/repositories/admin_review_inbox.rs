@@ -44,7 +44,9 @@ impl ReviewFilters<'_> {
         };
         if !matches!(self.limit, 20 | 50 | 100)
             || self.kind.is_some_and(|kind| !kind_allowed(kind))
-            || self.search.is_some_and(|value| value.len() > 120 || value.contains('\0'))
+            || self
+                .search
+                .is_some_and(|value| value.len() > 120 || value.contains('\0'))
             || self.after.is_some_and(|cursor| {
                 cursor.micros <= 0
                     || cursor.id <= 0
@@ -155,12 +157,17 @@ impl PgAdminReviewInbox {
             .execute(&mut *tx)
             .await?;
         let actor = administrator(&mut tx, digest).await?;
-        let (reports, appeals): (i64, i64) = sqlx::query_as(COUNTS)
-            .fetch_one(&mut *tx)
-            .await?;
-        let search = filters.search.map(str::trim).filter(|value| !value.is_empty());
+        let (reports, appeals): (i64, i64) = sqlx::query_as(COUNTS).fetch_one(&mut *tx).await?;
+        let search = filters
+            .search
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
         let search_id = search.and_then(|value| value.parse::<i64>().ok());
-        let sql = if filters.tab == ReviewTab::History { HISTORY } else { PENDING };
+        let sql = if filters.tab == ReviewTab::History {
+            HISTORY
+        } else {
+            PENDING
+        };
         let mut rows: Vec<ReviewItem> = sqlx::query_as(sql)
             .bind(filters.tab.code())
             .bind(filters.kind)
