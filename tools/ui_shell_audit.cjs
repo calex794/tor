@@ -27,6 +27,22 @@ function matchesRoute(template, actual) {
   return parts.length === seen.length && parts.every((part, i) =>
     /^\{[a-z_]+\}$/.test(part) ? Boolean(seen[i]) : part === seen[i]);
 }
+// Registered legacy screens still require their exact canonical destination;
+// never count a different tab or an arbitrary redirect as coverage.
+function matchesScreenRoute(template, url) {
+  const aliases = {
+    '/me/settings/password': 'security',
+    '/me/security/sessions': 'security',
+    '/me/notification-settings': 'notifications',
+    '/me/recommendations': 'recommendations',
+  };
+  if (Object.prototype.hasOwnProperty.call(aliases, template)) {
+    return url.pathname === '/me/settings' &&
+      url.searchParams.getAll('tab').length === 1 &&
+      url.searchParams.get('tab') === aliases[template];
+  }
+  return matchesRoute(template, url.pathname);
+}
 async function measureRegisteredCapture(page, filename, write = console.log) {
   const target = registeredCaptures().get(filename);
   if (!target) return;
@@ -46,7 +62,7 @@ async function measureTarget(page, target, write) {
   if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return;
   const template = target.screen.slice(target.screen.indexOf(' ') + 1);
   // A screenshot name alone cannot establish that the registered screen opened.
-  if (!matchesRoute(template, url.pathname)) return;
+  if (!matchesScreenRoute(template, url)) return;
   const viewport = page.viewportSize();
   if (!viewport || viewport.width !== target.width) return;
   const spec = contract().get(target.screen);
@@ -240,4 +256,4 @@ async function measureTarget(page, target, write) {
   }
   write(record);
 }
-module.exports = {measureRegisteredCapture, measureRegisteredScreen, matchesRoute, aligned, registeredCaptures};
+module.exports = {measureRegisteredCapture, measureRegisteredScreen, matchesRoute, matchesScreenRoute, aligned, registeredCaptures};

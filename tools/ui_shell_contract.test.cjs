@@ -118,3 +118,20 @@ test('canonical owner-list history validates tokens and exact pages', () => {
   assert.equal(ownerSelection.savedScroll({token,page:2,y:123},'b'.repeat(43),2),null);
   for (const y of [-1, NaN, Infinity, '3']) assert.equal(ownerSelection.savedScroll({token,page:2,y},token,2),null);
 });
+
+test('legacy settings audit accepts only the corresponding canonical tab', () => {
+  const {matchesScreenRoute}=require('./ui_shell_audit.cjs');
+  const url=path=>new URL('http://localhost'+path);
+  for (const [old,tab] of [
+    ['/me/settings/password','security'], ['/me/security/sessions','security'],
+    ['/me/notification-settings','notifications'], ['/me/recommendations','recommendations']
+  ]) {
+    assert.equal(contract().get('GET '+old).parent,'/me/settings');
+    assert(matchesScreenRoute(old,url('/me/settings?tab='+tab)));
+    assert(!matchesScreenRoute(old,url('/me/settings')));
+    assert(!matchesScreenRoute(old,url('/me/settings?tab=profile')));
+    assert(!matchesScreenRoute(old,url('/me/settings?tab='+tab+'&tab=profile')));
+    assert(!matchesScreenRoute(old,url(old)));
+  }
+  assert(matchesScreenRoute('/me/books/{id}',url('/me/books/42')));
+});

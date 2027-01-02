@@ -13,8 +13,11 @@ pub(super) async fn verify(
     notifications: &PgNotifications,
 ) {
     // Per-kind NEwBOO preferences must bind to the verified session actor.
+    let feed = text(call(app, "GET", "/notifications", recipient_cookie, "", &[]).await).await;
+    assert!(!feed.contains("action=\"/notifications/preferences\""));
+    assert!(feed.contains("href=\"/me/settings?tab=notifications\""));
     let settings_page =
-        text(call(app, "GET", "/notifications", recipient_cookie, "", &[]).await).await;
+        text(call(app, "GET", "/me/settings?tab=notifications", recipient_cookie, "", &[]).await).await;
     assert!(settings_page.contains("action=\"/notifications/preferences\""));
     assert!(settings_page.contains("name=\"pref_mail\" value=\"on\" checked"));
     assert_eq!(
@@ -61,7 +64,7 @@ pub(super) async fn verify(
     assert_eq!(saved_preferences.status(), StatusCode::SEE_OTHER);
     assert_eq!(
         saved_preferences.headers()[header::LOCATION],
-        "/notifications?notice=preferences_saved"
+        "/me/settings?tab=notifications&notice=preferences_saved"
     );
     let saved = notifications.preferences(recipient_id).await.unwrap();
     assert!(!saved.iter().find(|p| p.kind == "mail").unwrap().enabled);
@@ -78,11 +81,14 @@ pub(super) async fn verify(
         .unwrap()
         .iter()
         .all(|p| p.enabled));
+    let legacy = call(app, "GET", "/notifications?notice=preferences_saved", recipient_cookie, "", &[]).await;
+    assert_eq!(legacy.status(), StatusCode::SEE_OTHER);
+    assert_eq!(legacy.headers()[header::LOCATION], "/me/settings?tab=notifications&notice=preferences_saved");
     let notice_page = text(
         call(
             app,
             "GET",
-            "/notifications?notice=preferences_saved",
+            "/me/settings?tab=notifications&notice=preferences_saved",
             recipient_cookie,
             "",
             &[],

@@ -81,6 +81,10 @@ async function evidence(page,width) {
   await assertNoControls(page);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   assert.ok(await page.getByRole('heading',{name:'Скрытые книги',exact:true}).isVisible());
+  // Registered legacy recommendation screen resolves to its canonical tab.
+  await privateResponse(await page.goto(base+'/me/settings?tab=recommendations'));
+  await assertNoControls(page);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await captureManualReview(page, process.env.TOR_REC_SHOTS || '/tmp/rec-preferences-shots', `recommendation-preferences-${width}.png`, {fullPage:true,animations:'disabled'});
 }
 

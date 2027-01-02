@@ -377,8 +377,10 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
       await alice.page.goto(base+'/notifications');
       assert.equal(await alice.page.locator('.account-sidebar').count(),1);
       assert.equal(await alice.page.locator('nav.dashboard-nav a[aria-current="page"]').getAttribute('href'),'/notifications');
+      assert.equal(await alice.page.locator('form[action="/notifications/preferences"]').count(),0);
+      await alice.page.locator('.account-main a[href="/me/settings?tab=notifications"]').click();
+      await alice.page.waitForURL(base+'/me/settings?tab=notifications');
       const preferences=alice.page.locator('.notifications-settings-card');
-      await preferences.locator('summary').click();
       assert(await preferences.locator('.notifications-switch').count()>=1,'preferences rendered');
       assert.equal(await preferences.locator('.notifications-switch').first().evaluate(el=>getComputedStyle(el).display),'flex');
       assert(await alice.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'notifications overflow at '+width);

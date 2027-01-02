@@ -121,7 +121,7 @@ fn render_previous_day_digest(
          завершённые сутки UTC. При открытии действующие права проверяются снова.\
          Здесь нет текстов глав, комментариев и сообщений.</p>\
          <p>Это просмотр внутри сайта, не отправка письма или сообщения.\
-         <a href=\"/me/notification-settings\">Настройки будущей внешней доставки</a>\
+         <a href=\"/me/settings?tab=notifications\">Настройки будущей внешней доставки</a>\
          не меняют доступ к этой странице.</p>\
          {tab_links}\
          <section class=\"me-section\" aria-label=\"Вчерашние выпуски\">{cards}</section>"
@@ -143,6 +143,10 @@ pub(super) async fn page(
         Ok(None) => return private_response(Redirect::to("/login"), &[]),
         Err(status) => return deny(status),
     };
+    // Preserve the old saved-notice URL, but do not keep a second settings form.
+    if query.notice.as_deref() == Some("preferences_saved") {
+        return private_response(Redirect::to("/me/settings?tab=notifications&notice=preferences_saved"), &[]);
+    }
     // Only allow known source tabs; never interpolate raw user input into HTML.
     let requested_tab = query
         .tab
@@ -174,10 +178,6 @@ pub(super) async fn page(
     }
     let rows = match store.list_section(actor, query.before, 50, tab).await {
         Ok(rows) => rows,
-        Err(e) => return deny(super::mail::status(e)),
-    };
-    let preferences = match store.preferences(actor).await {
-        Ok(preferences) => preferences,
         Err(e) => return deny(super::mail::status(e)),
     };
     let (csrf_token, cookies) = state.cookies.csrf_for_page(&headers);
@@ -238,39 +238,6 @@ pub(super) async fn page(
     } else {
         String::new()
     };
-    let mut preference_controls = String::new();
-    for preference in &preferences {
-        let checked = if preference.enabled { " checked" } else { "" };
-        write!(
-            preference_controls,
-            r#"<label class="notifications-switch"><input class="notifications-switch__input" type="checkbox" name="pref_{}" value="on"{checked}><span class="notifications-switch__text"><strong>{}</strong><small>{}</small></span></label>"#,
-            preference.kind,
-            pages::escape_html(preference.label),
-            pages::escape_html(preference.description),
-        ).expect("notification preference control");
-    }
-    let settings_notice = if query.notice.as_deref() == Some("preferences_saved") {
-        r#"<p class="notifications-settings-card__saved" role="status">Настройки уведомлений сохранены.</p>"#
-    } else {
-        ""
-    };
-    let settings_open = if query.notice.as_deref() == Some("preferences_saved") {
-        " open"
-    } else {
-        ""
-    };
-    let preferences_section = format!(
-        r#"<details class="notifications-settings-card"{settings_open}>
-             <summary class="notifications-settings-card__summary"><span><strong>Настройки уведомлений</strong><small>Какие события будут попадать в колокольчик</small></span></summary>
-             <div class="notifications-settings-card__body">{settings_notice}
-               <form method="post" action="/notifications/preferences">
-                 <input type="hidden" name="csrf_token" value="{csrf_token}">
-                 <div class="notifications-preferences-grid">{preference_controls}</div>
-                 <div class="notifications-settings-card__actions"><button class="ui-button ui-button--primary" type="submit">Сохранить изменения</button></div>
-               </form>
-             </div>
-           </details>"#
-    );
     // Keep the existing read-all route/form for integration checks.
     let read_all_empty = if rows.is_empty() { " is-empty" } else { "" };
     let body = format!(
@@ -288,7 +255,7 @@ pub(super) async fn page(
                </form>
              </div>
              <section class="notifications-feed" aria-label="Список уведомлений">{cards}{older}</section>
-             {preferences_section}
+             <p><a class="ui-button ui-button--ghost" href="/me/settings?tab=notifications">Настройки уведомлений</a></p>
            </div></div></section>"#
     );
     private_response(
@@ -377,7 +344,7 @@ pub(super) async fn save_preferences(
         .set_preferences(actor, &enabled_kinds)
         .await
     {
-        Ok(()) => private_response(Redirect::to("/notifications?notice=preferences_saved"), &[]),
+        Ok(()) => private_response(Redirect::to("/me/settings?tab=notifications&notice=preferences_saved"), &[]),
         Err(e) => deny(super::mail::status(e)),
     }
 }

@@ -16,6 +16,7 @@ use crate::pages::account::settings::SettingsTab;
 struct SettingsQuery {
     tab: Option<String>,
     after: Option<i64>,
+    notice: Option<String>,
 }
 
 async fn settings_page(
@@ -29,7 +30,9 @@ async fn settings_page(
     match SettingsTab::parse(query.tab.as_deref()) {
         Some(SettingsTab::Profile) => profile_http::page(State(state), headers).await,
         Some(SettingsTab::Security) => session_security::page(State(state), headers).await,
-        Some(SettingsTab::Notifications) => notification_settings::page(State(state), headers).await,
+        Some(SettingsTab::Notifications) => notification_settings::page(
+            State(state), headers, query.notice.as_deref() == Some("preferences_saved"),
+        ).await,
         Some(tab @ (SettingsTab::Recommendations | SettingsTab::Exclusions)) => {
             if query.after.is_some_and(|id| id <= 0) {
                 return super::deny(StatusCode::BAD_REQUEST);

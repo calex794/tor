@@ -18,7 +18,7 @@ pub(super) struct DeliveryForm {
     delivery_mode: String,
 }
 
-pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> Response {
+pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap, kinds_saved: bool) -> Response {
     let actor = match session_user(&state, &headers).await {
         Ok(Some(actor)) => actor,
         Ok(None) => return private_response(Redirect::to("/login"), &[]),
@@ -53,6 +53,12 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
         Err(PreferenceError::Invalid) => return deny(StatusCode::BAD_REQUEST),
         Err(PreferenceError::Unavailable) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
+    // Do not render a partial/empty checkbox form on a failed read: the
+    // existing command saves every kind in the authorized actor projection.
+    let kinds = tor_social::repositories::notifications::PgNotifications::new(state.accounts.pool().clone())
+        .preferences(actor)
+        .await
+        .ok();
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     private_response(
         pages::delivery_preferences_page(
@@ -61,6 +67,8 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
             smart_hour,
             opted_in,
             state.notification_proof_delivery.is_some(),
+            kinds.as_deref(),
+            kinds_saved,
         ),
         &cookies,
     )
