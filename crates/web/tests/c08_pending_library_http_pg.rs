@@ -22,6 +22,8 @@ use tower::ServiceExt;
 
 #[path = "c08_pending_library_http_pg/complete.rs"]
 mod complete;
+#[path = "c08_pending_library_http_pg/guest.rs"]
+mod guest;
 
 const ORIGIN: &str = "http://127.0.0.1:3098";
 
@@ -749,18 +751,7 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
         ),
         "100"
     );
-    assert_eq!(
-        call(&app, "GET", &free, "", "").await.status(),
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        call(&app, "GET", &direct, "", "").await.status(),
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        call(&app, "GET", &paid, "", "").await.status(),
-        StatusCode::NOT_FOUND
-    );
+    guest::verify(&app, &url, &reader, (book, chapter, free_chapter)).await;
     assert!(reader
         .public_book_page(book as u64, 10, None)
         .await
@@ -824,10 +815,6 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
     assert!(!free_html.contains("property=\"og:title\""));
     assert!(free_html.contains("data-free-progress-csrf="));
     let toc = format!("/api/v1/books/{book}/toc/window?around_chapter_id={free_chapter}&limit=2");
-    assert_eq!(
-        call(&app, "GET", &toc, "", "").await.status(),
-        StatusCode::NOT_FOUND
-    );
     let window = call(&app, "GET", &toc, &cookie, "").await;
     assert_eq!(window.status(), StatusCode::OK);
     assert_eq!(window.headers()["x-robots-tag"], "noindex, nofollow");

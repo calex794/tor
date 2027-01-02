@@ -13,11 +13,10 @@ pub(super) async fn response(
     query: &TocQuery,
     digest: Option<&[u8; 32]>,
 ) -> Option<Response> {
-    let digest = digest?;
     let reader = state.reader.as_ref()?;
     let limit = query.limit.unwrap_or(100);
     let (book, presentation) = match reader
-        .pending_book_page_for_session(id, limit, query.after.as_deref(), Some(digest))
+        .pending_book_page_for_session(id, limit, query.after.as_deref(), digest)
         .await
     {
         Ok(Some(page)) => page,
@@ -38,7 +37,7 @@ pub(super) async fn response(
     let html = crate::cover_http::book_appearance_from_cookie(html, headers, true);
     // The initial gate is not reusable after asynchronous decoration.
     match reader
-        .pending_book_page_for_session(id, limit, query.after.as_deref(), Some(digest))
+        .pending_book_page_for_session(id, limit, query.after.as_deref(), digest)
         .await
     {
         Ok(Some((current, metadata))) if current == book && metadata == presentation => {}

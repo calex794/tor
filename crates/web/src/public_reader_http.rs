@@ -203,7 +203,7 @@ pub(super) async fn reader_page(
             .await
     };
     let (resolved, pending_read) = match resolved {
-        Ok(None) if digest.is_some() => (
+        Ok(None) => (
             reader
                 .pending_chapter_with_transport_for_session(id, digest.as_ref())
                 .await,
@@ -223,6 +223,15 @@ pub(super) async fn reader_page(
                     return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[])
                 }
             }
+            if digest.is_none() {
+                match reader.pending_guest_chapter_excerpt(id).await {
+                    Ok(Some(excerpt)) => return guest_excerpt_response(&excerpt, false),
+                    Ok(None) => {}
+                    Err(_) => {
+                        return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[])
+                    }
+                }
+            }
             // NEwBOO parity: the same ordinary /reader link works for an
             // administrator on hidden/held sealed chapters and unsealed drafts.
             // Guests and ordinary readers retain the public paywall/404.
@@ -231,10 +240,19 @@ pub(super) async fn reader_page(
                 Ok(None) => {}
                 Err(status) => return auth_cookies::private_response(status, &[]),
             }
-            match reader
-                .direct_paid_chapter_preview_for_session(id, digest.as_ref())
+            let (preview, public_preview) = match reader
+                .public_paid_chapter_preview_for_session(id, digest.as_ref())
                 .await
             {
+                Ok(None) => (
+                    reader
+                        .direct_paid_chapter_preview_for_session(id, digest.as_ref())
+                        .await,
+                    false,
+                ),
+                other => (other, true),
+            };
+            match preview {
                 Ok(Some(preview)) => {
                     if query.canonical_navigation && method == Method::GET {
                         match paid_destination::resolve(&state, digest.as_ref(), id).await {
@@ -248,7 +266,7 @@ pub(super) async fn reader_page(
                     } else {
                         pages::paid_chapter_paywall(&preview)
                     };
-                    let page = if digest.is_none() {
+                    let page = if public_preview && digest.is_none() {
                         pages::seo_head::attach_preview(
                             page,
                             &pages::seo_head::chapter_preview_head(

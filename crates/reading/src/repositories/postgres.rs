@@ -117,11 +117,11 @@ impl PgReader {
              JOIN chapter_versions v ON v.id = p.version_id AND v.chapter_id = c.id \
              WHERE c.id = $1 AND ((b.visibility='public' AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')) OR ($3::boolean AND b.lifecycle_status='pending_deletion' \
                AND tor_book_direct_current_eligible(b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id) \
-               AND EXISTS ( \
+               AND ($2::bytea IS NULL OR EXISTS ( \
                    SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id \
                    WHERE s.token_hash=$2::bytea AND s.revoked_at IS NULL \
                      AND s.expires_at>now() AND u.account_state='active' \
-               ))) \
+               )))) \
                AND b.visibility_status='active' AND NOT b.admin_hold \
                AND NOT b.is_deleted AND c.visibility = 'public' \
                AND c.access_level = 'paid' AND NOT c.admin_hold AND NOT c.is_deleted \
@@ -189,8 +189,9 @@ impl PgReader {
             .await
     }
 
-    /// Direct pending-removal view, not a discovery surface. A live session
-    /// and an exact unresolved request are checked in both SQL reads.
+    /// Direct pending-removal view, not a discovery surface. An exact
+    /// unresolved request and the normal age gate are checked in both reads.
+    /// A presented session must still be live; basic metadata permits guests.
     pub async fn pending_book_page_for_session(
         &self,
         id: u64,
@@ -198,9 +199,6 @@ impl PgReader {
         after: Option<&str>,
         session_digest: Option<&[u8; 32]>,
     ) -> Result<Option<(PublicBookPage, PublicBookPresentation)>, ReadingError> {
-        if session_digest.is_none() {
-            return Ok(None);
-        }
         self.book_page_in_scope(id, limit, after, session_digest, true)
             .await
     }
@@ -265,11 +263,11 @@ impl PgReader {
              WHERE b.id = $1 \
                AND ((NOT $3::boolean AND (b.visibility='public' AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted'))) OR ($3::boolean AND b.lifecycle_status='pending_deletion' \
                AND tor_book_direct_current_eligible(b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id) \
-               AND EXISTS ( \
+               AND ($2::bytea IS NULL OR EXISTS ( \
                    SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id \
                    WHERE s.token_hash=$2::bytea AND s.revoked_at IS NULL \
                      AND s.expires_at>now() AND u.account_state='active' \
-               ))) \
+               )))) \
                AND b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted \
              AND (b.access_level = 'basic' OR EXISTS ( \
                  SELECT 1 FROM sessions sess JOIN users acct ON acct.id=sess.user_id \
@@ -312,11 +310,11 @@ impl PgReader {
              WHERE c.book_id = $1 \
                AND ((NOT $7::boolean AND (b.visibility='public' AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted'))) OR ($7::boolean AND b.lifecycle_status='pending_deletion' \
                AND tor_book_direct_current_eligible(b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id) \
-               AND EXISTS ( \
+               AND ($5::bytea IS NULL OR EXISTS ( \
                    SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id \
                    WHERE s.token_hash=$5::bytea AND s.revoked_at IS NULL \
                      AND s.expires_at>now() AND u.account_state='active' \
-               ))) \
+               )))) \
                AND b.visibility_status='active' AND NOT b.admin_hold \
                AND NOT b.is_deleted AND c.visibility = 'public' \
                AND NOT c.admin_hold AND NOT c.is_deleted \
@@ -442,15 +440,13 @@ impl PgReader {
     }
 
     /// The canonical reader alone may open a verified pending-removal Book.
-    /// No guest access or transferable storage capability is granted here.
+    /// Open-policy guests can read inline text, never a bodyless storage
+    /// shell. Pending S3 transport still requires the live-session gate.
     pub async fn pending_chapter_with_transport_for_session(
         &self,
         id: u64,
         session_digest: Option<&[u8; 32]>,
     ) -> Result<Option<(PublicChapterPage, bool)>, ReadingError> {
-        if session_digest.is_none() {
-            return Ok(None);
-        }
         self.free_chapter_in_scope(id, session_digest, true).await
     }
 
@@ -489,14 +485,19 @@ impl PgReader {
              JOIN chapter_publications AS p ON p.chapter_id = c.id \
              JOIN chapter_versions AS v ON v.id = p.version_id AND v.chapter_id = c.id \
              CROSS JOIN LATERAL ( \
-                 SELECT tor_book_current_free_decision(\
+                 SELECT CASE WHEN $3::boolean AND $2::bytea IS NULL \
+                       AND NULLIF(v.body_markdown,'') IS NOT NULL \
+                       AND auth_read_free_decision(b.guest_read_mode,b.guest_open_through_chapter_no, \
+                           b.guest_preview_percent,b.guest_policy_revision,c.chapter_no,b.access_level,NULL::bytea)='full_open' \
+                    THEN 'full_restricted' \
+                    ELSE tor_book_current_free_decision(\
                     b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id,$2::bytea,\
                     auth_read_free_decision( \
                    b.guest_read_mode,b.guest_open_through_chapter_no, \
                    b.guest_preview_percent,b.guest_policy_revision, \
                    c.chapter_no,b.access_level,$2::bytea \
                  )\
-                 ) AS decision \
+                 ) END AS decision \
              ) AS acl \
              LEFT JOIN LATERAL ( \
                 SELECT following.id, following.access_level FROM chapters following \

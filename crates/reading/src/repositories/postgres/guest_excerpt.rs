@@ -14,6 +14,24 @@ impl PgReader {
         id: u64,
         session_digest: Option<&[u8; 32]>,
     ) -> Result<Option<GuestChapterExcerpt>, ReadingError> {
+        self.guest_excerpt_in_scope(id, session_digest, false).await
+    }
+
+    /// The canonical pending route can use only the already bounded prefix.
+    /// This does not activate login-preview or any storage grant.
+    pub async fn pending_guest_chapter_excerpt(
+        &self,
+        id: u64,
+    ) -> Result<Option<GuestChapterExcerpt>, ReadingError> {
+        self.guest_excerpt_in_scope(id, None, true).await
+    }
+
+    async fn guest_excerpt_in_scope(
+        &self,
+        id: u64,
+        session_digest: Option<&[u8; 32]>,
+        pending_only: bool,
+    ) -> Result<Option<GuestChapterExcerpt>, ReadingError> {
         let Ok(id) = i64::try_from(id) else {
             return Ok(None);
         };
@@ -41,9 +59,13 @@ impl PgReader {
              WHERE c.id=$1 AND c.visibility='public' AND c.access_level='free'
                AND c.price_amount=0 AND NOT c.admin_hold AND NOT c.is_deleted
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-               AND b.visibility='public' AND b.visibility_status='active'
-               AND b.lifecycle_status<>'ordinary_deleted'
-               AND NOT (b.lifecycle_status='pending_deletion' AND tor_book_direct_current_eligible(b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id))
+               AND b.visibility_status='active'
+               AND (CASE WHEN $4::boolean THEN
+                     $2::bytea IS NULL AND b.lifecycle_status='pending_deletion'
+                     AND tor_book_direct_current_eligible(b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id)
+                   ELSE b.visibility='public' AND b.lifecycle_status<>'ordinary_deleted'
+                     AND NOT (b.lifecycle_status='pending_deletion' AND tor_book_direct_current_eligible(b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id))
+                   END)
                AND NOT b.admin_hold AND NOT b.is_deleted
                AND auth_read_free_decision(
                     b.guest_read_mode,b.guest_open_through_chapter_no,
@@ -54,6 +76,7 @@ impl PgReader {
         .bind(id)
         .bind(session_digest.map(|digest| digest.as_slice()))
         .bind(GUEST_PREFIX_ALGORITHM)
+        .bind(pending_only)
         .fetch_optional(&self.pool)
         .await
         .map_err(map_db)?;
