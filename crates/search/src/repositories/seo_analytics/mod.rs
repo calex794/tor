@@ -1,4 +1,6 @@
 //! F-owned durable source/day snapshots and fenced jobs; never joins a reader table.
+mod index_observations;
+mod index_sample;
 mod report;
 use crate::domain::{seo_analytics::*, seo_urls::CatalogTopic};
 use crate::services::seo_analytics::SeoAnalyticsStore;
