@@ -96,7 +96,9 @@ impl Lookup {
             return Err(StatusCode::BAD_REQUEST);
         }
         self.book_cursors()?;
-        if self.conversation.is_some() || self.mail_before.is_some() || self.message_before.is_some()
+        if self.conversation.is_some()
+            || self.mail_before.is_some()
+            || self.message_before.is_some()
         {
             if self.tab()? != "messages"
                 || self.conversation.is_some_and(|id| id <= 0)
@@ -158,7 +160,11 @@ impl Lookup {
     }
 
     pub(super) fn book_path(&self, user: i64, cursor: i64, backwards: bool) -> String {
-        let field = if backwards { "book_after" } else { "book_before" };
+        let field = if backwards {
+            "book_after"
+        } else {
+            "book_before"
+        };
         format!("{}&{field}={cursor}", self.path(Some((user, "books"))))
     }
 
@@ -512,7 +518,11 @@ pub(super) fn render_account(
             "finance" => format!("/odmen/finance/refunds/user/{id}"),
             _ => query.path(Some((id, key))),
         };
-        let current = if tab == key { r#" aria-current="page""# } else { "" };
+        let current = if tab == key {
+            r#" aria-current="page""#
+        } else {
+            ""
+        };
         write!(
             links,
             r#"<a href="{}"{current}>{label}</a>"#,

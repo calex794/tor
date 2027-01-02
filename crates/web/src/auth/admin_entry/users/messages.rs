@@ -44,9 +44,13 @@ pub(super) async fn render(
         if rows.len() == 50
             && let Some(first) = rows.first()
         {
-            let older = escape_html(&query.mail_path(target, Some(id), mail_before, Some(first.id)));
-            write!(body, r#"<a class="ui-button ui-button--ghost" href="{older}">Предыдущие сообщения</a>"#)
-                .expect("String");
+            let older =
+                escape_html(&query.mail_path(target, Some(id), mail_before, Some(first.id)));
+            write!(
+                body,
+                r#"<a class="ui-button ui-button--ghost" href="{older}">Предыдущие сообщения</a>"#
+            )
+            .expect("String");
         }
     } else {
         let rows = store
@@ -80,8 +84,11 @@ pub(super) async fn render(
             && let Some(last) = rows.last()
         {
             let older = escape_html(&query.mail_path(target, None, Some(last.id), None));
-            write!(body, r#"<a class="ui-button ui-button--ghost" href="{older}">Предыдущие диалоги</a>"#)
-                .expect("String");
+            write!(
+                body,
+                r#"<a class="ui-button ui-button--ghost" href="{older}">Предыдущие диалоги</a>"#
+            )
+            .expect("String");
         }
     }
     body.push_str("</section>");

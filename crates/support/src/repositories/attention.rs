@@ -134,17 +134,18 @@ impl PgSupport {
              LEFT JOIN support_admin_reads r ON r.conversation_id=p.id AND r.admin_user_id=$5
              ORDER BY p.awaiting_reply DESC,p.activity DESC,p.id DESC"
         );
-        let rows = sqlx::query_as::<_, (i64, Option<i64>, String, i64, String, bool, bool, i64, bool)>(
-            &sql,
-        )
-            .bind(requester)
-            .bind(state)
-            .bind(before)
-            .bind(i64::from(limit))
-            .bind(actor)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(unavailable)?;
+        let rows = sqlx::query_as::<
+            _,
+            (i64, Option<i64>, String, i64, String, bool, bool, i64, bool),
+        >(&sql)
+        .bind(requester)
+        .bind(state)
+        .bind(before)
+        .bind(i64::from(limit))
+        .bind(actor)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)?;
         Ok(InboxPage {
             awaiting,

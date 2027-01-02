@@ -41,13 +41,21 @@ pub(super) fn render(page: &AdminOwnedBooksPage, query: &Lookup, target: i64) ->
     }
     body.push_str(r#"<div class="admin-control-card__pagination">"#);
     for (enabled, row, backwards, label) in [
-        (page.has_previous, page.rows.first(), true, "Предыдущая страница"),
+        (
+            page.has_previous,
+            page.rows.first(),
+            true,
+            "Предыдущая страница",
+        ),
         (page.has_next, page.rows.last(), false, "Следующая страница"),
     ] {
         if enabled && let Some(row) = row {
             let path = pages::escape_html(&query.book_path(target, row.id, backwards));
-            write!(body, r#"<a class="ui-button ui-button--ghost" href="{path}">{label}</a>"#)
-                .expect("String");
+            write!(
+                body,
+                r#"<a class="ui-button ui-button--ghost" href="{path}">{label}</a>"#
+            )
+            .expect("String");
         }
     }
     body.push_str("</div></section>");

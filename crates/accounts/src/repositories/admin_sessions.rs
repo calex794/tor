@@ -74,16 +74,18 @@ impl PgAccounts {
         let account_state = first.1.clone();
         let sessions = rows
             .into_iter()
-            .filter_map(|(_, _, id, opened, expires, opened_msk, expires_msk, browser)| {
-                Some(AdminTargetSession {
-                    id: id?,
-                    opened_utc: opened?,
-                    expires_utc: expires?,
-                    opened_msk: opened_msk?,
-                    expires_msk: expires_msk?,
-                    browser_family: browser?,
-                })
-            })
+            .filter_map(
+                |(_, _, id, opened, expires, opened_msk, expires_msk, browser)| {
+                    Some(AdminTargetSession {
+                        id: id?,
+                        opened_utc: opened?,
+                        expires_utc: expires?,
+                        opened_msk: opened_msk?,
+                        expires_msk: expires_msk?,
+                        browser_family: browser?,
+                    })
+                },
+            )
             .collect();
         Ok(Some(AdminSessionOverview {
             display_name,

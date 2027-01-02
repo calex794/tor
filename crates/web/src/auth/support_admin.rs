@@ -78,7 +78,10 @@ pub(super) async fn index(
         return private_response(Json(serde_json::json!({"awaiting_reply": count})), &[]);
     }
     let filter = query.state.as_deref().unwrap_or("all");
-    let inbox = match store.admin_inbox(&digest, None, query.before, filter, 100).await {
+    let inbox = match store
+        .admin_inbox(&digest, None, query.before, filter, 100)
+        .await
+    {
         Ok(inbox) => inbox,
         Err(error) => return denied(status(error)),
     };

@@ -39,7 +39,9 @@ fn body_with_support(
             pages::admin_shell::landing_with_security_and_support(counts, security, Some(count))
         }
         (None, Some(count)) => pages::admin_shell::landing_with_security_and_support(
-            counts, "<p>Нет доступной сводки безопасности VPS.</p>", Some(count),
+            counts,
+            "<p>Нет доступной сводки безопасности VPS.</p>",
+            Some(count),
         ),
         (Some(security), None) => pages::admin_shell::landing_with_security(counts, security),
         (None, None) => pages::admin_shell::landing(counts),
@@ -97,9 +99,8 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
     let covers =
         tor_books::repositories::cover_review::PgCoverReview::new(state.accounts.pool().clone());
     let budget = std::time::Duration::from_millis(250);
-    let support = tor_support::repositories::postgres::PgSupport::new(
-        state.accounts.pool().clone(),
-    );
+    let support =
+        tor_support::repositories::postgres::PgSupport::new(state.accounts.pool().clone());
     let (covers, registrations, deletions, security, support) = tokio::join!(
         tokio::time::timeout(budget, covers.pending_count(&digest)),
         tokio::time::timeout(
