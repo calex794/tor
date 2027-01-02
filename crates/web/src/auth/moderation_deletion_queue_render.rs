@@ -77,7 +77,7 @@ pub(super) fn render_deletion_queue(
                 });
             let cover = queue_card::cover_preview(src.as_deref(), "Обложка книги");
             let body = format!(
-                r#"<div class="admin-queue-card__media">{cover}<div><h2>{title}</h2>
+                r#"<div class="admin-queue-card__media">{cover}<div><h2><a href="/books/{book}">{title}</a></h2>
                 <p>Книга #{book} · Заявка #{revision}</p>{meta}
                 <p><a href="/moderation/books/{book}/history">История решений</a></p></div></div>"#,
                 book = item.book_id,
