@@ -54,7 +54,7 @@ pub(super) fn render(
         "Загрузил",
     );
     let body = format!(
-        r#"<div class="admin-queue-card__media">{images}<div><h2>{title}</h2>
+        r#"<div class="admin-queue-card__media">{images}<div><h2><a href="/books/{book}">{title}</a></h2>
         <p>Книга #{book} · {label} · Кандидат #{review}</p>{meta}
         <p><a href="/moderation/books/{book}/cover-history">История обложек</a> · <a href="/moderation/books/{book}/history">История книги</a></p>{note}</div></div>"#,
         book = item.book_id,
