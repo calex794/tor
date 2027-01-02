@@ -167,8 +167,8 @@ impl PgCoverSlots {
     }
 }
 
-/// The route may identify only an existing pending queue item, not an arbitrary
-/// book or storage object. Both the request and approved slot are revision-bound.
+/// The route may identify only an existing queue or control-registry item,
+/// never an arbitrary storage object. The row and approved slot are revision-bound.
 #[derive(Clone, Copy)]
 pub enum ModerationCurrentCover {
     Replacement {
@@ -178,6 +178,11 @@ pub enum ModerationCurrentCover {
     Deletion {
         book: i64,
         request_revision: i64,
+        slot_revision: i64,
+    },
+    Control {
+        book: i64,
+        visibility_revision: i64,
         slot_revision: i64,
     },
 }
@@ -226,9 +231,13 @@ const MODERATION_DELETION: &str = moderation_current_query!(
     )"
 );
 
+const MODERATION_CONTROL: &str = moderation_current_query!(
+    " AND b.id=$2 AND b.visibility_status_revision=$3"
+);
+
 impl PgCoverSlots {
-    /// Private approved variant for a live administrator and a still-pending
-    /// queue item. Never use public visibility as an administrative ACL.
+    /// Private approved variant for a live administrator and an exact registry
+    /// or pending queue row. Never use public visibility as an administrative ACL.
     /// Call again after reading bytes to reject revoked/stale previews.
     pub async fn moderation_current_preview(
         &self,
@@ -250,6 +259,11 @@ impl PgCoverSlots {
                 request_revision,
                 slot_revision,
             } => (MODERATION_DELETION, book, request_revision, slot_revision),
+            ModerationCurrentCover::Control {
+                book,
+                visibility_revision,
+                slot_revision,
+            } => (MODERATION_CONTROL, book, visibility_revision, slot_revision),
         };
         if id <= 0 || revision <= 0 || slot_revision <= 0 {
             return Ok(None);
