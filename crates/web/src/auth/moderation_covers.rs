@@ -9,11 +9,15 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use pages::admin_shell::queue_card::{self, QueueDecision};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
-use tor_accounts::services::security::session_token_digest;
+use tor_accounts::{
+    repositories::moderation_card_info::{ModerationCardInfos, ModerationCardKind},
+    services::security::session_token_digest,
+};
+
+mod admin_card;
 use tor_books::repositories::cover_review::{CoverReviewError, PendingCoverReview, PgCoverReview};
 
 #[derive(Default, Deserialize)]
@@ -29,6 +33,7 @@ pub(super) struct CoverQueueQuery {
 /// Keep search and the three independent queue filters together.
 struct CoverQueueFilters<'a> {
     administrator: bool,
+    infos: &'a ModerationCardInfos,
     search: Option<&'a str>,
     kind: Option<&'a str>,
     level: Option<&'a str>,
@@ -119,33 +124,9 @@ fn queue_body(
         };
         let title = pages::escape_html(&item.title);
         if filters.administrator {
-            let image = if item.can_review {
-                format!(
-                    r#"<details class="admin-queue-card__cover"><summary><img src="/moderation/covers/{}/preview" width="80" height="120" loading="lazy" alt="Новая обложка"><span>Новая обложка</span></summary></details>"#,
-                    item.id,
-                )
-            } else {
-                String::new()
-            };
-            let note = if item.can_review {
-                ""
-            } else {
-                "<p>Заявку должен рассмотреть другой модератор.</p>"
-            };
-            let body = format!(
-                r#"<div class="admin-queue-card__media">{image}<div><h2>{title}</h2>
-                <p>Книга #{book} · {label} · Кандидат #{review}</p><p>Загрузил пользователь #{actor}</p>
-                <p><a href="/moderation/books/{book}/cover-history">История обложек</a> · <a href="/moderation/books/{book}/history">История книги</a></p>{note}</div></div>"#,
-                book = item.book_id,
-                review = item.id,
-                actor = item.submitted_by_user_id,
-            );
-            cards.push_str(&queue_card::render(
-                &body,
-                item.can_review.then_some(QueueDecision::Cover {
-                    review: item.id,
-                    revision: item.expected_slot_revision,
-                }),
+            cards.push_str(&admin_card::render(
+                item,
+                filters.infos.get(&(item.id, item.expected_slot_revision)),
                 csrf,
             ));
             continue;
@@ -303,6 +284,22 @@ pub(super) async fn page(
         Ok(items) => items,
         Err(error) => return deny(error_code(error)),
     };
+    let infos = if administrator {
+        let keys: Vec<_> = items
+            .iter()
+            .map(|row| (row.id, row.expected_slot_revision))
+            .collect();
+        match state
+            .accounts
+            .admin_moderation_card_infos(&digest, ModerationCardKind::Cover, &keys)
+            .await
+        {
+            Ok(infos) => infos,
+            Err(error) => return deny(super::moderation_books::error_code(error)),
+        }
+    } else {
+        ModerationCardInfos::new()
+    };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let content = queue_body(
         &items,
@@ -312,6 +309,7 @@ pub(super) async fn page(
         deletion_count,
         CoverQueueFilters {
             administrator,
+            infos: &infos,
             search: query.q.as_deref(),
             kind: query.kind.as_deref(),
             level: query.level.as_deref(),
