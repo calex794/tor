@@ -97,6 +97,31 @@ pub(super) async fn verify(url: &str, catalog: &PgCatalog, store: S3CoverStore, 
     )
     .await;
     assert_image(&app, &replacement, &cookie, &current.sha256).await;
+    let visibility_revision: i64 = pg_sql(
+        url,
+        &format!("SELECT visibility_status_revision FROM books WHERE id={BOOK_ID}"),
+    )
+    .await
+    .parse()
+    .unwrap();
+    let control = format!(
+        "/odmen/moderation/cover-preview/control/{BOOK_ID}/{visibility_revision}/1"
+    );
+    assert_image(&app, &control, &cookie, &current.sha256).await;
+    let registry = get(&app, "/moderation/books/control?q=950", &cookie).await;
+    assert_eq!(registry.status(), StatusCode::OK);
+    let registry_body = to_bytes(registry.into_body(), 262144).await.unwrap();
+    let registry_html = String::from_utf8_lossy(&registry_body);
+    assert!(registry_html.contains(&control));
+    assert!(!registry_html.contains("staging/covers/"));
+    let stale_control = format!(
+        "/odmen/moderation/cover-preview/control/{BOOK_ID}/{}/1",
+        visibility_revision + 1
+    );
+    assert_eq!(
+        get(&app, &stale_control, &cookie).await.status(),
+        StatusCode::NOT_FOUND
+    );
     let queue = get(&app, "/moderation/covers?q=950", &cookie).await;
     assert_eq!(queue.status(), StatusCode::OK);
     let body = to_bytes(queue.into_body(), 262144).await.unwrap();
@@ -142,6 +167,7 @@ pub(super) async fn verify(url: &str, catalog: &PgCatalog, store: S3CoverStore, 
             .is_none()
     );
     assert_image(&app, &deletion, &cookie, &current.sha256).await;
+    assert_image(&app, &control, &cookie, &current.sha256).await;
     let queue = get(&app, "/moderation/books/deletions?q=950", &cookie).await;
     assert_eq!(queue.status(), StatusCode::OK);
     let body = to_bytes(queue.into_body(), 262144).await.unwrap();
@@ -170,6 +196,10 @@ pub(super) async fn verify(url: &str, catalog: &PgCatalog, store: S3CoverStore, 
     .await;
     assert_eq!(
         get(&app, &replacement, &cookie).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        get(&app, &control, &cookie).await.status(),
         StatusCode::FORBIDDEN
     );
 }
