@@ -208,14 +208,7 @@ pub(super) async fn landing() -> String {
 
 pub(in super::super) async fn page() -> String {
     format!(
-        r#"<section class="section"><div class="container admin-traffic">
-        <h1>Безопасность: блокировки Fail2ban</h1>
-        <p><a href="/odmen/security/traffic?view=vps">Статистика VPS</a> ·
-        <a href="/odmen/security/traffic?view=history">История</a> ·
-        <a href="/odmen/security/traffic?view=process">Счётчики процесса</a> ·
-        <a href="/odmen/security/traffic?view=errors">Ошибки страниц</a></p>
-        {}
-        </div></section>"#,
+        "<h2>Безопасность: блокировки Fail2ban</h2>{}",
         body(true).await
     )
 }
