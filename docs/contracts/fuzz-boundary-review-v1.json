@@ -110,7 +110,7 @@
             "SourceManifest::decode(&bytes)",
             "structured::read_parts(",
             "structured::read_legacy(claim, bytes).await",
-            "complete_chapter_import_job(claim.job_id, claim.epoch, &chapters)"
+            "complete_chapter_import_job_with_progress("
           ]
         },
         {

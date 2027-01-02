@@ -80,7 +80,7 @@ jobs:
       - name: REUSE-04A shared TOC dialog keyboard behavior
         run: node --test tools/reuse_toc_dialog.test.cjs
       - name: S023 local streaming TXT analysis
-        run: node --test tools/chapter_import_local.test.cjs tools/chapter_import_toc.test.cjs tools/chapter_import_selection.test.cjs tools/chapter_import_prepare.test.cjs tools/chapter_import_upload.test.cjs
+        run: node --test tools/chapter_import_local.test.cjs tools/chapter_import_toc.test.cjs tools/chapter_import_selection.test.cjs tools/chapter_import_prepare.test.cjs tools/chapter_import_upload.test.cjs tools/chapter_import_regex.test.cjs
       - name: Syntax-check S020 real Chromium journey
         run: node --check tools/s020_age_editor_chromium.cjs
       - name: Syntax-check read-only TOR RIL-09 VPS audit

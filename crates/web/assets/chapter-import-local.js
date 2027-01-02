@@ -24,6 +24,9 @@ function cleanHeading(text) {
   return text.trim().replace(/^=+|=+$/g, '').trim().replace(/^#+\s*/, '').trim();
 }
 
+const LocalImportRegex = typeof module !== 'undefined' && module.exports
+  ? require('./chapter-import-regex.js').ImportRegexMatcher : ImportRegexMatcher;
+
 function detectHeading(text, pattern) {
   const title = cleanHeading(text);
   let match;
@@ -31,9 +34,9 @@ function detectHeading(text, pattern) {
     match = /^([0-9]+)\s*[:.)\-–—]\s*\S.*$/u.exec(title);
   } else {
     const rules = {
-      auto: /^(?:глава|chapter)\s+([0-9]+)(?:\s*[:.)\-–—].*)?$/iu,
-      russian: /^глава\s+([0-9]+)(?:\s*[:.)\-–—].*)?$/iu,
-      english: /^chapter\s+([0-9]+)(?:\s*[:.)\-–—].*)?$/iu,
+      auto: /^(?:глава|chapter)\s+([0-9]+)(?:\s*[:.)\-–—].*|\s+.+)?$/iu,
+      russian: /^глава\s+([0-9]+)(?:\s*[:.)\-–—].*|\s+.+)?$/iu,
+      english: /^chapter\s+([0-9]+)(?:\s*[:.)\-–—].*|\s+.+)?$/iu,
     };
     if (!Object.hasOwn(rules, pattern)) throw new Error('Неизвестный шаблон.');
     match = rules[pattern].exec(title);
@@ -451,7 +454,10 @@ class BoundaryIndex {
 
 async function scanSource(file, encoding, pattern = 'auto', progress = () => {}) {
   requireEncoding(encoding);
-  if (!['auto', 'russian', 'english', 'numbered'].includes(pattern)) {
+  const custom = pattern && typeof pattern === 'object' && pattern.kind === 'custom'
+    ? new LocalImportRegex(pattern.expression, { ignoreCase:pattern.ignoreCase === true, sequence:pattern.sequence === true })
+    : null;
+  if (!custom && !['auto', 'russian', 'english', 'numbered'].includes(pattern)) {
     throw new Error('Неизвестный шаблон.');
   }
   if (!file || !Number.isSafeInteger(file.size) || file.size <= 0) {
@@ -482,7 +488,8 @@ async function scanSource(file, encoding, pattern = 'auto', progress = () => {})
   function finishLine(end, newline) {
     if (newline) chars++;
     if (!longLine && prefixSize > 0) {
-      const number = detectHeading(headerDecoder.decode(prefix.subarray(0, prefixSize)), pattern);
+      const heading = headerDecoder.decode(prefix.subarray(0, prefixSize));
+      const number = custom ? custom.match(heading) : detectHeading(heading, pattern);
       if (number !== null) {
         if (index.count === 0 && lineStart > 0) index.add(0, 0, 0, 0, 0);
         index.add(lineStart, end, lineStartChars, chars, number);

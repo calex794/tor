@@ -27,6 +27,8 @@ pub async fn script(Query(query): Query<AssetQuery>) -> Response {
         ),
         Some("worker-v1") => (
             concat!(
+                include_str!("../assets/chapter-import-regex.js"),
+                "\n",
                 include_str!("../assets/chapter-import-local.js"),
                 "\n",
                 include_str!("../assets/chapter-import-toc.js"),
