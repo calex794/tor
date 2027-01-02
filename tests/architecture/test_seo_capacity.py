@@ -49,6 +49,25 @@ class SeoCapacityTest(unittest.TestCase):
                         "steps.admit.outcome == 'success'", "retention-days: 90"):
             self.assertIn(snippet, action)
 
+    def test_managed_soak_is_isolated_and_not_an_ordinary_pr_job(self):
+        harness = (ROOT / "tools/seo_capacity_ci.sh").read_text()
+        workflow = (ROOT / ".github/workflows/tor-seo-capacity.yml").read_text()
+        fixture = (ROOT / "crates/web/tests/drop_04d_worker_pg_minio/seo_worker_soak.rs").read_text()
+        sample = (ROOT / "crates/web/tests/drop_04d_worker_pg_minio/seo_worker_sample.rs").read_text()
+        self.assertIn('if [[ "$SEO_CAPACITY_CHAPTERS" == 200000 ]]; then soak=1; fi', harness)
+        self.assertIn('TOR_SEO_MANAGED_SOAK="$soak"', harness)
+        self.assertIn('SEO_MANAGED_SOAK_PASS seconds=600', harness)
+        self.assertIn("timeout-minutes: 65", workflow)
+        self.assertIn('std::env::var("TOR_SEO_MANAGED_SOAK")', sample)
+        for fragment in ('"GITHUB_ACTIONS", "true"', '"RUNNER_ENVIRONMENT", "github-hosted"',
+                         WORKFLOW_REF, 'postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_test',
+                         'pg_terminate_backend(pid)', 'usename=current_user',
+                         'datname=current_database()', 'chapter_runtime::start',
+                         'const PHASE_SECONDS: u64 = 300;'):
+            self.assertIn(fragment, fixture)
+        self.assertNotIn("TOR_SEO_MANAGED_SOAK",
+                         (ROOT / ".github/workflows/tor-integration.yml").read_text())
+
     def test_calendar_is_anchored_to_the_original_sunday(self):
         for timestamp, expected in (
             ("2027-01-03T00:23:00Z", "1000000"),

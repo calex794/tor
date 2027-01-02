@@ -230,6 +230,40 @@ log_format tor_error_v1 escape=json
     '"class":"$tor_edge_class","path":"$tor_error_path","source":"$tor_error_ref",'
     '"from":"$tor_error_source"}';
 
+# SEO-AUTO: diagnostic identity only. No admission or limiter uses these maps.
+map $http_user_agent $tor_crawler_google {
+    default 0;
+    "~*(?:^|[^a-z0-9_-])(?:Googlebot|GoogleOther)(?:/|[^a-z0-9_-]|$)" 1;
+}
+map $http_user_agent $tor_crawler_yandex {
+    default 0;
+    "~*(?:^|[^a-z0-9_-])YandexBot(?:/|[^a-z0-9_-]|$)" 1;
+}
+map $http_user_agent $tor_crawler_bing {
+    default 0;
+    "~*(?:^|[^a-z0-9_-])bingbot(?:/|[^a-z0-9_-]|$)" 1;
+}
+map "$tor_crawler_google:$tor_crawler_yandex:$tor_crawler_bing" $tor_crawler_provider {
+    default unknown;
+    "1:0:0" google;
+    "0:1:0" yandex;
+    "0:0:1" bing;
+}
+map $uri $tor_crawler_surface {
+    default other;
+    ~^/(?:books|reader)/[1-9][0-9]*$ page;
+    ~^/(?:catalog)?$ page;
+    ~^/(?:sitemap[.]xml|robots[.]txt|sitemaps/(?:books|chapters)/[0-9]+|sitemaps/topics/(?:genre|tag|fandom))$ map;
+}
+map "$tor_edge_class:$tor_edge_local_peer:$request_method:$tor_crawler_surface:$tor_crawler_provider" $tor_crawler_collect {
+    default 0;
+    ~^crawler_claimed:0:(?:GET|HEAD):(?:page|map):(?:google|yandex|bing)$ 1;
+}
+# Optional private log. No path, headers, cookies, account or forwarding data.
+log_format tor_crawler_v1 escape=json
+    '{"ts":$msec,"ip":"$remote_addr","provider":"$tor_crawler_provider",'
+    '"status":$status,"surface":"$tor_crawler_surface"}';
+
 # Bounded operational fields only; no IP, URI, query, UA, referrer, cookie,
 # Authorization, reader/account identifier or upstream address.
 log_format tor_edge_v1 escape=json
