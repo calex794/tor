@@ -273,6 +273,16 @@ async fn s039_http_admin_role_csrf_idempotent_rejection() {
     let rejected = html(rejected).await;
     assert!(rejected.contains(&format!("id=\"payout-{id}\"")));
     assert!(rejected.contains("Declined by administrator"));
+    let unified = format!("/odmen/finance/refunds?tab=history&user_id={applicant}");
+    let history = request(&site, "GET", &unified, &admin_cookie, ORIGIN, "").await;
+    assert_eq!(history.status(), StatusCode::OK);
+    let history = html(history).await;
+    assert!(history.contains(&format!("id=\"finance-payout-{id}\"")));
+    assert!(history.contains("По этому решению проводки нет"));
+    assert!(history.contains("Declined by administrator"));
+    let other_source = format!("{unified}&kind=refund");
+    let other = html(request(&site, "GET", &other_source, &admin_cookie, ORIGIN, "").await).await;
+    assert!(!other.contains(&format!("id=\"finance-payout-{id}\"")));
     assert!(!rejected.contains(&format!("action=\"{PATH}/{id}/reject\"")));
     assert_eq!(
         pg(

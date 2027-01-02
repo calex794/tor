@@ -4,6 +4,9 @@
 //! entitlement changes are possible through this repository.
 use sqlx::{PgPool, Row};
 
+mod history;
+pub use history::{FinanceHistoryCursor, FinanceHistoryPage, FinanceHistoryRow};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AdminRefundRequest {
     pub id: i64,

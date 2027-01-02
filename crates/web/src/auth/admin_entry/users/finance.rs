@@ -36,6 +36,6 @@ pub(super) async fn render(
         state, &detail, csrf, &next_prefix,
     );
     Ok(format!(
-        r#"<section class="admin-user-finance"><h2>Покупки глав</h2>{cards}<p><a href="/odmen/finance/refunds">Общая очередь возвратов</a></p></section>"#
+        r#"<section class="admin-user-finance"><h2>Покупки глав</h2><p><a href="/odmen/finance/refunds?tab=history&amp;user_id={target}">История финансовых решений пользователя</a></p>{cards}<p><a href="/odmen/finance/refunds">Общая очередь возвратов</a></p></section>"#
     ))
 }

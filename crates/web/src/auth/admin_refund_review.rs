@@ -1,6 +1,7 @@
 //! S036: audited administrator refund review and independently gated decisions.
 //! A rejection records the terminal request state without moving money.
 mod approval;
+mod history;
 mod prepare;
 mod queue;
 mod rejection;
@@ -28,6 +29,10 @@ pub(super) struct Cursor {
     q: Option<String>,
     status: Option<String>,
     purchase_id: Option<String>,
+    tab: Option<String>,
+    kind: Option<String>,
+    user_id: Option<String>,
+    history_before: Option<String>,
 }
 
 pub(super) fn router() -> Router<AuthState> {
@@ -107,6 +112,30 @@ pub(super) async fn page(
         Ok(value) => value,
         Err(status) => return deny(status),
     };
+    match query.tab.as_deref() {
+        Some("history") => {
+            let filter = match history::Filter::parse(&query) {
+                Ok(filter) => filter,
+                Err(status) => return deny(status),
+            };
+            let page = match PgRefundAdminReview::new(state.accounts.pool().clone())
+                .history(&digest, filter.kind, filter.user_id, filter.before)
+                .await
+            {
+                Ok(page) => page,
+                Err(RefundAdminViewError::NotFound) => return deny(StatusCode::FORBIDDEN),
+                Err(RefundAdminViewError::InvalidCursor) => return deny(StatusCode::BAD_REQUEST),
+                Err(RefundAdminViewError::Unavailable) => {
+                    return deny(StatusCode::SERVICE_UNAVAILABLE);
+                }
+            };
+            return history::render(filter, page);
+        }
+        None if query.kind.is_none()
+            && query.user_id.is_none()
+            && query.history_before.is_none() => {}
+        _ => return deny(StatusCode::BAD_REQUEST),
+    }
     let mut body = String::from(
         "<form method=\"get\" action=\"/odmen/finance/refunds\" class=\"admin-form ui-form-panel\">
          <label for=\"refund-user-search\">Пользователь: имя, @handle или ID</label>

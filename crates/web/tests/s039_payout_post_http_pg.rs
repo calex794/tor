@@ -286,6 +286,14 @@ async fn s039_payout_post_http_role_password_csrf_exact_once_and_replay() {
     let history = html(history).await;
     assert!(history.contains(&format!("id=\"payout-{id}\"")));
     assert!(history.contains("Approve internally"));
+    let unified = format!("/odmen/finance/refunds?tab=history&kind=payout&user_id={owner}");
+    let result = request(&site, "GET", &unified, &admin_cookie, ORIGIN, "").await;
+    assert_eq!(result.status(), StatusCode::OK);
+    let result = html(result).await;
+    assert!(result.contains(&format!("id=\"finance-payout-{id}\"")));
+    assert!(result.contains("Списано из внутреннего кошелька: 6 PC"));
+    assert!(result.contains("Банковский перевод не подтверждён"));
+    assert!(!result.contains("name=\"current_password\""));
     assert!(history.contains("банковский перевод не подтверждён"));
     assert!(!history.contains(&format!("action=\"{path}\"")));
     assert_eq!(

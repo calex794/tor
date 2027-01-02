@@ -51,6 +51,7 @@ pub(super) const GROUPS: &[NavGroup] = &[
         links: &[
             ("/odmen/finance/refunds", "Возвраты"),
             ("/odmen/finance/payouts", "Заявки на выплаты"),
+            ("/odmen/finance/refunds?tab=history", "История"),
         ],
     },
     NavGroup {
@@ -309,7 +310,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(routes.len(), 26);
+        assert_eq!(routes.len(), 27);
         assert_eq!(section_title("/odmen/security/sessions"), "Пользователи");
         assert_eq!(section_title("/odmen/mail"), "Пользователи");
         assert!(!tabs("/odmen/users", &AttentionCounts::default())

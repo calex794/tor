@@ -511,6 +511,22 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
     assert!(queue.contains("action=\"/odmen/finance/refunds/approve\""));
     assert!(queue.contains("name=\"current_password\""));
     assert_eq!(pg(&url, &queue_audit), (prior_queue_audit + 1).to_string());
+    let history_path = format!("/odmen/finance/refunds?tab=history&kind=refund&user_id={buyer}");
+    let history_audit: i64 = pg(&url, &queue_audit).parse().unwrap();
+    let pending_history = request(&site, "GET", &history_path, &admin_cookie, ORIGIN, "").await;
+    assert_eq!(pending_history.status(), StatusCode::OK);
+    assert_eq!(pending_history.headers()[header::CACHE_CONTROL], "no-store");
+    let pending_history = html(pending_history).await;
+    assert!(!pending_history.contains(&format!("id=\"finance-refund-{request_id}\"")));
+    assert_eq!(pg(&url, &queue_audit), (history_audit + 1).to_string());
+    assert_eq!(
+        request(&site, "GET", &history_path, &buyer_cookie, ORIGIN, "").await.status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        request(&site, "GET", &history_path, "", ORIGIN, "").await.status(),
+        StatusCode::UNAUTHORIZED
+    );
     let approved_path = format!("{queue_path}&status=approved");
     let filtered = html(request(&site, "GET", &approved_path, &admin_cookie, ORIGIN, "").await).await;
     assert!(!filtered.contains(&format!("id=\"refund-{request_id}\"")));
@@ -650,6 +666,11 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
             html(request(&site, "GET", &rejected_path, &admin_cookie, ORIGIN, "").await).await;
         assert!(rejected.contains(&format!("id=\"refund-{request_id}\"")));
         assert!(rejected.contains("Denied support request"));
+        let history =
+            html(request(&site, "GET", &history_path, &admin_cookie, ORIGIN, "").await).await;
+        assert!(history.contains(&format!("id=\"finance-refund-{request_id}\"")));
+        assert!(history.contains("По этому решению проводки нет"));
+        assert!(history.contains("Denied support request"));
         assert!(!rejected.contains("action=\"/odmen/finance/refunds/approve\""));
         assert!(!rejected.contains("action=\"/odmen/finance/refunds/reject\""));
         let approval = rejection.replace("Denied+support+request", "Approved+support+goodwill");
@@ -739,6 +760,15 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
         html(request(&site, "GET", &approved_path, &admin_cookie, ORIGIN, "").await).await;
     assert!(approved.contains(&format!("id=\"refund-{request_id}\"")));
     assert!(approved.contains("Approved support goodwill"));
+    let history = request(&site, "GET", &history_path, &admin_cookie, ORIGIN, "").await;
+    assert_eq!(history.status(), StatusCode::OK);
+    assert_eq!(history.headers()["x-robots-tag"], "noindex, nofollow");
+    let history = html(history).await;
+    assert!(history.contains(&format!("id=\"finance-refund-{request_id}\"")));
+    assert!(history.contains("Зачислено во внутренний кошелёк: 3 PC"));
+    assert!(history.contains("Approved support goodwill"));
+    assert!(history.contains(r#"href="/odmen/finance/refunds?tab=history" aria-current="page""#));
+    assert!(!history.contains("name=\"current_password\""));
     assert!(!approved.contains("action=\"/odmen/finance/refunds/approve\""));
     assert_eq!(
         pg(
@@ -799,6 +829,12 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
     );
     assert_eq!(
         request(&site, "GET", &queue_path, &admin_cookie, ORIGIN, "")
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        request(&site, "GET", &history_path, &admin_cookie, ORIGIN, "")
             .await
             .status(),
         StatusCode::FORBIDDEN
