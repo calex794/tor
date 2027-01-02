@@ -67,3 +67,11 @@ are preserved; inactive gaps confer no active follow. Latest-period reads use
 the pair/id index and never sum history. Existing rows are not reconstructed
 or backfilled; old closed rows do not acquire a grace window automatically.
 No financial behavior is activated by this migration.
+
+
+`202999230349_subscriber_loyalty_projection.sql` adds the indexed current
+state function shared by profile and book controls and the private
+confirmation. A partial closed-window index supports bounded private list
+pagination. The SQL function is a display projection only; final confirmation
+and restoration are rechecked under the existing mutation fence. There is no
+historical backfill, expiry worker or new HTTP route.

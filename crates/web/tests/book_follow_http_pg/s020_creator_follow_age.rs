@@ -170,18 +170,16 @@ async fn e_05_s020_creator_follow_http_age_matrix() {
     assert!(!creator_page(&app, &cookies)
         .await
         .contains("E05 restricted source"));
+    let route = format!("/me/creators/{author}/unfollow");
+    let period = request_creator_unfollow(&app, &route, &cookies, &csrf).await;
     assert_eq!(
-        post(
-            &app,
-            &format!("/me/creators/{author}/unfollow"),
-            &cookies,
-            ORIGIN,
-            &csrf,
-        )
-        .await,
+        confirm_creator_unfollow(&app, &route, &cookies, &csrf, period).await,
         StatusCode::SEE_OTHER,
         "age revoke must not strand existing creator subscriptions",
     );
-    assert!(!creator_page(&app, &cookies).await.contains("E05 author"));
+    let paused = creator_page(&app, &cookies).await;
+    assert!(paused.contains("Восстановить подписку"));
+    assert!(!paused.contains("E05 restricted source"));
+    assert!(!paused.contains(&route));
     pool.close().await;
 }

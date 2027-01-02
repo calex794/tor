@@ -307,12 +307,21 @@ async fn e_05_s014_profile_follow_is_account_scoped_and_keeps_period_history() {
     let body = to_bytes(opened.into_body(), 256 * 1024).await.unwrap();
     assert!(String::from_utf8_lossy(&body).contains("Reader text"));
 
+    let period = request_creator_unfollow(&app, &unfollow, &reader_cookies, &csrf).await;
+    assert_eq!(period.to_string(), first.split(':').next().unwrap());
     assert_eq!(
-        post(&app, &unfollow, &reader_cookies, ORIGIN, &csrf).await,
+        pg(&url, &format!(
+            "SELECT count(*) FROM creator_follow_periods WHERE id={period} AND ended_at IS NULL"
+        )),
+        "1",
+        "first POST is a read-only confirmation, not an unsubscribe",
+    );
+    assert_eq!(
+        confirm_creator_unfollow(&app, &unfollow, &reader_cookies, &csrf, period).await,
         StatusCode::SEE_OTHER
     );
     assert_eq!(
-        post(&app, &unfollow, &reader_cookies, ORIGIN, &csrf).await,
+        confirm_creator_unfollow(&app, &unfollow, &reader_cookies, &csrf, period).await,
         StatusCode::SEE_OTHER
     );
     assert_eq!(
@@ -325,23 +334,38 @@ async fn e_05_s014_profile_follow_is_account_scoped_and_keeps_period_history() {
         ),
         "1"
     );
-    assert!(s014_profile_page(&app, &author_name, &reader_cookies)
-        .await
-        .1
-        .contains(&format!("action=\"{follow}\"")));
+    let restored_profile = s014_profile_page(&app, &author_name, &reader_cookies).await.1;
+    assert!(restored_profile.contains(&format!("action=\"{follow}\"")));
+    assert!(restored_profile.contains("Восстановить подписку"));
+    assert!(restored_profile.contains(&format!(
+        r#"name="restore_period_id" value="{period}""#
+    )));
+    let private_list = s014_creator_list(&app, &reader_cookies).await;
+    assert!(private_list.contains("Восстановить подписку"));
+    assert!(private_list.contains("До потери стажа:"));
+    let book = book_page(&app, visible_book, &reader_cookies).await;
+    assert!(book.contains("Восстановить подписку"));
+    assert!(book.contains(&format!(r#"name="restore_period_id" value="{period}""#)));
 
-    // Book-derived follow after unfollow starts a new period. A later
-    // profile follow must not overwrite its original B-verified attribution.
+    // Book-derived restore creates a new physical interval with the same
+    // loyalty root; a subsequent profile retry must not overwrite attribution.
     assert_eq!(
-        post(
+        post_fields(
             &app,
             &format!("/me/books/{visible_book}/follow-creator"),
             &reader_cookies,
             ORIGIN,
-            &csrf
+            &csrf,
+            &format!("&restore_period_id={period}"),
         )
-        .await,
+        .await
+        .status(),
         StatusCode::SEE_OTHER,
+    );
+    assert_eq!(
+        confirm_creator_unfollow(&app, &unfollow, &reader_cookies, &csrf, period).await,
+        StatusCode::CONFLICT,
+        "an old confirmation cannot cancel a restored subscription",
     );
     assert_eq!(
         post(&app, &follow, &reader_cookies, ORIGIN, &csrf).await,
@@ -375,6 +399,56 @@ async fn e_05_s014_profile_follow_is_account_scoped_and_keeps_period_history() {
         ),
         "0"
     );
+    assert_eq!(
+        pg(&url, &format!(
+            "SELECT loyalty_root_period_id FROM creator_follow_periods
+             WHERE follower_user_id={reader} AND creator_user_id={author} AND ended_at IS NULL"
+        )),
+        period.to_string(),
+        "restoration preserves the first acquisition identity",
+    );
+    let current = request_creator_unfollow(&app, &unfollow, &reader_cookies, &csrf).await;
+    assert_ne!(current, period);
+    assert_eq!(
+        confirm_creator_unfollow(&app, &unfollow, &reader_cookies, &csrf, current).await,
+        StatusCode::SEE_OTHER,
+    );
+    pg(&url, &format!(
+        "UPDATE creator_follow_periods
+         SET started_at=started_at-interval '25 hours',ended_at=ended_at-interval '25 hours'
+         WHERE id={current}"
+    ));
+    assert_eq!(
+        post_fields(
+            &app,
+            &follow,
+            &reader_cookies,
+            ORIGIN,
+            &csrf,
+            &format!("&restore_period_id={current}"),
+        )
+        .await
+        .status(),
+        StatusCode::CONFLICT,
+        "expired restore must not silently start a new acquisition",
+    );
+    let expired = s014_profile_page(&app, &author_name, &reader_cookies).await.1;
+    assert!(expired.contains(&format!("action=\"{follow}\"")));
+    assert!(!expired.contains("Восстановить подписку"));
+    assert!(!s014_creator_list(&app, &reader_cookies).await.contains(&author_name));
+    assert_eq!(
+        post(&app, &follow, &reader_cookies, ORIGIN, &csrf).await,
+        StatusCode::SEE_OTHER,
+    );
+    assert_eq!(
+        pg(&url, &format!(
+            "SELECT prior_active_microseconds FROM creator_follow_periods
+             WHERE follower_user_id={reader} AND creator_user_id={author} AND ended_at IS NULL"
+        )),
+        "0",
+        "a deliberate new subscription after expiry starts from zero",
+    );
+
     // Revoking the A session after follow must immediately disable further
     // profile mutations without destroying the already-owned follow period.
     pg(

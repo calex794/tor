@@ -14,6 +14,7 @@ use tor_reading::repositories::FollowError;
 pub(super) struct FollowForm {
     csrf_token: Option<String>,
     return_to_library: Option<String>,
+    restore_period_id: Option<i64>,
 }
 
 fn follow_redirect(id: u64, form: &FollowForm) -> String {
@@ -106,7 +107,11 @@ pub(super) async fn follow_creator(
         Ok(book_id) if book_id > 0 => book_id,
         _ => return deny(StatusCode::BAD_REQUEST),
     };
-    match state.creator_follows.follow_from_book(actor, book_id).await {
+    match state
+        .creator_follows
+        .follow_from_book_with_restore(actor, book_id, form.restore_period_id)
+        .await
+    {
         Ok(_) => private_response(Redirect::to(&format!("/books/{id}")), &[]),
         Err(tor_social::services::follow::CreatorFollowError::NotFound) => {
             deny(StatusCode::NOT_FOUND)
@@ -116,6 +121,9 @@ pub(super) async fn follow_creator(
         }
         Err(tor_social::services::follow::CreatorFollowError::Invalid) => {
             deny(StatusCode::BAD_REQUEST)
+        }
+        Err(tor_social::services::follow::CreatorFollowError::Conflict) => {
+            deny(StatusCode::CONFLICT)
         }
         Err(tor_social::services::follow::CreatorFollowError::Unavailable) => {
             deny(StatusCode::SERVICE_UNAVAILABLE)

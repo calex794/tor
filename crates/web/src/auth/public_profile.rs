@@ -79,22 +79,25 @@ async fn render_profile(
         let (token, issued_cookies) = state.cookies.csrf_for_page(&headers);
         cookies = issued_cookies;
         let token = pages::escape_html(&token);
-        let following = match state.creator_follows.is_following(actor, recipient).await {
+        let loyalty = match state.creator_follows.loyalty_state(actor, recipient).await {
             Ok(value) => value,
             Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
         };
-        let (suffix, label) = if following {
+        let (suffix, label) = if loyalty.is_some_and(|value| value.active) {
             ("unsubscribe", "Отписаться")
         } else {
             ("subscribe", "Подписаться")
         };
-        // This action targets the active account, independently of Book discovery
-        // and without conferring a chapter purchase or age entitlement.
-        write!(
-            action,
-            "<form method=\"post\" action=\"/users/{recipient}/{suffix}\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">{label}</button></form>"
-        )
-        .expect("String");
+        // The first unsubscribe POST only asks for confirmation. Restoration
+        // is bound to the displayed closed period, not a new acquisition.
+        action.push_str(&pages::creator_follow_control(
+            &format!("/users/{recipient}/{suffix}"),
+            &token,
+            label,
+            "",
+            loyalty,
+            false,
+        ));
         // The source shows mail on logged-in, non-self profiles.
         // The server's block/send guard remains authoritative after a click.
         write!(

@@ -46,19 +46,71 @@ fn pg(url: &str, sql: &str) -> String {
 }
 
 async fn post(app: &Router, path: &str, cookies: &str, origin: &str, csrf: &str) -> StatusCode {
+    post_fields(app, path, cookies, origin, csrf, "").await.status()
+}
+
+async fn post_fields(
+    app: &Router,
+    path: &str,
+    cookies: &str,
+    origin: &str,
+    csrf: &str,
+    fields: &str,
+) -> axum::response::Response {
     let request = Request::builder()
         .method("POST")
         .uri(path)
         .header(header::COOKIE, cookies)
         .header(header::ORIGIN, origin)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::from(format!("csrf_token={csrf}")))
+        .body(Body::from(format!("csrf_token={csrf}{fields}")))
         .expect("request");
-    app.clone()
-        .oneshot(request)
-        .await
-        .expect("response")
-        .status()
+    app.clone().oneshot(request).await.expect("response")
+}
+
+async fn request_creator_unfollow(
+    app: &Router,
+    path: &str,
+    cookies: &str,
+    csrf: &str,
+) -> i64 {
+    let response = post_fields(app, path, cookies, ORIGIN, csrf, "").await;
+    assert_eq!(response.status(), StatusCode::OK, "unfollow requires confirmation");
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let bytes = to_bytes(response.into_body(), 256 * 1024).await.unwrap();
+    let markup = String::from_utf8_lossy(&bytes);
+    assert!(markup.contains("Отписаться от переводчика?"));
+    assert!(markup.contains("Ваш стаж подписки"));
+    assert!(markup.contains("В течение 24 часов"));
+    assert!(markup.contains(">Отмена</a>"));
+    markup
+        .split_once(r#"name="confirmed_period_id" value=""#)
+        .expect("physical period bound to confirmation")
+        .1
+        .split('"')
+        .next()
+        .unwrap()
+        .parse()
+        .expect("numeric period id")
+}
+
+async fn confirm_creator_unfollow(
+    app: &Router,
+    path: &str,
+    cookies: &str,
+    csrf: &str,
+    period: i64,
+) -> StatusCode {
+    post_fields(
+        app,
+        path,
+        cookies,
+        ORIGIN,
+        csrf,
+        &format!("&confirmed_period_id={period}"),
+    )
+    .await
+    .status()
 }
 
 async fn read_state_post(

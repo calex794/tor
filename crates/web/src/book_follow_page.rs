@@ -116,11 +116,14 @@ impl FollowBookControl {
                     "Следить за автором",
                 )
             };
-            write!(
-                html,
-                "<form method=\"post\" action=\"{route}\" class=\"book-hero-actions__follow book-hero-actions__creator-follow\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">{text}</button></form>"
-            )
-            .expect("String");
+            html.push_str(&crate::pages::creator_follow_control(
+                &route,
+                &csrf,
+                text,
+                "book-hero-actions__follow book-hero-actions__creator-follow",
+                state.creator_loyalty,
+                false,
+            ));
         }
         Ok((html, cookies, state.is_owner.then_some(user_id)))
     }

@@ -22,6 +22,9 @@ pub(super) struct Cursor {
 #[derive(Deserialize)]
 pub(super) struct CsrfForm {
     csrf_token: Option<String>,
+    confirmed_period_id: Option<i64>,
+    restore_period_id: Option<i64>,
+    return_to_creators: Option<String>,
 }
 
 pub(super) fn router() -> Router<AuthState> {
@@ -70,25 +73,28 @@ async fn write(
         Ok(creator) if creator > 0 => creator,
         _ => return deny(StatusCode::BAD_REQUEST),
     };
-    let result = if subscribe {
-        state
-            .creator_follows
-            .follow_profile(actor, creator)
-            .await
-            .map(|_| ())
+    let destination = if form.return_to_creators.as_deref() == Some("1") {
+        "/me/creators".to_owned()
     } else {
-        state.creator_follows.unfollow(actor, creator).await
+        match state.accounts.public_profile_address_parts(creator).await {
+            Ok(Some((_, Some(handle)))) => format!("/users/by-handle/{handle}"),
+            Ok(Some((Some(name), None))) => profile_path(&name),
+            Ok(_) => "/me/creators".to_owned(),
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        }
     };
-    if let Err(error) = result {
-        return deny(error_status(error));
+    if !subscribe {
+        return confirm_or_unfollow(state, actor, creator, form, &format!("/users/{creator}/unsubscribe"), &destination)
+            .await;
     }
-    let destination = match state.accounts.public_profile_address_parts(creator).await {
-        Ok(Some((_, Some(handle)))) => format!("/users/by-handle/{handle}"),
-        Ok(Some((Some(name), None))) => profile_path(&name),
-        Ok(_) => "/me/creators".to_owned(),
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    };
-    private_response(Redirect::to(&destination), &[])
+    match state
+        .creator_follows
+        .follow_profile_with_restore(actor, creator, form.restore_period_id)
+        .await
+    {
+        Ok(_) => private_response(Redirect::to(&destination), &[]),
+        Err(error) => deny(error_status(error)),
+    }
 }
 
 pub(super) async fn subscribe_profile(
@@ -114,6 +120,7 @@ fn error_status(error: CreatorFollowError) -> StatusCode {
         CreatorFollowError::Invalid => StatusCode::BAD_REQUEST,
         CreatorFollowError::NotFound => StatusCode::NOT_FOUND,
         CreatorFollowError::Forbidden => StatusCode::FORBIDDEN,
+        CreatorFollowError::Conflict => StatusCode::CONFLICT,
         CreatorFollowError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
     }
 }
@@ -128,13 +135,13 @@ pub(super) async fn page(
         Ok(None) => return private_response(Redirect::to("/login"), &[]),
         Err(status) => return deny(status),
     };
-    let mut rows = match state.creator_follows.list_active(actor, query.after).await {
+    let mut rows = match state.creator_follows.list_manageable(actor, query.after).await {
         Ok(rows) => rows,
         Err(error) => return deny(error_status(error)),
     };
     let next = if rows.len() > 20 {
         rows.truncate(20);
-        rows.last().map(|row| row.period_id)
+        rows.last().map(|row| row.creator.period_id)
     } else {
         None
     };
@@ -164,8 +171,42 @@ pub(super) async fn unfollow(
         Ok(id) if id > 0 => id,
         _ => return deny(StatusCode::BAD_REQUEST),
     };
-    match state.creator_follows.unfollow(actor, creator).await {
-        Ok(()) => private_response(Redirect::to("/me/creators"), &[]),
+    confirm_or_unfollow(
+        &state,
+        actor,
+        creator,
+        &form,
+        &format!("/me/creators/{creator}/unfollow"),
+        "/me/creators",
+    )
+    .await
+}
+
+async fn confirm_or_unfollow(
+    state: &AuthState,
+    actor: i64,
+    creator: i64,
+    form: &CsrfForm,
+    action: &str,
+    destination: &str,
+) -> Response {
+    if let Some(period) = form.confirmed_period_id {
+        return match state.creator_follows.unfollow_confirmed(actor, creator, period).await {
+            Ok(()) => private_response(Redirect::to(destination), &[]),
+            Err(error) => deny(error_status(error)),
+        };
+    }
+    match state.creator_follows.loyalty_state(actor, creator).await {
+        Ok(Some(loyalty)) if loyalty.active => private_response(
+            pages::creator_unfollow_confirmation(
+                action,
+                destination,
+                form.csrf_token.as_deref().unwrap_or(""),
+                loyalty,
+            ),
+            &[],
+        ),
+        Ok(_) => private_response(Redirect::to(destination), &[]),
         Err(error) => deny(error_status(error)),
     }
 }

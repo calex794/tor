@@ -12,9 +12,16 @@ Historical prototype: [#348](https://github.com/calex794/tor/pull/348), not a me
 - `loyalty_state` is a private display projection; it is not a debit authorization. The future financial path must recheck the active period and complete quote under the current Book/Chapter/wallet/account lock order and serialize against unfollow.
 - A restoration is identifiable by a non-NULL loyalty root; the root identifies the original acquisition. Physical period timestamps and sources remain separate; historical attribution, notifications and derived event aggregates require their own acceptance.
 
+## Stage 1: confirmation and restoration controls
+
+- Existing unsubscribe POSTs show a private, no-script-compatible confirmation with the actual accumulated tenure. Only a second POST naming the observed physical period can close it. The follower's transaction fence checks that the period is still the latest; retry of the same close is harmless and a stale confirmation of an older period returns 409.
+- Profile and book controls use the same indexed PostgreSQL state projection, while the private creator list includes only active subscriptions or the latest restorable period for a creator. Book controls preserve the one-statement live-session snapshot. The list preserves its existing keyset page size and source-book visibility/age restrictions.
+- Restore controls carry the displayed closed period. A late click cannot silently start a new acquisition; the authoritative clock and period check happen in the follow transaction. An already-active relationship is an idempotent no-op. On refresh after expiration the normal subscribe control returns. The server-rendered countdown is a snapshot; automatic in-page countdown/refresh is a later UI acceptance item.
+- No new HTTP route, script permission, second subscription table or payment behavior.
+
 ## Remaining stages in this same integration PR
 
-1. Complete unsubscribe confirmation, recoverable-state UI, notification preferences and separate canonical event delivery.
+1. Verify confirmation and restoration UI in Chromium, complete notification preferences and separate canonical event delivery.
 2. Implement account/book discount rules, administrator fence, schedule and transfer behavior.
 3. Integrate exact single/batch quote comparison, receipts, financial snapshots, refunds and replay.
 4. Integrate existing properties, author settings, reader/TOC and checkout surfaces.
