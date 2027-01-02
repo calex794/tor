@@ -15,7 +15,8 @@ use tor_accounts::{
 };
 use tor_books::repositories::cover_slots::PgCoverSlots;
 
-pub(super) struct AdministrativePreview;
+#[derive(Clone, Copy)]
+pub(crate) struct AdministrativePreview;
 
 fn status_response(status: StatusCode) -> Response {
     private_response(status, &[])
