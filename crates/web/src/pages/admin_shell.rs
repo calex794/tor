@@ -82,7 +82,7 @@ pub(crate) fn landing_with_security(counts: AttentionCounts, security: &str) -> 
         <div class="admin-dashboard-shortcuts">
         <a href="/odmen/security/traffic">Активность запросов <span>VPS, история и счётчики процесса</span></a>
         <a href="/odmen/system-mail">Системная почта <span>Доставка и настройки</span></a>
-        <a href="/odmen/security/sessions">Сеансы пользователей <span>Проверка и отзыв</span></a>
+        <a href="/odmen/users">Пользователи <span>Сеансы в карточке аккаунта</span></a>
         </div></section>"#
     );
     render_shell("/odmen", &content, true, &counts)

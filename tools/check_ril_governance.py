@@ -1771,6 +1771,27 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             )) and all(marker not in registry_sql for marker in (
                 "password_hash", "verified_ip", "social_messages", "token_hash",
             ))
+            books_read = registry.split("pub async fn administrator_owned_books(", 1)
+            session_repo = _production((root / "crates/accounts/src/repositories/admin_sessions.rs")
+                                       .read_text(encoding="utf-8"))
+            store_guard = store_guard and len(books_read) == 2 and all(
+                marker in books_read[1] for marker in (
+                    "lock_administrator(&mut tx, digest).await?",
+                    "WHERE owner_user_id=$1 AND NOT is_deleted",
+                    "LIMIT 21", ".bind(owner)", "tx.commit().await?",
+                )
+            ) and "lock_administrator(&mut tx, digest).await?" in books_read[0]
+            store_guard = store_guard and all(marker in body for marker in (
+                "let target = row.id;",
+                ".administrator_owned_books(&digest, target, before, after)",
+                ".administrator_session_overview(&digest, target)",
+                '"sessions" if target == result.actor',
+            )) and all(marker in session_repo for marker in (
+                "requester.token_hash=$1", "target.id=$2",
+                "target.id<>administrator.id", "requester.revoked_at IS NULL",
+                "requester.expires_at>now()", "administrator.account_state='active'",
+                "role.role='administrator' AND role.is_active", "LIMIT 50",
+            ))
         if not (creation_permission_route and guarded and write_guard and store_guard
                 and operation in body
                 and body.index("administrator(&state, &headers).await") < body.index(operation)):

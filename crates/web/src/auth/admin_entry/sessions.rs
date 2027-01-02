@@ -259,18 +259,17 @@ async fn revoke(
         .revoke_administrator_target_sessions(&digest, form.user_id, selected, &proof)
         .await
     {
-        Ok(_) if destination.is_some() => private_response(
-            Redirect::to(destination.as_deref().expect("checked destination")),
-            &[],
-        ),
-        Ok(count) => shell(
-            &format!(
-                r#"<p>Завершено сеансов: {count}.</p>
-                <p><a href="/odmen/security/sessions?user_id={}">Проверить сеансы пользователя</a></p>"#,
-                form.user_id
+        Ok(count) => match destination {
+            Some(destination) => private_response(Redirect::to(&destination), &[]),
+            None => shell(
+                &format!(
+                    r#"<p>Завершено сеансов: {count}.</p>
+                    <p><a href="/odmen/security/sessions?user_id={}">Проверить сеансы пользователя</a></p>"#,
+                    form.user_id
+                ),
+                &[],
             ),
-            &[],
-        ),
+        },
         Err(AdminSessionRevokeError::Denied) => deny(StatusCode::FORBIDDEN),
         Err(AdminSessionRevokeError::InvalidTarget) => deny(StatusCode::BAD_REQUEST),
         Err(AdminSessionRevokeError::StepUpRequired) => deny(StatusCode::UNAUTHORIZED),
