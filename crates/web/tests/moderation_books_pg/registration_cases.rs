@@ -6,6 +6,8 @@ use tor_accounts::repositories::{
 
 #[path = "registration_cases/activation.rs"]
 mod activation;
+#[path = "registration_cases/admin_preview.rs"]
+mod admin_preview;
 
 #[tokio::test]
 #[ignore = "requires isolated PostgreSQL 18 tor_ci"]
@@ -103,14 +105,7 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     assert!(closed_html.contains("noindex, nofollow"));
     assert!(!closed_html.contains("Опубликовать книгу"));
     assert!(!closed_html.contains("В библиотеку"));
-    for cookie in ["", admin_cookie.as_str()] {
-        assert_eq!(
-            request(&app, "GET", &canonical, cookie, ORIGIN, "")
-                .await
-                .status(),
-            StatusCode::NOT_FOUND
-        );
-    }
+    admin_preview::verify(&app, &accounts, &url, nonce, book, admin, &admin_cookie).await;
 
     assert_eq!(
         request(&app, "GET", queue_path, "", ORIGIN, "")
@@ -225,6 +220,7 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     assert!(!content.contains("<script>Await review</script>"));
     assert!(content.contains("Регистрация ("));
     assert!(content.contains("admin-queue-card__body"));
+    assert!(content.contains(&format!(r#"href="/books/{book}""#)));
     assert!(content.contains(&format!(r#"href="/odmen/users?q={owner}""#)));
     assert!(content.contains(&format!("Book Owner (#{owner})")));
     assert!(content.contains("Возраст: Без ограничений"));
@@ -691,12 +687,12 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     assert!(held_status.contains("Текущая видимость книги: скрыта"));
     assert!(held_status.contains("административное удержание"));
     assert!(!held_status.contains("Site Moderator"));
-    assert_eq!(
-        request(&app, "GET", &status_path, &admin_cookie, ORIGIN, "")
-            .await
-            .status(),
-        StatusCode::NOT_FOUND
-    );
+    let held_admin = request(&app, "GET", &status_path, &admin_cookie, ORIGIN, "").await;
+    assert_eq!(held_admin.status(), StatusCode::OK);
+    let held_admin = html(held_admin).await;
+    assert!(held_admin.contains("Административный просмотр"));
+    assert!(held_admin.contains("административное удержание"));
+    assert!(!held_admin.contains("book-hero-actions__follow"));
     assert_eq!(
         pg(
             &url,
