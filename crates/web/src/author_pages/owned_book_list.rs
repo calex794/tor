@@ -82,8 +82,8 @@ fn render_index(
                     r#"role="img" aria-label="Нет обложки" title="Нет обложки">"#,
                     r#"<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" "#,
                     r#"stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">"#,
-                    r#"<path d="M4 19V5a2 2 0 0 1 2-2h14v18H6a2 2 0 0 1 0-4h14"/>"#,
-                    r#"<path d="M8 7h8"/></svg></div>"#,
+                    r#"<path d="M12 5v15M3 4c4 0 7 1 9 3 2-2 5-3 9-3v14c-4 0-7 1-9 3-2-2-5-3-9-3z"/></svg>"#,
+                    r#"<span aria-hidden="true">Обложка</span></div>"#,
                 )
                 .to_owned()
             };

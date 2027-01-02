@@ -68,10 +68,19 @@ async function assertOwnerBookCards(page, width) {
     if (await cover.locator('img').count() === 0) {
       assert.equal(await cover.getAttribute('aria-label'), 'Нет обложки');
       assert.equal(await cover.locator('svg').count(), 1);
-      assert.equal((await cover.textContent()).trim(), '');
+      assert.equal((await cover.textContent()).trim(), 'Обложка');
     }
+    const metricOrder = await row.locator('.owner-book-meta').evaluate(node =>
+      [...node.children].map(child => [...child.classList].find(name =>
+        name === 'owner-book-queue' || name.startsWith('owner-metric-'))));
+    assert.deepEqual(metricOrder, [
+      'owner-metric-chapters', 'owner-metric-paid', 'owner-book-queue',
+      'owner-metric-rating', 'owner-metric-thanks', 'owner-metric-volume', 'owner-metric-quality'
+    ]);
+    assert.equal(await row.locator('.owner-book-bottom .owner-book-daily-views').count(),1);
+    assert.equal(await row.locator('.owner-book-bottom .owner-book-income').count(),1);
     const geometry = await cardGeometry(row);
-    const target = width <= 620 ? 44 : 32;
+    const target = width <= 620 ? 44 : 24;
     const coverWidth = width <= 620 ? 64 : 94;
     assert(Math.abs(geometry.cover.w-coverWidth)<=1, 'cover width: '+geometry.cover.w);
     assert(Math.abs(geometry.cover.h/geometry.cover.w-1.5)<.05, 'cover ratio');

@@ -33,12 +33,16 @@ pub(super) fn chapter_counts(total: i64, paid: i64) -> String {
 
 fn rating(value: Option<RatingStat>) -> String {
     let Some(value) = value else { return "—".into() };
-    let Some(average) = value.average() else {
+    if value.average().is_none() {
+        return "—".into();
+    }
+    let Some(tenths) = value.sum.checked_mul(10)
+        .and_then(|sum| sum.checked_add(value.votes / 2))
+        .map(|sum| sum / value.votes)
+    else {
         return "—".into();
     };
-    // Preserve the established rating's precision; remove trailing zeroes only.
-    let average = average.trim_end_matches('0').trim_end_matches('.').replace('.', ",");
-    format!("{average} ({})", value.votes)
+    format!("{},{} ({})", tenths / 10, tenths % 10, value.votes)
 }
 
 pub(super) fn reading_metrics(reading: Option<&OwnerCardReading>) -> String {
@@ -58,7 +62,7 @@ pub(super) fn bottom_metrics(
     let views = reading.map_or_else(|| "—".into(), |v| v.opens_today.to_string());
     let today = income.map_or_else(|| "—".into(), |v| crate::pc_amount::amount(v.today_minor));
     let month = income.map_or_else(|| "—".into(), |v| crate::pc_amount::amount(v.month_minor));
-    format!(r#"<span class="owner-book-daily-views" title="За текущие сутки UTC: зарегистрированные открытия глав, не уникальные читатели">Просм./день: {views}</span><span class="owner-book-income" title="Ваши начисления за продажи глав за календарные сутки и месяц UTC, за вычетом возвратов и обменов по этим продажам; не остаток кошелька и не доступно к выплате">Доход: {today} PC/день · {month} PC/мес.</span>"#)
+    format!(r#"<span class="owner-book-daily-views" title="За текущие сутки UTC: зафиксированные открытия глав, не уникальные читатели">Просм./день: {views}</span><span class="owner-book-income" title="Ваши начисления за продажи глав за календарные сутки и месяц UTC, за вычетом возвратов и обменов по этим продажам; не остаток кошелька и не доступно к выплате">Доход: {today} PC/день · {month} PC/мес.</span>"#)
 }
 
 pub(super) fn relative_update(date: Option<&str>) -> String {
@@ -94,7 +98,7 @@ mod tests {
         };
         let html = reading_metrics(Some(&v));
         assert!(html.contains("3,6 (5)"));
-        assert!(html.contains("4,75 (4)"));
+        assert!(html.contains("4,8 (4)"));
         assert!(html.contains("57"));
         assert!(html.contains("— симв."));
         assert!(reading_metrics(None).contains("—"));

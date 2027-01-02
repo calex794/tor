@@ -24,12 +24,30 @@ async fn b_stats_pg_book_uniqueness_repeat_visibility_and_purchases() {
     .fetch_one(&pool)
     .await
     .unwrap();
+    let owner: i64 = sqlx::query_scalar(
+        "INSERT INTO users(email_normalized,display_name,password_hash)
+         VALUES($1,'Book stats owner','$argon2id$fixture') RETURNING id",
+    )
+    .bind(format!("book-stats-owner-{nonce}@example.invalid"))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     let book: i64 = sqlx::query_scalar(
-        "INSERT INTO books(source_identity,target_language,title,visibility,access_level)
-         VALUES($1,'ru','История <stats>','public','basic') RETURNING id",
+        "INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
+         VALUES($1,'ru','История <stats>','public','basic',$2) RETURNING id",
     )
     .bind(format!("ci:bookstats:{nonce}"))
+    .bind(owner)
     .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO book_members(book_id,user_id,role,is_active)
+         VALUES($1,$2,'owner',true) ON CONFLICT DO NOTHING",
+    )
+    .bind(book)
+    .bind(owner)
+    .execute(&pool)
     .await
     .unwrap();
     let mut chapter_ids = Vec::new();
@@ -147,15 +165,8 @@ async fn b_stats_pg_book_uniqueness_repeat_visibility_and_purchases() {
     assert_eq!(report.work_rating.average().as_deref(), Some("3.50"));
     assert_eq!(report.translation_rating, RatingStat { sum: 4, votes: 1 });
     assert_eq!(report.translation_rating.average().as_deref(), Some("4.00"));
-    // Same metrics on the owner's list; the other reader may not read the
-    // private projection. Use the existing owner relation and live role.
-    sqlx::query("UPDATE books SET owner_user_id=$1 WHERE id=$2")
-        .bind(user).bind(book).execute(&pool).await.unwrap();
-    sqlx::query(
-        "INSERT INTO book_members(book_id,user_id,role,is_active)
-         VALUES($1,$2,'owner',true) ON CONFLICT DO NOTHING",
-    ).bind(book).bind(user).execute(&pool).await.unwrap();
-    let card = repo.owner_card_summaries(user, &[book]).await.unwrap();
+    // Same facts on the current owner's list, without exposing reader data.
+    let card = repo.owner_card_summaries(owner, &[book]).await.unwrap();
     let card = card.get(&book).unwrap();
     assert_eq!(card.opens_today, 12);
     assert_eq!(card.thanks, report.thanks);
@@ -196,12 +207,7 @@ async fn b_stats_pg_book_uniqueness_repeat_visibility_and_purchases() {
         .unwrap();
     repo.record_open(chapter_ids[0], Some(user)).await.unwrap();
     assert!(repo.report(book, None).await.unwrap().is_none());
-    assert!(repo.owner_card_summaries(user, &[book]).await.unwrap().is_empty());
-    // Restore the original unowned book before testing reader erasure.
-    sqlx::query("DELETE FROM book_members WHERE book_id=$1 AND user_id=$2")
-        .bind(book).bind(user).execute(&pool).await.unwrap();
-    sqlx::query("UPDATE books SET owner_user_id=NULL WHERE id=$1")
-        .bind(book).execute(&pool).await.unwrap();
+    assert!(repo.owner_card_summaries(owner, &[book]).await.unwrap().is_empty());
     // CASCADE deletes the per-reader identity when user is removed.
     sqlx::query("DELETE FROM users WHERE id=$1")
         .bind(user)

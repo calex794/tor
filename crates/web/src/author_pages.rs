@@ -427,7 +427,10 @@ mod tests {
         assert!(!html.contains("/me/books/2/registration-status"));
         assert!(html.contains("На модерации") && html.contains("Отказано"));
         assert!(!html.contains("Черновик") && !html.contains("Управлять книгой"));
-        assert!(html.contains("Глав: 12 · платных: 5"));
+        assert!(html.contains("12 глав"));
+        assert!(html.contains("Платные главы: 5"));
+        assert!(html.contains("owner-metric-rating"));
+        assert!(html.contains("owner-book-income"));
         assert_eq!(html.matches("23.12.2026").count(), 1);
         assert!(html.contains(r#"name="before" value="1""#));
         assert!(html.contains(r#"value="&lt;search&gt;""#));
