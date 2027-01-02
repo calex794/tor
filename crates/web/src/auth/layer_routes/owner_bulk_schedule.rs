@@ -1,7 +1,5 @@
 //! H-04: one reviewed, one-use schedule plan per authenticated session.
 use super::{deny, session_user, AuthState};
-#[cfg(test)]
-use super::owner_bulk_plan::TTL;
 use super::owner_bulk_plan::{page, parse_ids, valid_key, Plan, ReviewedPlans};
 use crate::pages;
 use axum::{
@@ -19,14 +17,11 @@ use tor_books::{
     services::{
         authoring::AuthorError,
         book_delayed_schedule::OwnerScheduleChange,
-        owned_book_list::{
-            resolve_owned_book_selection, OwnedBookSelectionMode,
-        },
+        owned_book_list::{resolve_owned_book_selection, OwnedBookSelectionMode},
     },
 };
 
-pub(in crate::auth) type OwnerBulkPlans =
-    ReviewedPlans<OwnerScheduleChange, (i64, i64)>;
+pub(in crate::auth) type OwnerBulkPlans = ReviewedPlans<OwnerScheduleChange, (i64, i64)>;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -255,6 +250,7 @@ async fn submit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::layer_routes::owner_bulk_plan::TTL;
     #[test]
     fn plans_are_single_use_session_scoped_and_expiring() {
         let plans = OwnerBulkPlans::default();
