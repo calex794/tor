@@ -214,15 +214,33 @@ test("UI-08: compact author surfaces keep all server actions and safeguards", ()
   assert(!books.includes('ui-page-header__kicker'));
   assert(!books.includes("Главы, настройки и публикация ваших книг."));
   for (const slot of ["<!--ACCOUNT_NAVIGATION-->", "<!--BOOK_FILTERS-->",
-    "<!--BOOK_LIST-->", "<!--BOOK_PAGINATION-->", "<!--LAYER_SECTION-->"])
-    assert(books.includes(slot));
+    "<!--BOOK_LIST-->", "<!--BOOK_PAGINATION-->", "<!--BOOK_TOTAL-->"])
+    assert(books.includes(slot), "missing books slot: " + slot);
+  assert(!books.includes("<!--LAYER_SECTION-->"), "Layer must not be embedded in My Books");
   assert(!books.includes("<!--BOOK_COUNT-->"));
-  const ownerList = fs.readFileSync(path.join(__dirname,
-    "../crates/web/src/author_pages/owned_book_list.rs"), "utf8");
+  const rust = name => fs.readFileSync(path.join(__dirname,
+    "../crates/web/src/" + name), "utf8");
+  const ownerList = rust("author_pages/owned_book_list.rs");
+  const listNavigation = rust("author_pages/owned_book_list/navigation.rs");
+  const cardMetrics = rust("author_pages/owned_book_list/card_metrics.rs");
+  const canonical = rust("book_follow_page/owner_preview.rs");
+  const accountNavigation = rust("pages/account/workspace.rs");
   for (const marker of ['name="q"', 'name="status"', 'name="before"',
-    'owner-book-date', '/chapters/new', '/chapters/import', '/settings/delete',
-    '/books/{}#book-state', 'escape_html(&book.title)', 'escape_html(&page.search)'])
+    'name="role"', 'name="snapshot"', 'name="page_size"',
+    'escape_html(&page.search)', 'escape_html(&spec.search)'])
+    assert(listNavigation.includes(marker), "missing list navigation contract: " + marker);
+  for (const marker of ['/chapters/new', '/chapters/import',
+    '/books/{id}#book-state', 'escape_html(&book.title)', 'nav.bulk_ids.contains(&book.id)',
+    'uploads_enabled && owner'])
     assert(ownerList.includes(marker), "missing owner list contract: " + marker);
+  assert(cardMetrics.includes("owner-book-date"));
+  assert(canonical.includes('/me/books/{book}/settings/delete'),
+    "the canonical state page preserves the deletion-status action");
+  assert(!ownerList.includes('/settings/delete'), "no duplicate deletion action in the list");
+  assert(read("author_layers.html").includes("<!--LAYER_LIST-->"));
+  assert(read("account_nav.html").includes("<!--LAYER_NAV_LINK-->"));
+  assert(accountNavigation.includes('if can_manage_layers || layer_page'));
+  assert(accountNavigation.includes('href="/me/layers"'));
   assert(!ownerList.includes("Управлять книгой"));
   assert(books.includes("<!--CREATE_BOOK_ACTION-->"));
   assert(!books.includes('href="/me/books/new"'), "ungranted template must not expose creation");
