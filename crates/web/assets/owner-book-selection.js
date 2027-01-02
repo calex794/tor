@@ -64,6 +64,7 @@
     const allButton = root.querySelector("[data-owner-select-all]");
     const clearButton = root.querySelector("[data-owner-clear]");
     const bulk = root.querySelector("[data-owner-bulk]");
+    const team = root.querySelector("[data-owner-team]");
     if (!controls || !page || !bar || !counter || !allButton || !clearButton) return;
 
     function updateCadence() {
@@ -95,11 +96,12 @@
       counter.textContent = "Выбрано: " + count + " из " + total;
       bar.hidden = count === 0;
       allButton.disabled = count === total;
-      if (bulk) {
-        const saved = state.save();
-        bulk.elements.mode.value = saved.all ? "all_except" : "explicit";
-        bulk.elements.ids.value = saved.ids.join(",");
-        bulk.querySelector('button[type="submit"]').disabled = count === 0;
+      const saved = state.save();
+      for (const form of [bulk, team]) {
+        if (!form) continue;
+        form.elements.mode.value = saved.all ? "all_except" : "explicit";
+        form.elements.ids.value = saved.ids.join(",");
+        form.querySelector('button[type="submit"]').disabled = count === 0;
       }
     }
     function commit() {

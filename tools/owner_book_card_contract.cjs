@@ -30,9 +30,12 @@ async function assertOwnerBookCards(page, width) {
     assert(await boxes.first().isVisible(), 'owner selection asset blocked or not initialized');
     await boxes.first().check();
     assert(await bar.isVisible(), 'selected book must reveal bulk controls');
-    assert.equal(await bar.locator('input[name="mode"]').inputValue(),'explicit');
-    assert.equal(await bar.locator('input[name="ids"]').inputValue(),
-      await boxes.first().getAttribute('data-owner-select-id'));
+    const forms=[bar.locator('[data-owner-bulk]'),bar.locator('[data-owner-team]')];
+    for (const form of forms) {
+      assert.equal(await form.locator('input[name="mode"]').inputValue(),'explicit');
+      assert.equal(await form.locator('input[name="ids"]').inputValue(),
+        await boxes.first().getAttribute('data-owner-select-id'));
+    }
     const operation=bar.locator('select[name="enabled"]');
     const cadence=bar.locator('[data-owner-cadence]');
     assert(await cadence.isHidden(), 'toggle must not submit cadence fields');
@@ -44,8 +47,10 @@ async function assertOwnerBookCards(page, width) {
     assert(await cadence.locator('[name="interval_days"]').isDisabled());
     await operation.selectOption('1');
     await selection.locator('[data-owner-select-all]').click();
-    assert.equal(await bar.locator('input[name="mode"]').inputValue(),'all_except');
-    assert.equal(await bar.locator('input[name="ids"]').inputValue(),'');
+    for (const form of forms) {
+      assert.equal(await form.locator('input[name="mode"]').inputValue(),'all_except');
+      assert.equal(await form.locator('input[name="ids"]').inputValue(),'');
+    }
     await clear.click();
     assert(await bar.isHidden(), 'clear must hide bulk actions');
   }

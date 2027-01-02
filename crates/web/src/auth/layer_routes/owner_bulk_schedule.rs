@@ -1,6 +1,9 @@
 //! H-04: one reviewed, one-use schedule plan per authenticated session.
 use super::{deny, session_user, AuthState};
-use crate::{auth_cookies::private_response, pages};
+#[cfg(test)]
+use super::owner_bulk_plan::TTL;
+use super::owner_bulk_plan::{page, parse_ids, valid_key, Plan, ReviewedPlans};
+use crate::pages;
 use axum::{
     extract::{DefaultBodyLimit, Form, State},
     http::{HeaderMap, StatusCode},
@@ -9,12 +12,7 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
-use std::{
-    collections::VecDeque,
-    fmt::Write,
-    sync::{Arc, Mutex},
-    time::{Duration, Instant},
-};
+use std::{fmt::Write, time::Instant};
 use tor_accounts::services::security::{generate_session_token, session_token_digest};
 use tor_books::{
     repositories::postgres::book_delayed_schedule::MAX_OWNER_SCHEDULE_BATCH,
@@ -22,57 +20,13 @@ use tor_books::{
         authoring::AuthorError,
         book_delayed_schedule::OwnerScheduleChange,
         owned_book_list::{
-            resolve_owned_book_selection, OwnedBookSelectionMode, MAX_OWNER_SNAPSHOT_IDS,
+            resolve_owned_book_selection, OwnedBookSelectionMode,
         },
     },
 };
 
-const TTL: Duration = Duration::from_secs(300);
-const MAX_PLANS: usize = 128;
-
-#[derive(Debug)]
-struct Plan {
-    key: String,
-    actor: i64,
-    digest: [u8; 32],
-    created: Instant,
-    change: OwnerScheduleChange,
-    changes: Vec<(i64, i64)>,
-    skipped: usize,
-}
-
-#[derive(Clone, Default)]
-pub(in crate::auth) struct OwnerBulkPlans(Arc<Mutex<VecDeque<Plan>>>);
-
-impl OwnerBulkPlans {
-    fn insert(&self, plan: Plan) -> Result<(), AuthorError> {
-        let mut plans = self.0.lock().map_err(|_| AuthorError::Unavailable)?;
-        plans.retain(|entry| {
-            plan.created.saturating_duration_since(entry.created) < TTL
-                && !(entry.actor == plan.actor && entry.digest == plan.digest)
-        });
-        while plans.len() >= MAX_PLANS {
-            plans.pop_front();
-        }
-        plans.push_back(plan);
-        Ok(())
-    }
-
-    fn take(
-        &self,
-        actor: i64,
-        digest: &[u8; 32],
-        key: &str,
-        now: Instant,
-    ) -> Result<Option<Plan>, AuthorError> {
-        let mut plans = self.0.lock().map_err(|_| AuthorError::Unavailable)?;
-        plans.retain(|entry| now.saturating_duration_since(entry.created) < TTL);
-        let index = plans
-            .iter()
-            .position(|entry| entry.actor == actor && &entry.digest == digest && entry.key == key);
-        Ok(index.and_then(|index| plans.remove(index)))
-    }
-}
+pub(in crate::auth) type OwnerBulkPlans =
+    ReviewedPlans<OwnerScheduleChange, (i64, i64)>;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -93,25 +47,6 @@ pub(super) fn routes() -> Router<AuthState> {
         "/me/books/bulk-schedule",
         post(submit).layer(DefaultBodyLimit::max(400 * 1024)),
     )
-}
-
-fn parse_ids(raw: &str) -> Option<Vec<i64>> {
-    if raw.len() > MAX_OWNER_SNAPSHOT_IDS * 20 {
-        return None;
-    }
-    if raw.is_empty() {
-        return Some(Vec::new());
-    }
-    let ids = raw
-        .split(',')
-        .map(|part| {
-            if part.is_empty() || part.len() > 19 || !part.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            part.parse::<i64>().ok().filter(|id| *id > 0)
-        })
-        .collect::<Option<Vec<_>>>()?;
-    (ids.len() <= MAX_OWNER_SNAPSHOT_IDS).then_some(ids)
 }
 
 fn schedule_change(form: &BulkForm) -> Option<OwnerScheduleChange> {
@@ -141,28 +76,6 @@ fn cadence_label(enabled: bool, days: i32, times: &[String]) -> String {
         "Выключено"
     };
     format!("{status}; каждые {days} дн.; {} МСК", times.join(", "))
-}
-
-fn valid_key(key: &str) -> bool {
-    key.len() == 43
-        && key
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-}
-
-fn page(title: &str, body: &str, status: StatusCode, cookies: &[String]) -> Response {
-    let title_attr = pages::escape_html(title);
-    let html = format!(
-        r#"<section class="section"><div class="container"><h1>{title_attr}</h1>{body}
-<p><a href="/me/books">Вернуться к списку книг</a></p></div></section>"#
-    );
-    private_response(
-        (
-            status,
-            pages::private_account_layout(title, "Массовое изменение расписания", &html),
-        ),
-        cookies,
-    )
 }
 
 async fn submit(

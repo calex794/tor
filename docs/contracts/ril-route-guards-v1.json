@@ -3676,6 +3676,13 @@
       "source": "crates/web/src/auth/layer_routes/owner_bulk_schedule.rs",
       "handler": "submit",
       "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/bulk-team",
+      "source": "crates/web/src/auth/layer_routes/owner_bulk_team.rs",
+      "handler": "submit",
+      "policy": "owner"
     }
   ]
 }

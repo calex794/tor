@@ -725,7 +725,10 @@ async fn bulk_schedule_toggle(
     assert!(!revised.enabled);
     assert_eq!(revised.interval_days, 5);
     assert_eq!(revised.publication_times, vec!["08:30", "08:30"]);
-    assert_eq!(revised.schedule_revision, final_schedule.schedule_revision + 1);
+    assert_eq!(
+        revised.schedule_revision,
+        final_schedule.schedule_revision + 1
+    );
     let unchanged =
         body_of(send(app, request("POST", target, &cadence, &cookies, ORIGIN)).await).await;
     assert!(unchanged.contains("Будет изменено: 0"));

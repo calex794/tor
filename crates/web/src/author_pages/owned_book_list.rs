@@ -367,11 +367,17 @@ fn selection_list(list: &str, nav: &OwnedBookNavigation<'_>, csrf: &str) -> Stri
 <span class="text-muted">От 1 до 100 времён по возрастанию; повторы допустимы.</span>
 </div>
 <button class="ui-button" type="submit">Предпросмотр</button></form>
+<form method="post" action="/me/books/bulk-team" data-owner-team>
+<input type="hidden" name="csrf_token" value="{}"><input type="hidden" name="action" value="choose">
+<input type="hidden" name="snapshot" value="{}"><input type="hidden" name="mode"><input type="hidden" name="ids">
+<button class="ui-button ui-button--ghost" type="submit">Изменить команду</button></form>
 <button type="button" class="ui-button ui-button--ghost" data-owner-clear>Снять выделение</button>
 </div>
 </div><script src="/assets/owner-book-selection.js" defer></script>"#,
         escape_html(nav.token),
         nav.total,
+        escape_html(csrf),
+        escape_html(nav.token),
         escape_html(csrf),
         escape_html(nav.token),
     )

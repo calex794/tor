@@ -5,9 +5,11 @@ use super::translation_teams::TeamError;
 use sqlx::{PgPool, Row};
 
 mod assignment;
+mod bulk;
 mod membership;
 mod picker;
 pub use assignment::TeamAssignmentChange;
+pub use bulk::{OwnedTeamBatchPreview, MAX_OWNER_TEAM_BATCH, MAX_OWNER_TEAM_CHOICES};
 pub use membership::ManagedTeamMember;
 pub use picker::{OwnedBookTeamOptions, TeamBookChoice, TeamBookEdit, TeamBookTeamOption};
 
