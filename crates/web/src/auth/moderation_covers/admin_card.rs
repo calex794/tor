@@ -28,7 +28,11 @@ pub(super) fn render(
     } else {
         "<p>Заявку должен рассмотреть другой модератор.</p>"
     };
-    let meta = queue_card::metadata(info, Some(item.submitted_by_user_id), "Загрузил");
+    let meta = queue_card::metadata(
+        info.map(Into::into),
+        Some(item.submitted_by_user_id),
+        "Загрузил",
+    );
     let body = format!(
         r#"<div class="admin-queue-card__media">{image}<div><h2>{title}</h2>
         <p>Книга #{book} · {label} · Кандидат #{review}</p>{meta}
