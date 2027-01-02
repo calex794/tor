@@ -26,7 +26,20 @@ commands are terminally ignored. Accepted/ignored event removal commits
 together with any challenge change; unrelated messages remain pending.
 The consumer never creates a binding, grants consent, or verifies a password.
 
-Next: bounded test polling/consumer runner and private command UX,
+The existing private Unix listener optionally runs one sequential consumer
+when TOR_PANDA_ADMIN_TEST_CONSUMER_ENABLED=1 and the Admin test web target
+is enabled and valid. Keep this off outside isolated acceptance. The listener
+owns the task and uses its existing pool and envelope key. No new HTTP route.
+Run only one listener per test stream. Panda Admin polling remains separate.
+
+Each pass scans at most 16 stored events in ascending order with a five-second
+budget and a ten-second pause. A full page advances an in-memory scan hint
+past unrelated rows. A short page or restart resets the hint. On error or
+timeout the hint stays unchanged and the pause increases to one minute.
+Earlier committed events stay committed. A persistently unreadable row
+requires operator investigation and can block progress. No automatic purge.
+
+Next: private command UX,
 web challenge issuance/review and final POST wired to the existing
 password proof (including a check of these evidence fields), privileged
 revoke/change, retention/audit, production and both-direction acceptance.

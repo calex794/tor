@@ -79,15 +79,14 @@ async fn admin_link_consumes_exact_private_events_in_order_without_granting_righ
     .execute(&pool)
     .await
     .unwrap();
-    let challenge: String = sqlx::query_scalar(
-        "SELECT public.panda_admin_test_issue_link($1,$2,$3)::text",
-    )
-    .bind(BOT)
-    .bind(challenge_digest.as_slice())
-    .bind(session_digest.as_slice())
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let challenge: String =
+        sqlx::query_scalar("SELECT public.panda_admin_test_issue_link($1,$2,$3)::text")
+            .bind(BOT)
+            .bind(challenge_digest.as_slice())
+            .bind(session_digest.as_slice())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     let date: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&pool)
@@ -118,7 +117,11 @@ async fn admin_link_consumes_exact_private_events_in_order_without_granting_righ
         message(9, CHAT, date, "unrelated")
     ]);
     assert_eq!(
-        service.commit(&service_digest, scope, &commit).await.unwrap().offset,
+        service
+            .commit(&service_digest, scope, &commit)
+            .await
+            .unwrap()
+            .offset,
         10
     );
     assert_eq!(
@@ -132,7 +135,9 @@ async fn admin_link_consumes_exact_private_events_in_order_without_granting_righ
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert!(!envelope.windows(token.len()).any(|window| window == token.as_bytes()));
+    assert!(!envelope
+        .windows(token.len())
+        .any(|window| window == token.as_bytes()));
     assert_eq!(
         service.consume_admin_link(target, 1).await.unwrap(),
         LinkConsumption::Ignored
@@ -170,9 +175,15 @@ async fn admin_link_consumes_exact_private_events_in_order_without_granting_righ
     .await
     .unwrap();
     assert_eq!(state, (5, None, false));
+    // A full page of unrelated events cannot starve the later confirmation.
+    assert!(service.scan_admin_links(target, -1, 33).await.is_err());
+    let after = service.scan_admin_links(target, -1, 2).await.unwrap();
+    assert_eq!(after, 3);
+    let next = service.scan_admin_links(target, after, 1).await.unwrap();
+    assert_eq!(next, 7);
     assert_eq!(
         service.consume_admin_link(target, 7).await.unwrap(),
-        LinkConsumption::Confirmed
+        LinkConsumption::Missing
     );
     assert_eq!(
         service.consume_admin_link(target, 8).await.unwrap(),
@@ -188,18 +199,22 @@ async fn admin_link_consumes_exact_private_events_in_order_without_granting_righ
     .await
     .unwrap();
     assert_eq!(state, (5, 7, true, true));
-    let bindings: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM public.panda_identity_bindings WHERE user_id=$1",
-    )
-    .bind(user)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let bindings: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM public.panda_identity_bindings WHERE user_id=$1")
+            .bind(user)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(bindings, 0);
     assert_eq!(
-        service.pending_admin_link_ids(target, -1, 32).await.unwrap(),
+        service
+            .pending_admin_link_ids(target, -1, 32)
+            .await
+            .unwrap(),
         [2, 3, 9]
     );
+    assert_eq!(service.scan_admin_links(target, next, 2).await.unwrap(), -1);
+    assert_eq!(service.scan_admin_links(target, -1, 2).await.unwrap(), 3);
     sqlx::query("UPDATE public.panda_service_principals SET enabled=false WHERE bot_id=$1")
         .bind(BOT)
         .execute(&pool)
@@ -215,14 +230,22 @@ async fn admin_link_consumes_exact_private_events_in_order_without_granting_righ
         "DELETE FROM public.panda_service_principals WHERE bot_id=$1",
         "DELETE FROM public.panda_poll_streams WHERE bot_id=$1",
     ] {
-        sqlx::query(statement).bind(BOT).execute(&pool).await.unwrap();
+        sqlx::query(statement)
+            .bind(BOT)
+            .execute(&pool)
+            .await
+            .unwrap();
     }
     for statement in [
         "DELETE FROM public.sessions WHERE user_id=$1",
         "DELETE FROM public.account_roles WHERE user_id=$1",
         "DELETE FROM public.users WHERE id=$1",
     ] {
-        sqlx::query(statement).bind(user).execute(&pool).await.unwrap();
+        sqlx::query(statement)
+            .bind(user)
+            .execute(&pool)
+            .await
+            .unwrap();
     }
     pool.close().await;
 }

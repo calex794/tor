@@ -7,6 +7,7 @@ use std::{
 use tokio::{net::UnixListener, task::JoinHandle};
 use tor_accounts::repositories::PgAccounts;
 use tor_ingest::{
+    domain::panda_admin_test::Target,
     repositories::panda_inbox::PgPandaInbox,
     services::panda_inbox::{EnvelopeKey, PandaInbox},
 };
@@ -91,11 +92,53 @@ fn prepare(accounts: Option<&PgAccounts>) -> Result<Option<JoinHandle<()>>, &'st
     std::fs::set_permissions(&guard.path, std::fs::Permissions::from_mode(0o660))
         .map_err(|_| "private socket permissions failed")?;
     let service = PandaInbox::new(PgPandaInbox::new(accounts.pool().clone()), key);
-    let app = crate::panda_inbox_http::private_router(service);
+    let app = crate::panda_inbox_http::private_router(service.clone());
+    let target = link_target();
     Ok(Some(tokio::spawn(async move {
         let _guard = guard;
-        if axum::serve(listener, app).await.is_err() {
-            tracing::warn!("Panda private inbox listener stopped");
+        let serve = async move {
+            if axum::serve(listener, app).await.is_err() {
+                tracing::warn!("Panda private inbox listener stopped");
+            }
+        };
+        if let Some(target) = target {
+            tokio::select! {
+                () = serve => {}
+                () = consume_links(service, target) => {}
+            }
+        } else {
+            serve.await;
         }
     })))
+}
+
+fn link_target() -> Option<Target> {
+    if std::env::var("TOR_PANDA_ADMIN_TEST_CONSUMER_ENABLED").as_deref() != Ok("1") {
+        return None;
+    }
+    let target = crate::panda_inbox_http::configured_target();
+    if target.is_none() {
+        tracing::warn!("Panda Admin test consumer disabled: missing web target");
+    }
+    target
+}
+
+// The listener owns this future. Shutdown cancels it without a detached task.
+async fn consume_links(service: PandaInbox, target: Target) {
+    use tokio::time::{sleep, timeout, Duration};
+
+    let mut after = -1;
+    loop {
+        let scan = service.scan_admin_links(target, after, 16);
+        match timeout(Duration::from_secs(5), scan).await {
+            Ok(Ok(next)) => {
+                after = next;
+                sleep(Duration::from_secs(10)).await;
+            }
+            _ => {
+                tracing::warn!("Panda Admin test inbox scan incomplete");
+                sleep(Duration::from_secs(60)).await;
+            }
+        }
+    }
 }

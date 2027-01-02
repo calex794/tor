@@ -8,7 +8,7 @@ use crate::domain::{
 use serde_json::Value;
 
 impl PandaInbox {
-    /// Bounded scan for a future operator-managed consumer. Use the same
+    /// Bounded scan for the operator-managed consumer. Use the same
     /// configured test target as the web and delivery acceptance adapters.
     pub async fn pending_admin_link_ids(
         &self,
@@ -19,6 +19,24 @@ impl PandaInbox {
         self.repository
             .pending_admin_link_ids(target, after, limit)
             .await
+    }
+
+    /// One ordered page. This scan hint never acknowledges Telegram updates.
+    /// Restart at the beginning after a short page. Unrelated rows stay intact.
+    pub async fn scan_admin_links(
+        &self,
+        target: Target,
+        after: i64,
+        limit: i64,
+    ) -> Result<i64, InboxError> {
+        let ids = self.pending_admin_link_ids(target, after, limit).await?;
+        let full = ids.len() as i64 == limit;
+        let mut last = -1;
+        for id in ids {
+            self.consume_admin_link(target, id).await?;
+            last = id;
+        }
+        Ok(if full { last } else { -1 })
     }
 
     /// The encrypted inbox is the only input. No arbitrary event or actor

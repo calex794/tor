@@ -122,7 +122,10 @@ mod tests {
     fn only_two_exact_commands_from_the_configured_private_human() {
         let target = Target::new(1, 42).unwrap();
         let token = "a".repeat(43);
-        for (prefix, kind) in [("/start panda_link_", "attach"), ("/confirm_link ", "confirm")] {
+        for (prefix, kind) in [
+            ("/start panda_link_", "attach"),
+            ("/confirm_link ", "confirm"),
+        ] {
             let update = event(&format!("{prefix}{token}"));
             let parsed = classify(target, 7, &update).unwrap().unwrap();
             assert_eq!(parsed.kind.value(), kind);
