@@ -52,3 +52,15 @@ pub enum ImportJobsError {
     Missing,
     Unavailable,
 }
+
+/// Result of a nonblocking, same-epoch heartbeat. Busy is not renewal:
+/// an exclusive job lock may belong to the atomic final writer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImportLease {
+    Renewed,
+    Busy,
+    Succeeded,
+    Failed,
+    Retried,
+    Lost,
+}

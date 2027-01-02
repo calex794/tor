@@ -1,5 +1,9 @@
 //! G-owned PostgreSQL queue. No chapter writes or S3 I/O occur in this repository.
-use crate::domain::{ChapterImportClaim, ChapterImportStatus, ImportJobsError, TerminalImportSource};
+use crate::domain::{
+    ChapterImportClaim, ChapterImportStatus, ImportJobsError, ImportLease, TerminalImportSource,
+};
+
+mod lease;
 use sqlx::{PgPool, Row};
 
 #[derive(Clone)]
@@ -260,9 +264,15 @@ impl PgImportJobs {
     /// Atomic SKIP LOCKED claim. An expired lease increments the fencing epoch.
     pub async fn claim_next(&self) -> Result<Option<ChapterImportClaim>, ImportJobsError> {
         sqlx::query(
-            "UPDATE chapter_import_jobs SET status='failed',locked_until=NULL,
-                    last_error_code='attempt_limit',updated_at=now(),finished_at=now()
-             WHERE status='running' AND attempts>=8 AND locked_until<=now()",
+            "WITH exhausted AS (
+                 SELECT id FROM chapter_import_jobs
+                 WHERE status='running' AND attempts>=8 AND locked_until<=clock_timestamp()
+                 ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 32
+             )
+             UPDATE chapter_import_jobs j SET status='failed',locked_until=NULL,
+                 last_error_code='attempt_limit',updated_at=clock_timestamp(),
+                 finished_at=clock_timestamp()
+             FROM exhausted WHERE j.id=exhausted.id",
         )
         .execute(&self.pool)
         .await
@@ -272,12 +282,12 @@ impl PgImportJobs {
                SELECT id FROM chapter_import_jobs
                WHERE attempts<8 AND (
                   (status='queued' AND run_after<=now()) OR
-                  (status='running' AND locked_until<=now()))
+                  (status='running' AND locked_until<=clock_timestamp()))
                ORDER BY run_after,id FOR UPDATE SKIP LOCKED LIMIT 1
              )
              UPDATE chapter_import_jobs j SET status='running',
                  attempts=j.attempts+1,lease_epoch=j.lease_epoch+1,
-                 locked_until=now()+INTERVAL '120 seconds',updated_at=now()
+                 locked_until=clock_timestamp()+INTERVAL '120 seconds',updated_at=clock_timestamp()
              FROM candidate WHERE j.id=candidate.id
              RETURNING j.id,j.book_id,j.actor_user_id,j.command_key,j.source_key,
                j.source_filename,j.source_sha256,j.source_bytes,
@@ -440,7 +450,7 @@ impl PgImportJobs {
                run_after=CASE WHEN $3='queued' THEN now()+INTERVAL '30 seconds' ELSE run_after END,
                last_error_code=$4,updated_at=now(),
                finished_at=CASE WHEN $3='failed' THEN now() ELSE NULL END
-             WHERE id=$1 AND lease_epoch=$2 AND status='running' AND locked_until>now()",
+             WHERE id=$1 AND lease_epoch=$2 AND status='running' AND locked_until>clock_timestamp()",
         )
         .bind(job)
         .bind(epoch)
