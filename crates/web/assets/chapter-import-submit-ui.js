@@ -27,7 +27,7 @@ class LocalImportSubmission {
   }
 
   sync() {
-    this.confirm.disabled = this.editing || this.running || this.terminal || Boolean(this.job)
+    this.confirm.disabled = this.editing || this.running || this.stopping || this.terminal || Boolean(this.job)
       || (!this.ready && !this.manifest);
     this.cancel.hidden = this.terminal || !this.locked;
     this.cancel.disabled = this.stopping;
@@ -51,7 +51,7 @@ class LocalImportSubmission {
   }
 
   async submit() {
-    if (this.running || this.editing || this.terminal || this.job || (!this.ready && !this.manifest)) return;
+    if (this.running || this.editing || this.stopping || this.terminal || this.job || (!this.ready && !this.manifest)) return;
     this.running = true;
     this.stopping = false;
     this.freeze();

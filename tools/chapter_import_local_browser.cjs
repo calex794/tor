@@ -86,6 +86,7 @@ async function inspectLocalPreview(page, base, id, name) {
       'preview transferred source data to the server');
     await require('./chapter_import_confirmation_browser.cjs').inspectConfirmation(page,base,id);
     await page.goto(root + '?view=local');
+    await page.waitForFunction(() => !document.getElementById('chapter-import-file').disabled);
     await file.setInputFiles([]);
     assert.equal(await page.locator('#chapter-import-preview').isDisabled(), true);
     assert.equal(await page.locator('#import-local-editor').isHidden(), true);
