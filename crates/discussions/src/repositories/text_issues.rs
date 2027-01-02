@@ -64,6 +64,25 @@ const ISSUE_TYPES: [&str; 6] = [
 ];
 const STATUSES: [&str; 4] = ["new", "in_review", "fixed", "rejected"];
 
+// Share the existing per-book queue visibility with the aggregate. In
+// particular, collaborators must not infer paid issues from their counts.
+macro_rules! visible_author_issue {
+    ($actor:literal) => {
+        concat!(
+            "EXISTS (SELECT 1 FROM book_members m
+                      JOIN books b ON b.id=m.book_id
+                      WHERE m.book_id=i.book_id AND m.user_id=", $actor, "
+                        AND m.is_active AND m.role IN ('owner','translator','moderator')
+                        AND NOT b.admin_hold AND NOT b.is_deleted
+                        AND (m.role<>'owner' OR b.owner_user_id=m.user_id)
+                        AND ((i.purchase_id IS NULL AND c.access_level='free') OR
+                             (m.role='owner' AND b.owner_user_id=m.user_id)))"
+        )
+    };
+}
+mod open_summary;
+pub use open_summary::{OpenIssueBook, OpenIssueSummary};
+
 fn bounded(text: &str, min: usize, max: usize) -> bool {
     let count = text.chars().count();
     count >= min && count <= max && !text.contains('\0') && text.trim() == text
@@ -297,7 +316,7 @@ impl PgTextIssues {
         if actor <= 0
             || book_id <= 0
             || after.is_some_and(|id| id <= 0)
-            || status.is_some_and(|s| !STATUSES.contains(&s))
+            || status.is_some_and(|s| s != "open" && !STATUSES.contains(&s))
         {
             return Err(IssueError::Invalid);
         }
@@ -318,25 +337,19 @@ impl PgTextIssues {
         let Some((title, can_edit_chapter)) = access else {
             return Ok(None);
         };
-        let rows = sqlx::query(
+        let rows = sqlx::query(concat!(
             "SELECT i.id,i.chapter_id,i.version_id,i.block_index,i.issue_type,
                     (i.purchase_id IS NOT NULL) AS is_paid,
                     i.quote,i.suggested_text,i.status,i.resolution_note,i.resolved_version_id
              FROM text_issues i
              JOIN chapters c ON c.id=i.chapter_id AND c.book_id=i.book_id
-             WHERE i.book_id=$1
-               AND EXISTS (SELECT 1 FROM book_members m
-                           JOIN books b ON b.id=m.book_id
-                           WHERE m.book_id=i.book_id AND m.user_id=$4
-                             AND m.is_active AND m.role IN ('owner','translator','moderator')
-                             AND NOT b.admin_hold AND NOT b.is_deleted
-                             AND (m.role<>'owner' OR b.owner_user_id=m.user_id)
-                             AND ((i.purchase_id IS NULL AND c.access_level='free') OR
-                                  (m.role='owner' AND b.owner_user_id=m.user_id)))
-               AND ($2::text IS NULL OR i.status=$2)
+             WHERE i.book_id=$1 AND ",
+            visible_author_issue!("$4"),
+            " AND ($2::text IS NULL OR i.status=$2
+                   OR ($2='open' AND i.status IN ('new','in_review')))
                AND ($3::bigint IS NULL OR i.id<$3)
-             ORDER BY i.id DESC LIMIT 26",
-        )
+             ORDER BY i.id DESC LIMIT 26"
+        ))
         .bind(book_id)
         .bind(status)
         .bind(after)

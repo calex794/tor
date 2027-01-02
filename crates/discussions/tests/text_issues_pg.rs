@@ -188,6 +188,16 @@ async fn e_12_pg_reader_submission_owner_queue_and_status_audit() {
         .unwrap()
         .unwrap();
     assert_eq!(page.issues.len(), 1);
+    let mut digest = [0x6a_u8; 32];
+    digest[..8].copy_from_slice(&author.to_be_bytes());
+    sqlx::query("INSERT INTO sessions(user_id,token_hash,expires_at) VALUES($1,$2,now()+interval '1 hour')")
+        .bind(author).bind(digest.as_slice()).execute(&pool).await.unwrap();
+    let summary = store.open_issue_summary(author, &digest, None).await.unwrap().unwrap();
+    assert_eq!(summary.total, 1);
+    assert_eq!(summary.books[0].book_id, book);
+    assert_eq!(summary.books[0].count, 1);
+    assert!(store.open_issue_summary(reader, &digest, None).await.unwrap().is_none());
+    assert_eq!(store.author_page(author, book, Some("open"), None).await.unwrap().unwrap().issues.len(), 1);
     assert_eq!(page.issues[0].id, issue_id);
     assert_eq!(page.issues[0].version_id, version);
     assert!(page.can_edit_chapter);
@@ -258,6 +268,8 @@ async fn e_12_pg_reader_submission_owner_queue_and_status_audit() {
             .unwrap(),
         StatusMutation::Changed
     );
+    assert_eq!(store.open_issue_summary(author, &digest, None).await.unwrap().unwrap().total, 1);
+    assert_eq!(store.author_page(author, book, Some("open"), None).await.unwrap().unwrap().issues.len(), 1);
     assert_eq!(
         store
             .update_status(

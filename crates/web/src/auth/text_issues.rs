@@ -253,6 +253,7 @@ pub(super) async fn author_page(
     let mut filters = String::new();
     for (value, label) in [
         ("", "Все"),
+        ("open", "Необработанные"),
         ("new", "Новые"),
         ("in_review", "В работе"),
         ("fixed", "Исправленные"),
