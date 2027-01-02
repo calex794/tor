@@ -182,7 +182,16 @@ async function verifyAccountOverviewDetector(context) {
       '<a href="/me/inbox">Все обсуждения</a><a href="/books/1/comments?after=2#comment-1">Ответ</a></section>'
     ), [], 'compact inline counters and real contextual actions');
     assert.deepEqual(await render('<section hidden><h2>Новые главы</h2></section>'), [], 'hidden empty section');
+    assert.deepEqual(await render(
+      '<section class="me-home-work"><h2>Публикации и исправления</h2>' +
+      '<a data-work-metric="waiting" data-work-count="7" href="/me/books?schedule=enabled&amp;refresh=1">Очередь: 7</a>' +
+      '<a data-work-metric="reserve" data-work-count="2" href="/me/books?reserve=lt3&amp;sort=reserve&amp;direction=asc&amp;refresh=1">Малый запас: 2</a>' +
+      '<a data-work-metric="moderation" data-work-count="1" href="/me/books?status=moderation&amp;refresh=1">Модерация: 1</a></section>'
+    ), [], 'positive work counts link to distinct filtered tasks');
     const failures = [
+      ['duplicate-section-route', '<section class="me-home-work"><a data-work-metric="waiting" data-work-count="0" href="/me/books?schedule=enabled&amp;refresh=1">0</a></section>'],
+      ['duplicate-section-route', '<section class="me-home-work"><a data-work-metric="waiting" data-work-count="7" href="/me/books">7</a></section>'],
+      ['duplicate-section-route', '<section class="me-home-work"><a data-work-metric="waiting" data-work-count="7" href="/me/books?schedule=enabled&amp;refresh=1">7</a><a data-work-metric="waiting" data-work-count="7" href="/me/books?schedule=enabled&amp;refresh=1">7</a></section>'],
       ['duplicate-section-route', '<article class="new-component"><a href="/me/books">Управление публикациями</a></article>'],
       ['duplicate-section-route', '<div><a href="/notifications/?from=overview#top">Входящие</a></div>'],
       ['duplicate-section-route', '<a href="/me/library">Ещё одна библиотека</a>'],

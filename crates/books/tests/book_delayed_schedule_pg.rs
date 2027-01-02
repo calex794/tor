@@ -13,26 +13,9 @@ fn times(items: &[&str]) -> Vec<String> {
     items.iter().map(|x| (*x).to_owned()).collect()
 }
 
-async fn assert_owner_card_matches_queue(author: &PgAuthoring, owner: i64, book: i64) {
-    let queue = author.book_queue_preview(owner, book).await.unwrap();
-    let cards = author.owned_book_card_facts(owner, &[book]).await.unwrap();
-    let card = cards.get(&book).expect("live owner card");
-    assert_eq!(card.waiting, queue.waiting);
-    assert_eq!(card.enabled, queue.schedule.enabled);
-    assert_eq!(card.blocked, queue.blocked);
-    assert_eq!(card.reserve_days, queue.reserve_days);
-    assert_eq!(card.next_moscow, queue.next_moscow);
-    assert_eq!(card.last_moscow, queue.last_moscow);
-    let ranked = author.owner_queue_order_keys(owner, &[book]).await.unwrap();
-    let expected =
-        if card.enabled && !card.blocked && card.waiting == 0 && card.project_status != "completed"
-        {
-            Some(0)
-        } else {
-            card.reserve_days
-        };
-    assert_eq!(ranked.get(&book), Some(&expected));
-}
+#[path = "book_delayed_schedule_pg/overview_assertions.rs"]
+mod overview_assertions;
+use overview_assertions::{assert_overview_queue, assert_owner_card_matches_queue};
 
 #[tokio::test]
 #[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
@@ -684,11 +667,7 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
     assert!(!forecast.blocked);
     assert_eq!(forecast.reserve_days, Some(3));
     assert_owner_card_matches_queue(&author, owner, book).await;
-    let summary = author.workspace_overview_queue(owner, &digest).await.unwrap().unwrap();
-    assert_eq!(summary.waiting_enabled, forecast.waiting);
-    assert_eq!(summary.low_reserve, 0);
-    assert_eq!(summary.moderation, 0);
-    assert!(author.workspace_overview_queue(reviewer, &digest).await.unwrap().is_none());
+    assert_overview_queue(&author, owner, reviewer, &digest, forecast.waiting).await;
     assert!(author
         .owned_book_card_facts(reviewer, &[book])
         .await
@@ -904,9 +883,7 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
     assert_eq!(paused.waiting, 3);
     assert!(paused.next_moscow.is_none() && paused.last_moscow.is_none());
     assert_owner_card_matches_queue(&author, owner, book).await;
-    let summary = author.workspace_overview_queue(owner, &digest).await.unwrap().unwrap();
-    assert_eq!(summary.waiting_enabled, 0);
-    assert_eq!(summary.low_reserve, 0);
+    assert_overview_queue(&author, owner, reviewer, &digest, 0).await;
     // Existing individual deadlines remain valid until explicit adoption.
     sqlx::query("UPDATE chapters SET admin_hold=FALSE WHERE book_id=$1 AND chapter_no=2")
         .bind(book)

@@ -26,7 +26,7 @@ pub(crate) fn overview_work_metrics(
     if links.is_empty() && open.is_none() {
         return String::new();
     }
-    let mut html = String::from(r#"<section class="me-home-panel me-home-work" aria-labelledby="me-work-overview-title"><h2 id="me-work-overview-title">Работа с книгами</h2>"#);
+    let mut html = String::from(r#"<section class="me-home-panel me-home-work" aria-labelledby="me-work-overview-title"><h2 id="me-work-overview-title">Публикации и исправления</h2>"#);
     if !links.is_empty() {
         write!(html, r#"<div class="me-home-metrics">{links}</div>"#).expect("String");
     }
