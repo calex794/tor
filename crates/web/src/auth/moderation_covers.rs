@@ -34,6 +34,7 @@ pub(super) struct CoverQueueQuery {
 struct CoverQueueFilters<'a> {
     administrator: bool,
     infos: &'a ModerationCardInfos,
+    preview_available: bool,
     search: Option<&'a str>,
     kind: Option<&'a str>,
     level: Option<&'a str>,
@@ -128,6 +129,7 @@ fn queue_body(
                 item,
                 filters.infos.get(&(item.id, item.expected_slot_revision)),
                 csrf,
+                filters.preview_available,
             ));
             continue;
         }
@@ -310,6 +312,7 @@ pub(super) async fn page(
         CoverQueueFilters {
             administrator,
             infos: &infos,
+            preview_available: state.cover_preview_storage.is_some(),
             search: query.q.as_deref(),
             kind: query.kind.as_deref(),
             level: query.level.as_deref(),
