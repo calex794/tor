@@ -39,7 +39,14 @@ pub(crate) fn index_snapshot(
     uploads_enabled: bool,
     navigation: &OwnedBookNavigation<'_>,
 ) -> Html<String> {
-    render_index(page, covers, layers, csrf, uploads_enabled, Some(navigation))
+    render_index(
+        page,
+        covers,
+        layers,
+        csrf,
+        uploads_enabled,
+        Some(navigation),
+    )
 }
 
 fn render_index(
@@ -310,8 +317,11 @@ fn snapshot_pagination(nav: &OwnedBookNavigation<'_>) -> String {
             html.push_str("<span aria-hidden=\"true\">…</span>");
         }
         if page == nav.page {
-            write!(html, r#"<span class="ui-button" aria-current="page">{page}</span>"#)
-                .expect("String");
+            write!(
+                html,
+                r#"<span class="ui-button" aria-current="page">{page}</span>"#
+            )
+            .expect("String");
         } else {
             write!(
                 html,

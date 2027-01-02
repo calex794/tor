@@ -3507,16 +3507,49 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         elif (entry["source"] == "crates/web/src/auth.rs"
               and (entry["method"], entry["template"], entry["handler"], policy)
               == ("GET", "/me/books", "layer_routes::author_books", "owner")):
-            # Search and pagination must never change the authenticated owner boundary.
-            repo = _production((root / "crates/books/src/repositories/postgres/owned_book_pages.rs")
-                               .read_text(encoding="utf-8"))
+            # Both legacy cursors and frozen ID orders use the same live owner
+            # predicate. Check the actual delegate and hydration path, not just
+            # the retained legacy branch.
+            repo = _strip_comments(_production(
+                (root / "crates/books/src/repositories/postgres/owned_book_pages.rs")
+                .read_text(encoding="utf-8")))
+            frozen = _strip_comments(_production(
+                (root / "crates/books/src/repositories/postgres/owned_book_snapshot.rs")
+                .read_text(encoding="utf-8")))
+            cache = _strip_comments(_production(
+                (root / "crates/web/src/auth/layer_routes/owner_snapshots.rs")
+                .read_text(encoding="utf-8")))
+            render = functions.get("render_order", "")
             scoped = (
                 _contains_scoped_call(body, {"list_owned_books_page"})
+                and _contains_scoped_call(body, {"list_owned_book_order"})
                 and "session_user(&state, &headers).await" in body
+                and "render_order(&state, actor, &headers, order," in body
+                and ".find(actor, &digest, Some(token), None," in body
+                and ".find(actor, &digest, None, Some(&spec)," in body
+                and _contains_scoped_call(render, {"hydrate_owned_book_order"})
+                and "Ok(None) => return expired()" in render
+                and "author_index(state, actor, &list, headers," in render
                 and all(marker in repo for marker in (
-                    "WHERE b.owner_user_id=$1 AND NOT b.is_deleted AND NOT b.admin_hold",
+                    'const OWNER_SCOPE: &str = "b.owner_user_id=$1 AND NOT b.is_deleted AND NOT b.admin_hold"',
+                    "WHERE {OWNER_SCOPE}",
                     ".bind(user_id)", ".bind(search)", ".bind(filter)", ".bind(before)",
                     "ORDER BY id DESC LIMIT $5",
+                ))
+                and all(marker in frozen for marker in (
+                    "WHERE {OWNER_SCOPE} AND ($2::text='' OR",
+                    "WHERE {OWNER_SCOPE} AND b.id=ANY($2::BIGINT[])",
+                    "if count != ids.len() as i64",
+                    "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+                    "JOIN books b ON b.id=wanted.id",
+                    "WHERE {OWNER_SCOPE}\n             ORDER BY wanted.ord",
+                    ".bind(actor)", ".bind(ids)", ".bind(selected)",
+                    "if rows.len() != selected.len()",
+                ))
+                and all(marker in cache for marker in (
+                    "entry.actor == actor", "&entry.session_digest == digest",
+                    "entry.session_digest == digest", "entry.order.token == token",
+                    "now.saturating_duration_since(entry.created) < TTL",
                 ))
             )
         elif (entry["source"] == "crates/web/src/auth.rs"

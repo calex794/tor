@@ -182,9 +182,9 @@ Gate: real owner isolation for personal text and direct URLs, no payment or publ
 | Gate | State | Commit / CI / evidence |
 | --- | --- | --- |
 | R01 | In progress; 26/26 packages mapped, baseline CI verified, 11 PR checked | [audit](ui-consistency-01-audit.md); b093b01aa0713d38a36361e1fc2c9c61239d825c; performance/data/remaining overlaps pending |
-| R02 | In progress: common SSR section links | 1b5e0f7, 0222067, d970d9b; tests added, runtime acceptance pending |
+| R02 | In progress: shared SSR links, frozen owner-list pilot | 1b5e0f7, 0222067, d970d9b, d45a01a, ef5fd1a, 452d81f; runtime acceptance pending |
 | R03 | In progress: shared metadata fallback/owner | ec48e91; language/empty fields, tests added |
-| R04 | Planned | — |
+| R04 | In progress: owner-list search, sorting and pagination pilot | d45a01a, ef5fd1a, 452d81f; PG and browser acceptance pending |
 | R05 | In progress: one Mail sidebar destination | 1b5e0f7; other capability/menu work pending |
 | R06 | In progress: mail tabs + notification/digest navigation | 1b5e0f7, 0222067, d970d9b; other reader sections pending |
 | R07 | Planned | — |
@@ -209,3 +209,11 @@ Independent work started while R01 measured baseline and data-source audit remai
 | [d970d9b](https://github.com/calex794/tor/commit/d970d9b70020ff3690dcd2f7bc541f32f3456aff) | R02.1/R06.1: existing top-level page header stays before tabs, thread tabs outside existing two-pane workspace, shared theme styles | Header ordering regression test; real browser geometry pending |
 
 Static readback and JavaScript syntax parsing of account_line_browser.cjs succeeded. Rust unit/PG/browser runs not performed in local environment (rustc/cargo unavailable). No claim of passing new CI until verified on current SHA. Existing file-level intersections: #2174 notifications.rs/pages.rs and #2183 pages.rs (and shared styles to recheck); changes restricted to renderer/navigation; reconcile at integration, no cherry-picking. No migration, financial change, new storage/cache, snapshot or bulk command implementation yet. Next independent R02 work: bounded stable-order/read snapshot contract, then ID-based selection; measure before setting TTL/limits and use live ACL.
+
+
+### Frozen owner-list pilot — R02.2–3 / R04.3
+
+- Commits d45a01a, ef5fd1a, 452d81f: stable ordered book IDs, session/actor-scoped opaque snapshot token, current-page hydration with whole-set live owner ACL in a short repeatable-read transaction. Explicit refresh changes order; title changes update displayed metadata without reordering; new books enter on refresh; owner access loss invalidates the entire old view. Original cursor links remain supported.
+- Numbered 25/50/100 pages; registration/title/chapter-count/last-release sorting; search across current/original/alternative titles or exact ID. Only existing owner-status filters. No financial or queue-derived sorts yet.
+- Provisional in-process budget: 15-minute TTL, 8 entries per actor, 128 retained entries, 131072 retained IDs, 16384 IDs per order. Overflow is explicit with legacy cursor fallback; not a book-count limit. Restart/eviction expires tokens. These are engineering pilot limits, not measured production guarantees. In-flight allocations and concurrency need measurement. An unversioned first-page URL resolves the latest matching order; cross-tab restoration, remembered size and scroll still need work. Other lists and ID bulk selection remain pending.
+- Added cache unit cases and PG scenario with 105 books, title change, insertion, explicit refresh, cross-owner hydration and ACL revocation on a different page. Tests not yet confirmed passing. Prior CI 452d81f: architecture/roadmap passed; rustfmt and route guard failed because the shared owner predicate replaced literal SQL. Follow-up applies the six exact rustfmt hunks and extends the guard to check both cursor and snapshot paths, live hydration and actor/session cache binding, without removing the owner boundary. Exact-head CI still required; no stage gate closed.

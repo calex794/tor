@@ -528,12 +528,11 @@ async fn frozen_owner_list(
     assert_eq!(refreshed.status(), StatusCode::OK);
     let refreshed = body_of(refreshed).await;
     assert_eq!(displayed_ids(&refreshed).first(), Some(&inserted));
-    assert!(
-        repo.hydrate_owned_book_order(i64::MAX, &expected, 0, 25)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(repo
+        .hydrate_owned_book_order(i64::MAX, &expected, 0, 25)
+        .await
+        .unwrap()
+        .is_none());
     // Access revoked on a different page still invalidates the whole order.
     let last = *expected.last().unwrap();
     fixture_sql(&format!("UPDATE books SET admin_hold=true WHERE id={last}"));
@@ -542,7 +541,9 @@ async fn frozen_owner_list(
     let invalidated = body_of(invalidated).await;
     assert!(displayed_ids(&invalidated).is_empty());
     assert!(!invalidated.contains("Найдено:"));
-    fixture_sql(&format!("UPDATE books SET admin_hold=false WHERE id={last}"));
+    fixture_sql(&format!(
+        "UPDATE books SET admin_hold=false WHERE id={last}"
+    ));
     println!("H_OWNER_BOOK_FROZEN_ORDER_LIVE_SCOPE_OK");
 }
 

@@ -92,7 +92,11 @@ impl OwnerSnapshots {
             }
         }
         while entries.len() >= MAX_ENTRIES
-            || entries.iter().map(|entry| entry.order.ids.len()).sum::<usize>() + ids.len()
+            || entries
+                .iter()
+                .map(|entry| entry.order.ids.len())
+                .sum::<usize>()
+                + ids.len()
                 > MAX_TOTAL_IDS
         {
             entries.pop_front();

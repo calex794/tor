@@ -144,7 +144,9 @@ pub(super) async fn author_books(
             || query.has_new_filters()
             || query.refresh.is_some()
             || token.len() != 43
-            || !token.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            || !token
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
         {
             return deny(StatusCode::BAD_REQUEST);
         }
