@@ -2211,6 +2211,23 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 "FOR UPDATE", "INSERT INTO social_book_content_review_events",
                 "UPDATE social_book_content_reports SET state=$2",
             ))
+        if operation == "pending" and "review_inbox::queue" in body:
+            unified = _production((root / "crates/web/src/auth/book_shares/review_inbox.rs")
+                                  .read_text(encoding="utf-8"))
+            inbox = _production((root / "crates/social/src/repositories/admin_review_inbox.rs")
+                                .read_text(encoding="utf-8"))
+            guarded = guarded and all(marker in body for marker in (
+                "if query.has_unified_fields()",
+                "review_inbox::queue(&s, &headers, &digest, query).await",
+            )) and body.index("session_user(&s, &headers)") < body.index("review_inbox::queue")
+            guarded = guarded and all(marker in unified for marker in (
+                "PgAdminReviewInbox::new", ".page(digest, filters)", "Err(error) => return deny(status(error))",
+                "super::private_page(", "render_review_workspace",
+            )) and all(marker in inbox for marker in (
+                "book_content_reports::administrator", "filters.validate()?",
+                "administrator(&mut tx, digest).await?", "statement_timeout",
+                "lock_timeout", "REPEATABLE READ", "tx.commit().await?",
+            )) and inbox.index("administrator(&mut tx, digest)") < inbox.index("sqlx::query_as(COUNTS)")
         if not guarded:
             errors.append(f"{label}: S049 administrator-only complaint review lacks live role, audit or CSRF")
     if policy == "admin_share_reports":
