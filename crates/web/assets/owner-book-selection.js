@@ -126,7 +126,7 @@
       || !Number.isInteger(total) || total < 1 || total > MAX) return;
     const boxes = [...root.querySelectorAll("[data-owner-select-id]")];
     const pageIds = boxes.map(box => box.dataset.ownerSelectId);
-    if (!boxes.length || boxes.length > 100 || !pageIds.every(validId)
+    if (boxes.length > 100 || !pageIds.every(validId)
       || new Set(pageIds).size !== pageIds.length || boxes.length > total) return;
     const controls = root.querySelector("[data-owner-selection-controls]");
     const page = root.querySelector("[data-owner-select-page]");
@@ -162,7 +162,8 @@
     function draw() {
       for (const box of boxes) box.checked = state.has(box.dataset.ownerSelectId);
       const n = boxes.filter(box => box.checked).length;
-      page.checked = n === boxes.length;
+      page.disabled = boxes.length === 0;
+      page.checked = boxes.length > 0 && n === boxes.length;
       page.indeterminate = n > 0 && n < boxes.length;
       const count = state.count();
       counter.textContent = "Выбрано: " + count + " из " + total;

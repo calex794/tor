@@ -261,11 +261,15 @@ pub(super) async fn author_books(
                 if let Err(err) = owner_order_metrics::apply(&state, actor, &spec, &mut ids).await {
                     return error(err);
                 }
+                let bulk_ids = match state.authoring.workspace_bulk_ids(actor, &ids).await {
+                    Ok(ids) => ids,
+                    Err(err) => return error(err),
+                };
                 match state.owner_snapshots.insert(
                     actor,
                     digest,
                     spec,
-                    ids,
+                    (ids, bulk_ids),
                     Instant::now(),
                     refresh,
                 ) {

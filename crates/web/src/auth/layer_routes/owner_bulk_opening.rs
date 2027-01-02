@@ -165,7 +165,7 @@ async fn submit(
         Ok(None) => return expired(),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    let Some(selected) = resolve_owned_book_selection(&order.ids, mode, &ids) else {
+    let Some(selected) = resolve_owned_book_selection(&order.bulk_ids, mode, &ids) else {
         return deny(StatusCode::BAD_REQUEST);
     };
     if selected.is_empty() || selected.len() > MAX_OWNER_OPENING_BATCH {

@@ -24,6 +24,13 @@ pub(super) struct FrozenOrder {
     pub(super) token: String,
     pub(super) spec: OwnedBookListSpec,
     pub(super) ids: Arc<[i64]>,
+    pub(super) bulk_ids: Arc<[i64]>,
+}
+
+impl FrozenOrder {
+    fn stored_ids(&self) -> usize {
+        self.ids.len() + if Arc::ptr_eq(&self.ids, &self.bulk_ids) { 0 } else { self.bulk_ids.len() }
+    }
 }
 
 struct Entry {
@@ -128,11 +135,15 @@ impl OwnerSnapshots {
         actor: i64,
         digest: [u8; 32],
         spec: OwnedBookListSpec,
-        ids: Vec<i64>,
+        candidates: (Vec<i64>, Vec<i64>),
         now: Instant,
         refresh: bool,
     ) -> Result<FrozenOrder, AuthorError> {
+        let (ids, bulk_ids) = candidates;
+        let bulk: HashSet<_> = bulk_ids.iter().copied().collect();
         if actor <= 0
+            || bulk.len() != bulk_ids.len()
+            || ids.iter().copied().filter(|id| bulk.contains(id)).ne(bulk_ids.iter().copied())
             || ids.len() > MAX_OWNER_SNAPSHOT_IDS
             || ids.iter().any(|id| *id <= 0)
             || ids.iter().copied().collect::<HashSet<_>>().len() != ids.len()
@@ -154,20 +165,25 @@ impl OwnerSnapshots {
                 entries.remove(index);
             }
         }
+        let new_storage = ids.len() + if ids == bulk_ids { 0 } else { bulk_ids.len() };
         while entries.len() >= MAX_ENTRIES
             || entries
                 .iter()
-                .map(|entry| entry.order.ids.len())
+                .map(|entry| entry.order.stored_ids())
                 .sum::<usize>()
-                + ids.len()
+                + new_storage
                 > MAX_TOTAL_IDS
         {
             entries.pop_front();
         }
+        let same = ids == bulk_ids;
+        let ids: Arc<[i64]> = ids.into();
+        let bulk_ids = if same { Arc::clone(&ids) } else { bulk_ids.into() };
         let order = FrozenOrder {
             token: generate_session_token(),
             spec,
-            ids: ids.into(),
+            ids,
+            bulk_ids,
         };
         entries.push_back(Entry {
             actor,
@@ -192,14 +208,14 @@ mod tests {
         let store = OwnerSnapshots::default();
         let now = Instant::now();
         let first = store
-            .insert(1, [1; 32], spec(), vec![3, 1, 2], now, false)
+            .insert(1, [1; 32], spec(), (vec![3, 1, 2], vec![3, 1, 2]), now, false)
             .unwrap();
         let concurrent = store
-            .insert(1, [1; 32], spec(), vec![4, 2, 1, 3], now, false)
+            .insert(1, [1; 32], spec(), (vec![4, 2, 1, 3], vec![4, 2, 1, 3]), now, false)
             .unwrap();
         assert_eq!(concurrent.token, first.token);
         let refreshed = store
-            .insert(1, [1; 32], spec(), vec![4, 2, 1, 3], now, true)
+            .insert(1, [1; 32], spec(), (vec![4, 2, 1, 3], vec![4, 2, 1, 3]), now, true)
             .unwrap();
         assert_ne!(refreshed.token, first.token);
         let lookup = |actor, digest, at| {
@@ -214,12 +230,34 @@ mod tests {
     }
 
     #[test]
+    fn bulk_subset_is_separate_and_frozen_role_filters_do_not_alias() {
+        let store = OwnerSnapshots::default();
+        let now = Instant::now();
+        let mixed = store
+            .insert(1, [1; 32], spec(), (vec![3, 2, 1], vec![3, 1]), now, false)
+            .unwrap();
+        assert_eq!(&*mixed.bulk_ids, &[3, 1]);
+        assert_eq!(mixed.stored_ids(), 5);
+        let role = spec().with_role_filter(Some("translator")).unwrap();
+        let member = store
+            .insert(1, [1; 32], role, (vec![2], vec![]), now, false)
+            .unwrap();
+        assert_ne!(member.token, mixed.token);
+        assert!(member.bulk_ids.is_empty());
+        for bulk in [vec![2, 3], vec![3, 3], vec![4]] {
+            assert!(store
+                .insert(1, [1; 32], spec(), (vec![3, 2, 1], bulk), now, true)
+                .is_err());
+        }
+    }
+
+    #[test]
     fn remembered_list_is_session_scoped_and_survives_order_expiration() {
         let store = OwnerSnapshots::default();
         let now = Instant::now();
         let spec = OwnedBookListSpec::new(Some("test"), None, None, None, Some(50)).unwrap();
         let order = store
-            .insert(1, [1; 32], spec.clone(), vec![1], now, false)
+            .insert(1, [1; 32], spec.clone(), (vec![1], vec![1]), now, false)
             .unwrap();
         store.remember(1, [1; 32], &order, 1, now);
         let saved = store.remembered(1, &[1; 32], now + TTL).unwrap();
@@ -242,14 +280,14 @@ mod tests {
         let store = OwnerSnapshots::default();
         let now = Instant::now();
         for ids in [vec![0], vec![1, 1], vec![1; MAX_OWNER_SNAPSHOT_IDS + 1]] {
-            assert!(store.insert(1, [1; 32], spec(), ids, now, true).is_err());
+            assert!(store.insert(1, [1; 32], spec(), (ids, Vec::new()), now, true).is_err());
         }
         let first = store
-            .insert(1, [1; 32], spec(), vec![1], now, true)
+            .insert(1, [1; 32], spec(), (vec![1], vec![1]), now, true)
             .unwrap();
         for _ in 0..MAX_ACTOR_ENTRIES {
             store
-                .insert(1, [1; 32], spec(), vec![1], now, true)
+                .insert(1, [1; 32], spec(), (vec![1], vec![1]), now, true)
                 .unwrap();
         }
         assert!(store
@@ -258,21 +296,21 @@ mod tests {
             .is_none());
         for actor in 2..=(MAX_ENTRIES as i64 + 2) {
             store
-                .insert(actor, [1; 32], spec(), vec![actor], now, true)
+                .insert(actor, [1; 32], spec(), (vec![actor], vec![actor]), now, true)
                 .unwrap();
         }
         assert!(store.0.lock().unwrap().len() <= MAX_ENTRIES);
         let ids: Vec<_> = (1..=MAX_OWNER_SNAPSHOT_IDS as i64).collect();
         for actor in 1..=10 {
             store
-                .insert(actor, [1; 32], spec(), ids.clone(), now, true)
+                .insert(actor, [1; 32], spec(), (ids.clone(), ids.clone()), now, true)
                 .unwrap();
         }
         let entries = store.0.lock().unwrap();
         assert!(
             entries
                 .iter()
-                .map(|entry| entry.order.ids.len())
+                .map(|entry| entry.order.stored_ids())
                 .sum::<usize>()
                 <= MAX_TOTAL_IDS
         );

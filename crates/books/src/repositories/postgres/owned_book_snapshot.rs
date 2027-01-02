@@ -208,6 +208,49 @@ impl PgAuthoring {
         Ok(ids)
     }
 
+    /// Ordered subset eligible for the existing owner-only bulk controls.
+    /// No capability is cached for a mutation: its repository rechecks rights.
+    pub async fn workspace_bulk_ids(
+        &self,
+        actor: i64,
+        ids: &[i64],
+    ) -> Result<Vec<i64>, AuthorError> {
+        if actor <= 0 || ids.len() > MAX_OWNER_SNAPSHOT_IDS {
+            return Err(AuthorError::Invalid);
+        }
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN READ ONLY")
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+        sqlx::query(
+            "SELECT set_config('statement_timeout','750ms',true),
+                    set_config('lock_timeout','75ms',true),
+                    set_config('transaction_timeout','1s',true)",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        let owned = sqlx::query_scalar(concat!(
+            "SELECT b.id FROM unnest($2::BIGINT[]) WITH ORDINALITY AS wanted(id,ord)
+             JOIN books b ON b.id=wanted.id WHERE ",
+            owner_scope!(),
+            " AND EXISTS (SELECT 1 FROM book_members m WHERE m.book_id=b.id
+                         AND m.user_id=$1 AND m.is_active AND m.role='owner')
+             ORDER BY wanted.ord"
+        ))
+        .bind(actor)
+        .bind(ids)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+        Ok(owned)
+    }
+
     /// Current workspace count for the selected real role, independent of page.
     pub async fn count_workspace_books(
         &self,

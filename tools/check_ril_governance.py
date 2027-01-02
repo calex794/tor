@@ -3727,7 +3727,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 "state.cookies.valid_csrf(&headers,&form.csrf_token)",
                 ".take(actor,&digest,key,now)",
                 ".find(actor,&digest,Some(snapshot),None,now)",
-                "resolve_owned_book_selection(&order.ids,mode,&ids)",
+                "resolve_owned_book_selection(&order.bulk_ids,mode,&ids)",
             )) and all(marker in repo for marker in (
                 "WHERE b.owner_user_id=$1 AND NOT b.admin_hold AND NOT b.is_deleted",
                 "WHERE id=$1 AND owner_user_id=$2",
@@ -3753,7 +3753,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 "state.cookies.valid_csrf(&headers,&form.csrf_token)",
                 ".take(actor,&digest,key,now)",
                 ".find(actor,&digest,Some(snapshot),None,now)",
-                "resolve_owned_book_selection(&order.ids,mode,&ids)",
+                "resolve_owned_book_selection(&order.bulk_ids,mode,&ids)",
                 "target_team_id:plan.change",
                 "confirm_transfer:true",
             )) and all(marker in preview for marker in (
@@ -3785,7 +3785,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 "state.cookies.valid_csrf(&headers,&form.csrf_token)",
                 ".take(actor,&digest,key,now)",
                 ".find(actor,&digest,Some(snapshot),None,now)",
-                "resolve_owned_book_selection(&order.ids,mode,&ids)",
+                "resolve_owned_book_selection(&order.bulk_ids,mode,&ids)",
                 "row.ownership_revision,row.revision",
             )) and all(marker in preview for marker in (
                 "lock_session(&mut tx, digest).await? != actor",
