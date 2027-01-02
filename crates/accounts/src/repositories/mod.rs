@@ -6,6 +6,7 @@ pub mod postgres;
 pub mod scoped_actions;
 pub use postgres::PgAccounts;
 pub mod admin_sessions;
+pub mod admin_users;
 pub mod authority;
 pub mod book_creation_permission;
 mod credentials;
