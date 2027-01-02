@@ -25,7 +25,6 @@ pub(super) fn routes() -> Router<AuthState> {
         .merge(users::router())
 }
 
-#[cfg(test)]
 fn body(counts: pages::admin_shell::AttentionCounts, security: Option<&str>) -> Html<String> {
     body_with_support(counts, security, None)
 }
@@ -128,14 +127,14 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
         Ok(_) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let mut response = private_response(
-        body_with_support(
-            counts,
-            security.ok().as_deref(),
-            support.ok().and_then(Result::ok),
-        ),
-        &[],
-    );
+    let security = security.ok();
+    let support = support.ok().and_then(Result::ok);
+    let html = if support.is_some() {
+        body_with_support(counts, security.as_deref(), support)
+    } else {
+        body(counts, security.as_deref())
+    };
+    let mut response = private_response(html, &[]);
     allow_build_age_script(&mut response);
     response.headers_mut().insert(
         "x-robots-tag",

@@ -148,11 +148,13 @@ fn section_link(
     let badge = if route == "/odmen/users" {
         support_badge(count)
     } else {
-        count.filter(|value| *value > 0).map_or_else(String::new, |count| {
-            format!(
-                r#"<span class="admin-shell__nav-count" data-queue-count="{count}">{count}</span>"#
-            )
-        })
+        count
+            .filter(|value| *value > 0)
+            .map_or_else(String::new, |count| {
+                format!(
+                    r#"<span class="admin-shell__nav-count" data-queue-count="{count}">{count}</span>"#
+                )
+            })
     };
     write!(
         html,
