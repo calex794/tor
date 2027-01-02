@@ -429,8 +429,15 @@ async fn s049_comment_hide_appeal_requires_independent_admin_and_immutable_audit
         send(&app, "POST", &unified_decision, &admin_cookies, &decision),
         send(&app, "POST", &unified_decision, &admin_cookies, &decision)
     );
-    let success = if a.status() == StatusCode::SEE_OTHER { &a } else { &b };
-    assert_eq!(success.headers()[header::LOCATION], "/odmen/book-reports?tab=appeals");
+    let success = if a.status() == StatusCode::SEE_OTHER {
+        &a
+    } else {
+        &b
+    };
+    assert_eq!(
+        success.headers()[header::LOCATION],
+        "/odmen/book-reports?tab=appeals"
+    );
     let unified_history = format!("/odmen/book-reports?tab=history&kind=6&q={appeal}");
     let response = send(&app, "GET", &unified_history, &admin_cookies, "").await;
     assert_eq!(response.status(), StatusCode::OK);

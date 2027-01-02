@@ -53,13 +53,11 @@ pub(super) async fn verify(
             .status(),
         StatusCode::NOT_FOUND
     );
-    assert!(
-        accounts
-            .administrative_book_preview(&digest, book)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(accounts
+        .administrative_book_preview(&digest, book)
+        .await
+        .unwrap()
+        .is_none());
     pg(
         url,
         &format!(

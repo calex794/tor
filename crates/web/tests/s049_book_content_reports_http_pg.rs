@@ -322,11 +322,17 @@ async fn s049_book_report_http_live_age_visibility_csrf_admin_review_and_audit()
         (reader.as_str(), StatusCode::FORBIDDEN),
         (moderator.as_str(), StatusCode::FORBIDDEN),
     ] {
-        assert_eq!(send(&app, "GET", &unified, cookie, "").await.status(), expected);
+        assert_eq!(
+            send(&app, "GET", &unified, cookie, "").await.status(),
+            expected
+        );
     }
     let unified_response = send(&app, "GET", &unified, &admin_cookies, "").await;
     assert_eq!(unified_response.status(), StatusCode::OK);
-    assert_eq!(unified_response.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(
+        unified_response.headers()[header::CACHE_CONTROL],
+        "no-store"
+    );
     let unified_html = html(unified_response).await;
     assert!(unified_html.contains(&format!("id=\"review-1-{report}\"")));
     assert!(unified_html.contains("BookComplaintFixture"));

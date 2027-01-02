@@ -29,7 +29,10 @@ async fn assert_image(app: &Router, path: &str, cookie: &str, expected: &[u8; 32
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()[header::CONTENT_TYPE], "image/webp");
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-    assert_eq!(response.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    assert_eq!(
+        response.headers()[header::X_CONTENT_TYPE_OPTIONS],
+        "nosniff"
+    );
     assert!(response.headers().get(header::LOCATION).is_none());
     let bytes = to_bytes(response.into_body(), 8 * 1024 * 1024)
         .await
@@ -104,9 +107,8 @@ pub(super) async fn verify(url: &str, catalog: &PgCatalog, store: S3CoverStore, 
     .await
     .parse()
     .unwrap();
-    let control = format!(
-        "/odmen/moderation/cover-preview/control/{BOOK_ID}/{visibility_revision}/1"
-    );
+    let control =
+        format!("/odmen/moderation/cover-preview/control/{BOOK_ID}/{visibility_revision}/1");
     assert_image(&app, &control, &cookie, &current.sha256).await;
     let registry = get(&app, "/moderation/books/control?q=950", &cookie).await;
     assert_eq!(registry.status(), StatusCode::OK);
@@ -159,13 +161,11 @@ pub(super) async fn verify(url: &str, catalog: &PgCatalog, store: S3CoverStore, 
     .parse()
     .unwrap();
     let deletion = format!("/odmen/moderation/cover-preview/deletion/{BOOK_ID}/{revision}/1");
-    assert!(
-        slots
-            .public_variant(BOOK_ID, PublicCoverKind::Card)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(slots
+        .public_variant(BOOK_ID, PublicCoverKind::Card)
+        .await
+        .unwrap()
+        .is_none());
     assert_image(&app, &deletion, &cookie, &current.sha256).await;
     assert_image(&app, &control, &cookie, &current.sha256).await;
     let queue = get(&app, "/moderation/books/deletions?q=950", &cookie).await;

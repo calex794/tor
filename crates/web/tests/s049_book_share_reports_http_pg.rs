@@ -278,8 +278,15 @@ async fn s049_admin_only_receives_share_reports_and_decision_is_once_with_audit(
         send(&app, "POST", &unified_decide, &admin_cookies, &choice),
         send(&app, "POST", &unified_decide, &admin_cookies, &choice)
     );
-    let success = if left.status() == StatusCode::SEE_OTHER { &left } else { &right };
-    assert_eq!(success.headers()[header::LOCATION], "/odmen/book-reports?tab=reports");
+    let success = if left.status() == StatusCode::SEE_OTHER {
+        &left
+    } else {
+        &right
+    };
+    assert_eq!(
+        success.headers()[header::LOCATION],
+        "/odmen/book-reports?tab=reports"
+    );
     let mut results = [left.status().as_u16(), right.status().as_u16()];
     results.sort_unstable();
     assert_eq!(
