@@ -54,7 +54,10 @@ pub(super) fn render_deletion_queue(
         let title = pages::escape_html(&item.title);
         if filters.administrator {
             let meta = queue_card::metadata(
-                filters.infos.get(&(item.book_id, item.request_revision)),
+                filters
+                    .infos
+                    .get(&(item.book_id, item.request_revision))
+                    .map(Into::into),
                 Some(item.owner_user_id),
                 "Владелец",
             );
