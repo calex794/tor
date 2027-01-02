@@ -108,6 +108,21 @@ pub(super) async fn check(
     assert!(!html.contains(BODY));
     assert!(!html.contains("ciphertext_url"));
     assert!(!html.contains("dek_b64u"));
+    let unified_path = format!("/odmen/book-reports?tab=reports&kind=4&q={report}");
+    let response = read_page(app, &unified_path, Some(&admin_cookie)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let unified = String::from_utf8(
+        to_bytes(response.into_body(), 256 * 1024)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(unified.contains(&format!("id=\"review-4-{report}\"")));
+    assert!(unified.contains("S049 paid private comment"));
+    assert!(!unified.contains(BODY));
+    assert!(!unified.contains("ciphertext_url"));
+    assert!(!unified.contains("dek_b64u"));
     let csrf = generate_session_token();
 
     assert_eq!(
