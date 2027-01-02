@@ -116,7 +116,7 @@ fn notice(book: i64, view: &OwnerBookView, retry: Option<i64>, csrf: &str) -> St
         )
         .expect("String");
     }
-    html.push_str("</section>");
+    html.push_str("<!--BOOK_PENDING_PRICE--></section>");
     html
 }
 
@@ -217,8 +217,18 @@ pub(crate) async fn private_book_response(
         Ok(_) => return Some(private_response(StatusCode::NOT_FOUND, &[])),
         Err(e) => return Some(error(e)),
     }
+    // Only the verified price scope is exposed while other owner tools are
+    // frozen. A stale legacy pending flag is not sufficient.
+    let pending_price = if view.lifecycle == "pending_deletion" {
+        match authoring.owned_chapter_price_default(actor, book).await {
+            Ok(price) => price.is_some(),
+            Err(e) => return Some(error(e)),
+        }
+    } else {
+        false
+    };
     let (csrf, cookies) = control.cookies.csrf_for_page(headers);
-    let content = render(
+    let mut content = render(
         book,
         &view,
         &toc,
@@ -227,6 +237,14 @@ pub(crate) async fn private_book_response(
         retry,
         &csrf,
     );
+    if pending_price {
+        let link = format!(
+            r#"<a class="ui-button ui-button--ghost ui-button--small" href="/me/books/{book}/settings?tab=access">Доступ и цены</a>"#
+        );
+        content = content.replace("<!--BOOK_PENDING_PRICE-->", &link);
+    } else {
+        content = content.replace("<!--BOOK_PENDING_PRICE-->", "");
+    }
     let html = pages::private_account_layout(&view.title, "Закрытая страница книги", &content);
     let html = crate::book_detail_shell::decorate(html, uri);
     let html = crate::cover_http::book_appearance_from_cookie(html, headers, true);

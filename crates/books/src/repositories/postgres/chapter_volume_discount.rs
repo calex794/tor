@@ -1,6 +1,6 @@
 //! ENOT #1467: persist explicit account and book policy revisions, not an offer.
 use super::{
-    book_guest_reading::lock_session, chapter_price_defaults::lock_book_owner, PgAuthoring,
+    book_guest_reading::lock_session, chapter_price_defaults::lock_book_price_owner, PgAuthoring,
 };
 use crate::services::{authoring::AuthorError, chapter_price_defaults::validate_override};
 use sqlx::{Postgres, Transaction};
@@ -89,7 +89,11 @@ impl PgAuthoring {
              LEFT JOIN author_chapter_price_defaults p ON p.user_id=u.id
              WHERE b.id=$1 AND b.owner_user_id=$2
                AND NOT b.is_deleted AND NOT b.admin_hold
-               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')",
+               AND b.visibility_status<>'blocked'
+               AND (b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+                    OR (b.lifecycle_status='pending_deletion' AND b.visibility_status='active'
+                    AND tor_book_direct_current_eligible(
+                        b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id)))",
         )
         .bind(book)
         .bind(actor)
@@ -157,7 +161,7 @@ impl PgAuthoring {
         if lock_session(&mut tx, digest).await? != actor {
             return Err(AuthorError::Forbidden);
         }
-        lock_book_owner(&mut tx, actor, book).await?;
+        lock_book_price_owner(&mut tx, actor, book).await?;
         let revision: i64 = sqlx::query_scalar(
             "UPDATE books
              SET batch_discount_override_percent=$4,
@@ -244,7 +248,7 @@ impl PgAuthoring {
         if lock_session(&mut tx, digest).await? != actor {
             return Err(AuthorError::Forbidden);
         }
-        lock_book_owner(&mut tx, actor, book).await?;
+        lock_book_price_owner(&mut tx, actor, book).await?;
         let count = sqlx::query(
             "UPDATE books
              SET chapter_price_override_minor=$5,chapter_price_revision=chapter_price_revision+1,

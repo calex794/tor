@@ -3,7 +3,7 @@
 use super::{
     book_access_level::upgrade_access_level_in_tx,
     book_guest_reading::{lock_session, replace_guest_reading_in_tx},
-    chapter_price_defaults::lock_book_owner,
+    chapter_price_defaults::{lock_book_owner, lock_book_price_owner},
     PgAuthoring,
 };
 use crate::services::{authoring::AuthorError, chapter_price_defaults::validate_override};
@@ -44,7 +44,11 @@ impl PgAuthoring {
         if lock_session(&mut tx, digest).await? != actor {
             return Err(AuthorError::Forbidden);
         }
-        lock_book_owner(&mut tx, actor, book).await?;
+        if input.age.is_none() && input.guest.is_none() {
+            lock_book_price_owner(&mut tx, actor, book).await?;
+        } else {
+            lock_book_owner(&mut tx, actor, book).await?;
+        }
         // Guest, age and pricing all share the locked Book. A later error rolls
         // back the earlier policy update and its audit event as well.
         if let Some((revision, policy, admitted)) = input.guest {

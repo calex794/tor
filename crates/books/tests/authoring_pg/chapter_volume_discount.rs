@@ -260,3 +260,154 @@ async fn enot_volume_discount_creation_saves_once_without_publishing_or_changing
         ("draft".to_owned(), "pending_moderation".to_owned(), 0)
     );
 }
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
+async fn state02_pending_price_preferences_are_owner_bound_and_do_not_republish() {
+    use tor_books::repositories::postgres::BookAccessPreferences;
+
+    let url = std::env::var("TEST_DATABASE_URL").expect("PG CI URL");
+    assert!(url.ends_with("/tor_ci") && url.contains("127.0.0.1:5432"));
+    let pool = PgPool::connect(&url).await.unwrap();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let (owner, digest) = user_session(&pool, "pending-price-owner", stamp).await;
+    let (other, other_digest) = user_session(&pool, "pending-price-other", stamp).await;
+    let repo = PgAuthoring::new(pool.clone());
+    let book: i64 = sqlx::query_scalar(
+        "INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
+         VALUES($1,'ru','Pending prices','public','basic',$2) RETURNING id",
+    )
+    .bind(format!("ci:state02:prices:{stamp}"))
+    .bind(owner)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let chapter: i64 = sqlx::query_scalar(
+        "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
+         VALUES($1,1,'Existing price','public','paid',100) RETURNING id",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE books SET visibility='draft',lifecycle_status='pending_deletion',lifecycle_revision=2
+         WHERE id=$1",
+    )
+    .bind(book)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        repo.update_book_price_and_volume(owner, &digest, book, (0, 0), Some(200), Some(10))
+            .await,
+        Err(AuthorError::Missing)
+    );
+    sqlx::query(
+        "INSERT INTO book_ordinary_deletion_requests
+         (book_id,request_revision,owner_user_id,previous_lifecycle_status,previous_visibility)
+         VALUES($1,2,$2,'in_progress','public')",
+    )
+    .bind(book)
+    .bind(owner)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(repo.owned_chapter_price_default(other, book).await.unwrap().is_none());
+    assert_eq!(
+        repo.update_book_price_and_volume(other, &other_digest, book, (0, 0), Some(200), Some(10))
+            .await,
+        Err(AuthorError::Missing)
+    );
+    assert_eq!(
+        repo.update_book_price_and_volume(owner, &other_digest, book, (0, 0), Some(200), Some(10))
+            .await,
+        Err(AuthorError::Forbidden)
+    );
+    assert_eq!(
+        repo.update_book_access_preferences(
+            owner,
+            &digest,
+            book,
+            BookAccessPreferences {
+                age: Some(("basic", "adult", true)),
+                guest: None,
+                price: (0, Some(999)),
+                discount: Some((0, Some(99))),
+            },
+        )
+        .await,
+        Err(AuthorError::Missing)
+    );
+    assert_eq!(
+        repo.update_book_access_preferences(
+            owner,
+            &digest,
+            book,
+            BookAccessPreferences {
+                age: None,
+                guest: None,
+                price: (0, Some(200)),
+                discount: Some((0, Some(10))),
+            },
+        )
+        .await,
+        Ok(())
+    );
+    assert_eq!(
+        repo.update_book_price_and_volume(owner, &digest, book, (1, 0), Some(300), Some(20))
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    let price = repo.owned_chapter_price_default(owner, book).await.unwrap().unwrap();
+    assert_eq!((price.override_minor, price.revision), (Some(200), 1));
+    let volume = repo.owned_volume_discount(owner, book).await.unwrap().unwrap();
+    assert_eq!((volume.override_percent, volume.book_revision), (Some(10), 1));
+    for status in ["hidden", "blocked"] {
+        sqlx::query("UPDATE books SET visibility_status=$2 WHERE id=$1")
+            .bind(book)
+            .bind(status)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            repo.update_owned_chapter_price_default(owner, &digest, book, 1, Some(999)).await,
+            Err(AuthorError::Missing)
+        );
+        assert_eq!(
+            repo.update_owned_volume_discount(owner, &digest, book, 1, Some(99)).await,
+            Err(AuthorError::Missing)
+        );
+    }
+    let facts: (String, String, String, i64, i64, i64) = sqlx::query_as(
+        "SELECT b.visibility,b.lifecycle_status,b.access_level,
+                b.chapter_price_revision,b.batch_discount_revision,c.price_amount
+         FROM books b JOIN chapters c ON c.book_id=b.id WHERE b.id=$1 AND c.id=$2",
+    )
+    .bind(book)
+    .bind(chapter)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        facts,
+        ("draft".into(), "pending_deletion".into(), "basic".into(), 1, 1, 100)
+    );
+    sqlx::query(
+        "UPDATE books SET visibility_status='active',lifecycle_status='ordinary_deleted',
+         lifecycle_revision=3,ordinary_deleted_at=clock_timestamp() WHERE id=$1",
+    )
+    .bind(book)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        repo.update_book_price_and_volume(owner, &digest, book, (1, 1), Some(300), Some(20))
+            .await,
+        Err(AuthorError::Missing)
+    );
+    pool.close().await;
+}

@@ -1,7 +1,11 @@
 //! Data and layout for the shared Book properties render; no permissions of its own.
-use super::{properties_header, properties_tabs};
-use crate::pages;
-use axum::response::Html;
+use super::{deny, properties_header, properties_tabs, AuthState};
+use crate::{auth_cookies::private_response, pages};
+use axum::{
+    http::{HeaderMap, StatusCode},
+    response::{Html, Response},
+};
+use tor_accounts::services::security::session_token_digest;
 
 #[derive(Default)]
 pub(super) struct Properties {
@@ -69,14 +73,7 @@ pub(super) fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -
         "<p>Цены и гостевое чтение настраивает владелец.</p>"
     };
     let access = if owner && !price.is_empty() {
-        format!(
-            r#"<form class="auth-form bp-access-form" data-access-form method="post" action="/me/books/{id}/settings/chapter-price">
-<input type="hidden" name="csrf_token" value="{}">
-<input type="hidden" name="access_save" value="true">
-{age}{guest}{price}
-<div class="ui-form-actions"><button class="ui-button" type="submit" data-access-save>Сохранить</button><button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button></div></form>"#,
-            pages::escape_html(csrf)
-        )
+        access_form(id, csrf, &age, &guest, &price)
     } else {
         format!("{age}{guest}")
     };
@@ -113,4 +110,71 @@ pub(super) fn render_index(id: i64, title: &str, csrf: &str, data: Properties) -
         header = properties_header(id, title),
     );
     pages::private_account_layout("Свойства книги", "Настройки книги", &content)
+}
+
+// Both normal and pending-removal views use the same V8 form and atomic save.
+fn access_form(id: i64, csrf: &str, age: &str, guest: &str, price: &str) -> String {
+    format!(
+        r#"<form class="auth-form bp-access-form" data-access-form method="post" action="/me/books/{id}/settings/chapter-price">
+<input type="hidden" name="csrf_token" value="{}">
+<input type="hidden" name="access_save" value="true">
+{age}{guest}{price}
+<div class="ui-form-actions"><button class="ui-button" type="submit" data-access-save>Сохранить</button><button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button></div></form>"#,
+        pages::escape_html(csrf)
+    )
+}
+
+/// Only the pricing pane remains editable during a verified pending removal.
+/// The ordinary metadata GET stays closed, as do age/guest/schedule/member writes.
+pub(super) async fn pending_price_index(
+    state: &AuthState,
+    headers: &HeaderMap,
+    actor: i64,
+    id: i64,
+) -> Response {
+    let Some(token) = state.cookies.session_token(headers) else {
+        return deny(StatusCode::UNAUTHORIZED);
+    };
+    let digest = session_token_digest(&token);
+    let view = match state.authoring.owner_book_view(actor, id, &digest).await {
+        Ok(Some(view)) if view.lifecycle == "pending_deletion" => view,
+        Ok(_) => return deny(StatusCode::NOT_FOUND),
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    let price = match state.authoring.owned_chapter_price_default(actor, id).await {
+        Ok(Some(price)) => price,
+        Ok(None) => return deny(StatusCode::NOT_FOUND),
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    let volume = if state.checkout.batch_volume_discount_enabled() {
+        match state.authoring.owned_volume_discount(actor, id).await {
+            Ok(Some(volume)) => Some(volume),
+            Ok(None) => return deny(StatusCode::NOT_FOUND),
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        }
+    } else {
+        None
+    };
+    match state.authoring.owner_book_view(actor, id, &digest).await {
+        Ok(Some(current)) if current == view => {}
+        Ok(_) => return deny(StatusCode::NOT_FOUND),
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
+    let (csrf, cookies) = state.cookies.csrf_for_page(headers);
+    let price = super::super::author_price_defaults::book_fields(price, volume);
+    let form = access_form(id, &csrf, "", "", &price);
+    let content = format!(
+        r#"<section class="me-page author-workspace author-editor bp"><div class="container account-layout">{navigation}
+        <div class="account-main">{header}<div class="bp-layout"><nav class="bp-tabs" aria-label="Разделы свойств книги">
+        <a href="/me/books/{id}/settings?tab=access" aria-current="page">Доступ и цены</a></nav>
+        <div class="bp-sections"><section id="bp-access" class="book-section-card" aria-label="Доступ и цены">
+        <p>Книга ожидает удаления. Можно изменить цену по умолчанию и скидку, если она доступна. Другие свойства временно закрыты.</p>
+        {form}<p><a href="/books/{id}">Вернуться к книге</a></p></section></div></div></div></div></section>"#,
+        navigation = pages::account_navigation(&format!("/me/books/{id}/settings"), &csrf),
+        header = properties_header(id, &view.title),
+    );
+    private_response(
+        pages::private_account_layout("Свойства книги", "Настройки книги", &content),
+        &cookies,
+    )
 }

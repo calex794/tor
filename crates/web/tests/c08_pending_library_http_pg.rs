@@ -704,6 +704,41 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
     let direct = format!("/books/{book}");
     let paid = format!("/reader/{chapter}");
     let free = format!("/reader/{free_chapter}");
+    let settings = format!("/me/books/{book}/settings?tab=access");
+    let price_path = format!("/me/books/{book}/settings/chapter-price");
+    let owner_page = body(call(&app, "GET", &direct, &owner_cookie, "").await).await;
+    assert!(owner_page.contains(&settings));
+    let pricing = call(&app, "GET", &settings, &owner_cookie, "").await;
+    assert_eq!(pricing.status(), StatusCode::OK);
+    let pricing = body(pricing).await;
+    assert!(pricing.contains("name=\"price_pc\""));
+    assert!(!pricing.contains("name=\"requested_level\""));
+    assert!(!pricing.contains("name=\"guest_read_mode\""));
+    assert!(!pricing.contains("name=\"target_team_id\""));
+    assert_eq!(
+        call(&app, "GET", &settings, &cookie, "").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    let price_form = format!("csrf_token={csrf}&access_save=true&expected_revision=0&price_pc=2");
+    assert_eq!(
+        call(&app, "POST", &price_path, &owner_cookie, &price_form).await.status(),
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        call(&app, "POST", &price_path, &owner_cookie, &price_form).await.status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT chapter_price_override_minor FROM books WHERE id={book}")
+        ),
+        "200"
+    );
+    assert_eq!(
+        pg(&url, &format!("SELECT price_amount FROM chapters WHERE id={chapter}")),
+        "100"
+    );
     assert_eq!(
         call(&app, "GET", &free, "", "").await.status(),
         StatusCode::NOT_FOUND
