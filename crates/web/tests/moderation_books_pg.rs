@@ -656,6 +656,64 @@ async fn moderator_can_hold_and_release_book_without_publication_or_admin_privil
         assert!(!body.contains(&format!("/moderation/books/{fresh}/visibility")));
         assert!(!body.contains(&format!("href=\"/books/{fresh}\"")));
         assert!(!body.contains("private moderation title"));
+
+        let prefix = format!("control-pagination-{nonce}");
+        pg(
+            &url,
+            &format!(
+                "INSERT INTO books(source_identity,target_language,title,visibility,access_level)
+                 SELECT 'ci:{prefix}:'||i,'ru','{prefix}-'||i,'draft','basic'
+                 FROM generate_series(1,21) i"
+            ),
+        );
+        let filter = ControlFilters {
+            search: Some(&prefix),
+            status: None,
+            ..filters
+        };
+        let session = session_token_digest(&admin_token);
+        let first = accounts
+            .administrator_book_control(&session, filter)
+            .await
+            .unwrap();
+        assert_eq!(first.rows.len(), 20);
+        assert!(first.has_next && !first.has_previous);
+        assert!(first.rows.windows(2).all(|pair| pair[0].id > pair[1].id));
+        let next = accounts
+            .administrator_book_control(
+                &session,
+                ControlFilters {
+                    before: Some(first.rows.last().unwrap().id),
+                    ..filter
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(next.rows.len(), 1);
+        assert!(!next.has_next && next.has_previous);
+        let previous = accounts
+            .administrator_book_control(
+                &session,
+                ControlFilters {
+                    after: Some(next.rows[0].id),
+                    ..filter
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(previous.rows[0].id, first.rows[0].id);
+        assert_eq!(previous.rows.len(), 20);
+        let oldest = accounts
+            .administrator_book_control(
+                &session,
+                ControlFilters {
+                    oldest_first: true,
+                    ..filter
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(oldest.rows[0].id, next.rows[0].id);
     }
     assert_eq!(
         pg(
