@@ -1,7 +1,6 @@
 //! ADMIN-REDESIGN: presentation for already authorized queue items.
 //! This module does not decide eligibility or construct an actor.
 use super::super::escape_html;
-use tor_accounts::repositories::moderation_card_info::ModerationCardInfo;
 
 pub(crate) enum QueueDecision {
     Registration { book: i64, revision: i64 },
@@ -76,16 +75,25 @@ impl QueueDecision {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct QueueCardMetadata<'a> {
+    pub actor_id: Option<i64>,
+    pub actor_exists: bool,
+    pub actor_label: Option<&'a str>,
+    pub access_level: Option<&'a str>,
+    pub waiting_seconds: i64,
+}
+
 /// Render only verified metadata; a missing projection is not a deleted account.
 pub(crate) fn metadata(
-    info: Option<&ModerationCardInfo>,
+    info: Option<QueueCardMetadata<'_>>,
     actor_id: Option<i64>,
     actor_role: &str,
 ) -> String {
     let info = info.filter(|value| value.actor_id == actor_id);
     let actor = match (actor_id, info) {
         (Some(id), Some(value)) if value.actor_exists => {
-            let name = escape_html(value.actor_label.as_deref().unwrap_or("Пользователь"));
+            let name = escape_html(value.actor_label.unwrap_or("Пользователь"));
             format!(r#"<a href="/odmen/users?q={id}">{name} (#{id})</a>"#)
         }
         (Some(id), Some(_)) => format!("Удалённый пользователь (#{id})"),
@@ -94,7 +102,7 @@ pub(crate) fn metadata(
     };
     let (age, waiting) = match info {
         Some(value) => {
-            let age = match value.access_level.as_deref() {
+            let age = match value.access_level {
                 Some("basic") => "Без ограничений",
                 Some("adult") => "18+",
                 Some("pro_adult") => "21+",
@@ -221,14 +229,14 @@ mod tests {
 
     #[test]
     fn metadata_distinguishes_unknown_and_deleted_and_escapes_nicknames() {
-        let mut info = ModerationCardInfo {
+        let mut info = QueueCardMetadata {
             actor_id: Some(19),
             actor_exists: true,
-            actor_label: Some("<script>nick</script>".to_owned()),
-            access_level: Some("adult".to_owned()),
+            actor_label: Some("<script>nick</script>"),
+            access_level: Some("adult"),
             waiting_seconds: 90_061,
         };
-        let html = metadata(Some(&info), Some(19), "Владелец");
+        let html = metadata(Some(info), Some(19), "Владелец");
         assert!(html.contains("/odmen/users?q=19"));
         assert!(html.contains("&lt;script&gt;nick&lt;/script&gt; (#19)"));
         assert!(html.contains("18+"));
@@ -237,10 +245,11 @@ mod tests {
         let missing = metadata(None, Some(19), "Владелец");
         assert!(missing.contains("Нет данных"));
         assert!(!missing.contains("Удалённый"));
-        assert!(!metadata(Some(&info), Some(20), "Владелец").contains("nick"));
+        assert!(!metadata(Some(info), Some(20), "Владелец").contains("nick"));
         info.actor_exists = false;
-        assert!(metadata(Some(&info), Some(19), "Владелец")
-            .contains("Удалённый пользователь (#19)"));
+        assert!(
+            metadata(Some(info), Some(19), "Владелец").contains("Удалённый пользователь (#19)")
+        );
     }
 
 }
