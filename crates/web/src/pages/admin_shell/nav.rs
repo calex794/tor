@@ -27,16 +27,12 @@ pub(super) const GROUPS: &[NavGroup] = &[
     },
     NavGroup {
         title: "Жалобы и апелляции",
-        entry: "/odmen/book-reports",
+        entry: "/odmen/book-reports?tab=reports",
         icon: "M4 4h16v12H9l-5 5V4 M8 8h8 M8 12h5",
         links: &[
-            ("/odmen/book-reports", "Жалобы на книги"),
-            ("/odmen/book-comment-appeals", "Апелляции по книгам"),
-            ("/odmen/free-comment-reports", "Жалобы: бесплатные главы"),
-            ("/odmen/free-comment-appeals", "Апелляции: бесплатные главы"),
-            ("/odmen/paid-comment-reports", "Жалобы: платные главы"),
-            ("/odmen/paid-comment-appeals", "Апелляции: платные главы"),
-            ("/odmen/recommendation-reports", "Жалобы на рекомендации"),
+            ("/odmen/book-reports?tab=reports", "Жалобы"),
+            ("/odmen/book-reports?tab=appeals", "Апелляции"),
+            ("/odmen/book-reports?tab=history", "История"),
         ],
     },
     NavGroup {
@@ -103,7 +99,19 @@ pub(super) fn visible_route(route: &str) -> bool {
     route != "/odmen/storage/s3" || cfg!(feature = "s3-free")
 }
 
+fn active_tab(active: &str) -> &str {
+    match active {
+        "/odmen/book-reports" | "/odmen/free-comment-reports" |
+        "/odmen/paid-comment-reports" | "/odmen/recommendation-reports" =>
+            "/odmen/book-reports?tab=reports",
+        "/odmen/book-comment-appeals" | "/odmen/free-comment-appeals" |
+        "/odmen/paid-comment-appeals" => "/odmen/book-reports?tab=appeals",
+        _ => active,
+    }
+}
+
 fn group_for(active: &str) -> Option<&'static NavGroup> {
+    let active = active_tab(active);
     GROUPS.iter().find(|group| {
         group
             .links
@@ -119,16 +127,30 @@ pub(super) fn section_title(active: &str) -> &'static str {
     group_for(active).map_or("Администрирование", |group| group.title)
 }
 
-fn section_link(html: &mut String, route: &str, title: &str, path: &str, current: &str) {
+fn section_link(
+    html: &mut String,
+    route: &str,
+    title: &str,
+    path: &str,
+    current: &str,
+    count: Option<i64>,
+) {
+    let badge = count.filter(|value| *value > 0).map_or_else(String::new, |count| {
+        format!(r#"<span class="admin-shell__nav-count" data-queue-count="{count}">{count}</span>"#)
+    });
     write!(
         html,
-        r#"<a class="admin-shell__section-link" href="{route}"{current}>{}<span>{title}</span></a>"#,
+        r#"<a class="admin-shell__section-link" href="{route}"{current}>{}<span>{title}</span>{badge}</a>"#,
         icon(path)
     )
     .expect("static admin section");
 }
 
 pub(super) fn navigation(active: &str) -> String {
+    navigation_with_review_count(active, None)
+}
+
+pub(super) fn navigation_with_review_count(active: &str, review_count: Option<i64>) -> String {
     let mut html = String::from(
         r#"<nav id="admin-workspace-nav" class="admin-shell__nav" aria-label="Разделы администрирования">"#,
     );
@@ -143,6 +165,7 @@ pub(super) fn navigation(active: &str) -> String {
         "Обзор",
         "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
         current,
+        None,
     );
     let selected = group_for(active);
     for group in GROUPS {
@@ -151,7 +174,14 @@ pub(super) fn navigation(active: &str) -> String {
         } else {
             ""
         };
-        section_link(&mut html, group.entry, group.title, group.icon, current);
+        let count = if group.entry == "/odmen/book-reports?tab=reports" {
+            review_count
+        } else {
+            None
+        };
+        section_link(
+            &mut html, group.entry, group.title, group.icon, current, count,
+        );
     }
     html.push_str(
         r#"<div class="admin-shell__nav-footer"><a href="/me">Личный кабинет</a></div></nav>"#,
@@ -162,6 +192,15 @@ pub(super) fn navigation(active: &str) -> String {
 /// Transitional tabs retain every existing destination until its consolidated
 /// domain page is ready. They are links, not JS-only tab panels.
 pub(super) fn tabs(active: &str, counts: &AttentionCounts) -> String {
+    tabs_with_review_counts(active, counts, None)
+}
+
+pub(super) fn tabs_with_review_counts(
+    active: &str,
+    counts: &AttentionCounts,
+    review_counts: Option<(i64, i64)>,
+) -> String {
+    let active = active_tab(active);
     let Some(group) = group_for(active) else {
         return String::new();
     };
@@ -182,6 +221,8 @@ pub(super) fn tabs(active: &str, counts: &AttentionCounts) -> String {
             "/moderation/books/registrations" => counts.registrations,
             "/moderation/covers" => counts.covers,
             "/moderation/books/deletions" => counts.deletions,
+            "/odmen/book-reports?tab=reports" => review_counts.map(|value| value.0),
+            "/odmen/book-reports?tab=appeals" => review_counts.map(|value| value.1),
             _ => None,
         };
         write!(html, r#"<a href="{route}"{current}><span>{title}</span>"#)
@@ -226,7 +267,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(routes.len(), 32);
+        assert_eq!(routes.len(), 28);
         assert_eq!(section_title("/odmen"), "Обзор");
         assert_eq!(section_title("/unregistered"), "Администрирование");
     }
