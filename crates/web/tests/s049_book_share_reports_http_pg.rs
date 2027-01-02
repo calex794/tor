@@ -223,6 +223,14 @@ async fn s049_admin_only_receives_share_reports_and_decision_is_once_with_audit(
     assert!(!queue_html.contains("<script>unsafe()"));
     let admin_csrf = field(&queue_html, "csrf_token");
     let admin_cookies = format!("{admin}; {admin_csrf_cookie}");
+    let inbox_path = format!("/odmen/book-reports?tab=reports&kind=5&q={share}");
+    let unified = send(&app, "GET", &inbox_path, &admin_cookies, "").await;
+    assert_eq!(unified.status(), StatusCode::OK);
+    let unified = html(unified).await;
+    assert!(unified.contains(&format!("id=\"review-5-{share}\"")));
+    assert!(unified.contains("Repeated"));
+    assert!(unified.contains("Отправитель"));
+    assert!(!unified.contains("value=\"hide_comment\""));
     let decide_path = format!("{admin_path}/{share}/decision");
     let choice = format!("decision=reviewed&note=Confirmed&csrf_token={admin_csrf}");
     assert_eq!(
@@ -265,10 +273,13 @@ async fn s049_admin_only_receives_share_reports_and_decision_is_once_with_audit(
     pg(&format!(
         "UPDATE account_roles SET is_active=true WHERE user_id={admin_id} AND role='administrator'"
     ));
+    let unified_decide = format!("{decide_path}?inbox=yes");
     let (left, right) = tokio::join!(
-        send(&app, "POST", &decide_path, &admin_cookies, &choice),
-        send(&app, "POST", &decide_path, &admin_cookies, &choice)
+        send(&app, "POST", &unified_decide, &admin_cookies, &choice),
+        send(&app, "POST", &unified_decide, &admin_cookies, &choice)
     );
+    let success = if left.status() == StatusCode::SEE_OTHER { &left } else { &right };
+    assert_eq!(success.headers()[header::LOCATION], "/odmen/book-reports?tab=reports");
     let mut results = [left.status().as_u16(), right.status().as_u16()];
     results.sort_unstable();
     assert_eq!(
@@ -292,6 +303,12 @@ async fn s049_admin_only_receives_share_reports_and_decision_is_once_with_audit(
         )),
         "1"
     );
+    let history_path = format!("/odmen/book-reports?tab=history&kind=5&q={share}");
+    let response = send(&app, "GET", &history_path, &admin_cookies, "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let history = html(response).await;
+    assert!(history.contains(&format!("id=\"review-5-{share}\"")));
+    assert!(history.contains("Жалоба обоснована"));
     assert_eq!(
         pg(&format!("SELECT admin_hold FROM books WHERE id={book}")),
         "f",
