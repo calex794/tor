@@ -1,0 +1,99 @@
+name: TOR Branch Hygiene
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/branch-hygiene.yml'
+      - 'tools/branch_hygiene.py'
+      - 'tests/architecture/test_branch_hygiene.py'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/branch-hygiene.yml'
+      - 'tools/branch_hygiene.py'
+      - 'tests/architecture/test_branch_hygiene.py'
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Audit only or prune verified merged branches'
+        type: choice
+        default: audit
+        options: [audit, prune]
+
+permissions: {}
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests/architecture -p test_branch_hygiene.py -v
+
+  audit:
+    needs: tests
+    if: github.repository == 'calex794/tor' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'audit'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      pull-requests: read
+    concurrency:
+      group: tor-branch-hygiene
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /tools/branch_hygiene.py
+      - name: Inventory merged branches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I tools/branch_hygiene.py --mode audit --report "$RUNNER_TEMP/branch-hygiene/report.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: branch-hygiene-audit
+          path: ${{ runner.temp }}/branch-hygiene/
+          if-no-files-found: warn
+          retention-days: 30
+
+  prune:
+    needs: tests
+    # Never run write-capable cleanup from PR code or a non-main ref.
+    if: >-
+      github.repository == 'calex794/tor' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' && inputs.mode == 'prune'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: read
+    concurrency:
+      group: tor-branch-hygiene
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /tools/branch_hygiene.py
+      - name: Prune only exact merged heads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I tools/branch_hygiene.py --mode prune --report "$RUNNER_TEMP/branch-hygiene/report.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: branch-hygiene-prune
+          path: ${{ runner.temp }}/branch-hygiene/
+          if-no-files-found: warn
+          retention-days: 30
