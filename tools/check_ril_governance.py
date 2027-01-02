@@ -1814,6 +1814,21 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 ".bind(user_id)", "WHERE m.conversation_id=$1",
                 '"read_direct_conversation"', "tx.commit().await",
             ))
+            support_view = _production((root / "crates/web/src/auth/admin_entry/users/support.rs")
+                                       .read_text(encoding="utf-8"))
+            support_repo = _production((root / "crates/support/src/repositories/attention.rs")
+                                       .read_text(encoding="utf-8"))
+            store_guard = store_guard and "support::account_inbox(&state, &digest, target).await" in body
+            store_guard = store_guard and all(marker in support_view for marker in (
+                ".admin_inbox(digest, Some(target), None, \"all\", 20)",
+                ".admin_attention(digest)", "row.chat.requester_id != Some(target)",
+                "escape_html(&row.chat.last_message_preview)",
+            )) and all(marker in support_repo for marker in (
+                "authorized(&mut tx, digest).await?", "FOR SHARE OF s,u,r",
+                "r.role='administrator' AND r.is_active",
+                "($1::bigint IS NULL OR requester_user_id=$1)", ".bind(requester)",
+                "tx.commit().await",
+            ))
         if not (creation_permission_route and guarded and write_guard and store_guard
                 and operation in body
                 and body.index("administrator(&state, &headers).await") < body.index(operation)):
@@ -2510,7 +2525,22 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "if !actor.administrator" in evidence
                 and "StatusCode::FORBIDDEN" in evidence):
             errors.append(f"{label}: missing live support administrator role guard")
-        if not _contains_scoped_call(evidence, {"admin_chats", "admin_messages", "admin_send", "admin_mark_read", "admin_set_closed"}):
+        if entry["handler"] == "index" and entry["source"] == "crates/web/src/auth/support_admin.rs":
+            projection = _production((root / "crates/support/src/repositories/attention.rs")
+                                     .read_text(encoding="utf-8"))
+            guarded_inbox = all(marker in body for marker in (
+                "administrator(&state, &headers).await",
+                "state.cookies.session_token(&headers)", "session_token_digest(&token)",
+                ".admin_attention(&digest)", ".admin_inbox(&digest, None, query.before, filter, 100)",
+            )) and all(marker in projection for marker in (
+                "s.token_hash=$1", "s.revoked_at IS NULL", "s.expires_at>now()",
+                "u.account_state='active'", "r.role='administrator' AND r.is_active",
+                "FOR SHARE OF s,u,r", "authorized(&mut tx, digest).await?",
+                "statement_timeout", "tx.commit().await",
+            ))
+            if not guarded_inbox:
+                errors.append(f"{label}: missing actor-bound support administrator operation")
+        elif not _contains_scoped_call(evidence, {"admin_chats", "admin_messages", "admin_send", "admin_mark_read", "admin_set_closed"}):
             errors.append(f"{label}: missing actor-bound support administrator operation")
     if policy == "support_requester":
         allowed = (entry["source"] == "crates/web/src/auth/support.rs"

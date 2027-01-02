@@ -89,7 +89,7 @@ fn support_list(
         let active = selected.is_some_and(|row| row.id == chat.id);
         support_row(
             &mut list,
-            selected.filter(|row| row.id == chat.id).unwrap_or(chat),
+            chat,
             name,
             active,
             waiting.map(|ids| ids.contains(&chat.id)),

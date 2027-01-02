@@ -25,6 +25,8 @@ mod books;
 mod messages;
 #[path = "users/registry.rs"]
 pub(super) mod registry;
+#[path = "users/support.rs"]
+mod support;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -60,12 +62,12 @@ async fn administrator(state: &AuthState, headers: &HeaderMap) -> Result<[u8; 32
     Ok(digest)
 }
 
-fn shell(body: &str, cookies: &[String]) -> Response {
+fn shell(body: &str, cookies: &[String], attention: Option<i64>) -> Response {
     let mut response = private_response(
         pages::layout(
             "Пользователи",
             "Администрирование пользователей.",
-            &pages::admin_shell::render("/odmen/users", body),
+            &pages::admin_shell::render_support_workspace("/odmen/users", body, attention),
         ),
         cookies,
     );
@@ -100,16 +102,18 @@ async fn page(
         Err(AdminUsersError::Unavailable) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     if tab == "list" {
+        let attention = support::attention(&state, &digest).await;
         if let Err(status) = administrator(&state, &headers).await {
             return deny(status);
         }
-        return shell(&registry::render_list(&result, &query), &[]);
+        return shell(&registry::render_list(&result, &query), &[], attention);
     }
     let Some(row) = result.rows.first() else {
         return deny(StatusCode::NOT_FOUND);
     };
     let target = row.id;
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+    let mut attention = None;
     let tab_content = match tab {
         "books" => {
             let (before, after) = match query.book_cursors() {
@@ -134,6 +138,15 @@ async fn page(
                 Err(status) => return deny(status),
             }
         }
+        "support" => {
+            match support::account_inbox(&state, &digest, target).await {
+                Ok((content, count)) => {
+                    attention = Some(count);
+                    content
+                }
+                Err(status) => return deny(status),
+            }
+        }
         "sessions" if target == result.actor => {
             r#"<p>Собственные сеансы доступны в <a href="/me/security/sessions">настройках аккаунта</a>.</p>"#.to_owned()
         }
@@ -152,12 +165,16 @@ async fn page(
         }
         _ => String::new(),
     };
+    if attention.is_none() {
+        attention = support::attention(&state, &digest).await;
+    }
     if let Err(status) = administrator(&state, &headers).await {
         return deny(status);
     }
     shell(
         &registry::render_account(row, &query, tab, &csrf, &tab_content),
         &cookies,
+        attention,
     )
 }
 

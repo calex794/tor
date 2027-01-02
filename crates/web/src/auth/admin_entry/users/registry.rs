@@ -86,6 +86,7 @@ impl Lookup {
             (Some(_), Some("books")) => Ok("books"),
             (Some(_), Some("sessions")) => Ok("sessions"),
             (Some(_), Some("messages")) => Ok("messages"),
+            (Some(_), Some("support")) => Ok("support"),
             _ => Err(StatusCode::BAD_REQUEST),
         }
     }
@@ -505,6 +506,7 @@ pub(super) fn render_account(
         ("messages", "Сообщения"),
         ("sessions", "Сеансы"),
         ("finance", "Финансы"),
+        ("support", "Поддержка"),
     ] {
         let path = match key {
             "finance" => format!("/odmen/finance/refunds/user/{id}"),
@@ -522,7 +524,7 @@ pub(super) fn render_account(
         r#"<section class="admin-user-detail"><a href="{back}">К списку пользователей</a><h1>{name} (#{id})</h1>
         <nav class="admin-shell__tabs admin-user-tabs" aria-label="Карточка пользователя">{links}</nav>"#
     );
-    if matches!(tab, "books" | "sessions" | "messages") {
+    if matches!(tab, "books" | "sessions" | "messages" | "support") {
         body.push_str(tab_content);
     } else if tab == "rights" {
         write!(

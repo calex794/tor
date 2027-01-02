@@ -58,7 +58,7 @@ fn landing_distinguishes_known_zero_from_unavailable() {
     assert!(known.contains(r#"data-attention-known="true">2</p>"#));
     assert_eq!(
         unknown.matches(r#"data-attention-known="false""#).count(),
-        3
+        4
     );
     let nonzero = landing(AttentionCounts {
         covers: Some(17),
@@ -206,4 +206,19 @@ fn current_section_is_unique_and_routes_are_preserved() {
             .count(),
         1
     );
+}
+
+#[test]
+fn support_attention_is_shared_and_zero_or_unavailable_stays_hidden() {
+    let html = render_support_workspace("/odmen/users", "", Some(3));
+    assert_eq!(html.matches("data-support-count").count(), 2);
+    assert_eq!(html.matches(">3</span>").count(), 2);
+    assert!(!html.contains(r#"data-support-count aria-label="Обращения ожидают ответа" hidden"#));
+    for count in [None, Some(0)] {
+        let html = render_support_workspace("/odmen/support", "", count);
+        assert_eq!(
+            html.matches(r#"data-support-count aria-label="Обращения ожидают ответа" hidden"#).count(),
+            2
+        );
+    }
 }
