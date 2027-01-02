@@ -1496,6 +1496,14 @@ img.home-spotlight-card__cover {
 .admin-shell .admin-queue-card__body .registration-card-head { grid-template-columns:80px minmax(0,1fr); gap:12px; }
 .admin-shell .admin-queue-card__media { display:flex; align-items:flex-start; flex-wrap:wrap; gap:12px; }
 .admin-shell .admin-queue-card__media > div { flex:1 1 12rem; min-width:0; }
+.admin-shell .admin-queue-card__media > .admin-queue-card__cover-pair {
+  display:flex; flex:0 1 auto; flex-wrap:wrap; align-items:flex-start; gap:8px; max-width:100%;
+}
+.admin-shell .admin-queue-card__media > .admin-queue-card__cover--unavailable,
+.admin-shell .admin-queue-card__cover--unavailable {
+  display:grid; flex:0 0 80px; width:80px; gap:4px; text-align:center; font-size:12px;
+}
+.admin-shell .admin-queue-card__cover--unavailable .registration-cover--empty { width:100%; }
 .admin-shell .admin-queue-card__cover { flex:none; max-width:100%; }
 .admin-shell .admin-queue-card__cover summary { display:grid; justify-items:center; gap:4px; list-style:none; cursor:zoom-in; font-size:12px; }
 .admin-shell .admin-queue-card__cover summary::-webkit-details-marker { display:none; }
