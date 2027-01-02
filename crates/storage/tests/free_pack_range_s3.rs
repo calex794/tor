@@ -4,6 +4,8 @@
 
 #[path = "free_pack_range_s3/encrypted_pack.rs"]
 mod encrypted_pack;
+#[path = "fixtures/pack_direct_signed_range.rs"]
+mod signed_range;
 
 use aws_sdk_s3::{
     config::{retry::RetryConfig, BehaviorVersion, Credentials, Region},
@@ -49,6 +51,16 @@ fn test_client() -> (Client, String) {
         .retry_config(RetryConfig::standard().with_max_attempts(1))
         .build();
     (Client::from_conf(config), endpoint)
+}
+
+#[tokio::test]
+#[ignore = "requires disposable 127.0.0.1 MinIO, no remote provider"]
+async fn pack_direct_01_minio_signed_range_is_exact() {
+    let (client, endpoint) = test_client();
+    const BUCKET: &str = "tor-private-pack-direct-ci";
+    client.create_bucket().bucket(BUCKET).send().await.unwrap();
+    signed_range::verify(&client, &endpoint, BUCKET).await;
+    println!("PACK_DIRECT_MINIO_RANGE_PASS");
 }
 
 #[tokio::test]
