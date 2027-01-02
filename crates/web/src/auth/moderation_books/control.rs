@@ -285,14 +285,7 @@ fn card(
 ) -> String {
     let id = row.id;
     let title = pages::escape_html(&row.title);
-    let public = row.visibility == "public"
-        && row.visibility_status == "active"
-        && !row.admin_hold
-        && row.lifecycle_status != "pending_deletion"
-        && row.lifecycle_status != "ordinary_deleted"
-        && row.access_level.as_deref() == Some("basic")
-        && (!row.registration_requires_review || row.registration_approved);
-    let title = if public {
+    let title = if row.lifecycle_status != "ordinary_deleted" {
         format!(r#"<a href="/books/{id}">{title}</a>"#)
     } else {
         title
