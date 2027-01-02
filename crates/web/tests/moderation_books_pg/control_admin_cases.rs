@@ -71,7 +71,7 @@ pub(super) async fn registry(
 
     let prefix = format!("control-pagination-{nonce}");
     pg(
-        &url,
+        url,
         &format!(
             "INSERT INTO books(source_identity,target_language,title,visibility,access_level)
              SELECT 'ci:{prefix}:'||i,'ru','{prefix}-'||i,'draft','basic'
@@ -83,7 +83,7 @@ pub(super) async fn registry(
         status: None,
         ..filters
     };
-    let session = session_token_digest(&admin_token);
+    let session = session_token_digest(admin_token);
     let first = accounts
         .administrator_book_control(&session, filter)
         .await
