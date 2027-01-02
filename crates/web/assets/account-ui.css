@@ -158,6 +158,7 @@
 .notification-preferences-card > .auth-form__help { margin-block-start:16px; }
 .notifications-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:20px; }
 .notifications-tabs { display:flex; flex-wrap:wrap; gap:7px; min-width:0; }
+.mail-page .account-main > .ui-tabs { margin-bottom:var(--tor-space-4); }
 .notifications-tab { display:inline-flex; min-height:38px; align-items:center; padding:8px 13px; border:1px solid var(--border-color); border-radius:9px; background:var(--bg-surface); color:var(--text-secondary); font-size:13px; font-weight:650; line-height:1.3; text-decoration:none; }
 .notifications-tab:hover { border-color:var(--border-dark); background:var(--bg-secondary); }
 .notifications-tab.is-active { background:var(--text-main); border-color:var(--text-main); color:var(--bg-surface); }
