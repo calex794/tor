@@ -25,11 +25,6 @@ pub(super) struct ReportForm {
     reason: String,
     details: String,
 }
-#[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct HistoryQuery {
-    history_before: Option<i64>,
-}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -140,9 +135,12 @@ pub(super) async fn submit(
 
 pub(super) async fn queue(
     State(s): State<ShareState>,
-    Query(query): Query<HistoryQuery>,
+    Query(query): Query<super::review_inbox::ReviewQuery>,
     headers: HeaderMap,
 ) -> Response {
+    if query.has_unified_fields() {
+        return super::review_inbox::queue(&s, &headers, query).await;
+    }
     let digest = match session_user(&s, &headers).await {
         Ok(digest) => digest,
         Err(error) => return deny(error),
