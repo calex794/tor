@@ -58,7 +58,15 @@ pub(super) async fn page(
     };
     // The existing Library resolver is the sole source of Home resume links.
     // Failure is unavailable, never a fallback URL that could bypass access.
-    let resumes = match state.progress.continue_reading(user_id).await {
+    let resume_digest = state
+        .cookies
+        .session_token(&headers)
+        .map(|token| session_token_digest(&token));
+    let resumes = match state
+        .progress
+        .continue_reading_for_session(user_id, resume_digest.as_ref())
+        .await
+    {
         Ok(items) => items,
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };

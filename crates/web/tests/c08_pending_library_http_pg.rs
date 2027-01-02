@@ -871,6 +871,37 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
     let restored: serde_json::Value = serde_json::from_str(&body(restored).await).unwrap();
     assert_eq!(restored["revision"], 1);
     assert_eq!(restored["char_offset"], 2);
+
+    let manual_path = format!("/read/{free_chapter}/place");
+    let manual = format!(
+        "csrf_token={csrf}&version_id={free_version}&block_index=1&char_offset=4"
+    );
+    let response = call(&app, "POST", &manual_path, &cookie, &manual).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    let restored = call(&app, "GET", &sync_path, &cookie, "").await;
+    assert_eq!(restored.status(), StatusCode::OK);
+    let restored: serde_json::Value = serde_json::from_str(&body(restored).await).unwrap();
+    assert_eq!(restored["revision"], 2);
+    assert_eq!(restored["char_offset"], 4);
+
+    let progress = tor_reading::repositories::PgReadingProgress::new(pool.clone());
+    let reader_digest = session_token_digest(&reader_token);
+    let resumes = progress
+        .continue_reading_for_session(reader_id, Some(&reader_digest))
+        .await
+        .unwrap();
+    assert!(resumes.iter().any(|entry| {
+        entry.book_id == book && entry.chapter_id == free_chapter && entry.block_index == 1
+    }));
+    assert!(progress.continue_reading(reader_id).await.unwrap().is_empty());
+    assert!(progress
+        .continue_reading_for_session(reader_id, Some(&session_token_digest(&owner_token)))
+        .await
+        .unwrap()
+        .is_empty());
+    let home = call(&app, "GET", "/me", &cookie, "").await;
+    assert_eq!(home.status(), StatusCode::OK);
+    assert!(body(home).await.contains(&format!("/read/{free_chapter}")));
     assert_eq!(
         pg(
             &url,
@@ -902,9 +933,18 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
         );
     }
     assert_eq!(
-        app.clone().oneshot(save(3, 1)).await.unwrap().status(),
+        app.clone().oneshot(save(5, 2)).await.unwrap().status(),
         StatusCode::NOT_FOUND
     );
+    assert_eq!(
+        call(&app, "POST", &manual_path, &cookie, &manual).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert!(progress
+        .continue_reading_for_session(reader_id, Some(&reader_digest))
+        .await
+        .unwrap()
+        .is_empty());
     pg(
         &url,
         &format!("UPDATE books SET visibility_status='active' WHERE id={book}"),
@@ -917,6 +957,11 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
         call(&app, "GET", &sync_path, &cookie, "").await.status(),
         StatusCode::UNAUTHORIZED
     );
+    assert!(progress
+        .continue_reading_for_session(reader_id, Some(&reader_digest))
+        .await
+        .unwrap()
+        .is_empty());
     for path in [&direct, &paid, &free, &toc] {
         assert_eq!(
             call(&app, "GET", path, &cookie, "").await.status(),

@@ -103,6 +103,16 @@ impl PgReadingProgress {
         &self,
         user_id: i64,
     ) -> Result<Vec<ContinueReading>, ProgressError> {
+        self.continue_reading_for_session(user_id, None).await
+    }
+
+    /// The private account page can also resume verified pending-removal
+    /// chapters. A cursor alone is never authority for that scope.
+    pub async fn continue_reading_for_session(
+        &self,
+        user_id: i64,
+        session_digest: Option<&[u8; 32]>,
+    ) -> Result<Vec<ContinueReading>, ProgressError> {
         // Never infer an entitlement from a cursor. A finalized ordinary-deleted
         // Book may resume only an actor-owned immutable saved-free edition;
         // public Books continue to use the currently published version.
@@ -140,6 +150,13 @@ impl PgReadingProgress {
                    AND upcoming.chapter_no=c.chapter_no+1
                    AND upcoming.visibility='public' AND upcoming.access_level='free'
                    AND NOT upcoming.admin_hold AND NOT upcoming.is_deleted
+                   AND (NOT (b.lifecycle_status='pending_deletion' AND tor_book_direct_current_eligible(
+                        b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id))
+                        OR tor_book_current_free_decision(
+                        b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id,$2::bytea,
+                        auth_read_free_decision(b.guest_read_mode,b.guest_open_through_chapter_no,
+                            b.guest_preview_percent,b.guest_policy_revision,upcoming.chapter_no,b.access_level,$2::bytea)
+                    )='full_restricted')
                    AND (upcoming.reader_released_at IS NULL
                         OR upcoming.reader_released_at<=now())
                  LIMIT 1
@@ -149,7 +166,21 @@ impl PgReadingProgress {
                     AND progress.version_id=publication.version_id
                WHERE progress.user_id=$1
                  AND (
-                   (b.visibility='public' AND b.lifecycle_status<>'ordinary_deleted'
+                   (((b.visibility='public' AND b.lifecycle_status<>'ordinary_deleted'
+                       AND NOT (b.lifecycle_status='pending_deletion' AND tor_book_direct_current_eligible(
+                        b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id)))
+                     OR ((b.lifecycle_status='pending_deletion' AND tor_book_direct_current_eligible(
+                        b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id))
+                         AND EXISTS (
+                             SELECT 1 FROM sessions s
+                             WHERE s.user_id=progress.user_id AND s.token_hash=$2::bytea
+                               AND s.revoked_at IS NULL AND s.expires_at>now()
+                         )
+                         AND tor_book_current_free_decision(
+                        b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id,$2::bytea,
+                        auth_read_free_decision(b.guest_read_mode,b.guest_open_through_chapter_no,
+                            b.guest_preview_percent,b.guest_policy_revision,c.chapter_no,b.access_level,$2::bytea)
+                    )='full_restricted'))
                     AND publication.version_id IS NOT NULL)
                    OR (b.lifecycle_status='ordinary_deleted'
                        AND b.ordinary_deleted_at IS NOT NULL AND pin.version_id IS NOT NULL)
@@ -167,6 +198,7 @@ impl PgReadingProgress {
                ORDER BY progress.updated_at DESC, b.id DESC LIMIT 30"#,
         )
         .bind(user_id)
+        .bind(session_digest.map(|digest| digest.as_slice()))
         .fetch_all(&self.pool)
         .await
         .map_err(|_| ProgressError::Unavailable)?;
@@ -251,8 +283,17 @@ impl PgReadingProgress {
              JOIN users viewer ON viewer.id=$2 AND viewer.account_state='active'
              JOIN chapter_publications published ON published.chapter_id=c.id
              JOIN chapter_versions v ON v.id=published.version_id AND v.chapter_id=c.id
-             WHERE c.id=$1 AND b.visibility='public' AND b.visibility_status='active'
-               AND NOT b.admin_hold AND NOT b.is_deleted
+             WHERE c.id=$1 AND ((b.visibility='public' AND b.lifecycle_status<>'ordinary_deleted'
+                    AND NOT (b.lifecycle_status='pending_deletion' AND tor_book_direct_current_eligible(
+                        b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id)))
+                 OR ((b.lifecycle_status='pending_deletion' AND tor_book_direct_current_eligible(
+                        b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id)) AND $3::bytea IS NOT NULL
+                    AND tor_book_current_free_decision(
+                        b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id,$3::bytea,
+                        auth_read_free_decision(b.guest_read_mode,b.guest_open_through_chapter_no,
+                            b.guest_preview_percent,b.guest_policy_revision,c.chapter_no,b.access_level,$3::bytea)
+                    )='full_restricted'))
+               AND b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted
                AND (b.access_level='basic'
                  OR (b.access_level='adult' AND viewer.adult_enabled)
                  OR (b.access_level='pro_adult' AND EXISTS(
@@ -316,7 +357,17 @@ impl PgReadingProgress {
              JOIN chapter_versions AS v \
                  ON v.id = published.version_id AND v.chapter_id = c.id \
              WHERE c.id = $2 AND published.version_id = $3 \
-               AND b.visibility = 'public' AND b.visibility_status = 'active' AND NOT b.admin_hold AND NOT b.is_deleted \
+               AND ((b.visibility='public' AND b.lifecycle_status<>'ordinary_deleted' \
+                    AND NOT (b.lifecycle_status='pending_deletion' AND tor_book_direct_current_eligible( \
+                        b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id))) \
+                 OR ((b.lifecycle_status='pending_deletion' AND tor_book_direct_current_eligible( \
+                        b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id)) AND $6::bytea IS NOT NULL \
+                    AND tor_book_current_free_decision( \
+                        b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id,$6::bytea, \
+                        auth_read_free_decision(b.guest_read_mode,b.guest_open_through_chapter_no, \
+                            b.guest_preview_percent,b.guest_policy_revision,c.chapter_no,b.access_level,$6::bytea) \
+                    )='full_restricted')) \
+               AND b.visibility_status = 'active' AND NOT b.admin_hold AND NOT b.is_deleted \
                AND (b.access_level='basic' \
                OR (b.access_level='adult' AND viewer.adult_enabled) \
                OR (b.access_level='pro_adult' AND EXISTS ( \

@@ -524,7 +524,7 @@ async fn save_place(
     let digest = tor_accounts::services::security::session_token_digest(&token);
     let chapter = match state
         .reader
-        .public_chapter_for_session(id, Some(&digest))
+        .direct_chapter_for_session(id, Some(&digest))
         .await
     {
         Ok(Some(chapter)) if valid_reader_length(&chapter.body_markdown) => chapter,

@@ -139,6 +139,44 @@ def _production(source: str) -> str:
     return source.split("#[cfg(test)]", 1)[0]
 
 
+def _pending_free_state_guard(body: str, repo: str) -> bool:
+    # Only the existing GET /api/v1/me/progress/free route may use this
+    # specific session-bound port. Do not add a generic scope-call exception.
+    if "pub async fn free_state_for_session(" not in repo:
+        return False
+    read = repo.split("pub async fn free_state_for_session(", 1)[1]
+    read = read.split("pub async fn completion_event_id(", 1)[0]
+    return bool(
+        re.search(r"\.free_state_for_session\s*\(\s*actor\s*,\s*chapter_id\s*,\s*Some\(&digest\)\s*,?\s*\)", body)
+        and all(marker in body for marker in (
+            "session_user(&state, &headers)",
+            "state.cookies.session_token(&headers)",
+            "session_token_digest(&token)",
+            ".direct_chapter_for_session(reader_chapter_id, Some(&digest))",
+        ))
+        and all(marker in read for marker in (
+            "WHERE saved.user_id = $1",
+            "chapter.id = $2",
+            "viewer.account_state='active'",
+            "book.lifecycle_status='pending_deletion'",
+            "tor_book_direct_current_eligible(book.id,book.visibility,book.lifecycle_status,book.lifecycle_revision,book.owner_user_id)",
+            "pending_session.token_hash=$3::bytea",
+            "pending_session.revoked_at IS NULL",
+            "pending_session.expires_at>now()",
+            "pending_user.account_state='active' AND pending_user.id=$1",
+            "book.visibility_status = 'active'",
+            "NOT book.admin_hold AND NOT book.is_deleted",
+            "viewer.adult_enabled",
+            "user_level_grants",
+            "chapter.visibility = 'public' AND chapter.access_level = 'free'",
+            "NOT chapter.admin_hold AND NOT chapter.is_deleted",
+            ".bind(actor)",
+            ".bind(chapter_id)",
+            ".bind(session_digest.map(|digest| digest.as_slice()))",
+        ))
+    )
+
+
 def _chapter_price_owner_guard(repo: str) -> bool:
     # STATE-02 permits prices only for a verified pending-removal request.
     # The generic owner lock must still deny pending edits. Both delegate to
@@ -3481,6 +3519,13 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                     "g.level='pro_adult' AND g.is_active",
                 ))
             )
+        elif (entry["source"] == "crates/web/src/auth.rs"
+              and (entry["method"], entry["template"], entry["handler"]) ==
+              ("GET", "/api/v1/me/progress/free", "sync_actions::get_free")):
+            repo = _strip_comments(_production(
+                (root / "crates/reading/src/repositories/sync.rs").read_text(encoding="utf-8")
+            ))
+            scoped = _pending_free_state_guard(body, repo)
         elif (entry["source"] == "crates/web/src/auth.rs"
               and (entry["method"], entry["template"], entry["handler"]) in {
                   ("POST", "/read/{id}/place", "save_place"),
