@@ -13,7 +13,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
-from allocate_migrations import main, verify_retained_histories, verify_remote_main
+from allocate_migrations import main, next_provisional, verify_retained_histories, verify_remote_main
 from check_frozen_migrations import migration_tree
 from migration_allocation import (
     AllocationError, allocate, check_append_only, create_allocation_commit, make_plan,
@@ -94,6 +94,16 @@ class AllocationTests(unittest.TestCase):
                 writer.writerow(["tor_private", "202999221190", "unknown", "1" * 96, "t"])
         target.chmod(0o600)
         return target
+
+    def test_next_uses_base_and_untracked_local_files_without_writing(self):
+        self.write("migrations/202999221200_untracked.sql", "SELECT 10;\n")
+        status = self.git("status", "--porcelain")
+        self.assertEqual(next_provisional(self.repo, self.base, "new_books"),
+                         "migrations/202999221201_new_books.sql")
+        self.assertEqual(status, self.git("status", "--porcelain"))
+        self.assertFalse((self.repo / "migrations/202999221201_new_books.sql").exists())
+        with self.assertRaisesRegex(AllocationError, "slug"):
+            next_provisional(self.repo, self.base, "../unsafe")
 
     def test_exact_blob_preserving_commit_with_collision_and_non_cascading_references(self):
         head = self.collision(f'let first = "{X}";\nlet next = 202999221188;\n')

@@ -112,8 +112,9 @@ def reference_edits(repo, base, head, frozen, names):
     if not changed:
         return {}
     full = {Path(old).name.encode(): Path(new).name.encode() for old, new in changed.items()}
-    numbers = {str(version(old)).encode(): str(version(new)).encode() for old, new in changed.items()}
-    ambiguous = {str(version(path)).encode() for path in frozen} & numbers.keys()
+    numbers = {f"{version(old):012d}".encode(): f"{version(new):012d}".encode()
+               for old, new in changed.items()}
+    ambiguous = {f"{version(path):012d}".encode() for path in frozen} & numbers.keys()
     # Full filenames take precedence over bare versions. One substitution pass
     # prevents a cascade when a destination is another pending source number.
     full_pattern = b"(?<![A-Za-z0-9_])(?:" + b"|".join(map(re.escape, full)) + b")(?![A-Za-z0-9_.])"
@@ -228,6 +229,15 @@ def create_allocation_commit(repo, report, edits):
         tree = git(repo, "write-tree", index=index).decode().strip()
     if migration_tree(repo, tree) != expected:
         raise AllocationError("Resulting migration tree differs from frozen + allocated SQL blobs")
+    wanted = tree_blobs(repo, head)
+    for row in rows:
+        if row["old"] != row["new"]:
+            wanted.pop(row["old"])
+    for path, entry in changes.items():
+        if entry is not None:
+            wanted[path] = entry
+    if tree_blobs(repo, tree) != wanted:
+        raise AllocationError("Temporary Git index changed an unplanned path")
     commit = git(repo, "commit-tree", tree, "-p", head, "-m",
                  "Allocate unpublished SQLx migration versions",
                  "-m", f"Base: {base}\nReviewed plan: {report['plan_sha256']}").decode().strip()

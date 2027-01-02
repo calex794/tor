@@ -21,7 +21,9 @@
 
 ```sh
 git fetch origin main
-# Сначала обычным способом интегрировать актуальный origin/main в рабочую ветку.
+# В процессе разработки: получить provisional имя для нового SQL (без записи):
+python3 tools/allocate_migrations.py next --slug example_feature
+# Перед интеграцией: объединить актуальный origin/main с рабочей веткой.
 python3 tools/audit_sqlx_history.py scan-open-prs --repo calex794/tor
 python3 tools/allocate_migrations.py plan
 # Просмотреть mapping old/new, SQL blobs, reference paths и plan_sha256.
@@ -29,7 +31,8 @@ python3 tools/allocate_migrations.py plan
 python3 tools/allocate_migrations.py commit \
   --accept-plan "$REVIEWED_PLAN_SHA256" \
   --history-csv "$PRIVATE_HISTORY_CSV" --confirm-all-retained-histories
-# Команда печатает commit SHA; перед fast-forward сверить parent и текущий main.
+# Команда печатает commit SHA. Проверить git show/diff, parent и текущий main.
+# Никогда не выполнять fast-forward прямо в main.
 git merge --ff-only "$ALLOCATION_COMMIT"
 python3 tools/allocate_migrations.py check
 ```

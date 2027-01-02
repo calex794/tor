@@ -5,13 +5,14 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import sys
 
 from audit_sqlx_history import AuditError, evaluate_history, parse_inventory, migration_identity
-from check_frozen_migrations import MigrationHistoryError, migration_tree
+from check_frozen_migrations import MIGRATION, MigrationHistoryError, migration_tree
 from migration_allocation import (
-    AllocationError, check_append_only, create_allocation_commit, git, make_plan, revision,
+    AllocationError, LIMIT, check_append_only, create_allocation_commit, git, make_plan, revision, version,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,6 +42,8 @@ def private_inventory(repo, path):
 
 
 def verify_retained_histories(repo, base, paths):
+    if not paths:
+        raise AllocationError("No retained history evidence supplied")
     expected = {}
     for path, blob in migration_tree(repo, base).items():
         version, description = migration_identity(path)
@@ -58,6 +61,28 @@ def verify_retained_histories(repo, base, paths):
             raise AllocationError("Retained inventory differs from published history; private audit required")
 
 
+def next_provisional(repo, base, slug):
+    """Suggest a local provisional path, not a reservation in main or a file write."""
+    if not slug or not re.fullmatch(r"[a-z0-9_]+", slug):
+        raise AllocationError("Migration slug must use lowercase letters, digits and underscores")
+    directory = repo / "migrations"
+    if not directory.is_dir() or directory.is_symlink():
+        raise AllocationError("Migration directory unavailable")
+    local = set()
+    for path in directory.glob("*.sql"):
+        relative = f"migrations/{path.name}"
+        if path.is_symlink() or not path.is_file() or not MIGRATION.fullmatch(relative):
+            raise AllocationError("Unsafe provisional migration path")
+        number = version(relative)
+        if number in local:
+            raise AllocationError("Resolve current local migration collisions first")
+        local.add(number)
+    maximum = max(local | {version(path) for path in migration_tree(repo, base)})
+    if maximum >= LIMIT:
+        raise AllocationError("Twelve-digit migration version space exhausted")
+    return f"migrations/{maximum + 1:012d}_{slug}.sql"
+
+
 def dependency(value):
     pair = value.split("=", 1)
     if len(pair) != 2 or not all(pair):
@@ -67,7 +92,8 @@ def dependency(value):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["plan", "commit", "check"])
+    parser.add_argument("command", choices=["next", "plan", "commit", "check"])
+    parser.add_argument("--slug", help="Provisional filename slug for next")
     parser.add_argument("--repo", type=Path, default=ROOT)
     parser.add_argument("--base-ref", default="refs/remotes/origin/main")
     parser.add_argument("--head-ref", default="HEAD")
@@ -77,6 +103,10 @@ def main(argv=None):
     parser.add_argument("--confirm-all-retained-histories", action="store_true")
     args = parser.parse_args(argv)
     try:
+        if args.command == "next":
+            base = revision(args.repo, args.base_ref)
+            print(next_provisional(args.repo, base, args.slug))
+            return 0
         if args.command == "check":
             base, head = revision(args.repo, args.base_ref), revision(args.repo, args.head_ref)
             frozen, pending = check_append_only(args.repo, base, head)
