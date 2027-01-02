@@ -493,7 +493,8 @@ mod tests {
         assert!(html.contains("id=\"me-resume-title\""));
         assert!(html.contains("id=\"me-updates-title\""));
         assert!(!html.contains("class=\"account-sidebar__header\""));
-        assert!(!html.contains("class=\"dashboard-nav__group-label\""));
+        assert_eq!(html.matches("class=\"dashboard-nav__group-label\"").count(), 2);
+        assert!(!html.contains("<details class=\"account-nav-group\""));
         assert!(!html.contains("class=\"dashboard-tile "));
         assert!(!html.contains("id=\"me-reading-title\""));
         assert!(!html.contains("id=\"me-work-title\""));
@@ -542,7 +543,7 @@ mod tests {
             my_account_with_achievements_and_swap("Reader", "csrf", &[], 0, &achievements, true).0;
         assert!(enabled.contains("href=\"/me/refunds/swap\""));
         assert!(enabled
-            .split("<details class=\"account-nav-group\">")
+            .split("<div class=\"account-nav-groups\">")
             .next()
             .unwrap_or_default()
             .contains("href=\"/me/refunds/swap\""));
@@ -559,7 +560,7 @@ mod tests {
         .0;
         assert!(refund_only.contains("href=\"/me/refunds\""));
         assert!(refund_only
-            .split("<details class=\"account-nav-group\">")
+            .split("<div class=\"account-nav-groups\">")
             .next()
             .unwrap_or_default()
             .contains("href=\"/me/refunds\""));

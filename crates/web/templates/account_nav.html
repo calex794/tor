@@ -16,19 +16,19 @@
       <!--REFUND_NAV_LINK-->
     </div>
     <div class="account-nav-groups">
-      <details class="account-nav-group">
-        <summary>Книги и авторство</summary>
+      <div class="account-nav-group" role="group" aria-labelledby="account-author-nav-title">
+        <div class="dashboard-nav__group-label" id="account-author-nav-title">Книги и авторство</div>
         <div class="account-nav-group__items">
           <a class="dashboard-nav__item" href="/me/books">Мои книги</a>
           <!--LAYER_NAV_LINK-->
-          <!--AUTHOR_STATS_NAV_LINK-->
           <a class="dashboard-nav__item" href="/me/teams">Мои команды</a>
+          <!--AUTHOR_STATS_NAV_LINK-->
           <!--AUTHOR_FINANCE_NAV_LINK-->
           <a class="dashboard-nav__item" href="/personal-books">Личные книги</a>
         </div>
-      </details>
-      <details class="account-nav-group">
-        <summary>Настройки и другое</summary>
+      </div>
+      <div class="account-nav-group" role="group" aria-labelledby="account-personal-nav-title">
+        <div class="dashboard-nav__group-label" id="account-personal-nav-title">Аккаунт</div>
         <div class="account-nav-group__items">
           <a class="dashboard-nav__item" href="/me/rankings">Мой рейтинг</a>
           <a class="dashboard-nav__item" href="/me/referrals">Приглашения</a>
@@ -39,7 +39,7 @@
           <a class="dashboard-nav__item" href="/me/security/sessions">Устройства и сеансы</a>
           <a class="dashboard-nav__item" href="/me/recommendations">Рекомендации</a>
         </div>
-      </details>
+      </div>
     </div>
   </nav>
 </aside>

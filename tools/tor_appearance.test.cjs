@@ -278,7 +278,12 @@ test("UI-MOB-01: one mobile account navigation keeps native groups, links and sa
   assert.match(css, /@media \(max-width:800px\)\s*\{\s*\.account-sidebar\s*\{[^}]*position:relative;[^}]*padding:8px;[^}]*\}\s*\.account-sidebar__header\s*\{\s*display:none;\s*\}/);
   assert(!/\.author-workspace\s+\.(?:account-sidebar|account-nav-)[\w-]*/.test(css));
   assert(css.includes(".account-sidebar .dashboard-nav__item { min-height:44px; padding:9px; }"));
-  assert(css.includes(".account-nav-group[open] { grid-column:1/-1; }"));
+  assert(!nav.includes("<details"), "desktop groups are headings, not disclosures");
+  assert(!nav.includes("<summary"));
+  assert.equal((nav.match(/class="dashboard-nav__group-label"/g) || []).length, 2);
+  assert(css.includes("max-height:calc(100dvh - 40px)"));
+  assert(css.includes("scrollbar-gutter:stable"));
+  assert(css.includes(".workspace-nav-toggle__input:not(:checked) ~ :is(.admin-shell__nav,.dashboard-nav) { display:none; }"));
   assert(!css.includes(".account-sidebar__logout"));
   assert(nav.includes('aria-label="Меню личного кабинета"'));
   assert(!nav.includes('action="/logout"'));

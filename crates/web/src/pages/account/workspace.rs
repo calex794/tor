@@ -80,15 +80,7 @@ fn account_navigation_for(
         "class=\"dashboard-nav__item is-active\" href=\"{target}\" aria-current=\"{current}\""
     );
     navigation = navigation.replacen(&needle, &selected, 1);
-    // Expand only the group owning the active destination, including without JS.
-    if let Some(index) = navigation.find(&selected) {
-        let marker = r#"<details class="account-nav-group">"#;
-        if let Some(start) = navigation[..index].rfind(marker)
-            && !navigation[start..index].contains("</details>")
-        {
-            navigation.insert_str(start + marker.len() - 1, " open");
-        }
-    }
+    // A flat navigation has no disclosure state to change on selection.
     navigation
 }
 
@@ -188,7 +180,11 @@ mod tests {
             assert!(!html.contains("href=\"/me/books/new\""));
         }
         assert!(!account_navigation("/mail/groups", "").contains("href=\"/mail/groups\""));
-        assert!(account_navigation("/me/rankings", "")
-            .contains(r#"<details class="account-nav-group" open>"#));
+        let flat = account_navigation("/me/rankings", "");
+        assert!(!flat.contains("<details"));
+        assert!(!flat.contains("<summary"));
+        assert_eq!(flat.matches("class=\"dashboard-nav__group-label\"").count(), 2);
+        assert!(flat.contains("aria-labelledby=\"account-author-nav-title\""));
+        assert!(flat.contains("href=\"/me/rankings\" aria-current=\"page\""));
     }
 }

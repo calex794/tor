@@ -73,6 +73,11 @@ async function inspectAccountNavigation(page,width) {
   }
   assert(await page.locator('.me-home-resume .me-now-item--reading').first().isVisible(),'real resume or library fallback must remain accessible');
   if(width>800) {
+    const sidebar=page.locator('.account-sidebar');
+    assert.equal(await sidebar.locator('details,summary').count(),0,'desktop menu is flat');
+    assert.equal(await sidebar.locator('.dashboard-nav__group-label').count(),2);
+    assert(await sidebar.getByRole('link',{name:'Мои книги',exact:true}).isVisible());
+    assert.equal(await sidebar.getByRole('link',{name:'Финансы автора',exact:true}).count(),0);
     await require('./shared_shell_geometry.cjs').assertStableNavigationItems(page,'.account-sidebar .dashboard-nav','a.dashboard-nav__item','account/'+width);
     return;
   }
@@ -91,14 +96,13 @@ async function inspectAccountNavigation(page,width) {
   assert(row&&link&&link.x>=row.x-1&&link.x+link.width<=row.x+row.width+1,
     'keyboard focus must reveal every primary navigation link');
   const author=sidebar.locator('.account-nav-group').first();
-  await author.locator('summary').focus();
-  await page.keyboard.press('Enter');
-  assert(await author.getByRole('link',{name:'Мои книги',exact:true}).isVisible(),
+  assert.equal(await sidebar.locator('details,summary').count(),0,'one mobile disclosure, no nested menu');
+  const booksLink=author.getByRole('link',{name:'Мои книги',exact:true});
+  await booksLink.focus();
+  assert(await booksLink.isVisible(),
     'first book registration must remain accessible through the native menu');
   assert.equal(await author.getByRole('link',{name:'Финансы автора',exact:true}).count(),0,
     'an account without author earnings must not expose the finance section');
-  await page.keyboard.press('Enter');
-  assert.equal(await author.getAttribute('open'),null);
   await closeAccountNavigation(page);
   await page.evaluate(()=>window.scrollTo(0,0));
 }
