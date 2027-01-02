@@ -10,6 +10,9 @@ use tor_ingest::{
     services::panda_inbox::{EnvelopeKey, PandaInbox},
 };
 
+#[path = "panda_consumer_pg/admin_link.rs"]
+mod admin_link;
+
 const BOT: i64 = 77999113;
 
 fn membership(id: i64, chat: i64) -> serde_json::Value {
