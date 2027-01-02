@@ -2,7 +2,10 @@
 use sqlx::PgPool;
 use tor_books::{
     repositories::{book_members::PgBookMembers, postgres::PgAuthoring},
-    services::authoring::{new_book, AuthorError},
+    services::{
+        authoring::{new_book, AuthorError},
+        owned_book_list::{OwnedBookListSpec, WorkspaceRoleFilter},
+    },
 };
 use tor_contracts::access::BookRole;
 
@@ -118,6 +121,45 @@ async fn s058_book_schedule_owner_collaborator_cadence_acl_and_revision() {
         .add_collaborator(owner, book_id, translator, BookRole::Translator)
         .await
         .unwrap();
+    // A real translator belongs to the workspace order without gaining
+    // ownership; role filters are validated and do not mean Team membership.
+    let search = book_id.to_string();
+    let spec = OwnedBookListSpec::new(Some(&search), None, None, None, None).unwrap();
+    let role = WorkspaceRoleFilter::Translator;
+    assert_eq!(
+        author
+            .list_workspace_book_order(translator, &spec, role)
+            .await
+            .unwrap(),
+        vec![book_id]
+    );
+    assert!(author
+        .list_workspace_book_order(translator, &spec, WorkspaceRoleFilter::Owner)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(author
+        .list_owned_book_order(translator, &spec)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(author
+        .list_workspace_book_order(stranger, &spec, WorkspaceRoleFilter::All)
+        .await
+        .unwrap()
+        .is_empty());
+    let workspace = author
+        .hydrate_workspace_book_order(translator, &[book_id], 0, 25, role)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(workspace[0].role, BookRole::Translator);
+    assert_eq!(workspace[0].book.id, book_id);
+    assert!(author
+        .hydrate_workspace_book_order(stranger, &[book_id], 0, 25, role)
+        .await
+        .unwrap()
+        .is_none());
     assert_eq!(
         author
             .get_book_delayed_schedule(translator, book_id)
@@ -146,6 +188,16 @@ async fn s058_book_schedule_owner_collaborator_cadence_acl_and_revision() {
         .execute(&pool)
         .await
         .unwrap();
+    assert!(author
+        .hydrate_workspace_book_order(translator, &[book_id], 0, 25, role)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(author
+        .list_workspace_book_order(translator, &spec, role)
+        .await
+        .unwrap()
+        .is_empty());
     assert_eq!(
         author.get_book_delayed_schedule(translator, book_id).await,
         Err(AuthorError::Missing)

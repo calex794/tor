@@ -1,4 +1,6 @@
-//! Owner-scoped book list read model. No database or HTTP dependencies.
+//! Owner/workspace book list read model. No database or HTTP dependencies.
+use tor_contracts::access::BookRole;
+
 #[derive(Debug)]
 pub struct OwnedBookListRow {
     pub id: i64,
@@ -62,6 +64,54 @@ impl OwnedBookSort {
             Self::Reserve => "reserve",
         }
     }
+}
+
+/// A filter over actual Book roles, not a Team role or permission grant.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WorkspaceRoleFilter {
+    #[default]
+    All,
+    Owner,
+    Translator,
+    Moderator,
+}
+
+impl WorkspaceRoleFilter {
+    pub fn parse(raw: Option<&str>) -> Option<Self> {
+        Some(match raw.unwrap_or("all") {
+            "all" => Self::All,
+            "owner" => Self::Owner,
+            "translator" => Self::Translator,
+            "moderator" => Self::Moderator,
+            _ => return None,
+        })
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Owner => "owner",
+            Self::Translator => "translator",
+            Self::Moderator => "moderator",
+        }
+    }
+
+    pub fn sql_roles(self) -> Vec<String> {
+        let roles: &[&str] = match self {
+            Self::All => &["owner", "translator", "moderator"],
+            Self::Owner => &["owner"],
+            Self::Translator => &["translator"],
+            Self::Moderator => &["moderator"],
+        };
+        roles.iter().map(|role| (*role).to_owned()).collect()
+    }
+}
+
+/// Actual live role accompanies each row. It is not a write authorization.
+#[derive(Debug)]
+pub struct WorkspaceBookListRow {
+    pub book: OwnedBookListRow,
+    pub role: BookRole,
 }
 
 /// Normalized query identity. Page number is deliberately not part of it.

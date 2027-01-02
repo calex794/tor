@@ -36,6 +36,32 @@ macro_rules! owner_scope {
     };
 }
 pub(super) use owner_scope;
+
+// Current accountable owner remains visible under the existing owner read
+// contract. A collaborator must have an active Book membership; a stale
+// owner membership or a Team reading grant cannot create a workspace role.
+macro_rules! workspace_role {
+    () => {
+        "CASE WHEN b.owner_user_id=$1 THEN 'owner'
+              ELSE (SELECT m.role FROM book_members m
+                    WHERE m.book_id=b.id AND m.user_id=$1 AND m.is_active
+                      AND m.role IN ('translator','moderator')) END"
+    };
+}
+pub(super) use workspace_role;
+
+macro_rules! workspace_scope {
+    ($roles:literal) => {
+        concat!(
+            "NOT b.is_deleted AND NOT b.admin_hold AND (",
+            workspace_role!(),
+            ")=ANY(",
+            $roles,
+            "::text[])"
+        )
+    };
+}
+pub(super) use workspace_scope;
 macro_rules! chapter_facts {
     () => {
         r#"SELECT count(*) AS chapter_count,
