@@ -44,7 +44,7 @@ pub(super) fn routes() -> Router<AuthState> {
 
 pub(super) fn enabled() -> bool {
     // Enabled for authors by default; operators may explicitly disable the feature.
-    std::env::var("TOR_LAYER_MANAGEMENT_ENABLED").as_deref() != Ok("0")
+    crate::auth::layer_management_enabled()
 }
 
 #[derive(Default, Deserialize)]
@@ -164,7 +164,7 @@ fn picker_html_with_query(
         let content = include_str!("../../../templates/author_layer_books.html")
             .replace(
                 "<!--ACCOUNT_NAVIGATION-->",
-                &pages::account_navigation("/me/layers", csrf),
+                &pages::account_navigation("/me/layers/books", csrf),
             )
             .replace("<!--CURRENT_BOOKS-->", &current_list)
             .replace("<!--BOOK_SEARCH-->", hint)
@@ -269,7 +269,7 @@ fn picker_html_with_query(
     let content = include_str!("../../../templates/author_layer_books.html")
         .replace(
             "<!--ACCOUNT_NAVIGATION-->",
-            &pages::account_navigation("/me/layers", &csrf),
+            &pages::account_navigation("/me/layers/books", &csrf),
         )
         .replace("<!--CURRENT_BOOKS-->", &current_list)
         .replace("<!--BOOK_SEARCH-->", &search)

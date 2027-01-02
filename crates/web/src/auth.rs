@@ -90,6 +90,11 @@ pub(crate) mod honeypot;
 mod inbox;
 mod layer_checkout_api;
 mod layer_routes;
+
+/// Shared operator flag for Layer navigation and the existing owner endpoints.
+pub(crate) fn layer_management_enabled() -> bool {
+    std::env::var("TOR_LAYER_MANAGEMENT_ENABLED").as_deref() != Ok("0")
+}
 mod layer_storefront;
 mod library_actions;
 mod library_page;

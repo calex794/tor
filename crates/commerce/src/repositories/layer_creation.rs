@@ -8,6 +8,19 @@ use crate::domain::{
 use tor_contracts::paid_delivery::PositiveId;
 
 impl PgLayers {
+    /// Navigation capability mirrors the existing index gate. A former book
+    /// owner retains management access to packages they still own.
+    pub async fn can_manage_layers(&self, actor: PositiveId) -> Result<bool, LayerError> {
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM books WHERE owner_user_id=$1 AND NOT is_deleted)
+                 OR EXISTS(SELECT 1 FROM commerce_layers WHERE owner_user_id=$1)",
+        )
+        .bind(actor.get())
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|_| LayerError::Unavailable)
+    }
+
     /// A creator is a signed-in owner of at least one non-deleted Book.
     /// Package management itself never needs a moderator-granted creator role.
     pub async fn author_has_book(&self, actor: PositiveId) -> Result<bool, LayerError> {

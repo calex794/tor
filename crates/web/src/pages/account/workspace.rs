@@ -1,8 +1,20 @@
 //! Shared account workspace; feature pages supply only their own content.
 /// Shared, accessible account navigation for the overview and notification pages.
 pub fn account_navigation(active: &str, _csrf: &str) -> String {
+    account_navigation_for(active, crate::header_nav::can_manage_layers())
+}
+
+fn account_navigation_for(active: &str, can_manage_layers: bool) -> String {
     // Logout belongs to the signed-in global header, not section navigation.
-    let mut navigation = include_str!("../../../templates/account_nav.html").to_owned();
+    // Layer handlers independently authorize the route before rendering.
+    let layer_page = active == "/me/layers" || active.starts_with("/me/layers/");
+    let layer_link = if can_manage_layers || layer_page {
+        r#"<a class="dashboard-nav__item" href="/me/layers">Мои пакеты книг</a>"#
+    } else {
+        ""
+    };
+    let mut navigation = include_str!("../../../templates/account_nav.html")
+        .replace("<!--LAYER_NAV_LINK-->", layer_link);
     let (target, current, title) = match active {
         "/me" => (active, "page", "Обзор"),
         "/me/library" => (active, "page", "Библиотека"),
@@ -15,7 +27,8 @@ pub fn account_navigation(active: &str, _csrf: &str) -> String {
         "/me/books" => (active, "page", "Мои книги"),
         "/me/stats/continuations" => (active, "page", "Статистика"),
         path if path.starts_with("/me/books/") => ("/me/books", "location", "Мои книги"),
-        "/me/layers" => ("/me/books", "location", "Мои книги"),
+        "/me/layers" => (active, "page", "Мои пакеты книг"),
+        path if path.starts_with("/me/layers/") => ("/me/layers", "location", "Мои пакеты книг"),
         "/me/teams" => (active, "page", "Мои команды"),
         path if path.starts_with("/me/teams/") => ("/me/teams", "location", "Мои команды"),
         "/me/finance" => (active, "page", "Финансы автора"),
@@ -73,6 +86,22 @@ pub fn account_workspace(active: &str, csrf: &str, classes: &str, body: &str) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layer_navigation_has_own_destination_and_live_capability() {
+        for active in ["/me", "/me/books", "/me/library"] {
+            assert!(!account_navigation_for(active, false).contains("href=\"/me/layers\""));
+            assert_eq!(
+                account_navigation_for(active, true).matches("href=\"/me/layers\"").count(),
+                1
+            );
+        }
+        let index = account_navigation_for("/me/layers", true);
+        assert!(index.contains(r#"href="/me/layers" aria-current="page""#));
+        assert!(!index.contains(r#"href="/me/books" aria-current="#));
+        let child = account_navigation_for("/me/layers/5/books", true);
+        assert!(child.contains(r#"href="/me/layers" aria-current="location""#));
+    }
 
     #[test]
     fn personal_sections_share_one_navigation_and_never_contain_admin_links() {
