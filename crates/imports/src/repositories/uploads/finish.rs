@@ -25,6 +25,29 @@ pub struct DiscardLease {
 }
 
 impl PgImportUploads {
+    pub async fn queued_job(
+        &self,
+        actor: i64,
+        book: i64,
+        command: &str,
+    ) -> Result<Option<i64>, ImportJobsError> {
+        selected_root(actor, book, command).ok_or(ImportJobsError::Invalid)?;
+        sqlx::query_scalar(
+            "SELECT j.id FROM chapter_import_upload_sessions s
+             JOIN chapter_import_jobs j ON j.actor_user_id=s.actor_user_id
+                AND j.command_key=s.command_key AND j.book_id=s.book_id
+             WHERE s.actor_user_id=$1 AND s.book_id=$2 AND s.command_key=$3
+               AND s.phase='queued' AND j.source_filename=$4",
+        )
+        .bind(actor)
+        .bind(book)
+        .bind(command)
+        .bind(SOURCE_FILENAME)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(db_error)
+    }
+
     pub async fn claim_finish(
         &self,
         actor: i64,

@@ -1,7 +1,8 @@
 //! S023 owner-only queue endpoints. No S3 key or object URL leaves this module.
 use axum::{
-    extract::{DefaultBodyLimit, Extension, Json, Path, State},
+    extract::{DefaultBodyLimit, Extension, FromRequest, Json, Path, Query, Request, State},
     http::{HeaderMap, StatusCode},
+    response::IntoResponse,
     routing::{get, post},
     Router,
 };
@@ -20,17 +21,21 @@ use tor_books::{
 };
 use tor_imports::{
     domain::{ChapterImportStatus, ImportJobsError},
-    repositories::postgres::PgImportJobs,
+    repositories::{postgres::PgImportJobs, uploads::PgImportUploads},
     services::{cleanup_terminal_source, ChapterImportObjectStore, ChapterImportStoreError},
 };
 
 use crate::auth_cookies::{private_response, CookiePolicy};
+
+mod upload;
+pub(crate) use upload::reap_expired_upload;
 
 #[derive(Clone)]
 struct QueueState {
     accounts: PgAccounts,
     authoring: PgAuthoring,
     jobs: PgImportJobs,
+    uploads: PgImportUploads,
     cookies: CookiePolicy,
     storage: Arc<dyn ChapterImportObjectStore>,
 }
@@ -87,10 +92,12 @@ pub fn router(
     let pool = accounts.pool();
     let authoring = PgAuthoring::new(pool.clone());
     let jobs = PgImportJobs::new(pool.clone());
+    let uploads = PgImportUploads::new(pool.clone());
     let state = QueueState {
         accounts,
         authoring,
         jobs,
+        uploads,
         cookies: CookiePolicy { secure, origin },
         storage,
     };
@@ -155,9 +162,19 @@ async fn enqueue(
     State(state): State<QueueState>,
     Path(book_id): Path<i64>,
     trace: Option<Extension<crate::observability::TraceId>>,
+    Query(query): Query<upload::UploadQuery>,
     headers: HeaderMap,
-    Json(input): Json<QueueInput>,
+    request: Request,
 ) -> axum::response::Response {
+    if query.upload.is_some() {
+        // This variant authenticates and claims a bounded upload slot before
+        // consuming any binary body. Keep the legacy JSON extractor limit.
+        return upload::handle(state, book_id, trace, headers, query, request).await;
+    }
+    let Json(input) = match Json::<QueueInput>::from_request(request, &state).await {
+        Ok(input) => input,
+        Err(rejection) => return rejection.into_response(),
+    };
     if !state.cookies.same_origin(&headers)
         || !state.cookies.valid_csrf(&headers, &input.csrf_token)
     {

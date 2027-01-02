@@ -15,7 +15,7 @@ use tor_imports::{
         structured_source::{SourceManifest, MAX_MANIFEST_BYTES, SOURCE_FILENAME},
         ChapterImportClaim, TerminalImportSource,
     },
-    repositories::postgres::PgImportJobs,
+    repositories::{postgres::PgImportJobs, uploads::PgImportUploads},
     services::{cleanup_terminal_source, ChapterImportObjectStore, ChapterImportStoreError},
 };
 
@@ -32,6 +32,7 @@ pub struct ChapterImportWorker {
     free_author: Option<Arc<dyn crate::author_chapter_http::FreeChapterPublisher>>,
     authoring: PgAuthoring,
     jobs: PgImportJobs,
+    uploads: PgImportUploads,
     storage: Arc<dyn ChapterImportObjectStore>,
 }
 
@@ -45,7 +46,8 @@ impl ChapterImportWorker {
         Self {
             free_author: None,
             authoring: PgAuthoring::new(pool.clone()),
-            jobs: PgImportJobs::new(pool),
+            jobs: PgImportJobs::new(pool.clone()),
+            uploads: PgImportUploads::new(pool),
             storage,
         }
     }
@@ -58,6 +60,13 @@ impl ChapterImportWorker {
     }
 
     pub async fn run_one(&self) -> Result<ChapterImportWorkerResult, &'static str> {
+        // Expired unconfirmed uploads never become import jobs. Reap only
+        // one bounded, fenced namespace per cycle, independent of job state.
+        crate::chapter_import_queue_http::reap_expired_upload(
+            &self.uploads,
+            self.storage.as_ref(),
+        )
+        .await;
         let Some(claim) = self
             .jobs
             .claim_next()
