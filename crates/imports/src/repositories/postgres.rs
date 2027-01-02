@@ -446,11 +446,17 @@ impl PgImportJobs {
         }
         let status = if retry { "queued" } else { "failed" };
         let result = sqlx::query(
-            "UPDATE chapter_import_jobs SET status=$3,locked_until=NULL,
-               run_after=CASE WHEN $3='queued' THEN now()+INTERVAL '30 seconds' ELSE run_after END,
-               last_error_code=$4,updated_at=now(),
-               finished_at=CASE WHEN $3='failed' THEN now() ELSE NULL END
-             WHERE id=$1 AND lease_epoch=$2 AND status='running' AND locked_until>clock_timestamp()",
+            "WITH candidate AS MATERIALIZED (
+                 SELECT id,lease_epoch,status,locked_until
+                 FROM chapter_import_jobs WHERE id=$1 FOR UPDATE
+             )
+             UPDATE chapter_import_jobs j SET status=$3,locked_until=NULL,
+                 run_after=CASE WHEN $3='queued' THEN clock_timestamp()+INTERVAL '30 seconds'
+                                ELSE j.run_after END,
+                 last_error_code=$4,updated_at=clock_timestamp(),
+                 finished_at=CASE WHEN $3='failed' THEN clock_timestamp() ELSE NULL END
+             FROM candidate c WHERE j.id=c.id AND c.lease_epoch=$2
+               AND c.status='running' AND c.locked_until>clock_timestamp()",
         )
         .bind(job)
         .bind(epoch)
