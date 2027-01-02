@@ -41,3 +41,26 @@ impl PandaAdminTest {
             .await
     }
 }
+
+impl PandaAdminTest {
+    pub async fn issue_link(
+        &self,
+        digest: &[u8; 32],
+        target: Target,
+        challenge: &[u8; 32],
+    ) -> Result<String, InboxError> {
+        self.repository.issue_link(digest, target, challenge).await
+    }
+
+    pub async fn review_link(
+        &self,
+        digest: &[u8; 32],
+        target: Target,
+        id: &str,
+    ) -> Result<i64, InboxError> {
+        if !valid_request_id(id) {
+            return Err(InboxError::Invalid);
+        }
+        self.repository.review_link(digest, target, id).await
+    }
+}

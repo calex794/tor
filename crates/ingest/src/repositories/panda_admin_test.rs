@@ -123,10 +123,13 @@ impl PgPandaAdminTest {
         action: Action<'_>,
     ) -> Result<(), InboxError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        let view = Self::locked_view(&mut tx, digest, target)
-            .await?
-            .ok_or(InboxError::Conflict)?;
+        let view = Self::locked_view(&mut tx, digest, target).await?;
+        let Some(view) = view else {
+            tx.rollback().await.map_err(unavailable)?;
+            return Err(InboxError::Conflict);
+        };
         if view.revisions != expected {
+            tx.rollback().await.map_err(unavailable)?;
             return Err(InboxError::Conflict);
         }
         if let Action::Enqueue(request) = action {
@@ -171,5 +174,47 @@ impl PgPandaAdminTest {
         }
         tx.commit().await.map_err(unavailable)?;
         Ok(())
+    }
+}
+
+impl PgPandaAdminTest {
+    pub(crate) async fn issue_link(
+        &self,
+        digest: &[u8; 32],
+        target: Target,
+        challenge: &[u8; 32],
+    ) -> Result<String, InboxError> {
+        let id: Option<String> =
+            sqlx::query_scalar("SELECT public.panda_admin_test_issue_link($1,$2,$3)::text")
+                .bind(target.bot())
+                .bind(challenge.as_slice())
+                .bind(digest.as_slice())
+                .fetch_one(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        id.ok_or(InboxError::Conflict)
+    }
+
+    pub(crate) async fn review_link(
+        &self,
+        digest: &[u8; 32],
+        target: Target,
+        id: &str,
+    ) -> Result<i64, InboxError> {
+        let actor: Option<i64> = sqlx::query_scalar(
+            "SELECT r.actor FROM public.panda_admin_test_link_review($1::text::uuid,$2,$3) r
+             JOIN public.panda_link_challenges c ON c.id=$1::text::uuid
+             WHERE r.telegram_user_id=$4 AND c.telegram_user_id=$4
+               AND c.admin_test_attached_update_id IS NOT NULL
+               AND c.admin_test_confirmed_update_id>c.admin_test_attached_update_id",
+        )
+        .bind(id)
+        .bind(target.bot())
+        .bind(digest.as_slice())
+        .bind(target.chat())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        actor.ok_or(InboxError::Conflict)
     }
 }

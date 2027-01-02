@@ -83,7 +83,7 @@ fn fixture_user(url: &str, name: &str, token: &str) -> i64 {
     actor
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable tor_ci and explicit fixture-only test web settings"]
 async fn admin_test_web_checks_owner_csrf_revision_and_queue_state() {
     let url = std::env::var("TEST_DATABASE_URL").unwrap();
@@ -112,25 +112,12 @@ async fn admin_test_web_checks_owner_csrf_revision_and_queue_state() {
              VALUES({BOT},'admin','test',true)"
         ),
     );
-    let binding: i64 = pg(
-        &url,
-        &format!(
-            "INSERT INTO panda_identity_bindings(stage,user_id,telegram_user_id)
-             VALUES('test',{actor},{CHAT}) RETURNING id"
-        ),
-    )
-    .parse()
-    .unwrap();
-    pg(
-        &url,
-        &format!(
-            "INSERT INTO panda_bot_contacts(binding_id,bot_id,stage,telegram_user_id,chat_id,status)
-             VALUES({binding},{BOT},'test',{CHAT},{CHAT},'available')"
-        ),
-    );
-
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let pool = catalog.pool().clone();
+    let inbox = super::PandaInbox::new(
+        super::PgPandaInbox::new(pool.clone()),
+        super::EnvelopeKey::new([7; 32]).unwrap(),
+    );
     let app = tor_web::router_with_postgres_reading_auth(
         catalog,
         PgReader::new(pool.clone()),
@@ -154,6 +141,7 @@ async fn admin_test_web_checks_owner_csrf_revision_and_queue_state() {
              VALUES({actor},'administrator',true),({other},'administrator',true)"
         ),
     );
+    let binding = enroll(&app, &url, &inbox, &token, &other_token, &csrf, actor).await;
     let (status, html) = request(&app, Some(&token), &csrf, ORIGIN, None).await;
     assert_eq!(status, StatusCode::OK);
     assert!(html.contains("Разрешить тестовые уведомления"));
@@ -162,7 +150,9 @@ async fn admin_test_web_checks_owner_csrf_revision_and_queue_state() {
     let (status, foreign) = request(&app, Some(&other_token), &csrf, ORIGIN, None).await;
     assert_eq!(status, StatusCode::OK);
     assert!(foreign.contains("Нет подтверждённой привязки"));
-    assert!(!foreign.contains("name=\"action\""));
+    assert!(!foreign.contains("name=\"binding\""));
+    assert!(!foreign.contains("value=\"enable\""));
+    assert!(!foreign.contains("value=\"enqueue\""));
 
     let enable = form(binding, 0, &csrf, "enable");
     assert_eq!(
@@ -291,9 +281,12 @@ async fn admin_test_web_checks_owner_csrf_revision_and_queue_state() {
         &format!(
             "DELETE FROM event_deliveries WHERE event_id IN
                 (SELECT event_id FROM panda_delivery_intents WHERE bot_id={BOT});
-             DELETE FROM outbox_events WHERE id IN
-                (SELECT event_id FROM panda_delivery_intents WHERE bot_id={BOT});
-             DELETE FROM panda_delivery_intents WHERE bot_id={BOT};
+             WITH removed AS (
+                 DELETE FROM panda_delivery_intents WHERE bot_id={BOT} RETURNING event_id
+             )
+             DELETE FROM outbox_events WHERE id IN (SELECT event_id FROM removed);
+             DELETE FROM panda_link_challenges WHERE bot_id={BOT};
+             DELETE FROM panda_service_principals WHERE bot_id={BOT};
              DELETE FROM panda_identity_bindings WHERE id={binding};
              DELETE FROM panda_poll_streams WHERE bot_id={BOT};
              DELETE FROM sessions WHERE user_id IN ({actor},{other});
@@ -301,4 +294,88 @@ async fn admin_test_web_checks_owner_csrf_revision_and_queue_state() {
              DELETE FROM users WHERE id IN ({actor},{other});"
         ),
     );
+}
+
+async fn enroll(
+    app: &Router,
+    url: &str,
+    inbox: &super::PandaInbox,
+    token: &str,
+    other: &str,
+    csrf: &str,
+    actor: i64,
+) -> i64 {
+    use serde_json::json;
+    use tor_accounts::services::security::hash_password;
+    use tor_ingest::domain::panda_admin_test::Target;
+
+    let password = "DisposablePandaLinkFixture2027";
+    let hash = hash_password(password).unwrap();
+    let principal = super::credential_digest(&"z".repeat(43)).unwrap();
+    let encoded = hex::encode(principal);
+    pg(
+        url,
+        &format!(
+            "UPDATE users SET password_hash='{hash}' WHERE id={actor};
+             INSERT INTO panda_service_principals(bot_id,credential_sha256,enabled)
+             VALUES({BOT},decode('{encoded}','hex'),true)"
+        ),
+    );
+    let issue = format!("csrf_token={csrf}&action=link_issue");
+    let (status, html) = request(app, Some(token), csrf, ORIGIN, Some(issue)).await;
+    assert_eq!(status, StatusCode::OK);
+    let secret = html.split_once("/start panda_link_").unwrap().1;
+    let secret = secret.split_once("</pre>").unwrap().0;
+    assert_eq!(secret.len(), 43);
+    let id = html.split_once("name=\"challenge\" value=\"").unwrap().1;
+    let id = id.split_once('"').unwrap().0;
+    let review = format!("csrf_token={csrf}&action=link_review&challenge={id}");
+    let early = request(app, Some(token), csrf, ORIGIN, Some(review.clone())).await;
+    assert_eq!(early.0, StatusCode::CONFLICT);
+    let scope = super::Scope::new(BOT, "admin", "test").unwrap();
+    let mut batch = json!({"bot_id": BOT, "profile": "admin", "stage": "test"});
+    let cursor = inbox.claim(&principal, scope, &batch).await.unwrap();
+    let date: i64 = pg(url, "SELECT floor(extract(epoch FROM now()))::bigint")
+        .parse()
+        .unwrap();
+    let event = |id: i64, text: String| {
+        json!({"update_id": id, "message": {
+            "message_id": id, "date": date, "text": text,
+            "chat": {"id": CHAT, "type": "private"},
+            "from": {"id": CHAT, "is_bot": false}
+        }})
+    };
+    batch["generation"] = json!(cursor.generation);
+    batch["offset"] = json!(cursor.offset);
+    batch["updates"] = json!([
+        event(1, format!("/start panda_link_{secret}")),
+        event(2, format!("/confirm_link {secret}"))
+    ]);
+    inbox.commit(&principal, scope, &batch).await.unwrap();
+    let target = Target::new(BOT, CHAT).unwrap();
+    inbox.scan_admin_links(target, -1, 16).await.unwrap();
+    let foreign = request(app, Some(other), csrf, ORIGIN, Some(review.clone())).await;
+    assert_eq!(foreign.0, StatusCode::CONFLICT);
+    let (status, html) = request(app, Some(token), csrf, ORIGIN, Some(review)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!html.contains(secret));
+    assert!(html.contains(&format!("Telegram ID {CHAT}")));
+    let confirm = format!("csrf_token={csrf}&action=link_confirm&challenge={id}&candidate={CHAT}");
+    let wrong = format!("{confirm}&password=incorrect");
+    let rejected = request(app, Some(token), csrf, ORIGIN, Some(wrong)).await;
+    assert_eq!(rejected.0, StatusCode::FORBIDDEN);
+    let valid = format!("{confirm}&password={password}");
+    let saved = request(app, Some(token), csrf, ORIGIN, Some(valid.clone())).await;
+    assert_eq!(saved.0, StatusCode::SEE_OTHER);
+    let replay = request(app, Some(token), csrf, ORIGIN, Some(valid)).await;
+    assert_eq!(replay.0, StatusCode::CONFLICT);
+    pg(
+        url,
+        &format!(
+            "SELECT id FROM panda_identity_bindings
+             WHERE stage='test' AND user_id={actor} AND telegram_user_id={CHAT}"
+        ),
+    )
+    .parse()
+    .unwrap()
 }

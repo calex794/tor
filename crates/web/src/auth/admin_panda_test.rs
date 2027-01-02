@@ -23,6 +23,8 @@ use tor_ingest::{
     services::panda_admin_test::PandaAdminTest,
 };
 
+mod link;
+
 const PAGE: &str = "/odmen/telegram/admin-test";
 
 pub(super) fn router() -> Router<AuthState> {
@@ -152,6 +154,7 @@ fn body(view: Option<&View>, csrf: &str) -> String {
         html.push_str("</form><p>Постановка в очередь не означает доставку. Повторный запуск выполняется только отдельным тестовым процессом.</p>");
     } else {
         html.push_str("<p>Нет подтверждённой привязки для настроенного тестового получателя.</p>");
+        html.push_str(&link::start_form(csrf));
     }
     html.push_str("</div></section>");
     html
@@ -190,10 +193,13 @@ async fn page(State(state): State<AuthState>, headers: HeaderMap) -> Response {
 #[serde(deny_unknown_fields)]
 struct SettingsForm {
     csrf_token: String,
-    binding: i64,
-    channel: i64,
-    category: i64,
-    request: String,
+    binding: Option<i64>,
+    channel: Option<i64>,
+    category: Option<i64>,
+    request: Option<String>,
+    challenge: Option<String>,
+    password: Option<String>,
+    candidate: Option<i64>,
     action: String,
 }
 
@@ -213,17 +219,28 @@ async fn submit(
     let Some(target) = configured_target() else {
         return deny(StatusCode::NOT_FOUND);
     };
+    if form.action.starts_with("link_") {
+        return link::submit_link(&state, &digest, target, form).await;
+    }
+    let (Some(binding), Some(channel), Some(category), Some(request)) =
+        (form.binding, form.channel, form.category, form.request)
+    else {
+        return deny(StatusCode::BAD_REQUEST);
+    };
+    if form.challenge.is_some() || form.password.is_some() || form.candidate.is_some() {
+        return deny(StatusCode::BAD_REQUEST);
+    }
     let action = match form.action.as_str() {
         "enable" => Action::Enable,
         "pause" => Action::Pause,
         "revoke" => Action::Revoke,
-        "enqueue" => Action::Enqueue(&form.request),
+        "enqueue" => Action::Enqueue(&request),
         _ => return deny(StatusCode::BAD_REQUEST),
     };
     let expected = Revisions {
-        binding: form.binding,
-        channel: form.channel,
-        category: form.category,
+        binding,
+        channel,
+        category,
     };
     match tokio::time::timeout(
         Duration::from_secs(5),
