@@ -166,6 +166,11 @@ async fn admin_current_preview(
             request_revision: revision,
             slot_revision: slot,
         },
+        "control" => ModerationCurrentCover::Control {
+            book: id,
+            visibility_revision: revision,
+            slot_revision: slot,
+        },
         _ => return deny(StatusCode::NOT_FOUND),
     };
     let slots = PgCoverSlots::new(state.accounts.pool().clone());
