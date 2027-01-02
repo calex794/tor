@@ -6,6 +6,7 @@ let index = null;
 let existing = new ExistingImportToc();
 let combined = null;
 let selectedStream = null;
+let preparedImport = null;
 let queue = Promise.resolve();
 
 self.onmessage = ({ data }) => {
@@ -16,6 +17,7 @@ self.onmessage = ({ data }) => {
       existing = new ExistingImportToc();
       combined = null;
       selectedStream = null;
+      preparedImport = null;
       index = await scanSource(data.file, data.encoding, data.pattern, (bytes, total) => {
         self.postMessage({ id, progress: { bytes, total } });
       });
@@ -24,8 +26,32 @@ self.onmessage = ({ data }) => {
     if (!index) throw new Error('Сначала выберите файл.');
     if (action === 'export-cancel') {
       selectedStream = null;
+      preparedImport = null;
       return null;
     }
+    if (action === 'prepare-confirmation') {
+      if (!combined) combined = new FinalImportToc(existing, index);
+      if (preparedImport || selectedStream) throw new Error('Выбор уже зафиксирован.');
+      preparedImport = new PreparedImport(index, combined.summary, existing.header, data.book, data.publishNow);
+      try {
+        return await preparedImport.prepare((written, total) => {
+          self.postMessage({ id, progress: { written, total } });
+        });
+      } catch (error) {
+        preparedImport = null;
+        throw error;
+      }
+    }
+    if (action === 'confirmation-restart') {
+      if (!preparedImport) throw new Error('Нет подтверждения импорта.');
+      preparedImport.restart();
+      return null;
+    }
+    if (action === 'confirmation-next') {
+      if (!preparedImport) throw new Error('Нет подтверждения импорта.');
+      return preparedImport.next(data.skip === true);
+    }
+    if (preparedImport) throw new Error('Выбранные главы зафиксированы для отправки.');
     if (action === 'export-begin') {
       if (!combined) combined = new FinalImportToc(existing, index);
       selectedStream = new SelectedChapterStream(index, combined.summary);
@@ -72,7 +98,7 @@ self.onmessage = ({ data }) => {
     } else throw new Error('Неизвестная операция.');
     return index.stats();
   }).then(result => {
-    if (data.action === 'export-next' && result) {
+    if ((data.action === 'export-next' || data.action === 'confirmation-next') && result?.bytes) {
       self.postMessage({ id: data.id, result }, [result.bytes.buffer]);
     } else {
       self.postMessage({ id: data.id, result });
