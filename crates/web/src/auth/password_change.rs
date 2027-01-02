@@ -39,13 +39,7 @@ pub(super) struct ApiPasswordForm {
 }
 
 pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> Response {
-    match super::session_user(&state, &headers).await {
-        Ok(Some(_)) => {}
-        Ok(None) => return private_response(Redirect::to("/login"), &[]),
-        Err(status) => return private_response(status, &[]),
-    };
-    let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    private_response(pages::password_change_form(&csrf, None), &cookies)
+    super::session_security::page(State(state), headers).await
 }
 
 async fn rotate(

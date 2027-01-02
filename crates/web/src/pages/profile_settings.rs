@@ -1,4 +1,4 @@
-use super::{account_navigation, escape_html, private_account_layout as layout};
+use super::{account::settings::{self, SettingsTab}, escape_html};
 use axum::response::Html;
 use tor_accounts::services::profile::{Profile, ProfileUpdate};
 
@@ -38,9 +38,7 @@ pub fn profile_settings(
         ),
     };
     let body = format!(
-        r#"<section class="me-page author-workspace author-editor"><div class="container account-layout">{navigation}
-<div class="account-main"><header class="ui-page-header"><div class="ui-page-header__content">
-<h1 class="ui-page-header__title">Настройки профиля</h1></div></header>{banner}
+        r#"{banner}
 <div class="me-block-grid"><section class="book-section-card"><h2>Профиль и доступ</h2>
 <form class="auth-form" action="/me/settings" method="post">
 <input type="hidden" name="csrf_token" value="{csrf}">
@@ -50,16 +48,8 @@ pub fn profile_settings(
 <label for="profile-adult">Мне исполнилось 18 лет</label><select class="ui-select" id="profile-adult" name="adult_enabled">{adult}</select>
 <button class="ui-button" type="submit">Сохранить настройки</button></form></section>
 <section class="book-section-card">{handle_section}</section>
-<section class="book-section-card"><h2>Безопасность</h2>
-<p><a href="/me/settings/password">Сменить пароль</a></p>
-<p><a href="/me/security/sessions">Активные сеансы и история входов</a></p></section>
-<section class="book-section-card"><h2>Уведомления</h2>
-<p><a href="/me/notification-settings">Настроить уведомления</a></p></section>
-<section class="book-section-card"><h2>Рекомендации</h2>
-<p><a href="/me/recommendations">Любимые и исключённые темы, скрытые книги</a></p></section>
-<!--AUTHOR_CHAPTER_PRICE_FORM--></div>
-</div></div></section>"#,
-        navigation = account_navigation("/me/settings", csrf),
+<section class="book-section-card"><h2>Электронная почта</h2><!--PROFILE_EMAIL_STATUS--></section>
+<!--AUTHOR_CHAPTER_PRICE_FORM--></div>"#,
         csrf = escape_html(csrf),
         revision = p.revision,
         name = escape_html(
@@ -74,9 +64,5 @@ pub fn profile_settings(
                 .unwrap_or(p.adult_enabled)
         ),
     );
-    layout(
-        "Настройки профиля",
-        "Личные настройки учётной записи.",
-        &body,
-    )
+    settings::render(SettingsTab::Profile, csrf, &body)
 }

@@ -1,5 +1,5 @@
 //! Authenticated device/session list. Never render passwords, tokens or raw IP.
-use super::{escape_html, private_account_layout as layout};
+use super::{account, escape_html};
 use axum::response::Html;
 use std::fmt::Write;
 use tor_accounts::services::{active_sessions::ActiveSession, security_history::SecurityEvent};
@@ -88,10 +88,11 @@ pub fn active_sessions(
         .replace("<!--SESSIONS-->", &rows)
         .replace("<!--CSRF-->", &escape_html(csrf))
         .replace("<!--SECURITY_HISTORY-->", &security_history(history));
-    layout(
-        "Активные сеансы",
-        "Завершение входа на других устройствах.",
-        &super::account_workspace("/me/security/sessions", csrf, "security-sessions", &body),
+    let password = account::password_change_content(csrf, None);
+    account::settings::render(
+        account::settings::SettingsTab::Security,
+        csrf,
+        &format!("<div class=\"security-sessions\">{password}{body}</div>"),
     )
 }
 

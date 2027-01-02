@@ -79,10 +79,10 @@ fn account_navigation_for(
             "location",
             "Апелляции по комментариям",
         ),
-        "/me/settings" => (active, "page", "Настройки профиля"),
-        "/me/notification-settings" => (active, "page", "Настройки уведомлений"),
-        "/me/settings/password" => (active, "page", "Сменить пароль"),
-        "/me/security/sessions" => (active, "page", "Устройства и сеансы"),
+        "/me/settings" => (active, "page", "Настройки"),
+        "/me/notification-settings" | "/me/settings/password" | "/me/security/sessions" => (
+            "/me/settings", "location", "Настройки",
+        ),
         "/me/recommendations" => (active, "page", "Рекомендации"),
         _ => return navigation.replace("<!--WORKSPACE_CURRENT-->", "Мои разделы"),
     };
@@ -242,9 +242,9 @@ mod tests {
             ("/personal-books/1/edit", "/personal-books"),
             ("/me/free-comment-appeals", "/me/comment-appeals"),
             ("/me/paid-comment-appeals", "/me/comment-appeals"),
-            ("/me/settings/password", "/me/settings/password"),
-            ("/me/security/sessions", "/me/security/sessions"),
-            ("/me/notification-settings", "/me/notification-settings"),
+            ("/me/settings/password", "/me/settings"),
+            ("/me/security/sessions", "/me/settings"),
+            ("/me/notification-settings", "/me/settings"),
         ] {
             let html = account_workspace(route, "<csrf>", "", "<h1>Test</h1>");
             assert_eq!(html.matches("class=\"account-sidebar\"").count(), 1);

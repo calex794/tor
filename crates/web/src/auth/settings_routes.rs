@@ -3,9 +3,37 @@ use super::{
     session_security, AuthState,
 };
 use axum::{
+    extract::{Query, State},
+    http::{HeaderMap, StatusCode},
+    response::Response,
     routing::{get, post},
     Router,
 };
+use serde::Deserialize;
+use crate::pages::account::settings::SettingsTab;
+
+#[derive(Deserialize)]
+struct SettingsQuery {
+    tab: Option<String>,
+}
+
+async fn settings_page(
+    State(state): State<AuthState>,
+    headers: HeaderMap,
+    Query(query): Query<SettingsQuery>,
+) -> Response {
+    match SettingsTab::parse(query.tab.as_deref()) {
+        Some(SettingsTab::Profile) => profile_http::page(State(state), headers).await,
+        Some(SettingsTab::Security) => session_security::page(State(state), headers).await,
+        Some(SettingsTab::Notifications) => notification_settings::page(State(state), headers).await,
+        Some(SettingsTab::Recommendations | SettingsTab::Exclusions) => {
+            crate::auth_cookies::private_response(
+                axum::response::Redirect::to("/me/recommendations"), &[],
+            )
+        }
+        None => super::deny(StatusCode::BAD_REQUEST),
+    }
+}
 
 pub(super) fn router() -> Router<AuthState> {
     Router::new()
@@ -37,7 +65,7 @@ pub(super) fn router() -> Router<AuthState> {
         )
         .route(
             "/me/settings",
-            get(profile_http::page).post(profile_http::submit),
+            get(settings_page).post(profile_http::submit),
         )
         .route(
             "/api/v1/me",

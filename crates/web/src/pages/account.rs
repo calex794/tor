@@ -12,6 +12,7 @@ pub(crate) use overview_author::overview_author_metrics;
 mod overview_work;
 pub(crate) use overview_work::overview_work_metrics;
 pub(crate) mod section_tabs;
+pub(crate) mod settings;
 mod workspace;
 pub use account_resume::account_resume_cards;
 pub use workspace::{account_navigation, account_workspace};
@@ -97,6 +98,10 @@ pub fn login_form_with_next(csrf: &str, next: Option<&str>) -> Html<String> {
 
 /// Private settings page: no password is returned in HTML or client-side scripts.
 pub fn password_change_form(csrf: &str, message: Option<&str>) -> Html<String> {
+    settings::render(settings::SettingsTab::Security, csrf, &password_change_content(csrf, message))
+}
+
+pub(crate) fn password_change_content(csrf: &str, message: Option<&str>) -> String {
     let banner = message
         .map(|text| {
             format!(
@@ -105,19 +110,9 @@ pub fn password_change_form(csrf: &str, message: Option<&str>) -> Html<String> {
             )
         })
         .unwrap_or_default();
-    let body = include_str!("../../templates/password_change.html")
+    include_str!("../../templates/password_change.html")
         .replace("<!--CSRF_TOKEN-->", &escape_html(csrf))
-        .replace("<!--FORM_ERROR-->", &banner);
-    private_account_layout(
-        "Смена пароля",
-        "Настройки безопасности учётной записи.",
-        &account_workspace(
-            "/me/settings/password",
-            csrf,
-            "account-settings-page",
-            &body,
-        ),
-    )
+        .replace("<!--FORM_ERROR-->", &banner)
 }
 
 /// Branded, standalone error page: only fixed site links, no account data or

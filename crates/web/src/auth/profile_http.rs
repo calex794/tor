@@ -79,6 +79,13 @@ async fn author_publication_settings(
     actor: i64,
     csrf: &str,
 ) -> Result<String, StatusCode> {
+    // Presentation gate only; the existing author POST ACLs remain authoritative.
+    let permitted = crate::header_nav::can_create_books()
+        || state.authoring.count_owned_books(actor).await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)? > 0;
+    if !permitted {
+        return Ok(String::new());
+    }
     let price = state
         .authoring
         .author_chapter_price_default(actor)
@@ -113,6 +120,18 @@ async fn author_publication_settings(
     Ok(html)
 }
 
+async fn email_status(state: &AuthState, actor: i64, csrf: &str) -> String {
+    let Ok(actor) = tor_contracts::auth::UserId::new(actor) else {
+        return "<p>Статус электронной почты недоступен.</p>".to_owned();
+    };
+    match state.accounts.registration_email_state(actor).await {
+        Ok(Some(status)) => super::email_confirmation::account_markup(
+            status, super::email_confirmation::resend_available(state), csrf,
+        ),
+        _ => "<p>Статус электронной почты временно недоступен.</p>".to_owned(),
+    }
+}
+
 pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> Response {
     let actor = match session_user(&state, &headers).await {
         Ok(Some(actor)) => actor,
@@ -131,7 +150,8 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
     let mut html = pages::profile_settings(&profile, &csrf, None, None);
     html.0 = html
         .0
-        .replace("<!--AUTHOR_CHAPTER_PRICE_FORM-->", &publication);
+        .replace("<!--AUTHOR_CHAPTER_PRICE_FORM-->", &publication)
+        .replace("<!--PROFILE_EMAIL_STATUS-->", &email_status(&state, actor, &csrf).await);
     private_response(html, &cookies)
 }
 
@@ -258,7 +278,8 @@ pub(super) async fn submit(
                     pages::profile_settings(&profile, &csrf, Some(message), Some(&update));
                 html.0 = html
                     .0
-                    .replace("<!--AUTHOR_CHAPTER_PRICE_FORM-->", &publication);
+                    .replace("<!--AUTHOR_CHAPTER_PRICE_FORM-->", &publication)
+        .replace("<!--PROFILE_EMAIL_STATUS-->", &email_status(&state, actor, &csrf).await);
                 private_response((status, html), &[])
             }
             _ => private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),

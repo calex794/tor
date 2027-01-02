@@ -1,5 +1,5 @@
 //! Server-rendered controls for future external delivery cadence.
-use super::{escape_html, private_account_layout as layout};
+use super::{account::settings::{self, SettingsTab}, escape_html};
 use axum::response::Html;
 use tor_reading::services::{
     notification_preferences::DeliveryMode, notification_send_time::PreferredSendHour,
@@ -51,8 +51,7 @@ pub fn delivery_preferences_page(
         "<p class=\"auth-form__help\">Подтверждение email пока не подключено. Существующий адрес профиля не является согласием на рассылку.</p>".to_owned()
     };
     let content = format!(
-        r#"<header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Уведомления о новых главах</h1></div></header>
-<div class="book-section-card notification-preferences-card">
+        r#"<div class="book-section-card notification-preferences-card"><h2>Уведомления о новых главах</h2>
 <p>Ваша лента бесплатных и платных глав доступна в <a href="/me/library#new-chapters">библиотеке</a> независимо от этих настроек.</p>
 <form method="post" action="/me/notification-settings" class="auth-form">
 <input type="hidden" name="csrf_token" value="{csrf}">
@@ -77,16 +76,7 @@ pub fn delivery_preferences_page(
         daily = checked(DeliveryMode::DailyDigest),
         disabled = checked(DeliveryMode::Disabled),
     );
-    layout(
-        "Настройки уведомлений",
-        "Периодичность будущих уведомлений о новых главах.",
-        &super::account_workspace(
-            "/me/notification-settings",
-            csrf,
-            "account-settings-page",
-            &content,
-        ),
-    )
+    settings::render(SettingsTab::Notifications, csrf, &content)
 }
 
 #[cfg(test)]
