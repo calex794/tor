@@ -2,6 +2,7 @@
 //! Every operation binds a live session digest, locks its administrator role
 //! against revocation, and commits an immutable audit record before returning.
 //! Never accept a claimed administrator user ID or return authentication data.
+mod account;
 mod rooms;
 use crate::domain::MailError;
 use sqlx::{PgPool, Postgres, Transaction};
@@ -24,6 +25,7 @@ pub struct AdminDirectConversation {
     pub user_low: i64,
     pub user_high: i64,
     pub message_count: i64,
+    pub peer_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,10 +160,15 @@ impl PgAdminMail {
         if exists.is_none() {
             return Err(MailError::NotFound);
         }
-        let rows = sqlx::query_as::<_, (i64, i64, i64, i64)>(
+        let rows = sqlx::query_as::<_, (i64, i64, i64, i64, Option<String>)>(
             "SELECT c.id,c.user_low,c.user_high,
-                 (SELECT count(*) FROM social_messages m WHERE m.conversation_id=c.id)
+                 (SELECT count(*) FROM social_messages m WHERE m.conversation_id=c.id),
+                 COALESCE('@'||s.handle,
+                     CASE WHEN strpos(lower(u.display_name),u.email_normalized)=0
+                          THEN u.display_name END)
              FROM social_conversations c
+             LEFT JOIN users u ON u.id=CASE WHEN c.user_low=$1 THEN c.user_high ELSE c.user_low END
+             LEFT JOIN account_settings s ON s.user_id=u.id
              WHERE $1 IN (c.user_low,c.user_high)
                AND ($2::bigint IS NULL OR c.id<$2)
              ORDER BY c.id DESC LIMIT $3",
@@ -185,11 +192,12 @@ impl PgAdminMail {
         Ok(rows
             .into_iter()
             .map(
-                |(id, user_low, user_high, message_count)| AdminDirectConversation {
+                |(id, user_low, user_high, message_count, peer_name)| AdminDirectConversation {
                     id,
                     user_low,
                     user_high,
                     message_count,
+                    peer_name,
                 },
             )
             .collect())
