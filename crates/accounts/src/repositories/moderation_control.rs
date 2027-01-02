@@ -60,10 +60,10 @@ macro_rules! control_query {
                 LEFT JOIN account_settings s ON s.user_id=u.id
                 WHERE NOT b.is_deleted
                   AND ($1::bigint IS NULL OR b.id ", $comparison, " $1)
-                  AND ($2::text IS NULL OR b.id::text=$2 OR b.owner_user_id::text=$2
+                  AND ($2::text IS NULL OR b.id=$7 OR b.owner_user_id=$7
                        OR position(lower($2) in lower(b.title))>0
                        OR position(lower($2) in lower(CASE WHEN strpos(lower(u.display_name),u.email_normalized)=0 THEN u.display_name END))>0
-                       OR position(lower(ltrim($2,'@')) in lower(s.handle))>0)
+                       OR position(lower(NULLIF(ltrim($2,'@'),'')) in lower(s.handle))>0)
                   AND ($3::text IS NULL OR b.visibility_status=$3)
                   AND ($4::boolean IS NULL OR b.admin_hold=$4)
                   AND ($5::text IS NULL OR b.access_level=$5
@@ -142,13 +142,18 @@ impl PgAccounts {
         } else {
             DESC
         };
+        let search = filters.search.map(str::trim).filter(|q| !q.is_empty());
+        let search_id = search
+            .and_then(|q| q.parse::<i64>().ok())
+            .filter(|id| *id > 0);
         let mut rows: Vec<ControlBook> = sqlx::query_as(query)
             .bind(filters.before.or(filters.after))
-            .bind(filters.search.map(str::trim).filter(|q| !q.is_empty()))
+            .bind(search)
             .bind(filters.status)
             .bind(filters.hold)
             .bind(filters.level)
             .bind(filters.size + 1)
+            .bind(search_id)
             .fetch_all(&mut *tx)
             .await
             .map_err(|_| ModerationBooksError::Unavailable)?;
