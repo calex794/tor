@@ -63,6 +63,7 @@ mod owned_book_pages;
 mod owner_book_page;
 pub use owner_book_page::OwnerBookView;
 pub(crate) mod import_toc;
+pub(crate) mod import_job_fence;
 mod owned_chapter_pages;
 mod paid_opening_authorization;
 pub use paid_opening_authorization::PaidOpeningAuthorization;
