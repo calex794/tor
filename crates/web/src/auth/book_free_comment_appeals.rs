@@ -3,7 +3,7 @@
 use super::appeal_markup::{author_action, AppealForm, AppealTarget, DecisionForm};
 use super::{deny, page, session_user, status, ShareState};
 use axum::{
-    extract::{Form, Path, State},
+    extract::{Form, OriginalUri, Path, State},
     http::{HeaderMap, StatusCode},
     response::{Redirect, Response},
 };
@@ -132,6 +132,7 @@ pub(super) async fn queue(State(s): State<ShareState>, headers: HeaderMap) -> Re
 pub(super) async fn decide(
     State(s): State<ShareState>,
     Path(appeal_id): Path<i64>,
+    OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
     Form(form): Form<DecisionForm>,
 ) -> Response {
@@ -146,7 +147,10 @@ pub(super) async fn decide(
         .decide(&digest, appeal_id, &form.decision, &form.note)
         .await
     {
-        Ok(()) => super::private_response(Redirect::to("/odmen/free-comment-appeals"), &[]),
+        Ok(()) => super::private_response(
+            Redirect::to(super::review_inbox::decision_destination(&uri, "/odmen/free-comment-appeals", true)),
+            &[],
+        ),
         Err(error) => deny(status(error)),
     }
 }
