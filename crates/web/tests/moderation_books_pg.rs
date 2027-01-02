@@ -600,6 +600,63 @@ async fn moderator_can_hold_and_release_book_without_publication_or_admin_privil
         .await
         .unwrap();
     assert!(fresh > 0);
+    {
+        use tor_accounts::repositories::{
+            moderation_books::ModerationBooksError, moderation_control::ControlFilters,
+        };
+        let filters = ControlFilters {
+            before: None,
+            after: None,
+            search: None,
+            status: Some("pending_moderation"),
+            hold: Some(false),
+            level: None,
+            oldest_first: false,
+            size: 20,
+        };
+        let owner_search = book_owner.to_string();
+        let filters = ControlFilters {
+            search: Some(&owner_search),
+            ..filters
+        };
+        let page = accounts
+            .administrator_book_control(&session_token_digest(&admin_token), filters)
+            .await
+            .unwrap();
+        assert_eq!(page.rows.len(), 1);
+        assert_eq!(page.rows[0].id, fresh);
+        assert_eq!(page.rows[0].owner_name.as_deref(), Some("Outsider"));
+        assert!(matches!(
+            accounts
+                .administrator_book_control(&session_token_digest(&moderator_token), filters)
+                .await,
+            Err(ModerationBooksError::Denied)
+        ));
+        assert!(matches!(
+            accounts
+                .administrator_book_control(
+                    &session_token_digest(&admin_token),
+                    ControlFilters {
+                        size: 101,
+                        ..filters
+                    },
+                )
+                .await,
+            Err(ModerationBooksError::Invalid)
+        ));
+        let filtered = format!(
+            "/moderation/books/control?q={book_owner}&status=pending_moderation&hold=no&size=20"
+        );
+        let page = request(&app, "GET", &filtered, &admin_cookie, ORIGIN, "").await;
+        assert_eq!(page.status(), StatusCode::OK);
+        let body = html(page).await;
+        assert!(body.contains("admin-control-card"));
+        assert!(body.contains(&format!("Outsider (#{book_owner})")));
+        assert!(body.contains("Статус регистрации меняется"));
+        assert!(!body.contains(&format!("/moderation/books/{fresh}/visibility")));
+        assert!(!body.contains(&format!("href=\"/books/{fresh}\"")));
+        assert!(!body.contains("private moderation title"));
+    }
     assert_eq!(
         pg(
             &url,
