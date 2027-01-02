@@ -38,3 +38,18 @@ SQL tests on disposable PG fresh/upgrade/runtime exercise both directions,
 session/scope mismatch, expired/replayed proof, occupied identity, explicit
 second contact, revoke and queued delivery suppression. No production
 migration, no secret or service provisioned.
+
+## F56 — privileged test-only step-up slice
+
+The existing TOR administrator password-proof issuer is reused with the exact
+scope panda.admin.link.test.v1. The proof binds the original browser session,
+challenge UUID, bot, actor and exact Telegram candidate; it is minted only
+after the explicit private bot confirmation and a fresh verified password.
+Finalization consumes the proof and writes the shared identity/contact in a
+single locked transaction. No arbitrary posted scope/digest; no login,
+notification consent, role grant or automatic identity replacement.
+Only site-origin Admin test enrollment is supported by these internal ports.
+The ordinary F56 paths remain unchanged and continue to deny privileged
+accounts. Before activation: real web CSRF/password-worker adapter, verified
+bot event consumer and explicit review UX, privileged revoke/change, bounded
+rate limits/audit/retention, concurrent acceptance and production approval.
