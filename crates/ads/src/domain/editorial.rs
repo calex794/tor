@@ -171,6 +171,44 @@ pub struct Campaign {
     pub revision: i64,
     pub discoverable: bool,
 }
+/// A read-only lookup over the same materializable books as campaign creation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CampaignBookLookup<'a> {
+    Id(i64),
+    Title(&'a str),
+}
+
+impl CampaignBookLookup<'_> {
+    pub fn validate(self) -> Result<(), EditorialError> {
+        let valid = match self {
+            Self::Id(id) => id > 0,
+            Self::Title(title) => {
+                let length = title.chars().count();
+                (2..=100).contains(&length)
+                    && !title.chars().any(char::is_control)
+                    && title == title.trim()
+            }
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(EditorialError::Invalid)
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct CampaignBook {
+    pub id: i64,
+    pub title: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct CampaignBookMatches {
+    pub items: Vec<CampaignBook>,
+    pub has_more: bool,
+}
+
 /// Read-only filters are applied before the bounded campaign page.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CampaignFilter<'a> {

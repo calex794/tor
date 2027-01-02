@@ -10,7 +10,7 @@ use axum::{
 use serde::Deserialize;
 use std::time::Duration;
 use tor_ads::{
-    domain::editorial::{Action, CampaignFilter, CampaignSpec, Command},
+    domain::editorial::{Action, CampaignBookLookup, CampaignBookMatches, CampaignFilter, CampaignSpec, Command},
     services::editorial::Editorial,
 };
 
@@ -21,6 +21,8 @@ pub(super) struct PageQuery {
     changed: Option<String>,
     status: Option<String>,
     book_id: Option<String>,
+    book_search: Option<String>,
+    create_book: Option<String>,
 }
 fn positive(value: &str) -> Result<i64, StatusCode> {
     if value.is_empty() || value.starts_with('0') || !value.bytes().all(|b| b.is_ascii_digit()) {
@@ -32,6 +34,17 @@ fn positive(value: &str) -> Result<i64, StatusCode> {
         .filter(|id| *id > 0)
         .ok_or(StatusCode::BAD_REQUEST)
 }
+fn book_lookup(raw: &str) -> Result<CampaignBookLookup<'_>, StatusCode> {
+    let value = raw.trim();
+    let lookup = if value.bytes().all(|byte| byte.is_ascii_digit()) {
+        CampaignBookLookup::Id(positive(value)?)
+    } else {
+        CampaignBookLookup::Title(value)
+    };
+    lookup.validate().map_err(|_| StatusCode::BAD_REQUEST)?;
+    Ok(lookup)
+}
+
 impl PageQuery {
     fn filter(&self) -> Result<CampaignFilter<'_>, StatusCode> {
         let filter = CampaignFilter {
@@ -60,14 +73,35 @@ pub(super) async fn page(
         let Query(query) = query.map_err(|_| StatusCode::BAD_REQUEST)?;
         let filter = query.filter()?;
         let changed = query.changed.as_deref().map(positive).transpose()?;
+        if query.create_book.is_some() && query.book_search.is_some() {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+        let selected = query.create_book.as_deref().map(positive).transpose()?;
+        let term = query.book_search.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        let lookup = match selected {
+            Some(id) => Some(CampaignBookLookup::Id(id)),
+            None => term.map(book_lookup).transpose()?,
+        };
+        let mut matches = CampaignBookMatches::default();
+        if let Some(lookup) = lookup {
+            matches = state.store.campaign_books(lookup).await.map_err(status)?;
+        }
+        if selected.is_some() && matches.items.is_empty() {
+            return Err(StatusCode::NOT_FOUND);
+        }
         let report = Editorial::new(&state.store)
             .filtered_campaigns(filter)
             .await
             .map_err(status)?;
         administrator(&state, &headers).await?;
         let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+        let picker = render::BookPicker {
+            term,
+            selected: selected.and_then(|_| matches.items.first()),
+            matches: &matches,
+        };
         Ok::<_, StatusCode>(secure(
-            render::page(&report, &csrf, state.enabled, changed, filter),
+            render::page(&report, &csrf, state.enabled, changed, filter, picker),
             &cookies,
         ))
     };
@@ -289,6 +323,19 @@ mod tests {
         );
         assert!(msk_input("2027-01-02T02:59:59Z").is_err());
         assert!(msk_input("2027-01-02T02:59:59+03:00").is_err());
+    }
+
+    #[test]
+    fn book_lookup_is_literal_and_bounded() {
+        assert_eq!(book_lookup(" 42 "), Ok(CampaignBookLookup::Id(42)));
+        assert_eq!(
+            book_lookup("  Книга_%  "),
+            Ok(CampaignBookLookup::Title("Книга_%"))
+        );
+        for value in ["", "0", "01", "9223372036854775808", "a", "a\nb"] {
+            assert!(book_lookup(value).is_err());
+        }
+        assert!(book_lookup(&"x".repeat(101)).is_err());
     }
 
     #[test]

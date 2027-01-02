@@ -1445,6 +1445,17 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                     ".bind(filter.book_id)", "tx.commit().await?",
                 )):
                     errors.append(f"{label}: campaign filters must be typed, bounded and bound before LIMIT")
+                if not (
+                    "state.store.campaign_books(lookup)" in body
+                    and body.index("administrator(&state, &headers)") < body.index("state.store.campaign_books(lookup)")
+                    and body.rindex("administrator(&state, &headers)") > body.index("state.store.campaign_books(lookup)")
+                    and all(marker in campaign_read for marker in (
+                        "lookup.validate()?", "JOIN rec_materializable_books p ON p.id=b.id",
+                        "FROM rec_materializable_books WHERE id=$1 LIMIT 1",
+                        ".bind(term)", ".bind(id)", "b.id DESC LIMIT 21", ".take(20)",
+                    ))
+                ):
+                    errors.append(f"{label}: campaign book lookup must be live-role guarded, eligible and bounded")
         if not (audited_editorial and all(marker in body for marker in required)
                 and operation in body and "session_actor(&digest)" in evidence
                 and "!actor.administrator" in evidence and "StatusCode::FORBIDDEN" in evidence):

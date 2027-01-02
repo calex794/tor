@@ -3,7 +3,9 @@ use crate::pages::{admin_shell, escape_html, layout};
 use axum::response::Html;
 use std::fmt::Write;
 use tor_accounts::services::security::generate_session_token;
-use tor_ads::domain::editorial::{Campaign, CampaignFilter, CampaignPage, EditorialCard};
+use tor_ads::domain::editorial::{
+    Campaign, CampaignBook, CampaignBookMatches, CampaignFilter, CampaignPage, EditorialCard,
+};
 use time::{OffsetDateTime, UtcOffset, format_description::well_known::Rfc3339, macros::format_description};
 use tor_contracts::exposure::PromotionSlot;
 
@@ -157,12 +159,73 @@ fn next_path(filter: CampaignFilter<'_>, after: i64) -> String {
     path
 }
 
+pub(super) struct BookPicker<'a> {
+    pub term: Option<&'a str>,
+    pub selected: Option<&'a CampaignBook>,
+    pub matches: &'a CampaignBookMatches,
+}
+
+fn select_book_path(filter: CampaignFilter<'_>, id: i64) -> String {
+    let mut path = format!("{PATH}?create_book={id}&status={}", filter.status.unwrap_or("all"));
+    if let Some(book) = filter.book_id {
+        write!(path, "&book_id={book}").expect("book filter");
+    }
+    if let Some(after) = filter.after {
+        write!(path, "&after={after}").expect("campaign cursor");
+    }
+    path
+}
+
+fn book_picker(filter: CampaignFilter<'_>, picker: &BookPicker<'_>) -> String {
+    let mut out = format!(
+        r#"<form method="get" action="{PATH}" class="admin-form promotion-form" data-editorial-book-search>{}<label>Название или ID книги<input class="ui-input" type="search" name="book_search" maxlength="100" value="{}" required></label>"#,
+        hidden("status", filter.status.unwrap_or("all")),
+        escape_html(picker.term.unwrap_or("")),
+    );
+    if let Some(id) = filter.book_id {
+        out.push_str(&hidden("book_id", &id.to_string()));
+    }
+    if let Some(after) = filter.after {
+        out.push_str(&hidden("after", &after.to_string()));
+    }
+    out.push_str(r#"<button class="ui-button" type="submit">Найти книгу</button></form>"#);
+    if let Some(book) = picker.selected {
+        write!(
+            out,
+            r#"<p data-editorial-book-selected="{}">Выбрана книга: <strong>{}</strong> (#{})</p>"#,
+            book.id, escape_html(&book.title), book.id,
+        ).expect("selected book");
+    } else if picker.term.is_some() {
+        if picker.matches.items.is_empty() {
+            out.push_str(r#"<p data-testid="editorial-book-empty">Подходящих книг не найдено.</p>"#);
+        } else {
+            out.push_str(r#"<ul aria-label="Результаты поиска книг">"#);
+            for book in &picker.matches.items {
+                write!(
+                    out,
+                    r#"<li><a data-editorial-book-choice="{}" href="{}">{} (#{})</a></li>"#,
+                    book.id,
+                    escape_html(&select_book_path(filter, book.id)),
+                    escape_html(&book.title),
+                    book.id,
+                ).expect("book choice");
+            }
+            out.push_str("</ul>");
+            if picker.matches.has_more {
+                out.push_str("<p>Показаны первые 20 книг. Уточните название или ID.</p>");
+            }
+        }
+    }
+    out
+}
+
 pub(super) fn page(
     report: &CampaignPage,
     csrf: &str,
     enabled: bool,
     changed: Option<i64>,
     filter: CampaignFilter<'_>,
+    picker: BookPicker<'_>,
 ) -> Html<String> {
     let mut content = String::from(
         r#"<section class="section"><div class="container promotion-workspace"><header class="ui-page-header promotion-workspace__header"><h1 class="ui-page-header__title">Редакционное продвижение</h1></header><section class="book-section-card" data-testid="editorial-runtime-state"><h2>Состояние функции</h2>"#,
@@ -180,8 +243,13 @@ pub(super) fn page(
         )
         .unwrap();
     }
-    content.push_str("<section class=\"book-section-card\"><details data-editorial-create-panel><summary>Создать кампанию</summary><p>Создайте черновик, затем проверьте его и отдельно включите выдачу.</p>");
-    write!(content,"<form class=\"admin-form promotion-form\" method=\"post\" action=\"{PATH}\" data-editorial-create>{}{}{}<label>ID книги<input class=\"ui-input\" type=\"text\" inputmode=\"numeric\" name=\"book_id\" pattern=\"[1-9][0-9]*\" required></label><p>ID находится в адресе карточки книги: /books/123. После сохранения доступен предпросмотр; новый черновик ещё не показывается.</p><label>Место<select class=\"ui-select\" name=\"slot\">",security(csrf),hidden("action","create"),hidden("expected_revision","0")).unwrap();
+    let open = if picker.term.is_some() || picker.selected.is_some() { " open" } else { "" };
+    write!(
+        content,
+        r#"<section class="book-section-card"><details data-editorial-create-panel{open}><summary>Создать кампанию</summary><p>Создайте черновик, затем проверьте его и отдельно включите выдачу.</p>{}"#,
+        book_picker(filter, &picker),
+    ).expect("campaign book picker");
+    write!(content,"<form class=\"admin-form promotion-form\" method=\"post\" action=\"{PATH}\" data-editorial-create>{}{}{}<label>ID книги<input class=\"ui-input\" type=\"text\" inputmode=\"numeric\" name=\"book_id\" pattern=\"[1-9][0-9]*\" maxlength=\"19\" value=\"{}\" required></label><p>Выберите найденную книгу или введите известный ID. После сохранения доступен предпросмотр; новый черновик ещё не показывается.</p><label>Место<select class=\"ui-select\" name=\"slot\">",security(csrf),hidden("action","create"),hidden("expected_revision","0"),picker.selected.map_or_else(String::new, |book| book.id.to_string())).unwrap();
     for slot in PromotionSlot::ALL {
         write!(
             content,
@@ -224,6 +292,25 @@ pub(super) fn page(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picker_escapes_titles_and_keeps_registry_context() {
+        let matches = CampaignBookMatches {
+            items: vec![CampaignBook { id: 8, title: "<script>book</script>".into() }],
+            has_more: true,
+        };
+        let filter = CampaignFilter {
+            after: Some(12), status: Some("paused"), book_id: Some(4),
+        };
+        let markup = book_picker(filter, &BookPicker {
+            term: Some("<test>"), selected: None, matches: &matches,
+        });
+        assert!(markup.contains("&lt;script&gt;book&lt;/script&gt;"));
+        assert!(!markup.contains("<script>"));
+        assert!(markup.contains("&lt;test&gt;"));
+        assert!(markup.contains("create_book=8&amp;status=paused&amp;book_id=4&amp;after=12"));
+        assert!(markup.contains("Показаны первые 20 книг"));
+    }
 
     #[test]
     fn campaign_schedule_round_trips_moscow_midnight_and_preserves_filters() {

@@ -73,3 +73,46 @@ impl EditorialStore for PgEditorial {
         self.live_cards(viewer, slot, host).await
     }
 }
+
+
+impl PgEditorial {
+    /// Search only materializable books. The existing command independently
+    /// rechecks eligibility under its transactional authority before mutation.
+    pub async fn campaign_books(
+        &self,
+        lookup: CampaignBookLookup<'_>,
+    ) -> Result<CampaignBookMatches, EditorialError> {
+        lookup.validate()?;
+        let mut tx = self.pool.begin().await?;
+        limits(&mut tx, true).await?;
+        let rows: Vec<(i64, String)> = match lookup {
+            CampaignBookLookup::Id(id) => sqlx::query_as(
+                "SELECT id,title FROM rec_materializable_books WHERE id=$1 LIMIT 1",
+            )
+            .bind(id)
+            .fetch_all(&mut *tx)
+            .await?,
+            CampaignBookLookup::Title(term) => sqlx::query_as(
+                "SELECT b.id,b.title FROM books b
+                 JOIN rec_materializable_books p ON p.id=b.id
+                 WHERE b.visibility='public' AND NOT b.admin_hold AND NOT b.is_deleted
+                   AND book_registration_public_title_text(b.title,b.original_title,b.alt_titles)
+                       LIKE '%' || replace(replace(replace(replace(lower($1),'ё','е'),
+                                    '!','!!'),'%','!%'),'_','!_') || '%' ESCAPE '!'
+                 ORDER BY (replace(lower(b.title),'ё','е')=replace(lower($1),'ё','е')) DESC,
+                          b.id DESC LIMIT 21",
+            )
+            .bind(term)
+            .fetch_all(&mut *tx)
+            .await?,
+        };
+        let has_more = rows.len() > 20;
+        let items = rows
+            .into_iter()
+            .take(20)
+            .map(|(id, title)| CampaignBook { id, title })
+            .collect();
+        tx.commit().await?;
+        Ok(CampaignBookMatches { items, has_more })
+    }
+}
