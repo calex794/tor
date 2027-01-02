@@ -684,6 +684,11 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
     assert!(!forecast.blocked);
     assert_eq!(forecast.reserve_days, Some(3));
     assert_owner_card_matches_queue(&author, owner, book).await;
+    let summary = author.workspace_overview_queue(owner, &digest).await.unwrap().unwrap();
+    assert_eq!(summary.waiting_enabled, forecast.waiting);
+    assert_eq!(summary.low_reserve, 0);
+    assert_eq!(summary.moderation, 0);
+    assert!(author.workspace_overview_queue(reviewer, &digest).await.unwrap().is_none());
     assert!(author
         .owned_book_card_facts(reviewer, &[book])
         .await
@@ -899,6 +904,9 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
     assert_eq!(paused.waiting, 3);
     assert!(paused.next_moscow.is_none() && paused.last_moscow.is_none());
     assert_owner_card_matches_queue(&author, owner, book).await;
+    let summary = author.workspace_overview_queue(owner, &digest).await.unwrap().unwrap();
+    assert_eq!(summary.waiting_enabled, 0);
+    assert_eq!(summary.low_reserve, 0);
     // Existing individual deadlines remain valid until explicit adoption.
     sqlx::query("UPDATE chapters SET admin_hold=FALSE WHERE book_id=$1 AND chapter_no=2")
         .bind(book)

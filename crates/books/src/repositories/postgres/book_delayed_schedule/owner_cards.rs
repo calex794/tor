@@ -13,6 +13,7 @@ struct CardRow {
     original_title: String,
     alternative_title: Option<String>,
     project_status: String,
+    moderation: bool,
     catalog_section: String,
     genres: Vec<String>,
     tags: Vec<String>,
@@ -49,6 +50,31 @@ pub struct OwnerBookCardFacts {
     pub reserve_days: Option<i64>,
     pub next_moscow: Option<String>,
     pub last_moscow: Option<String>,
+}
+
+/// Account-wide snapshot of the existing S058 queue, without chapter bodies.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct WorkspaceOverviewQueue {
+    pub waiting_enabled: i64,
+    pub low_reserve: i64,
+    pub moderation: i64,
+}
+
+fn overview_queue(rows: &[CardRow]) -> Result<WorkspaceOverviewQueue, AuthorError> {
+    let mut result = WorkspaceOverviewQueue::default();
+    for row in rows {
+        if row.enabled {
+            result.waiting_enabled = result.waiting_enabled.checked_add(row.waiting)
+                .ok_or(AuthorError::Unavailable)?;
+        }
+        if reserve_key(row).is_some_and(|days| days < 3) {
+            result.low_reserve += 1;
+        }
+        if row.moderation {
+            result.moderation += 1;
+        }
+    }
+    Ok(result)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -139,7 +165,10 @@ async fn read_queue_rows(
             "SELECT b.id,CASE WHEN $3 THEN b.original_title ELSE '' END AS original_title,
                     CASE WHEN $3 THEN (SELECT a.value FROM unnest(b.alt_titles) WITH ORDINALITY AS a(value,ord)
                      WHERE btrim(a.value)<>'' AND a.value<>b.title ORDER BY a.ord LIMIT 1) END AS alternative_title,
-                    b.project_status,CASE WHEN $3 THEN b.catalog_section ELSE '' END AS catalog_section,
+                    b.project_status,
+                    (b.visibility_status='pending_moderation'
+                       AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')) AS moderation,
+                    CASE WHEN $3 THEN b.catalog_section ELSE '' END AS catalog_section,
                     CASE WHEN $3 THEN b.genres ELSE ARRAY[]::text[] END AS genres,
                     CASE WHEN $3 THEN b.tags ELSE ARRAY[]::text[] END AS tags,
                     CASE WHEN $3 THEN to_char(b.created_at AT TIME ZONE 'Europe/Moscow','DD.MM.YYYY') ELSE '' END AS registered_date,
@@ -178,6 +207,54 @@ async fn read_queue_rows(
 }
 
 impl PgAuthoring {
+    /// Same queue frontier/forecast as My Books, across the full current
+    /// workspace. The session, scope and facts share a read-only snapshot.
+    /// No partial count on overflow, timeout or revoked session.
+    pub async fn workspace_overview_queue(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+    ) -> Result<Option<WorkspaceOverviewQueue>, AuthorError> {
+        use crate::services::owned_book_list::MAX_OWNER_SNAPSHOT_IDS;
+        if actor <= 0 {
+            return Err(AuthorError::Invalid);
+        }
+        let mut tx = self.pool.begin().await.map_err(|_| AuthorError::Unavailable)?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx).await.map_err(|_| AuthorError::Unavailable)?;
+        sqlx::query("SELECT set_config('statement_timeout','200ms',true),
+                            set_config('lock_timeout','75ms',true),
+                            set_config('transaction_timeout','300ms',true)")
+            .execute(&mut *tx).await.map_err(|_| AuthorError::Unavailable)?;
+        let ids = sqlx::query_scalar::<_, i64>(
+            "SELECT b.id FROM book_members m
+             JOIN books b ON b.id=m.book_id
+             JOIN users u ON u.id=m.user_id AND u.account_state='active'
+             JOIN sessions s ON s.user_id=u.id AND s.token_hash=$2
+               AND s.revoked_at IS NULL AND s.expires_at>now()
+             WHERE m.user_id=$1 AND m.is_active AND NOT b.is_deleted AND NOT b.admin_hold
+               AND ((m.role='owner' AND b.owner_user_id=$1)
+                    OR m.role IN ('translator','moderator'))
+             ORDER BY b.id LIMIT $3",
+        )
+        .bind(actor).bind(digest.as_slice()).bind((MAX_OWNER_SNAPSHOT_IDS+1) as i64)
+        .fetch_all(&mut *tx).await.map_err(|_| AuthorError::Unavailable)?;
+        if ids.is_empty() {
+            tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+            return Ok(None);
+        }
+        if ids.len() > MAX_OWNER_SNAPSHOT_IDS {
+            return Err(AuthorError::Unavailable);
+        }
+        let rows = read_queue_rows(&mut tx, actor, &ids, false, true).await?;
+        if rows.len() != ids.len() {
+            return Err(AuthorError::Unavailable);
+        }
+        let summary = overview_queue(&rows)?;
+        tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+        Ok(Some(summary))
+    }
+
     /// Exact same S058 forecast for the full frozen candidate set. Disabled,
     /// paused and completed-empty queues have no comparable reserve. An
     /// active unfinished empty queue has zero. No date formatting or text reads.
@@ -349,6 +426,7 @@ mod tests {
             original_title: String::new(),
             alternative_title: None,
             project_status: String::new(),
+            moderation: false,
             catalog_section: String::new(),
             genres: vec![],
             tags: vec![],
@@ -407,6 +485,25 @@ mod tests {
         r.blocked = false;
         r.enabled = false;
         assert_eq!(reserve_key(&r), None);
+    }
+
+    #[test]
+    fn overview_uses_existing_reserve_keys_and_only_enabled_queues() {
+        let normal = row();
+        let mut empty = row();
+        empty.waiting = 0;
+        let mut paused = row();
+        paused.enabled = false;
+        let mut blocked = row();
+        blocked.blocked = true;
+        let mut moderation = row();
+        moderation.active = false;
+        moderation.enabled = false;
+        moderation.moderation = true;
+        let summary = overview_queue(&[normal, empty, paused, blocked, moderation]).unwrap();
+        assert_eq!(summary.waiting_enabled, 8);
+        assert_eq!(summary.low_reserve, 1);
+        assert_eq!(summary.moderation, 1);
     }
 
     #[test]
