@@ -166,8 +166,10 @@ async fn b_stats_pg_book_uniqueness_repeat_visibility_and_purchases() {
     assert_eq!(report.translation_rating, RatingStat { sum: 4, votes: 1 });
     assert_eq!(report.translation_rating.average().as_deref(), Some("4.00"));
     // Same facts on the current owner's list, without exposing reader data.
-    let owner_digest = [91_u8; 32];
-    let participant_digest = [92_u8; 32];
+    let mut owner_digest = [91_u8; 32];
+    let mut participant_digest = [92_u8; 32];
+    owner_digest[..8].copy_from_slice(&owner.to_be_bytes());
+    participant_digest[..8].copy_from_slice(&second_user.to_be_bytes());
     for (actor, digest) in [(owner, owner_digest), (second_user, participant_digest)] {
         sqlx::query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 hour')")
             .bind(digest.as_slice()).bind(actor).execute(&pool).await.unwrap();

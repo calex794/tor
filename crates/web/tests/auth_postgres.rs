@@ -176,6 +176,7 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
     assert!(!private_html.contains("Приватность"));
     assert!(!private_html.contains("Анализ ваших переходов"));
     assert!(!private_html.contains("/me/behavior"));
+    h_account_cases::assert_reader_overview(&app, &session, &private_html).await;
     book_creation_permission::grant_and_verify(&app, &lookup, &session, &private_html).await;
     h_account_cases::assert_session_navigation(&app, &session).await;
     // B-01/B-02: the first genuine author journey persists a private book.

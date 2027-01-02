@@ -9,12 +9,8 @@ pub(super) struct OverviewQuery {
 pub(super) async fn show(
     State(state): State<AuthState>,
     headers: HeaderMap,
-    axum::extract::Query(query): axum::extract::Query<OverviewQuery>,
+    query: Result<axum::extract::Query<OverviewQuery>, axum::extract::rejection::QueryRejection>,
 ) -> Response {
-    let income_days = query.income_days.unwrap_or(30);
-    if !matches!(income_days, 7 | 14 | 30 | 90) {
-        return deny(StatusCode::BAD_REQUEST);
-    }
     let Some(token) = state.cookies.session_token(&headers) else {
         return private_response(Redirect::to("/login"), &[]);
     };
@@ -24,6 +20,13 @@ pub(super) async fn show(
         Ok(None) => return private_response(Redirect::to("/login"), &[]),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
+    let Ok(axum::extract::Query(query)) = query else {
+        return deny(StatusCode::BAD_REQUEST);
+    };
+    let income_days = query.income_days.unwrap_or(30);
+    if !matches!(income_days, 7 | 14 | 30 | 90) {
+        return deny(StatusCode::BAD_REQUEST);
+    }
     page(
         state,
         headers,

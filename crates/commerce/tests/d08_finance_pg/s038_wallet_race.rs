@@ -61,8 +61,10 @@ async fn owner_card_income_is_recipient_scoped_and_excludes_platform_share() {
     let finance = PgCreatorFinance::new(f.pool.clone());
     assert!(!finance.has_book_earning_history(f.owner).await.unwrap());
     assert!(!finance.has_book_earning_history(f.buyer).await.unwrap());
-    let owner_digest = [81_u8; 32];
-    let buyer_digest = [82_u8; 32];
+    let mut owner_digest = [81_u8; 32];
+    let mut buyer_digest = [82_u8; 32];
+    owner_digest[..8].copy_from_slice(&f.owner.to_be_bytes());
+    buyer_digest[..8].copy_from_slice(&f.buyer.to_be_bytes());
     for (actor, digest) in [(f.owner, owner_digest), (f.buyer, buyer_digest)] {
         sqlx::query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 hour')")
             .bind(digest.as_slice()).bind(actor).execute(&f.pool).await.unwrap();
@@ -144,5 +146,20 @@ async fn owner_card_income_is_recipient_scoped_and_excludes_platform_share() {
         finance.owner_card_income(f.owner, &[f.book, f.book]).await,
         Err(CreatorFinanceError::Invalid)
     );
+    sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1")
+        .bind(f.book)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    assert!(finance.workspace_card_income(f.owner, &[f.book]).await.unwrap().is_empty());
+    let history = finance.overview_income(f.owner, &owner_digest, 30).await.unwrap().unwrap();
+    assert_eq!(history.month_minor, 200);
+    sqlx::query("UPDATE sessions SET revoked_at=now() WHERE token_hash=$1")
+        .bind(owner_digest.as_slice())
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    assert!(finance.overview_income(f.owner, &owner_digest, 30).await.unwrap().is_none());
+    assert_eq!(finance.reader_wallet_balance(f.owner, &owner_digest).await.unwrap(), None);
     f.pool.close().await;
 }

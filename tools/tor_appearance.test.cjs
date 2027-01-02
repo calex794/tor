@@ -300,5 +300,37 @@ test("UI-MOB-01: one mobile account navigation keeps native groups, links and sa
   assert(layout.includes("<!--HEADER_DESKTOP_AUTH-->"));
 });
 
+test("UI-H05: private overview uses server facts and bounded continuation links", () => {
+  const read = relative => fs.readFileSync(path.join(__dirname, "../"+relative), "utf8");
+  const home = read("crates/web/templates/me.html");
+  const handler = read("crates/web/src/auth/account_home.rs");
+  const reader = read("crates/web/src/pages/account/overview_metrics.rs");
+  const author = read("crates/web/src/pages/account/overview_author.rs");
+  const resume = read("crates/web/src/pages/account/account_resume.rs");
+  const css = read("crates/web/assets/account-ui.css");
+  for (const marker of ["<!--ACCOUNT_READER_METRICS-->", "<!--ACCOUNT_AUTHOR_METRICS-->"]) {
+    assert.equal(home.split(marker).length,2);
+    assert(handler.includes(marker));
+  }
+  for(const name of ["reader_wallet_balance", "navigation_counts", "home_unread_chapters",
+    "workspace_overview_opens", "overview_income"]) assert(handler.includes(name));
+  assert(handler.includes("sections.has_books"));
+  assert(handler.includes("sections.has_income_history"));
+  assert(handler.includes("tokio::join!"));
+  assert(reader.includes('unwrap_or("Недоступно")'));
+  assert(reader.includes("crate::pc_amount::amount"));
+  assert(author.includes("if opens.is_none() && income.is_none()"));
+  assert(author.includes("[7, 14, 30, 90]"));
+  assert(author.includes('method="get" action="/me"'));
+  assert(author.includes("i128::from"));
+  assert(author.includes('class="me-income-values"'));
+  assert(author.includes("escape_html(day)"));
+  assert(!author.includes("<script"));
+  assert(resume.includes("HOME_RESUME_LIMIT: usize = 3"));
+  assert(resume.includes("shown.insert"));
+  assert(css.includes(".me-home-metrics"));
+  assert(css.includes(".me-income-graph"));
+});
+
 // BUILD-AGE is covered by the same mandatory test entrypoint.
 require('./admin_build_age.test.cjs');

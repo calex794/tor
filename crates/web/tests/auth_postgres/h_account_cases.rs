@@ -890,3 +890,23 @@ pub(super) async fn assert_session_navigation(app: &Router, session: &str) {
         assert_eq!(header.matches("href=\"/catalog\"").count(), 2);
     }
 }
+
+/// Account home keeps private metrics and author-only sections independent.
+pub(super) async fn assert_reader_overview(app: &Router, session: &str, html: &str) {
+    for metric in ["wallet", "library", "unread"] {
+        assert!(html.contains(&format!("data-overview-metric=\"{metric}\"")));
+    }
+    assert!(!html.contains("<!--ACCOUNT_READER_METRICS-->"));
+    assert!(!html.contains("<!--ACCOUNT_AUTHOR_METRICS-->"));
+    assert!(!html.contains("data-author-metric="));
+    assert!(!html.contains("class=\"me-income-graph\""));
+    let response = send(app, request("GET", "/me?income_days=7", "", session, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    assert!(!body_of(response).await.contains("class=\"me-income-graph\""));
+    for query in ["income_days=8", "income_days=no", "income_days=7&income_days=14"] {
+        let response = send(app, request("GET", &format!("/me?{query}"), "", session, ORIGIN)).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    }
+}
