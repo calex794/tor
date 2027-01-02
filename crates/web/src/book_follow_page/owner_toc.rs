@@ -377,6 +377,41 @@ mod tests {
     }
 
     #[test]
+    fn participant_toc_uses_same_pagination_without_reader_or_owner_grants() {
+        use tor_books::services::{author_toc::OwnerTocChapter, authoring::OwnedChapterSummary};
+        let page = OwnerTocPage {
+            chapters: vec![OwnerTocChapter {
+                chapter: OwnedChapterSummary {
+                    id: 17,
+                    number: 2,
+                    title: "Закрытая <глава>".into(),
+                    access: ChapterAccess::Paid,
+                    published: true,
+                },
+                reader_visible: true,
+                republishing: true,
+                scheduled_utc: None,
+                schedule_claimed: false,
+                in_delayed_queue: true,
+                queue_date_moscow: None,
+            }],
+            next: Some(OwnedChapterCursor { number: 2, id: 17 }),
+            display_order_revision: 3,
+        };
+        let html = render_participant(7, page, 25, true);
+        assert!(html.contains("Закрытая &lt;глава&gt;"));
+        assert!(html.contains("В отложке"));
+        assert!(html.contains("Следующие главы"));
+        assert!(html.contains("К первым главам"));
+        for forbidden in [
+            "/me/books/", "/reader/", "/read/paid/", "owner-toc-select",
+            "data-book-detail-chapter", "Групповые действия",
+        ] {
+            assert!(!html.contains(forbidden), "{forbidden}");
+        }
+    }
+
+    #[test]
     fn strip_markers_preserves_sequential_replacement_semantics() {
         for html in [
             "plain text".to_owned(),

@@ -72,8 +72,48 @@ pub(super) async fn mixed_workspace(
     assert!(!html.contains(&format!("/me/books/{joined}/settings")));
     assert!(!html.contains(&format!("/me/books/{joined}/chapters/new")));
     assert!(html.contains(&format!("/books/{joined}/stats")));
+    assert!(html.contains(&format!("href=\"/books/{joined}\"")));
     let translator_token = snapshot(&html).to_owned();
     assert_ne!(translator_token, token);
+
+    let chapter: i64 = fixture_sql(&format!(
+        "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
+         VALUES({joined},1,'Participant private chapter','draft','free',0) RETURNING id"
+    )).parse().unwrap();
+    fixture_sql(&format!(
+        "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
+         VALUES({chapter},1,'PARTICIPANT_PRIVATE_BODY_SENTINEL')"
+    ));
+    fixture_sql(&format!(
+        "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount,admin_hold)
+         VALUES({joined},2,'HELD_CHAPTER_TITLE_SENTINEL','draft','free',0,true)"
+    ));
+    let canonical = format!("/books/{joined}");
+    assert_closed_participant(app, session, &canonical, joined).await;
+    for (path, cookie) in [
+        (canonical.clone(), ""),
+        (format!("{canonical}?view=reader"), session),
+    ] {
+        let response = send(app, request("GET", &path, "", cookie, ORIGIN)).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert!(!body_of(response).await.contains("Participant private chapter"));
+    }
+    for path in [
+        format!("/me/books/{joined}/settings"),
+        format!("/me/books/{joined}/chapters/new"),
+        format!("/me/books/{joined}/chapters/import"),
+        format!("/me/books/{joined}/chapters/{chapter}/edit"),
+    ] {
+        let response = send(app, request("GET", &path, "", session, ORIGIN)).await;
+        assert!(matches!(response.status(), StatusCode::NOT_FOUND | StatusCode::FORBIDDEN), "{path}");
+        assert!(!body_of(response).await.contains("PARTICIPANT_PRIVATE_BODY_SENTINEL"));
+    }
+    fixture_sql(&format!("UPDATE books SET admin_hold=true WHERE id={joined}"));
+    assert_eq!(
+        send(app, request("GET", &canonical, "", session, ORIGIN)).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    fixture_sql(&format!("UPDATE books SET admin_hold=false WHERE id={joined}"));
 
     let invalid = format!("{query}&role=team_owner");
     assert_eq!(
@@ -96,6 +136,7 @@ pub(super) async fn mixed_workspace(
     assert!(html.contains("Найдено: 1"));
     assert!(html.contains("value=\"moderator\" selected"));
     let moderator_token = snapshot(&html).to_owned();
+    assert_closed_participant(app, session, &canonical, joined).await;
     fixture_sql(&format!(
         "UPDATE book_members SET is_active=false
          WHERE book_id={joined} AND user_id={actor}"
@@ -105,5 +146,26 @@ pub(super) async fn mixed_workspace(
         send(app, request("GET", &stale, "", session, ORIGIN)).await.status(),
         StatusCode::CONFLICT
     );
+    let response = send(app, request("GET", &canonical, "", session, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert!(!body_of(response).await.contains("Participant private chapter"));
     println!("H_WORKSPACE_ROLE_FILTER_BULK_SUBSET_REVOCATION_OK");
+}
+
+async fn assert_closed_participant(app: &Router, session: &str, path: &str, book: i64) {
+    let response = send(app, request("GET", path, "", session, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(response.headers()["x-robots-tag"], "noindex, nofollow");
+    let html = body_of(response).await;
+    assert!(html.contains("book-detail-v14"));
+    assert!(html.contains("Participant private chapter"));
+    assert!(html.contains(&format!("/books/{book}/stats")));
+    for forbidden in [
+        "HELD_CHAPTER_TITLE_SENTINEL", "PARTICIPANT_PRIVATE_BODY_SENTINEL",
+        "/read/paid/", "owner-toc-selection", "book-hero-actions__follow",
+    ] {
+        assert!(!html.contains(forbidden), "{forbidden}");
+    }
+    assert!(!html.contains(&format!("/me/books/{book}/")));
 }

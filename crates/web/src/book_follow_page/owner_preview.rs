@@ -286,8 +286,10 @@ fn render(
         format!(
             r#"<img class="book-cover-xl" src="/me/books/{book}/cover/main.webp" alt="Обложка книги «{title}»">"#
         )
-    } else {
+    } else if owner {
         r#"<div class="book-cover-xl"><span>Нет обложки</span></div>"#.to_owned()
+    } else {
+        r#"<div class="book-cover-xl"><span>Обложка недоступна</span></div>"#.to_owned()
     };
     let cover = pages::book_card_parts::owner_cover_action(
         book,
@@ -495,6 +497,21 @@ mod tests {
         assert!(!html.contains("book-detail-v14__original"));
         assert!(!html.contains("book-detail-v14__taxonomy"));
         assert!(html.contains("Регистрация отклонена"));
+    }
+
+    #[test]
+    fn participant_preview_never_inherits_owner_actions_or_rejection_reason() {
+        let view = rejected_book();
+        let html = render(42, &view, "<p>Оглавление</p>", true, PreviewActions::Participant, "csrf");
+        assert!(html.contains("Регистрация отклонена"));
+        assert!(html.contains("Оглавление"));
+        assert!(html.contains("/books/42/stats"));
+        assert!(html.contains("Обложка недоступна"));
+        assert!(!html.contains("reason"));
+        assert!(!html.contains("/me/books/42/"));
+        assert!(!html.contains("name=\"csrf_token\""));
+        assert!(!html.contains("<!--PRIMARY_ACTION-->"));
+        assert!(!html.contains("<!--BOOK_DETAIL_RECOMMENDATIONS-->"));
     }
 
     #[test]
