@@ -6,6 +6,7 @@ Direct HTTP(S), no redirect/proxy, fixed maximum response size.
 import hashlib
 import http.client
 import json
+import re
 import sys
 import time
 from urllib.parse import parse_qs, urlsplit
@@ -16,16 +17,76 @@ def require(condition, label):
         raise AssertionError(label)
 
 
-def run(wire):
+def validate_destination(wire):
     url = urlsplit(wire["url"])
     endpoint = urlsplit(wire["endpoint"])
+    bucket, key = wire["bucket"], wire["key"]
+    style = wire["addressing"]
     require(wire["method"] == "GET", "sdk_method")
-    require(url.scheme == endpoint.scheme and url.netloc == endpoint.netloc
+    require(style in ("path", "virtual-host"), "addressing_style")
+    require(not endpoint.username and not endpoint.password and
+            endpoint.path in ("", "/") and not endpoint.query and
+            not endpoint.fragment, "base_endpoint")
+    require(re.fullmatch(
+        r"private/encrypted-packs/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.bin",
+        key) is not None, "synthetic_pack_key")
+    if endpoint.scheme == "https":
+        require(endpoint.netloc == "storage.yandexcloud.net" and
+                re.fullmatch(r"tor-fnd02-probe-[a-z0-9]{8,40}", bucket),
+                "isolated_yandex_bucket")
+    else:
+        require(endpoint.scheme == "http" and
+                endpoint.hostname in ("127.0.0.1", "localhost") and
+                endpoint.port is not None and
+                bucket == "tor-private-pack-direct-ci" and style == "path",
+                "isolated_minio_endpoint")
+    host = endpoint.netloc
+    path = f"/{bucket}/{key}"
+    if style == "virtual-host":
+        host = f"{bucket}.{host}"
+        path = f"/{key}"
+    require(url.scheme == endpoint.scheme and url.netloc == host
             and not url.username and not url.password and not url.fragment
-            and url.path == wire["path"], "sdk_destination")
-    require((url.scheme == "https" and url.netloc == "storage.yandexcloud.net")
-            or (url.scheme == "http" and url.hostname in ("127.0.0.1", "localhost")
-                and url.port is not None), "isolated_endpoint")
+            and url.path == path, "sdk_destination")
+    return url
+
+
+def self_test_destination():
+    bucket = "tor-fnd02-probe-01abc234"
+    key = "private/encrypted-packs/bd000000-0000-4000-8000-000000000004.bin"
+    base = "https://storage.yandexcloud.net"
+    path = dict(method="GET", endpoint=base, bucket=bucket, key=key,
+                addressing="path", url=f"{base}/{bucket}/{key}?synthetic=1")
+    virtual = dict(path, addressing="virtual-host",
+                   url=f"https://{bucket}.storage.yandexcloud.net/{key}?synthetic=1")
+    local = dict(path, endpoint="http://127.0.0.1:9000",
+                 bucket="tor-private-pack-direct-ci",
+                 url=f"http://127.0.0.1:9000/tor-private-pack-direct-ci/{key}?synthetic=1")
+    for valid in (path, virtual, local):
+        validate_destination(valid)
+    for invalid in (
+        dict(virtual, url=path["url"]),
+        dict(path, url=virtual["url"]),
+        dict(virtual, url=virtual["url"].replace("https:", "http:")),
+        dict(virtual, url=virtual["url"].replace(".net/", ".net.example.invalid/")),
+        dict(virtual, url=virtual["url"].replace(".net/", ".net:444/")),
+        dict(virtual, url=virtual["url"].replace(bucket, "tore")),
+        dict(virtual, bucket="tore",
+             url=f"https://tore.storage.yandexcloud.net/{key}?synthetic=1"),
+        dict(virtual, url=virtual["url"].replace("/private/", "/other/")),
+        dict(virtual, endpoint="https://example.invalid"),
+        dict(local, addressing="virtual-host"),
+    ):
+        try:
+            validate_destination(invalid)
+        except AssertionError:
+            continue
+        raise AssertionError("invalid_destination_accepted")
+    print("PACK_DIRECT_ADDRESS_SCOPE_PASS positive=3 negative=10", flush=True)
+
+
+def run(wire):
+    url = validate_destination(wire)
     start, end, total = wire["start"], wire["end"], wire["total"]
     expected = bytes.fromhex(wire["allowed"])
     correct = f"bytes={start}-{end}"
@@ -113,7 +174,11 @@ def run(wire):
 
 if __name__ == "__main__":
     try:
-        run(json.load(sys.stdin))
+        if sys.argv[1:] == ["--self-test-destination"]:
+            self_test_destination()
+        else:
+            require(not sys.argv[1:], "unexpected_arguments")
+            run(json.load(sys.stdin))
     except AssertionError as error:
         # Only constant case labels from require(), never external text.
         print("PACK_DIRECT_REJECTED", error, flush=True)
