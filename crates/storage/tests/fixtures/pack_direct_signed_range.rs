@@ -41,12 +41,7 @@ struct Witness<'a> {
     total: usize,
 }
 
-async fn exercise(
-    signed: PresignedRequest,
-    endpoint: &str,
-    witness: &Witness<'_>,
-    mode: &str,
-) {
+async fn exercise(signed: PresignedRequest, endpoint: &str, witness: &Witness<'_>, mode: &str) {
     // No URL in process arguments, logs, assertion diffs, or artifacts.
     // The subprocess receives no AWS credentials or proxy configuration.
     let wire = serde_json::json!({
@@ -136,7 +131,10 @@ pub(super) async fn verify(client: &Client, endpoint: &str, bucket: &str) {
     let total = prepared.bytes().len();
     assert!(start > 0 && end + 1 < total);
     assert_eq!(frame.gateway_range(), format!("bytes={start}-{end}"));
-    assert_eq!(frame.content_range(), format!("bytes {start}-{end}/{total}"));
+    assert_eq!(
+        frame.content_range(),
+        format!("bytes {start}-{end}/{total}")
+    );
     let witness = Witness {
         frame,
         expected,
@@ -147,5 +145,11 @@ pub(super) async fn verify(client: &Client, endpoint: &str, bucket: &str) {
     exercise(sign(client, frame, 90).await, endpoint, &witness, "full").await;
     exercise(sign(client, frame, 10).await, endpoint, &witness, "expiry").await;
     // A fresh grant after expiry rules out an endpoint outage.
-    exercise(sign(client, frame, 90).await, endpoint, &witness, "positive").await;
+    exercise(
+        sign(client, frame, 90).await,
+        endpoint,
+        &witness,
+        "positive",
+    )
+    .await;
 }
