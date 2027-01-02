@@ -1,7 +1,6 @@
 //! MOD-REG-01: site-level Book registration queue, not chapter moderation.
 use super::{deny, AuthState};
 use crate::{auth_cookies::private_response, pages};
-use pages::admin_shell::queue_card::{self, QueueDecision};
 use axum::{
     extract::{Form, Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode},
@@ -9,6 +8,7 @@ use axum::{
     routing::{get, post},
     Router,
 };
+use pages::admin_shell::queue_card::{self, QueueDecision};
 use serde::Deserialize;
 use std::{collections::HashMap, fmt::Write as _};
 use tor_accounts::{
