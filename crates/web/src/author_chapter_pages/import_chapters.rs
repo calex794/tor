@@ -15,9 +15,8 @@ pub fn import_chapters_for_book(
     render_import_chapters(book_id, csrf, command_key, published, false)
 }
 
-/// Temporary explicit preview-only entry point while structured confirmation
-/// is developed in the same draft PR. Never enable the legacy text writer
-/// from this screen or present a successful save before that writer exists.
+/// Explicit local importer entry point while structured confirmation is
+/// being accepted in this draft PR. Never fall back to the legacy writer.
 pub(crate) fn import_chapters_local_preview(
     book_id: i64,
     csrf: &str,
@@ -47,7 +46,7 @@ fn render_import_chapters(
         ""
     };
     let confirmation_hint = if local_preview {
-        "Предпросмотр работает локально. Запись через новый импортёр ещё не подключена."
+        "После подтверждения будут переданы только выбранные главы. Импорт сохранит их одной операцией."
     } else if published {
         "Проверьте выбранный режим публикации перед подтверждением."
     } else {

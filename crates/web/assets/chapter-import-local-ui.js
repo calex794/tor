@@ -1,7 +1,7 @@
 'use strict';
 
-// S023 preview-only controller for the real owner page. No POST, no S3
-// requests, no full text in the main document and no legacy writer fallback.
+// S023 local preview; the separate confirmation controller owns all writes.
+// No source POST during preview and no legacy writer fallback.
 (() => {
   const root = document.getElementById('chapter-import');
   if (!root || root.dataset.localPreview !== 'true') return;
@@ -33,6 +33,7 @@
   let chapter = null;
   let lineNext = null;
   let splitStart = null;
+  let submission;
 
   function message(text) { status.textContent = text; }
 
@@ -57,6 +58,7 @@
     rows.replaceChildren();
     closeChapter();
     confirm.disabled = true;
+    if (submission) submission.setReady(false);
   }
 
   function newWorker() {
@@ -98,6 +100,7 @@
   }
 
   function selectFile() {
+    if (submission?.locked) return;
     cancelWorker();
     selectedFile = null;
     showFileError();
@@ -253,14 +256,14 @@
     local('page-label').textContent = total ? (offset + 1) + '–' + Math.min(offset + pageSize, total) + ' из ' + total : 'Нет глав';
     local('prev').disabled = offset === 0;
     local('next').disabled = offset + pageSize >= total;
-    // Explicit preview-only gate. No hidden legacy POST or fake confirmation.
-    confirm.disabled = true;
+    submission.setReady(summary.canProject && summary.selected > 0 && !summary.oversized);
   }
 
   async function operate(action) {
-    if (busy || !worker) return;
+    if (busy || !worker || submission.locked) return;
     const serial = generation;
     busy = true;
+    submission.setEditing(true);
     editor.disabled = true;
     try {
       await action();
@@ -270,6 +273,7 @@
       if (serial === generation) {
         busy = false;
         editor.disabled = false;
+        submission.setEditing(false);
       }
     }
   }
@@ -328,12 +332,13 @@
   }
 
   async function scan() {
-    if (!selectedFile) return;
+    if (!selectedFile || submission.locked) return;
     cancelWorker();
     showFileError();
     const serial = generation;
     preview.disabled = true;
     busy = true;
+    submission.setEditing(true);
     abort = new AbortController();
     try {
       newWorker();
@@ -360,12 +365,14 @@
     } catch (error) {
       if (serial === generation) {
         cancelWorker();
+        submission.setEditing(false);
         showFileError('Не удалось проверить файл: ' + error.message);
         preview.disabled = !selectedFile;
       }
     } finally {
       if (serial === generation) {
         busy = false;
+        submission.setEditing(false);
         progress.hidden = true;
         preview.disabled = !selectedFile;
       }
@@ -402,7 +409,16 @@
     });
   });
   const delayed = byId('chapter-import-delayed');
-  if (delayed) delayed.addEventListener('change', () => { confirm.disabled = true; });
-  window.addEventListener('pagehide', cancelWorker);
+  submission = new LocalImportSubmission({
+    root,call,message,progress,confirm,delayed,
+    cancel:byId('chapter-import-cancel'),restart:byId('chapter-import-restart'),
+    lock(locked) {
+      for (const control of [fileInput,encoding,pattern,delayed]) if (control) control.disabled = locked;
+      preview.disabled = locked || !selectedFile;
+      editor.disabled = locked;
+    },
+  });
+  window.addEventListener('pagehide', () => { submission.stop(); cancelWorker(); });
   selectFile();
+  submission.restore();
 })();

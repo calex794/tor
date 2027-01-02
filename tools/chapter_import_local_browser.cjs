@@ -32,7 +32,7 @@ async function inspectLocalPreview(page, base, id, name) {
       { selected, total },
     );
     await waitSummary(3, 5);
-    assert.equal(await page.locator('#chapter-import-confirm').isDisabled(), true);
+    assert.equal(await page.locator('#chapter-import-confirm').isEnabled(), true);
     assert.equal(await page.locator('#import-local-rows tr[data-kind="existing"]').count(), 2);
     assert.equal(await page.locator('#import-local-rows tr[data-kind="new"]').count(), 3);
     assert.match(await page.locator('#import-local-rows tr[data-kind="existing"]').first().innerText(),

@@ -17,6 +17,10 @@ pub async fn script(Query(query): Query<AssetQuery>) -> Response {
             concat!(
                 include_str!("../assets/newboo-chapter-import.js"),
                 "\n",
+                include_str!("../assets/chapter-import-upload.js"),
+                "\n",
+                include_str!("../assets/chapter-import-submit-ui.js"),
+                "\n",
                 include_str!("../assets/chapter-import-local-ui.js"),
             ),
             false,
