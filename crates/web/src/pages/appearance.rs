@@ -64,8 +64,11 @@ pub async fn appearance_script(query: axum::extract::RawQuery) -> impl IntoRespo
             ),
             (header::CACHE_CONTROL, "public, max-age=3600"),
         ],
+        // Only the exact versioned editor asset may run on private editor pages.
+        if crate::author_chapter_http::editor_client::matches_query(query.0.as_deref()) {
+            crate::author_chapter_http::editor_client::SCRIPT
         // The reader variant is presentation-only, including on guest previews.
-        if query.0.as_deref().is_some_and(|q| {
+        } else if query.0.as_deref().is_some_and(|q| {
             q == "reader=1"
                 || q.strip_prefix("reader=1&v=")
                     .is_some_and(|v| v.len() == 40 && v.bytes().all(|b| b.is_ascii_hexdigit()))

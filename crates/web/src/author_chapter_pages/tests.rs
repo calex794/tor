@@ -324,6 +324,15 @@ fn edit_form_escapes_title_and_textarea_breakout() {
     assert!(!page.0.contains("href=\"/reader/3\""));
     assert!(page.0.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
     assert!(!page.0.contains("<!--TITLE_HEADING-->"));
+    assert_eq!(page.0.matches("<!--AUTHOR_EDITOR_NAV-->").count(), 1);
+    assert_eq!(
+        page.0
+            .matches("class=\"author-editor__field author-editor__inset\"")
+            .count(),
+        2
+    );
+    assert!(page.0.contains("class=\"author-editor__body-frame\""));
+    assert!(page.0.contains("data-chapter-char-count"));
     assert!(page
         .0
         .contains("href=\"/me/books\" aria-current=\"location\""));
