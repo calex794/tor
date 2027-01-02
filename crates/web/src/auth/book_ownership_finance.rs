@@ -13,7 +13,7 @@ use serde::Deserialize;
 use std::{collections::HashMap, fmt::Write};
 use tor_accounts::{
     repositories::{
-        book_step_up::{BookStepUpScope, BOOK_SHARES_SCOPE, BOOK_TRANSFER_SCOPE},
+        book_step_up::{BookStepUpScope, BOOK_TRANSFER_SCOPE},
         step_up::StepUpIssueError,
     },
     services::security::{session_token_digest, verify_password_for_step_up, VerifiedPassword},
@@ -25,10 +25,12 @@ use tor_books::{
             owner_transfer_payload_digest, BookOwnershipSettings, OwnerTransferPrecondition,
             PgOwnerTransfer,
         },
-        revenue_shares::{revenue_share_payload_digest, PgRevenueShares},
+        revenue_shares::PgRevenueShares,
     },
     services::authoring::AuthorError,
 };
+
+pub(super) mod invitations;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -42,7 +44,10 @@ struct TransferForm {
 
 pub(super) fn router() -> Router<AuthState> {
     Router::new()
-        .route("/me/books/{id}/settings/ownership", get(page))
+        .route(
+            "/me/books/{id}/settings/ownership",
+            get(page).post(invitations::submit),
+        )
         .route("/me/books/{id}/settings/ownership/transfer", post(transfer))
         .route(
             "/me/books/{id}/settings/ownership/shares",
@@ -51,28 +56,32 @@ pub(super) fn router() -> Router<AuthState> {
         .layer(DefaultBodyLimit::max(8192))
 }
 
-fn render(id: i64, view: &BookOwnershipSettings, csrf: &str) -> Html<String> {
-    let title = pages::escape_html(&view.title);
-    let navigation_csrf = csrf;
+/// Reuse native financial actions in the Team pane and on the compatibility URL.
+pub(super) fn ownership_fields(
+    id: i64,
+    view: &BookOwnershipSettings,
+    csrf: &str,
+    picker: &str,
+) -> String {
     let csrf = pages::escape_html(csrf);
     let ownership_revision = view.ownership_revision;
-    let tier = match view.access_level.as_deref() {
-        Some("basic") => "Без ограничений",
-        Some("adult") => "18+",
-        Some("pro_adult") => "21+",
-        _ => "Не подтверждён",
-    };
     let mut rows = String::new();
+    let mut total = 0i32;
     for member in &view.contributors {
+        let role = match member.role.as_str() {
+            "owner" => "Владелец",
+            "translator" => "Переводчик",
+            "moderator" => "Модератор",
+            _ => "Участник",
+        };
+        total += i32::from(member.share_percent);
         write!(
             rows,
-            "<label for=\"share_{}\">{} (#{}, {}) — доля, %</label>\
-             <input id=\"share_{}\" name=\"share_{}\" type=\"number\" min=\"0\" max=\"100\"\
-               step=\"1\" value=\"{}\" required>",
-            member.user_id,
+            r#"<div class="bp-participant"><div class="bp-participant-name"><strong>{}</strong><small>#{}, {role}</small></div>
+<label for="share_{}">Доля, %</label><input class="ui-input" id="share_{}" name="share_{}" type="number" min="0" max="100" step="1" value="{}" required></div>"#,
             pages::escape_html(&member.display_name),
             member.user_id,
-            pages::escape_html(&member.role),
+            member.user_id,
             member.user_id,
             member.user_id,
             member.share_percent,
@@ -81,60 +90,58 @@ fn render(id: i64, view: &BookOwnershipSettings, csrf: &str) -> Html<String> {
     }
     let shares = if let Some(revision) = view.share_revision {
         format!(
-            r#"<h2>Доли авторского дохода</h2>
-            <p>Изменение применяется только к будущим продажам. Старые покупки
-            сохраняют первоначальную редакцию долей. Сумма положительных долей
-            должна составлять ровно 100%.</p>
-            <form class="auth-form" method="post"
-                  action="/me/books/{id}/settings/ownership/shares">
+            r#"<form class="auth-form bp-shares-form" method="post" action="/me/books/{id}/settings/ownership/shares" data-bp-shares>
               <input type="hidden" name="csrf_token" value="{csrf}">
               <input type="hidden" name="expected_revision" value="{revision}">
-              {rows}
+              <div class="bp-participant-grid">{rows}</div>
+              <p>Изменения действуют только для будущих продаж. История доходов и покупок сохраняется.</p>
               <label for="share-reason">Причина изменения</label>
-              <input id="share-reason" name="reason" maxlength="160" required>
-              <label for="share-password">Подтвердите пароль аккаунта</label>
-              <input id="share-password" name="account_password" type="password"
-                     autocomplete="current-password" required>
-              <button class="button" type="submit">Сохранить новую редакцию долей</button>
+              <input class="ui-input" id="share-reason" name="reason" maxlength="160" required>
+              <div class="ui-form-actions bp-share-actions"><span>Общая доля: <output data-bp-share-total>{total}%</output></span>
+              <button class="ui-button" type="submit">Подтвердить изменение долей</button>
+              <button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button></div>
+              <p>Сумма долей должна составлять 100%.</p>
             </form>"#
         )
     } else {
         String::from("<p>Историческое распределение не подтверждено. Изменение долей закрыто.</p>")
     };
-    let content = format!(
-        r#"<div class="author-editor__panel"><h1>Владелец и доли — {title}</h1>
-        <p>Возрастной уровень: {tier}. Владелец аккаунта: #{owner}.</p>
-        <h2>Передать книгу</h2>
-        <p>Передача не изменяет команду, доли и уже приобретённые редакции.
-        Получатель должен иметь подходящий возрастной допуск. Книга с любой
-        историей участия в Layer пока не может быть передана: будущие продления
-        могут восстанавливать права из прежних составов Layer. Для книги,
-        привязанной к команде, получатель должен состоять в этой команде.</p>
-        <form class="auth-form" method="post"
-              action="/me/books/{id}/settings/ownership/transfer">
+    format!(
+        r#"<div class="bp-owner-group"><h2>Участники перевода</h2>{picker}{shares}</div>
+        <div class="bp-owner-group"><h2>Передача книги</h2>
+        <form class="auth-form bp-transfer-form" method="post" action="/me/books/{id}/settings/ownership/transfer">
           <input type="hidden" name="csrf_token" value="{csrf}">
           <input type="hidden" name="expected_owner_id" value="{owner}">
           <input type="hidden" name="expected_ownership_revision" value="{ownership_revision}">
           <label for="target-display-name">Точный ник нового владельца</label>
-          <input id="target-display-name" name="target_display_name" maxlength="80"
+          <input class="ui-input" id="target-display-name" name="target_display_name" maxlength="80"
                  autocomplete="off" required>
           <label for="transfer-password">Подтвердите пароль аккаунта</label>
-          <input id="transfer-password" name="account_password" type="password"
+          <input class="ui-input" id="transfer-password" name="account_password" type="password"
                  autocomplete="current-password" required>
-          <button class="button" type="submit">Передать книгу</button>
-        </form>
-        {shares}
-        <p><a href="/me/books/{id}/settings">Все настройки книги</a></p>
-        </div>"#,
+          <p>Новый владелец получит вашу долю будущих доходов. Вы останетесь переводчиком с долей 0%.
+          Книга выйдет из команды. Получателю необходим подходящий возрастной допуск.
+          Книга с историей участия в Layer пока не может быть передана. Купленные редакции сохраняются.</p>
+          <div class="ui-form-actions"><button class="ui-button bp-danger" type="submit">Передать книгу</button></div>
+        </form></div>"#,
         owner = view.owner_id,
+    )
+}
+
+fn render(id: i64, view: &BookOwnershipSettings, csrf: &str) -> Html<String> {
+    let title = pages::escape_html(&view.title);
+    let fields = ownership_fields(id, view, csrf, "");
+    let content = format!(
+        r#"<div class="author-editor__panel"><h1>Владелец и доли — {title}</h1>
+        {fields}<p><a href="/me/books/{id}/settings?tab=team">Все настройки книги</a></p></div>"#
     );
     pages::private_account_layout(
         "Владелец и доли доходов",
         "Приватные настройки книги.",
         &pages::account_workspace(
             &format!("/me/books/{id}/settings/ownership"),
-            navigation_csrf,
-            "author-workspace author-editor",
+            csrf,
+            "author-workspace author-editor bp",
             &content,
         ),
     )
@@ -348,56 +355,15 @@ async fn save_shares(
             });
         }
     }
-    let Some(password) = form.get("account_password") else {
-        return deny(StatusCode::BAD_REQUEST);
-    };
     let digest = session_token_digest(&session);
-    let proof = match fresh_password(&state, actor, password.clone()).await {
-        Ok(proof) => proof,
-        Err(status) => return deny(status),
-    };
-    let payload =
-        match revenue_share_payload_digest(actor, id, expected_revision, &assignments, reason) {
-            Ok(payload) => payload,
-            Err(error) => return deny(share_error(error)),
-        };
-    let token = match state
-        .accounts
-        .issue_book_mutation_step_up(
-            actor,
-            &digest,
-            &proof,
-            id,
-            expected_revision,
-            BookStepUpScope {
-                name: BOOK_SHARES_SCOPE,
-                payload_digest: &payload,
-            },
-        )
-        .await
-    {
-        Ok(token) => token,
-        Err(error) => return deny(issue_error(error)),
-    };
     match PgRevenueShares::new(state.accounts.pool().clone())
-        .replace_schedule_verified(
-            actor,
-            id,
-            expected_revision,
-            &assignments,
-            reason,
-            (&digest, &token),
-        )
+        .replace_schedule_in_session(actor, id, expected_revision, &assignments, reason, &digest)
         .await
     {
-        Ok(_) => {
-            let key = session_token_digest(&format!("auth:s030-sensitive:{actor}"));
-            let _ = state.accounts.clear_auth_attempt(&key).await;
-            private_response(
-                Redirect::to(&format!("/me/books/{id}/settings/ownership")),
-                &[],
-            )
-        }
+        Ok(_) => private_response(
+            Redirect::to(&format!("/me/books/{id}/settings?tab=team")),
+            &[],
+        ),
         Err(error) => deny(share_error(error)),
     }
 }
@@ -434,6 +400,9 @@ mod tests {
         assert!(!html.contains("<img src=x>"));
         assert!(html.contains("&lt;script&gt;"));
         assert!(html.contains("share_5"));
+        assert!(!html.contains("share-password"));
+        assert_eq!(html.matches(r#"name="account_password""#).count(), 1);
+        assert!(html.contains(r#"id="transfer-password""#));
         assert!(html.contains("value=\"70\""));
         assert!(html.contains("expected_revision\" value=\"3\""));
         assert!(html.contains("expected_owner_id\" value=\"5\""));

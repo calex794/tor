@@ -152,9 +152,17 @@ impl PgFreeOpenCapture {
                AND c.visibility='public' AND c.access_level='free'
                AND c.price_amount=0 AND NOT c.admin_hold AND NOT c.is_deleted
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-               AND b.visibility='public' AND b.visibility_status='active'
-               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-               AND NOT b.admin_hold AND NOT b.is_deleted
+               AND b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted
+               AND (
+                 (b.visibility='public' AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted'))
+                 OR (b.lifecycle_status='pending_deletion' AND $5::bytea IS NOT NULL
+                     AND tor_book_direct_current_eligible(b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id)
+                     AND tor_book_current_free_decision(
+                         b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id,$5::bytea,
+                         auth_read_free_decision(b.guest_read_mode,b.guest_open_through_chapter_no,
+                             b.guest_preview_percent,b.guest_policy_revision,c.chapter_no,b.access_level,$5::bytea)
+                     )='full_restricted')
+               )
                AND (auth_read_guest_extent(b.guest_read_mode,b.guest_open_through_chapter_no,
                     b.guest_preview_percent,b.guest_policy_revision,c.chapter_no)='full'
                  OR ($5::bytea IS NOT NULL AND auth_read_free_decision(

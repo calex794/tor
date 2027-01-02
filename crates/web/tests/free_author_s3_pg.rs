@@ -369,6 +369,7 @@ async fn s349_author_form_bodyless_pg_direct_browser_and_tamper_denial() {
     assert!(!plain.headers().contains_key("location"));
     assert_eq!(plain.bytes().await.unwrap().as_ref(), MARKDOWN.as_bytes());
     let grant_url = format!("{ORIGIN}/api/v1/chapters/{chapter}/free-grant");
+    traffic::verify_pending_single(&http, &url, book, (&grant_url, &source_url, &cookie)).await;
     pg(
         &url,
         &format!("UPDATE books SET admin_hold=true WHERE id={book}"),

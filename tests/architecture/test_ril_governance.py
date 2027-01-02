@@ -874,21 +874,25 @@ class RilGovernanceTests(unittest.TestCase):
         self.assert_detected("missing actor-bound scoped repository call")
 
     def test_reader_saved_state_remains_actor_scoped(self):
-        self.mutate(
-            "crates/web/src/auth/private_reader.rs",
-            "saved_state(actor, chapter_id, version_id)",
-            "saved_state(chapter_id, version_id)",
-            start="pub(super) async fn page(",
-        )
-        # Both reading-state calls must be actor-scoped; weakening just one
-        # must never be interpreted as a successful policy test.
-        self.mutate(
-            "crates/web/src/auth/private_reader.rs",
-            "free_state(actor, chapter_id)",
-            "free_state(chapter_id)",
-            start="pub(super) async fn page(",
-        )
-        self.assert_detected("missing actor-bound scoped repository call")
+        path = "crates/web/src/auth/private_reader.rs"
+        target = self.root / path
+        original = target.read_text(encoding="utf-8")
+        # Each independent regression must be detected; do not break both
+        # calls at once or let another scoped repository call hide the defect.
+        for before, after in (
+            ("saved_state(actor, chapter_id, version_id)",
+             "saved_state(chapter_id, version_id)"),
+            ("free_state_for_session(actor, chapter_id, Some(&digest))",
+             "free_state_for_session(chapter_id, Some(&digest))"),
+            ("free_state_for_session(actor, chapter_id, Some(&digest))",
+             "free_state_for_session(actor, chapter_id, None)"),
+        ):
+            with self.subTest(before=before, after=after):
+                try:
+                    self.mutate(path, before, after, start="pub(super) async fn page(")
+                    self.assert_detected("missing actor-bound scoped repository call")
+                finally:
+                    target.write_text(original, encoding="utf-8")
 
     def test_continuation_demand_cannot_ignore_actor_scope(self):
         self.mutate(

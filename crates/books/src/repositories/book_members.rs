@@ -1,10 +1,12 @@
 //! B-09a: PostgreSQL creator ACL for one canonical Book.
 //!
-//! Membership is not a paid entitlement or a Team role. No HTTP endpoint is
-//! installed until the B-09 Layer-lock and owner-transfer gates are available.
+//! Only recipient acceptance through invitations grants browser membership.
+//! The low-level storage API is retained for existing trusted callers.
 use crate::services::authoring::AuthorError;
 use sqlx::{PgPool, Postgres, Transaction};
 use tor_contracts::access::BookRole;
+
+mod invitations;
 
 #[derive(Clone)]
 pub struct PgBookMembers {
@@ -60,7 +62,8 @@ impl PgBookMembers {
 
     /// Serializes every membership mutation behind the owner Book row. A
     /// separate transfer boundary must acquire this same lock before changing
-    /// owner_user_id; there is no transfer/Layer-bypass endpoint in this slice.
+    /// owner_user_id. This mutation guard is stricter than the role reader:
+    /// pending/ordinary deletion and hard blocking freeze membership writes.
     async fn require_owner(
         tx: &mut Transaction<'_, Postgres>,
         actor: i64,
@@ -70,6 +73,8 @@ impl PgBookMembers {
             "SELECT b.id FROM books b
              WHERE b.id=$1 AND b.owner_user_id=$2
                AND NOT b.admin_hold AND NOT b.is_deleted
+               AND b.visibility_status<>'blocked'
+               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
                AND EXISTS (
                  SELECT 1 FROM book_members m
                  WHERE m.book_id=b.id AND m.user_id=$2
@@ -109,6 +114,16 @@ impl PgBookMembers {
             .await
             .map_err(|_| AuthorError::Unavailable)?;
         Self::require_owner(&mut tx, actor, book_id).await?;
+        Self::insert_member(&mut tx, book_id, target_user_id, role).await?;
+        tx.commit().await.map_err(|_| AuthorError::Unavailable)
+    }
+
+    async fn insert_member(
+        tx: &mut Transaction<'_, Postgres>,
+        book_id: i64,
+        target_user_id: i64,
+        role: &str,
+    ) -> Result<(), AuthorError> {
         let inserted: Option<i64> = sqlx::query_scalar(
             "INSERT INTO book_members(book_id,user_id,role,is_active,share_percent)
              SELECT $1,u.id,$3,TRUE,0 FROM users u WHERE u.id=$2
@@ -121,11 +136,11 @@ impl PgBookMembers {
         .bind(book_id)
         .bind(target_user_id)
         .bind(role)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
         inserted.ok_or(AuthorError::Conflict)?;
-        tx.commit().await.map_err(|_| AuthorError::Unavailable)
+        Ok(())
     }
 
     /// Generic role changes cannot grant or revoke ownership.

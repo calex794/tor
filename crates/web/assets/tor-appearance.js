@@ -565,7 +565,7 @@ document.addEventListener("DOMContentLoaded", function () {
   if (!form) return;
   const save = form.querySelector("[data-access-save]");
   if (!save) return;
-  const age = form.querySelector("#book-age-tier");
+  const age = form.elements.namedItem("requested_level");
   const expected = form.querySelector('[name="expected_level"]');
   const confirm = form.querySelector('[name="age_confirm"]');
   const confirmation = form.querySelector("[data-age-confirm]");
@@ -603,8 +603,128 @@ document.addEventListener("DOMContentLoaded", function () {
     form.addEventListener("input", refresh);
     form.addEventListener("change", refresh);
     form.addEventListener("reset", () => requestAnimationFrame(refresh));
+    form.addEventListener("invalid", event => {
+      const details = event.target.closest("details");
+      if (details) details.open = true;
+    }, true);
     window.addEventListener("pageshow", refresh);
     refresh();
+  }
+});
+
+// BOOK-PROPERTIES V8: keep the native mode field and protected forms authoritative.
+document.addEventListener("DOMContentLoaded", function () {
+  const opening = document.querySelector("[data-bp-opening]");
+  const mode = opening?.querySelector('[name="mode"]');
+  const toggle = opening?.querySelector("[data-bp-opening-toggle]");
+  if (mode && toggle) {
+    let last = mode.value === "off" ? "inherit" : mode.value;
+    const sync = () => {
+      if (mode.value !== "off") last = mode.value;
+      toggle.checked = mode.value !== "off";
+    };
+    toggle.addEventListener("change", () => {
+      mode.value = toggle.checked ? last : "off";
+      mode.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    mode.addEventListener("change", sync);
+    opening.addEventListener("reset", () => requestAnimationFrame(sync));
+    opening.querySelector("[data-bp-opening-switch-label]").hidden = false;
+    opening.querySelector("[data-bp-opening-fallback]").hidden = true;
+    opening.dataset.bpEnhanced = "true";
+    sync();
+  }
+  for (const form of document.querySelectorAll("[data-bp-shares]")) {
+    const inputs = [...form.querySelectorAll('input[name^="share_"]')];
+    const total = form.querySelector("[data-bp-share-total]");
+    const save = form.querySelector('button[type="submit"]');
+    const sync = () => {
+      const sum = inputs.reduce((n, field) => n + field.valueAsNumber, 0);
+      total.textContent = Number.isFinite(sum) ? sum + "%" : "—";
+      const valid = sum === 100 && inputs.every(field => field.validity.valid);
+      total.dataset.invalid = String(!valid);
+      save.disabled = !valid || !inputs.some(field => field.value !== field.defaultValue);
+    };
+    form.addEventListener("input", sync);
+    form.addEventListener("reset", () => requestAnimationFrame(sync));
+    sync();
+  }
+});
+
+// Enhance only the real properties taxonomy inputs. Without JS, comma-separated
+// text remains fully usable. The original form value and reset stay authoritative.
+document.addEventListener("DOMContentLoaded", function () {
+  for (const field of document.querySelectorAll("[data-bp-tags]")) {
+    const value = field.querySelector("input[name]");
+    const label = field.querySelector("label");
+    if (!value || !label || !value.form) continue;
+    const chips = document.createElement("div");
+    chips.className = "bp-tag-chips";
+    const entry = document.createElement("input");
+    entry.type = "text";
+    entry.className = "ui-input bp-tag-entry";
+    entry.id = value.id;
+    entry.placeholder = "Добавить через Enter или запятую";
+    entry.maxLength = value.maxLength;
+    entry.autocomplete = "off";
+    value.removeAttribute("id");
+    value.hidden = true;
+    value.tabIndex = -1;
+    field.append(chips);
+    chips.append(entry);
+    const items = () => value.value.split(",").map(s => s.trim()).filter(Boolean);
+    const render = () => {
+      for (const chip of chips.querySelectorAll(".bp-tag-chip")) chip.remove();
+      for (const [index, item] of items().entries()) {
+        const chip = document.createElement("span");
+        chip.className = "bp-tag-chip";
+        chip.textContent = item;
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.textContent = "×";
+        remove.setAttribute("aria-label", "Удалить " + item);
+        remove.addEventListener("click", () => update(items().filter((_, i) => i !== index)));
+        chip.append(remove);
+        chips.insertBefore(chip, entry);
+      }
+    };
+    const update = list => {
+      if (list.length > 16 || list.some(item => item.length > 200) || list.join(", ").length > value.maxLength) {
+        entry.setCustomValidity("Не более 16 значений, до 200 символов каждое.");
+        entry.reportValidity();
+        return false;
+      }
+      entry.setCustomValidity("");
+      value.value = list.join(", ");
+      render();
+      value.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    };
+    const commit = () => {
+      const additions = entry.value.split(",").map(s => s.trim()).filter(Boolean);
+      if (!additions.length || update([...new Set([...items(), ...additions])])) {
+        entry.value = "";
+        entry.setCustomValidity("");
+      }
+    };
+    entry.addEventListener("keydown", event => {
+      if (!event.isComposing && event.key === "Enter") { event.preventDefault(); commit(); }
+    });
+    entry.addEventListener("input", event => {
+      entry.setCustomValidity("");
+      if (!event.isComposing && entry.value.includes(",")) commit();
+    });
+    entry.addEventListener("blur", commit);
+    value.form.addEventListener("submit", event => {
+      commit();
+      if (!entry.validity.valid) event.preventDefault();
+    });
+    value.form.addEventListener("reset", () => requestAnimationFrame(() => {
+      entry.value = "";
+      entry.setCustomValidity("");
+      render();
+    }));
+    render();
   }
 });
 
@@ -614,11 +734,27 @@ document.addEventListener("DOMContentLoaded", function () {
   const form = document.getElementById("new-book-form");
   const nav = document.getElementById("new-book-tabs");
   if (!form || !nav) return;
+  const layout = form.closest(".account-layout");
+  const sidebar = layout?.querySelector(".account-sidebar");
   const tabs = [...nav.querySelectorAll("[data-new-book-tab]")];
   const panes = [...form.querySelectorAll("[data-new-book-pane]")];
   if (!tabs.length || tabs.length !== panes.length || tabs.some(tab =>
     !panes.some(pane => pane.dataset.newBookPane === tab.dataset.newBookTab))) return;
-  function select(key) {
+  function select(key, preserveViewport = false) {
+    const previousY = window.scrollY;
+    if (layout && preserveViewport && previousY > 0) {
+      // Preserve the scroll range and sticky sidebar before hiding a tall pane.
+      // Reserve only the minimum required height; the footer may move naturally.
+      const root = document.scrollingElement;
+      const bounds = layout.getBoundingClientRect();
+      const trailing = Math.max(0, root.scrollHeight - previousY - bounds.bottom);
+      const sidebarFloor = sidebar && getComputedStyle(sidebar).position === "sticky"
+        ? sidebar.getBoundingClientRect().bottom - bounds.top : 0;
+      const floor = Math.max(0, root.clientHeight - bounds.top - trailing, sidebarFloor);
+      layout.style.setProperty("--new-book-scroll-floor", `${Math.ceil(floor)}px`);
+    } else {
+      layout?.style.removeProperty("--new-book-scroll-floor");
+    }
     for (const tab of tabs) {
       const active = tab.dataset.newBookTab === key;
       tab.setAttribute("aria-selected", String(active));
@@ -629,9 +765,12 @@ document.addEventListener("DOMContentLoaded", function () {
       pane.hidden = pane.dataset.newBookPane !== key;
     }
     document.dispatchEvent(new Event("bp:tabchange"));
+    if (preserveViewport && window.scrollY !== previousY) {
+      window.scrollTo({ top: previousY, behavior: "instant" });
+    }
   }
   for (const tab of tabs) {
-    tab.addEventListener("click", () => select(tab.dataset.newBookTab));
+    tab.addEventListener("click", () => select(tab.dataset.newBookTab, true));
     tab.addEventListener("keydown", event => {
       const index = tabs.indexOf(tab);
       let target;
@@ -641,8 +780,13 @@ document.addEventListener("DOMContentLoaded", function () {
       else if (event.key === "End") target = tabs[tabs.length - 1];
       else return;
       event.preventDefault();
-      select(target.dataset.newBookTab);
-      target.focus();
+      select(target.dataset.newBookTab, true);
+      target.focus({ preventScroll: true });
+      // Reveal a keyboard-selected tab horizontally, never by scrolling the page.
+      const view = nav.getBoundingClientRect();
+      const item = target.getBoundingClientRect();
+      if (item.left < view.left) nav.scrollBy({ left: item.left - view.left, behavior: "instant" });
+      else if (item.right > view.right) nav.scrollBy({ left: item.right - view.right, behavior: "instant" });
     });
   }
   // Native constraint validation still checks hidden controls. Reveal the
@@ -653,6 +797,10 @@ document.addEventListener("DOMContentLoaded", function () {
     const pane = first.closest("[data-new-book-pane]");
     if (pane) select(pane.dataset.newBookPane);
   }, true);
+  window.addEventListener("scroll", () => {
+    if (window.scrollY === 0) layout?.style.removeProperty("--new-book-scroll-floor");
+  }, { passive: true });
+  window.addEventListener("resize", () => layout?.style.removeProperty("--new-book-scroll-floor"));
   nav.hidden = false;
   select(tabs[0].dataset.newBookTab);
 });
@@ -669,4 +817,67 @@ document.addEventListener("DOMContentLoaded", function () {
     event.preventDefault();
     window.location.assign(close.href);
   });
+});
+
+// S020. Filtering is local. Hidden rows remain in the native revision POST.
+document.addEventListener("DOMContentLoaded", function () {
+  const form = document.querySelector("[data-creator-promo]");
+  if (!form) return;
+  const tools = form.querySelector("[data-pool-tools]");
+  const count = form.querySelector("[data-pool-count]");
+  const cards = form.querySelector("[data-pool-cards]");
+  const query = tools?.querySelector("input");
+  const add = tools?.querySelector("button");
+  if (!query || !add || !count || !cards) return;
+  const rows = [...form.querySelectorAll("[data-pool-row]")];
+  const entries = rows.map(row => {
+    const field = row.querySelector("input");
+    const title = row.querySelector("strong").textContent;
+    const card = document.createElement("div");
+    const cover = document.createElement("span");
+    cover.setAttribute("aria-hidden", "true");
+    cover.textContent = Array.from(title)[0] || "";
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", "Убрать из пула: " + title);
+    remove.addEventListener("click", () => {
+      const next = card.nextElementSibling || card.previousElementSibling;
+      field.checked = false;
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      (next?.querySelector("button") || form.querySelector("summary")).focus();
+    });
+    card.append(cover, row.querySelector("span").cloneNode(true), remove);
+    return { row, field, card, title: title.toLocaleLowerCase("ru") };
+  });
+  const refresh = () => {
+    const term = query.value.trim().toLocaleLowerCase("ru").replace(/^.*\/books\//, "");
+    let selected = 0;
+    let available = 0;
+    for (const { row, field, card, title } of entries) {
+      row.hidden = field.checked || !(title.includes(term) || row.dataset.id === term);
+      if (field.checked) {
+        selected++;
+        if (!card.parentNode) cards.append(card);
+      } else {
+        card.remove();
+        if (!row.hidden) available++;
+      }
+    }
+    count.textContent = String(selected);
+    add.disabled = !available;
+  };
+  add.addEventListener("click", () => {
+    for (const row of rows) if (!row.hidden) row.querySelector("input").checked = true;
+    form.dispatchEvent(new Event("input", { bubbles: true }));
+    refresh();
+  });
+  query.addEventListener("keydown", event => {
+    if (event.key === "Enter") event.preventDefault();
+  });
+  query.addEventListener("input", refresh);
+  form.addEventListener("change", refresh);
+  form.addEventListener("reset", () => requestAnimationFrame(refresh));
+  tools.hidden = false;
+  refresh();
 });

@@ -22,6 +22,17 @@ fn s020_origin_form_escapes_book_title_and_has_no_publication_switch() {
     assert!(page.contains("name=\"genres\""));
     assert!(page.contains("name=\"tags\""));
     assert!(page.contains("name=\"fandoms\""));
+    assert!(page.contains(r#"<input type="submit" disabled hidden aria-hidden="true" tabindex="-1" data-explicit-submit-guard>"#));
+    for name in ["genres", "tags", "fandoms"] {
+        let input = page
+            .split_once(&format!("name=\"{name}\""))
+            .unwrap()
+            .1
+            .split('>')
+            .next()
+            .unwrap();
+        assert!(input.contains(r#"autocomplete="off""#));
+    }
     assert!(page.contains("&quot;&lt;Script&gt;&quot;"));
     assert!(!page.contains("\"<Script>\""));
     assert!(!page.contains("name=\"visibility\""));
@@ -36,7 +47,7 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
         "<script>unsafe</script>",
         "csrf",
         Properties {
-            titles: super::super::book_titles::fields(
+            titles: super::super::book_titles::property_fields(
                 &tor_books::repositories::postgres::OwnedBookTitles {
                     title: "Test title".into(),
                     original_title: String::new(),
@@ -70,22 +81,38 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
                 },
                 "source_revision",
             ),
+            project: super::super::book_project_status::property_form(
+                42,
+                &tor_books::repositories::postgres::OwnedProjectStatus {
+                    title: "Test title".into(),
+                    status: "ongoing".into(),
+                    revision: 1,
+                    details: tor_books::services::book_registration::ProjectDetails::parse(
+                        "", "", "",
+                    )
+                    .unwrap(),
+                },
+                "csrf",
+            ),
             ..Properties::default()
         },
     )
     .0;
     assert!(html.contains("Свойства книги"));
     assert!(html.contains(
-        r#"<a class="bp-book-title" href="/me/books/42">&lt;script&gt;unsafe&lt;/script&gt;</a>"#
+        r#"<a class="bp-book-title" href="/books/42">&lt;script&gt;unsafe&lt;/script&gt;</a>"#
     ));
     let header = properties_header(42, "Книга & название");
-    assert!(header.contains(r#"href="/me/books/42">Книга &amp; название</a>"#));
+    assert!(header.contains(r#"href="/books/42">Книга &amp; название</a>"#));
     assert!(!header.contains("Свойства книги"));
     assert!(!header.contains("К книге"));
     assert!(!header.contains("№42"));
     assert!(!html.contains("/me/books/42/settings/ownership"));
     assert!(!html.contains("/me/books/42/settings/delete"));
     assert!(!html.contains("/me/books/42/settings/covers"));
+    assert!(!html.contains("/me/books/42/settings/lifecycle"));
+    let team = html.split("id=\"bp-team\"").nth(1).unwrap();
+    assert!(!team.contains("href=\"/me/teams\""));
     assert!(html.contains("&lt;script&gt;"));
     assert!(!html.contains("<script>"));
     for path in [
@@ -93,7 +120,6 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
         "/me/books/42/settings/origin",
         "/me/books/42/settings/project-status",
         "/me/books/42/settings/related",
-        "/me/books/42/settings/lifecycle",
     ] {
         assert!(html.contains(path));
     }
@@ -117,7 +143,12 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
         .next()
         .unwrap();
     assert_eq!(source_pane.matches("<form ").count(), 1);
-    assert_eq!(source_pane.matches("type=\"submit\"").count(), 1);
+    assert_eq!(source_pane.matches("type=\"submit\"").count(), 2);
+    assert_eq!(source_pane.matches("data-explicit-submit-guard").count(), 1);
+    assert!(
+        source_pane.find("data-explicit-submit-guard").unwrap()
+            < source_pane.find("data-property-save>").unwrap()
+    );
     assert!(source_pane.contains("name=\"source_revision\""));
     assert!(source_pane.contains("name=\"original_language\""));
     assert!(source_pane.contains("name=\"source_url\""));
@@ -154,7 +185,8 @@ fn s020_member_index_has_safe_links_and_escaped_title() {
         },
     )
     .0;
-    assert!(enabled.contains("/me/books/42/settings/ownership"));
+    assert!(enabled.contains("bp-main-grid"));
+    assert!(enabled.contains("bp-publication-actions"));
     assert!(!enabled.contains("class=\"bp-index\""));
     assert_eq!(enabled.matches("class=\"bp-tabs\"").count(), 1);
     assert_eq!(enabled.matches("data-bp-tab=").count(), 6);
@@ -265,7 +297,13 @@ fn s058_publication_panel_preserves_schedule_and_shows_only_calculated_dates() {
     let summary = delayed_publication::queue_summary(42, &preview);
     assert!(summary.contains("01.01.2027 09:00"));
     assert!(summary.contains("07.01.2027 18:00"));
-    assert!(summary.contains("Запас: 7"));
+    assert!(summary.contains("календарных днях<strong>7</strong>"));
+    assert!(summary.contains("data-queue-count>12</strong>"));
+    preview.waiting = 0;
+    let empty = delayed_publication::queue_summary(42, &preview);
+    assert!(empty.contains("data-queue-count>0</strong>"));
+    assert!(!empty.contains("bp-queue-forecast"));
+    preview.waiting = 12;
     preview.schedule.enabled = false;
     assert!(delayed_publication::queue_shift_fields(42, &preview, "csrf").is_empty());
     let paused = delayed_publication::queue_summary(42, &preview);

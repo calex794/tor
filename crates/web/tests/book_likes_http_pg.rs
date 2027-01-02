@@ -16,6 +16,9 @@ use tor_books::repositories::PgCatalog;
 use tor_reading::repositories::{PgBookLikes, PgReader};
 use tower::ServiceExt;
 
+#[path = "support/state02_pending.rs"]
+mod state02_pending;
+
 const ORIGIN: &str = "http://127.0.0.1:3098";
 
 fn pg(url: &str, statement: &str) -> String {
@@ -107,11 +110,21 @@ async fn book_like_public_count_browser_csrf_repeat_unlike_moderation_and_limit(
         )
         .await
         .unwrap();
+    let owner = accounts
+        .register_with_session(
+            &format!("book-like-http-owner-{nonce}@example.invalid"),
+            "Book owner",
+            &hash_password("BookLikeBrowserPassword2026!").unwrap(),
+            &session_token_digest(&generate_session_token()),
+            std::num::NonZeroU32::new(3600).unwrap(),
+        )
+        .await
+        .unwrap();
     let book: i64 = pg(
         &url,
         &format!(
-            "INSERT INTO books(source_identity,target_language,title,visibility,access_level)
-             VALUES('ci:likes-http:{nonce}','ru','Заголовок <like>','public','basic') RETURNING id"
+            "INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
+             VALUES('ci:likes-http:{nonce}','ru','Заголовок <like>','public','basic',{owner}) RETURNING id"
         ),
     )
     .parse()
@@ -339,8 +352,8 @@ async fn book_like_public_count_browser_csrf_repeat_unlike_moderation_and_limit(
         .await
         .contains("Нравится: 2"));
 
-    // NEwBOO S020: pending_deletion unlists public discovery and reactions,
-    // but the canonical direct Book page remains readable until hard deletion.
+    // An unverified legacy pending flag is not a direct Book grant.
+    // Reactions disappear from discovery without deleting their history.
     pg(
         &url,
         &format!("UPDATE books SET lifecycle_status='pending_deletion' WHERE id={book}"),
@@ -356,11 +369,35 @@ async fn book_like_public_count_browser_csrf_repeat_unlike_moderation_and_limit(
             .map(|summary| summary.count),
         Some(2),
     );
-    let pending_direct = call(&app, "GET", &detail, "", ORIGIN, "").await;
-    assert_eq!(pending_direct.status(), StatusCode::OK);
-    assert!(html(pending_direct)
-        .await
-        .contains("Заголовок &lt;like&gt;"));
+    for cookie in ["", cookie_a.as_str()] {
+        assert_eq!(
+            call(&app, "GET", &detail, cookie, ORIGIN, "")
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+    pg(
+        &url,
+        &format!("UPDATE books SET lifecycle_status='in_progress' WHERE id={book}"),
+    );
+    let revision = state02_pending::enter(|statement| pg(&url, statement), book);
+    // Verified basic-tier metadata stays reachable by direct link for guests
+    // and signed-in readers, but never becomes publicly discoverable again.
+    for cookie in ["", cookie_a.as_str()] {
+        let pending_direct = call(&app, "GET", &detail, cookie, ORIGIN, "").await;
+        assert_eq!(pending_direct.status(), StatusCode::OK);
+        assert_eq!(pending_direct.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(
+            pending_direct.headers()["x-robots-tag"],
+            "noindex, nofollow"
+        );
+        assert!(html(pending_direct)
+            .await
+            .contains("Заголовок &lt;like&gt;"));
+    }
+    assert_eq!(likes.public_count(book).await.unwrap(), None);
+    assert!(likes.visible_summary(user_a, book).await.unwrap().is_none());
     assert_eq!(
         call(&app, "GET", &like, &cookie_a, ORIGIN, "")
             .await
@@ -409,6 +446,7 @@ async fn book_like_public_count_browser_csrf_repeat_unlike_moderation_and_limit(
         StatusCode::NOT_FOUND
     );
 
+    state02_pending::withdraw(|statement| pg(&url, statement), book, revision);
     // Hidden and blocked moderation remain hard direct-view refusals.
     pg(
         &url,

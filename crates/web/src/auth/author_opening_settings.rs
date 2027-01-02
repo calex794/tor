@@ -194,36 +194,22 @@ pub(super) fn book_form(id: i64, view: PaidOpeningBookForm, csrf: &str) -> Strin
     })
     .collect::<Vec<_>>()
     .join("");
-    let inherited = if mode == "inherit" {
-        view.inherited.map_or_else(
-            || "Шаблон автора ещё не задан. Открытия выключены.".to_owned(),
-            |value| {
-                let enabled = if value.enabled && value.configured_cap != 0 {
-                    "разрешено настройкой"
-                } else {
-                    "выключено настройкой"
-                };
-                format!(
-                    "По шаблону автора: {enabled}; глав за запуск: {}; интервал: {} дн.; исходный лимит: {}.",
-                    value.chapters_per_slot, value.interval_days, value.configured_cap
-                )
-            },
-        )
-    } else {
-        String::new()
-    };
+    let inherited = template_summary(view.inherited.map(|value| (0, value)));
     format!(
-        r#"<section class="book-section-card" id="book-paid-opening"><h2>Автооткрытие платных глав</h2>
+        r#"<section class="book-section-card" id="book-paid-opening">
+<form class="auth-form" data-bp-opening method="post" action="/me/books/{id}/settings/paid-opening">
+<h2 data-bp-opening-fallback>Автооткрытие платных глав</h2>
+<label class="bp-switch-row" data-bp-opening-switch-label hidden><span>Автооткрытие платных глав</span><input type="checkbox" data-bp-opening-toggle><span class="bp-switch" aria-hidden="true"></span></label>
 <p>{NOTE}</p>
-<form class="auth-form" method="post" action="/me/books/{id}/settings/paid-opening">
 <input type="hidden" name="csrf_token" value="{csrf}">
 <input type="hidden" name="expected_revision" value="{revision}">
 <input type="hidden" name="expected_ownership" value="{ownership}">
-<label for="book-opening-mode">Режим автооткрытия</label>
-<select id="book-opening-mode" class="ui-input" name="mode">{options}</select>
-<p>{inherited} <a href="/me/settings#author-paid-opening">Шаблон автора</a>.</p>
-<p>Поля ниже применяются только в режиме собственного расписания.</p>
-{fields}<button class="ui-button" type="submit">Сохранить автооткрытие книги</button></form></section>"#,
+<div class="bp-opening-mode"><label for="book-opening-mode">Источник расписания</label>
+<select id="book-opening-mode" class="ui-select" name="mode">{options}</select></div>
+<p class="bp-opening-inherited">{inherited} <a href="/me/settings#author-paid-opening">Настроить шаблон</a>.</p>
+<div class="bp-opening-custom">{fields}</div>
+<div class="ui-form-actions"><button class="ui-button" type="submit">Сохранить автооткрытие книги</button>
+<button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button></div></form></section>"#,
         csrf = pages::escape_html(csrf),
         revision = view.revision,
         ownership = view.ownership_revision,

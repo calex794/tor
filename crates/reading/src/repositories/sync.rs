@@ -44,11 +44,21 @@ impl PgReadingSync {
     }
 
     /// Existing free cursor (possibly on a different chapter/version of the book).
-    /// Only a still-public requested chapter may expose a revision.
+    /// The legacy actor-only port retains the public scope.
     pub async fn free_state(
         &self,
         actor: i64,
         chapter_id: i64,
+    ) -> Result<Option<StoredProgress>, SyncError> {
+        self.free_state_for_session(actor, chapter_id, None).await
+    }
+
+    /// Pending removal adds only a live actor-bound direct-read scope.
+    pub async fn free_state_for_session(
+        &self,
+        actor: i64,
+        chapter_id: i64,
+        session_digest: Option<&[u8; 32]>,
     ) -> Result<Option<StoredProgress>, SyncError> {
         if actor <= 0 || chapter_id <= 0 {
             return Err(SyncError::Invalid);
@@ -63,7 +73,14 @@ impl PgReadingSync {
              JOIN books AS book ON book.id = chapter.book_id \
              JOIN users AS viewer ON viewer.id=saved.user_id AND viewer.account_state='active' \
              JOIN chapter_publications AS published ON published.chapter_id = chapter.id \
-             WHERE saved.user_id = $1 AND book.visibility = 'public' AND book.visibility_status = 'active' \
+             WHERE saved.user_id = $1 AND ((book.visibility='public' AND book.lifecycle_status<>'ordinary_deleted' \
+              AND NOT (book.lifecycle_status='pending_deletion' AND tor_book_direct_current_eligible(book.id,book.visibility,book.lifecycle_status,book.lifecycle_revision,book.owner_user_id))) \
+             OR ((book.lifecycle_status='pending_deletion' AND tor_book_direct_current_eligible(book.id,book.visibility,book.lifecycle_status,book.lifecycle_revision,book.owner_user_id)) AND EXISTS ( \
+          SELECT 1 FROM sessions pending_session JOIN users pending_user ON pending_user.id=pending_session.user_id \
+          WHERE pending_session.token_hash=$3::bytea AND pending_session.revoked_at IS NULL \
+            AND pending_session.expires_at>now() AND pending_user.account_state='active' AND pending_user.id=$1 \
+      ))) \
+               AND book.visibility_status = 'active' \
                AND NOT book.admin_hold AND NOT book.is_deleted \
                AND (book.access_level='basic' \
                OR (book.access_level='adult' AND viewer.adult_enabled) \
@@ -76,6 +93,7 @@ impl PgReadingSync {
         )
         .bind(actor)
         .bind(chapter_id)
+        .bind(session_digest.map(|digest| digest.as_slice()))
         .fetch_optional(&self.pool)
         .await
         .map_err(|_| SyncError::Unavailable)?;

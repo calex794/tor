@@ -33,15 +33,20 @@ pub(super) fn router() -> Router<AuthState> {
     )
 }
 
-fn render(id: i64, book: &OwnedProjectStatus, csrf: &str) -> Html<String> {
+/// Same protected POST on the publication pane and the legacy standalone URL.
+pub(super) fn property_form(id: i64, book: &OwnedProjectStatus, csrf: &str) -> String {
     let mut choices = String::new();
     for (value, label) in [
         ("", "Не указан"),
         ("planned", "Планируется"),
-        ("ongoing", "В работе"),
-        ("paused", "Приостановлено"),
-        ("completed", "Завершено"),
+        ("ongoing", "В процессе"),
+        ("paused", "Приостановлен"),
+        ("completed", "Завершён"),
     ] {
+        // Preserve a legacy value without offering it as a new choice.
+        if matches!(value, "" | "planned") && book.status != value {
+            continue;
+        }
         let selected = if book.status == value {
             " selected"
         } else {
@@ -53,32 +58,33 @@ fn render(id: i64, book: &OwnedProjectStatus, csrf: &str) -> Html<String> {
         )
         .expect("String");
     }
-    let header = settings_header(id, "Состояние проекта", &book.title);
-    let navigation = pages::account_navigation(&format!("/me/books/{id}"), csrf);
     let details = crate::author_pages::project_details_fields(&book.details);
     let csrf = pages::escape_html(csrf);
     let revision = book.revision;
+    format!(
+        r#"<form class="auth-form bp-project-form" data-property-save-form method="post" action="/me/books/{id}/settings/project-status">
+      <input type="hidden" name="csrf_token" value="{csrf}">
+      <input type="hidden" name="expected_revision" value="{revision}">
+      <h2>Состояние работы</h2>
+      <label for="project-status">Статус перевода</label>
+      <select class="ui-select" id="project-status" name="project_status">{choices}</select>
+      <details class="bp-project-links"><summary>Ссылки и комментарий проекта</summary>
+        <div class="author-editor__fields">{details}</div>
+      </details>
+      <div class="ui-form-actions"><button class="ui-button" type="submit" data-property-save>Сохранить</button>
+      <button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button></div>
+    </form>"#
+    )
+}
+
+fn render(id: i64, book: &OwnedProjectStatus, csrf: &str) -> Html<String> {
+    let header = settings_header(id, "Состояние проекта", &book.title);
+    let navigation = pages::account_navigation(&format!("/me/books/{id}"), csrf);
+    let fields = property_form(id, book, csrf);
     let content = format!(
         r#"<section class="me-page author-workspace author-editor book-property-editor">
 <div class="container account-layout">{navigation}
-  <div class="account-main">
-    {header}
-    <form class="author-editor__form" method="post" action="/me/books/{id}/settings/project-status">
-      <input type="hidden" name="csrf_token" value="{csrf}">
-      <input type="hidden" name="expected_revision" value="{revision}">
-      <fieldset class="author-editor__panel">
-        <legend>Состояние и ссылки</legend>
-        <div class="author-editor__fields">
-          <div class="author-editor__field">
-            <label for="project-status">Состояние работы</label>
-            <select class="ui-select" id="project-status" name="project_status">{choices}</select>
-          </div>
-          {details}
-        </div>
-      </fieldset>
-      <div class="author-editor__actions"><button class="ui-button" type="submit">Сохранить</button></div>
-    </form>
-  </div>
+  <div class="account-main">{header}{fields}</div>
 </div></section>"#
     );
     pages::private_account_layout("Состояние проекта", "Редакторские настройки.", &content)

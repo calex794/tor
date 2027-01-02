@@ -204,10 +204,19 @@ async fn s030_pg_one_owner_team_and_immutable_share_revisions() {
              VALUES({team},{book},{from})"
         ),
     );
+    split::prepare(&accounts, &from_session, &url, book, from, to).await;
     let owner_service = PgOwnerTransfer::new(pool.clone());
     assert!(owner_service.settings(from, book).await.unwrap().is_some());
     assert!(owner_service.settings(to, book).await.unwrap().is_none());
     let token = transfer_token(&accounts, from, book, &recipient_name, &from_session, &hash).await;
+    split::assert_blocked_finance(
+        &accounts,
+        &url,
+        book,
+        from,
+        (&recipient_name, &from_session, &token),
+    )
+    .await;
     owner_service
         .transfer(
             from,
@@ -243,7 +252,7 @@ async fn s030_pg_one_owner_team_and_immutable_share_revisions() {
             &format!(
                 "SELECT COUNT(*) FROM book_owner_transfer_events
              WHERE book_id={book} AND previous_owner_user_id={from}
-               AND new_owner_user_id={to} AND share_revision=1"
+               AND new_owner_user_id={to} AND share_revision=3"
             )
         ),
         "1",
@@ -251,7 +260,20 @@ async fn s030_pg_one_owner_team_and_immutable_share_revisions() {
     assert!(owner_service.settings(from, book).await.unwrap().is_none());
     assert!(owner_service.settings(to, book).await.unwrap().is_some());
     let team_view = PgTeamBooks::new(pool.clone()).view(to, team).await.unwrap();
-    assert!(team_view.linked.iter().any(|row| row.id == book));
+    assert!(!team_view.linked.iter().any(|row| row.id == book));
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT m.role,COALESCE(a.share_percent,0)
+                 FROM book_members m LEFT JOIN revenue_share_assignments a
+                   ON m.book_id=a.book_id AND m.user_id=a.user_id AND a.revision=3
+                 WHERE m.book_id={book} AND m.is_active
+                 ORDER BY CASE m.user_id WHEN {from} THEN 0 WHEN {to} THEN 1 ELSE 2 END,m.user_id"
+            )
+        ),
+        "translator|0\nowner|75\ntranslator|25\ntranslator|0",
+    );
     assert_eq!(
         owner_service
             .transfer(
@@ -276,8 +298,9 @@ async fn s030_pg_one_owner_team_and_immutable_share_revisions() {
             share_percent: 35,
         },
     ];
+    split::assert_receipts(&accounts, &url, book, from, to).await;
     let reason = "new owner revision";
-    let digest = revenue_share_payload_digest(to, book, 1, &assignments, reason).unwrap();
+    let digest = revenue_share_payload_digest(to, book, 3, &assignments, reason).unwrap();
     let verified = verify_password_for_step_up(PASSWORD, &hash).unwrap();
     let share_token = accounts
         .issue_book_mutation_step_up(
@@ -285,7 +308,7 @@ async fn s030_pg_one_owner_team_and_immutable_share_revisions() {
             &session_token_digest(&to_session),
             &verified,
             book,
-            1,
+            3,
             BookStepUpScope {
                 name: BOOK_SHARES_SCOPE,
                 payload_digest: &digest,
@@ -298,14 +321,14 @@ async fn s030_pg_one_owner_team_and_immutable_share_revisions() {
         .replace_schedule_verified(
             to,
             book,
-            1,
+            3,
             &assignments,
             reason,
             (&session_token_digest(&to_session), &share_token),
         )
         .await
         .unwrap();
-    assert_eq!(revision, 2);
+    assert_eq!(revision, 4);
     assert_eq!(
         pg(
             &url,
@@ -321,7 +344,7 @@ async fn s030_pg_one_owner_team_and_immutable_share_revisions() {
         .replace_schedule_verified(
             to,
             book,
-            2,
+            4,
             &assignments,
             reason,
             (&session_token_digest(&to_session), &share_token),
@@ -765,16 +788,19 @@ async fn s030_http_owner_forms_origin_csrf_step_up_transfer_and_share_revision()
     let to_csrf_cookie = csrf_cookie(&recipient_page);
     let recipient_html = text(recipient_page).await;
     let to_csrf = csrf_from(&recipient_html);
-    assert!(recipient_html.contains("expected_revision\" value=\"1\""));
+    assert!(recipient_html.contains("expected_revision\" value=\"2\""));
+    let passwords = recipient_html.matches(r#"name="account_password""#).count();
+    assert_eq!(passwords, 1);
+    assert!(!recipient_html.contains("share-password"));
     let to_auth = format!("{foreign_cookie}; {to_csrf_cookie}");
     let shares_path = format!("{path}/shares");
     let finance_form = format!(
-        "csrf_token={to_csrf}&expected_revision=1&share_{from}=40&share_{to}=60&reason=After+transfer&account_password={PASSWORD}"
+        "csrf_token={to_csrf}&expected_revision=2&share_{from}=40&share_{to}=60&reason=After+transfer"
     );
     // Use the former owner's own CSRF proof so ownership authorization is
     // exercised, rather than rejecting another user's unrelated CSRF token.
     let former_owner_finance_form = format!(
-        "csrf_token={csrf}&expected_revision=1&share_{from}=40&share_{to}=60&reason=After+transfer&account_password={PASSWORD}"
+        "csrf_token={csrf}&expected_revision=2&share_{from}=40&share_{to}=60&reason=After+transfer"
     );
     assert_eq!(
         send(
@@ -790,6 +816,26 @@ async fn s030_http_owner_forms_origin_csrf_step_up_transfer_and_share_revision()
         StatusCode::NOT_FOUND,
         "former owner cannot change creator economics",
     );
+    let invalid = finance_form.replace("=60&", "=59&");
+    assert_eq!(
+        send(&app, "POST", &shares_path, &to_auth, ORIGIN, &invalid)
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST,
+    );
+    assert_eq!(
+        send(
+            &app,
+            "POST",
+            &shares_path,
+            &foreign_cookie,
+            ORIGIN,
+            &finance_form
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN,
+    );
     assert_eq!(
         send(&app, "POST", &shares_path, &to_auth, ORIGIN, &finance_form)
             .await
@@ -797,11 +843,17 @@ async fn s030_http_owner_forms_origin_csrf_step_up_transfer_and_share_revision()
         StatusCode::SEE_OTHER,
     );
     assert_eq!(
+        send(&app, "POST", &shares_path, &to_auth, ORIGIN, &finance_form)
+            .await
+            .status(),
+        StatusCode::CONFLICT,
+    );
+    assert_eq!(
         pg(
             &url,
             &format!("SELECT current_revision FROM revenue_share_states WHERE book_id={book}")
         ),
-        "2",
+        "3",
     );
     assert_eq!(
         pg(
@@ -917,10 +969,19 @@ async fn s030_pg_parallel_user_transfer_consumes_proof_exactly_once() {
             &url,
             &format!("SELECT current_revision FROM revenue_share_states WHERE book_id={book}"),
         ),
-        "1",
-        "ownership transfer must not implicitly change the revenue split",
+        "2",
+        "a repeated transfer must not append another share revision",
     );
 }
 
 #[path = "s030_owner_transfer_pg/aba.rs"]
 mod aba;
+
+#[path = "s030_owner_transfer_pg/split.rs"]
+mod split;
+
+#[path = "s030_owner_transfer_pg/invitations.rs"]
+mod invitations;
+
+#[path = "s030_owner_transfer_pg/promo.rs"]
+mod promo;

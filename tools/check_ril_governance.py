@@ -139,6 +139,90 @@ def _production(source: str) -> str:
     return source.split("#[cfg(test)]", 1)[0]
 
 
+def _session_bound_free_state_guard(body: str, repo: str) -> bool:
+    # Shared proof for the two explicitly reviewed current FREE read routes.
+    # Do not add a generic scope-call exception.
+    if "pub async fn free_state_for_session(" not in repo:
+        return False
+    read = repo.split("pub async fn free_state_for_session(", 1)[1]
+    read = read.split("pub async fn completion_event_id(", 1)[0]
+    return bool(
+        re.search(r"\.free_state_for_session\s*\(\s*actor\s*,\s*chapter_id\s*,\s*Some\(&digest\)\s*,?\s*\)", body)
+        and all(marker in body for marker in (
+            "session_user(&state, &headers)",
+            "state.cookies.session_token(&headers)",
+            "session_token_digest(&token)",
+        ))
+        and all(marker in read for marker in (
+            "WHERE saved.user_id = $1",
+            "chapter.id = $2",
+            "viewer.account_state='active'",
+            "book.lifecycle_status='pending_deletion'",
+            "tor_book_direct_current_eligible(book.id,book.visibility,book.lifecycle_status,book.lifecycle_revision,book.owner_user_id)",
+            "pending_session.token_hash=$3::bytea",
+            "pending_session.revoked_at IS NULL",
+            "pending_session.expires_at>now()",
+            "pending_user.account_state='active' AND pending_user.id=$1",
+            "book.visibility_status = 'active'",
+            "NOT book.admin_hold AND NOT book.is_deleted",
+            "viewer.adult_enabled",
+            "user_level_grants",
+            "chapter.visibility = 'public' AND chapter.access_level = 'free'",
+            "NOT chapter.admin_hold AND NOT chapter.is_deleted",
+            ".bind(actor)",
+            ".bind(chapter_id)",
+            ".bind(session_digest.map(|digest| digest.as_slice()))",
+        ))
+    )
+
+
+def _pending_free_state_guard(body: str, repo: str) -> bool:
+    return (
+        _session_bound_free_state_guard(body, repo)
+        and ".direct_chapter_for_session(reader_chapter_id, Some(&digest))" in body
+    )
+
+
+def _private_reader_saved_state_guard(body: str, repo: str) -> bool:
+    # Both the ordinary saved anchor and the pending cursor must stay
+    # actor-bound. An unrelated scoped call cannot satisfy this proof.
+    return (
+        _session_bound_free_state_guard(body, repo)
+        and bool(re.search(
+            r"\.saved_state\s*\(\s*actor\s*,\s*chapter_id\s*,\s*version_id\s*,?\s*\)",
+            body,
+        ))
+        and all(marker in body for marker in (
+            ".public_chapter_with_transport_for_session(id, Some(&digest))",
+            ".pending_chapter_with_transport_for_session(id, Some(&digest))",
+            "p.chapter_id == chapter_id && p.version_id == version_id",
+        ))
+    )
+
+
+def _chapter_price_owner_guard(repo: str) -> bool:
+    # STATE-02 permits prices only for a verified pending-removal request.
+    # The generic owner lock must still deny pending edits. Both delegate to
+    # the same row-locked ownership and active-member proof, not another ACL.
+    return all(token in repo for token in (
+        "lock_owner_for_preferences(tx, actor, book, false).await",
+        "lock_owner_for_preferences(tx, actor, book, true).await",
+        "lock_book_price_owner(&mut tx, actor, book).await?",
+        "b.id=$1 AND b.owner_user_id=$2",
+        "NOT b.is_deleted AND NOT b.admin_hold",
+        "b.visibility_status<>'blocked'",
+        "b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')",
+        "OR ($3 AND (b.lifecycle_status='pending_deletion' AND b.visibility_status='active'",
+        "tor_book_direct_current_eligible(",
+        "b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id",
+        ".bind(price_only)",
+        "FOR UPDATE OF b",
+        "locked.ok_or(AuthorError::Missing)?",
+        "role='owner' AND is_active FOR SHARE",
+        "member.ok_or(AuthorError::Missing)?",
+    ))
+
+
 def _route_calls(source: str, file: str) -> tuple[list[dict[str, str]], list[str]]:
     entries: list[dict[str, str]] = []
     issues = []
@@ -3459,6 +3543,20 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 ))
             )
         elif (entry["source"] == "crates/web/src/auth.rs"
+              and (entry["method"], entry["template"], entry["handler"]) ==
+              ("GET", "/api/v1/me/progress/free", "sync_actions::get_free")):
+            repo = _strip_comments(_production(
+                (root / "crates/reading/src/repositories/sync.rs").read_text(encoding="utf-8")
+            ))
+            scoped = _pending_free_state_guard(body, repo)
+        elif (entry["source"] == "crates/web/src/auth.rs"
+              and (entry["method"], entry["template"], entry["handler"]) ==
+              ("GET", "/read/{id}", "private_reader::page")):
+            repo = _strip_comments(_production(
+                (root / "crates/reading/src/repositories/sync.rs").read_text(encoding="utf-8")
+            ))
+            scoped = _private_reader_saved_state_guard(body, repo)
+        elif (entry["source"] == "crates/web/src/auth.rs"
               and (entry["method"], entry["template"], entry["handler"]) in {
                   ("POST", "/read/{id}/place", "save_place"),
                   ("POST", "/read/{id}/complete", "complete_chapter::complete"),
@@ -3707,9 +3805,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and re.search(r"\." + price_binding + r"\s*\(\s*actor\s*,\s*&digest\s*,", body)
                 and "session_token_digest(&token)" in body
                 and price_repo.count("lock_session(&mut tx, digest).await? != actor") == 2
-                and "lock_book_owner(&mut tx, actor, book).await?" in price_repo
-                and "owner_user_id=$2" in price_repo
-                and "role='owner' AND is_active FOR SHARE" in price_repo
+                and _chapter_price_owner_guard(_strip_comments(price_repo))
                 and "WHERE user_id=$1 AND revision=$2" in price_repo
                 and "chapter_price_revision=$3" in price_repo):
             errors.append(f"{label}: missing session-bound price preference CAS or owner guard")

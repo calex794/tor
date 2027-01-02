@@ -24,9 +24,9 @@ impl PgLibrary {
             "WITH eligible AS MATERIALIZED ( \
                 SELECT b.id FROM books AS b \
                 JOIN users AS u ON u.id=$1 AND u.account_state='active' \
-                WHERE b.id=$2 AND b.visibility='public' \
+                WHERE b.id=$2 \
+                  AND tor_book_direct_current_eligible(b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id) \
                   AND b.visibility_status='active' \
-                  AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted') \
                   AND NOT b.admin_hold AND NOT b.is_deleted \
                   AND (b.access_level='basic' \
                        OR (b.access_level='adult' AND u.adult_enabled) \

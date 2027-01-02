@@ -64,7 +64,7 @@ fn render(book_id: i64, book: &ManagedBookDescription, csrf: &str) -> Html<Strin
     )
 }
 
-/// Enable the existing local UI script on the description editors only.
+/// Enable the existing local UI script for explicitly selected editors.
 /// Blob previews remain restricted to pages with the active cover editor.
 pub(super) fn with_description_counter(mut response: Response, has_cover: bool) -> Response {
     let policy = if has_cover {

@@ -64,7 +64,7 @@ pub(super) fn schedule_fields(
     };
     let copy_form = template.map_or_else(String::new, |template| {
         format!(
-            r#"<form class="author-editor__form" method="post" action="/me/books/{id}/settings/delayed-publication">
+            r#"<form class="author-editor__form bp-schedule-template" method="post" action="/me/books/{id}/settings/delayed-publication">
 <fieldset class="author-editor__panel"><legend>Личный шаблон</legend>
 <p>Интервал: {days} дн. По Москве: {times}.</p>
 <p>Копирование заменит интервал и время только у этой книги. Не меняет, включён ли автоматический выпуск. Последующие правки шаблона не меняют книгу.</p>
@@ -88,10 +88,10 @@ pub(super) fn schedule_fields(
         )
     };
     format!(
-        r#"<form class="author-editor__form" method="post" action="/me/books/{id}/settings/delayed-publication">
-<fieldset class="author-editor__panel"><legend>Расписание по Москве</legend>
-<div class="author-editor__fields">
-<label class="author-editor__field is-wide author-editor__check"><input type="checkbox" name="enabled" value="on"{checked}> Автоматический выпуск отложенных глав</label>
+        r#"<form class="author-editor__form" data-bp-schedule method="post" action="/me/books/{id}/settings/delayed-publication">
+<fieldset class="author-editor__panel" aria-label="Расписание по Москве">
+<label class="bp-switch-row"><span>Отложенная публикация</span><input type="checkbox" name="enabled" value="on"{checked}><span class="bp-switch" aria-hidden="true"></span></label>
+<div class="author-editor__fields bp-schedule-fields">
 <div class="author-editor__field"><label for="schedule-interval">Каждые (дней)</label>
 <input class="ui-input" type="number" id="schedule-interval" name="interval_days" value="{}" min="1" max="3650" step="1" required></div>
 <div class="author-editor__field is-wide"><label for="schedule-times">Время выпуска глав по Москве</label>
@@ -101,6 +101,7 @@ pub(super) fn schedule_fields(
 <input type="hidden" name="expected_revision" value="{}">
 <input type="hidden" name="csrf_token" value="{}">{return_field}
 <button class="ui-button" type="submit">Сохранить расписание</button>
+<button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button>
 {back_link}
 </div></form>{copy_form}"#,
         schedule.interval_days,
@@ -127,7 +128,7 @@ pub(super) fn preview_fields(id: i64, policy: &DelayedPreviewPolicy, csrf: &str)
     let csrf = pages::escape_html(csrf);
     let checked = if policy.show_dates { " checked" } else { "" };
     format!(
-        r#"<form class="author-editor__form" method="post" action="/me/books/{id}/settings/delayed-publication">
+        r#"<form class="author-editor__form bp-schedule-visibility" method="post" action="/me/books/{id}/settings/delayed-publication">
 <fieldset class="author-editor__panel"><legend>Видимость отложенных глав</legend>
 <div class="author-editor__fields">
 <div class="author-editor__field is-wide"><label for="delay-preview-mode">Показывать читателям</label>
@@ -140,7 +141,8 @@ pub(super) fn preview_fields(id: i64, policy: &DelayedPreviewPolicy, csrf: &str)
 <input type="hidden" name="return_to_properties" value="1">
 <input type="hidden" name="expected_revision" value="{revision}">
 <input type="hidden" name="csrf_token" value="{csrf}">
-<button class="ui-button" type="submit">Сохранить видимость</button></div></form>"#
+<button class="ui-button" type="submit">Сохранить видимость</button>
+<button class="ui-button ui-button--ghost" type="reset">Отменить изменения</button></div></form>"#
     )
 }
 
@@ -190,10 +192,10 @@ pub(super) fn legacy_transition_fields(id: i64, preview: &QueuePreview, csrf: &s
     )
 }
 
-pub(super) fn queue_summary(id: i64, preview: &QueuePreview) -> String {
+pub(super) fn queue_summary(_id: i64, preview: &QueuePreview) -> String {
     let count = preview.waiting;
     let mut html = format!(
-        r#"<div class="author-editor__panel"><h3>Очередь выпуска</h3><p>Ожидают выпуска: <strong>{count}</strong></p>"#
+        r#"<div class="bp-queue-summary" role="group" aria-label="Очередь выпуска"><p>Ожидают выпуска: <strong data-queue-count>{count}</strong></p>"#
     );
     if !preview.schedule.enabled {
         html.push_str(
@@ -201,6 +203,8 @@ pub(super) fn queue_summary(id: i64, preview: &QueuePreview) -> String {
         );
     } else if preview.blocked {
         html.push_str("<p>Расчёт сроков приостановлен: в очереди есть ограничения или старые индивидуальные сроки.</p>");
+    } else if count == 0 {
+        html.push_str("<p>В очереди пока нет глав.</p>");
     } else if let (Some(next), Some(last), Some(days)) = (
         &preview.next_moscow,
         &preview.last_moscow,
@@ -209,9 +213,13 @@ pub(super) fn queue_summary(id: i64, preview: &QueuePreview) -> String {
         let next = pages::escape_html(next);
         let last = pages::escape_html(last);
         html.push_str(&format!(
-            "<p>Ближайший выпуск: <strong>{next}</strong> МСК</p><p>Последний выпуск: <strong>{last}</strong> МСК</p><p>Запас: {days} дн. (календарные дни)</p><p>Сроки расчётные, при готовности глав.</p>"
+            r#"<div class="bp-queue-forecast">
+            <p>Ближайший выпуск<strong>{next} МСК</strong></p>
+            <p>Последний в очереди<strong>{last} МСК</strong></p>
+            <p>Запас в календарных днях<strong>{days}</strong></p>
+            </div><p>Расчёт по сохранённому расписанию при готовности всех глав.</p>"#
         ));
-    } else if count > 0 {
+    } else {
         html.push_str("<p>Расчётные даты пока недоступны.</p>");
     }
     if preview.legacy_schedules > 0 {
@@ -220,9 +228,7 @@ pub(super) fn queue_summary(id: i64, preview: &QueuePreview) -> String {
             preview.legacy_schedules
         ));
     }
-    html.push_str(&format!(
-        r#"<p><a href="/me/books/{id}#author-book-chapters">Перейти к оглавлению</a></p></div>"#
-    ));
+    html.push_str("</div>");
     html
 }
 
@@ -517,7 +523,7 @@ pub(super) async fn panel(
     } else {
         None
     };
-    let mut panel = String::from("<h3>Отложенная публикация</h3>");
+    let mut panel = String::from(r#"<div class="bp-schedule-panel">"#);
     panel.push_str(&schedule_fields(
         id,
         &preview.schedule,
@@ -525,6 +531,7 @@ pub(super) async fn panel(
         csrf,
         true,
     ));
+    panel.push_str(&queue_summary(id, &preview));
     if owner {
         match state
             .authoring
@@ -536,11 +543,11 @@ pub(super) async fn panel(
             Err(_) => return Err(StatusCode::SERVICE_UNAVAILABLE),
         }
     }
-    panel.push_str(&queue_summary(id, &preview));
     if owner {
         panel.push_str(&legacy_transition_fields(id, &preview, csrf));
         panel.push_str(&queue_shift_fields(id, &preview, csrf));
     }
+    panel.push_str("</div>");
     Ok(panel)
 }
 

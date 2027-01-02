@@ -72,7 +72,16 @@ impl PgReadingSync {
              JOIN chapter_versions AS edition
                ON edition.id=publication.version_id AND edition.chapter_id=chapter.id
              WHERE chapter.id=$1 AND publication.version_id=$2
-               AND book.visibility='public' AND book.visibility_status='active' AND NOT book.admin_hold AND NOT book.is_deleted
+               AND ((book.visibility='public' AND book.lifecycle_status<>'ordinary_deleted'
+                    AND NOT (book.lifecycle_status='pending_deletion' AND tor_book_direct_current_eligible(book.id,book.visibility,book.lifecycle_status,book.lifecycle_revision,book.owner_user_id)))
+                 OR ((book.lifecycle_status='pending_deletion' AND tor_book_direct_current_eligible(book.id,book.visibility,book.lifecycle_status,book.lifecycle_revision,book.owner_user_id)) AND $4::bytea IS NOT NULL
+                    AND tor_book_current_free_decision(
+                    book.id,book.visibility,book.lifecycle_status,book.lifecycle_revision,book.owner_user_id,$4::bytea,
+                    auth_read_free_decision(book.guest_read_mode,book.guest_open_through_chapter_no,
+                        book.guest_preview_percent,book.guest_policy_revision,
+                        chapter.chapter_no,book.access_level,$4::bytea)
+                 )='full_restricted'))
+               AND book.visibility_status='active' AND NOT book.admin_hold AND NOT book.is_deleted
                AND (book.access_level='basic'
                     OR (book.access_level='adult' AND viewer.adult_enabled)
                     OR (book.access_level='pro_adult' AND EXISTS (
@@ -136,7 +145,16 @@ impl PgReadingSync {
              JOIN chapter_versions AS edition ON edition.id = published.version_id \
                  AND edition.chapter_id = chapter.id \
              WHERE chapter.id = $2 AND published.version_id = $3 \
-               AND book.visibility = 'public' AND book.visibility_status = 'active' AND NOT book.admin_hold AND NOT book.is_deleted \
+               AND ((book.visibility='public' AND book.lifecycle_status<>'ordinary_deleted' \
+                    AND NOT (book.lifecycle_status='pending_deletion' AND tor_book_direct_current_eligible(book.id,book.visibility,book.lifecycle_status,book.lifecycle_revision,book.owner_user_id))) \
+                 OR ((book.lifecycle_status='pending_deletion' AND tor_book_direct_current_eligible(book.id,book.visibility,book.lifecycle_status,book.lifecycle_revision,book.owner_user_id)) AND $7::bytea IS NOT NULL \
+                    AND tor_book_current_free_decision( \
+                    book.id,book.visibility,book.lifecycle_status,book.lifecycle_revision,book.owner_user_id,$7::bytea, \
+                    auth_read_free_decision(book.guest_read_mode,book.guest_open_through_chapter_no, \
+                        book.guest_preview_percent,book.guest_policy_revision, \
+                        chapter.chapter_no,book.access_level,$7::bytea) \
+                 )='full_restricted')) \
+               AND book.visibility_status = 'active' AND NOT book.admin_hold AND NOT book.is_deleted \
                AND (book.access_level='basic' \
                OR (book.access_level='adult' AND viewer.adult_enabled) \
                OR (book.access_level='pro_adult' AND EXISTS ( \

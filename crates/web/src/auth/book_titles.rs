@@ -53,6 +53,58 @@ pub(super) fn fields(book: &OwnedBookTitles) -> String {
     )
 }
 
+/// V8 compact labelled fields, retaining the same protected POST contract.
+pub(super) fn property_fields(book: &OwnedBookTitles) -> String {
+    let alt = |index: usize| book.alternatives.get(index).map_or("", String::as_str);
+    let mut html = format!(
+        r#"<input type="hidden" name="expected_revision" value="{}">"#,
+        book.revision
+    );
+    for (id, name, label, value, required) in [
+        (
+            "s020-title",
+            "title",
+            "Основное название",
+            book.title.as_str(),
+            " required",
+        ),
+        (
+            "s020-original",
+            "original_title",
+            "Оригинальное название",
+            book.original_title.as_str(),
+            "",
+        ),
+        (
+            "s020-alt1",
+            "alt_title_1",
+            "Альтернативное название 1 (английское)",
+            alt(0),
+            "",
+        ),
+        (
+            "s020-alt2",
+            "alt_title_2",
+            "Альтернативное название 2",
+            alt(1),
+            "",
+        ),
+        (
+            "s020-alt3",
+            "alt_title_3",
+            "Альтернативное название 3",
+            alt(2),
+            "",
+        ),
+    ] {
+        html.push_str(&format!(
+            r#"<label class="bp-float-field"><input class="ui-input" id="{id}" name="{name}" maxlength="200" placeholder=" "{required} value="{}"><span>{label}</span></label>"#,
+            pages::escape_html(value),
+        ));
+    }
+    html
+}
+
 pub(super) fn form(id: i64, book: &OwnedBookTitles, csrf: &str) -> String {
     format!(
         r#"<form class="auth-form" method="post" action="/me/books/{id}/settings/titles">

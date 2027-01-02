@@ -7,6 +7,9 @@ use axum::{
     response::Response,
     Router,
 };
+#[path = "../support/state02_pending.rs"]
+mod state02_pending;
+
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     Arc,
@@ -108,4 +111,44 @@ pub fn instrument(app: Router, marker: &'static str) -> (Router, Arc<Traffic>) {
         },
     ));
     (app, evidence)
+}
+
+pub(super) async fn verify_pending_single(
+    http: &reqwest::Client,
+    url: &str,
+    book: i64,
+    (grant, source, cookie): (&str, &str, &str),
+) {
+    let sql = |statement: &str| super::pg(url, statement);
+    let revision = state02_pending::enter(sql, book);
+    for endpoint in [grant, source] {
+        assert_eq!(
+            http.get(endpoint).send().await.unwrap().status().as_u16(),
+            404
+        );
+    }
+    assert_eq!(
+        http.get(grant)
+            .header("cookie", cookie)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        404
+    );
+    let response = http
+        .get(source)
+        .header("cookie", cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    assert!(!response.headers().contains_key("location"));
+    assert_eq!(
+        response.bytes().await.unwrap().as_ref(),
+        super::MARKDOWN.as_bytes()
+    );
+    state02_pending::withdraw(sql, book, revision);
 }

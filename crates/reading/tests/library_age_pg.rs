@@ -236,3 +236,126 @@ async fn s020_library_age_gate_rechecks_live_opt_in_grant_and_book_tier() {
         .unwrap();
     pool.close().await;
 }
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
+async fn state02_pending_public_request_allows_new_bookmark_without_new_free_pins() {
+    let url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
+    assert!(url.ends_with("/tor_ci") && url.contains("127.0.0.1:5432"));
+    let pool = PgPool::connect(&url).await.unwrap();
+    let mut users = Vec::new();
+    for suffix in ["owner", "reader"] {
+        let user: i64 = sqlx::query_scalar(
+            "INSERT INTO users(email_normalized,display_name,password_hash)
+             VALUES($1,'STATE-02 library','$argon2id$test') RETURNING id",
+        )
+        .bind(format!("state02-library-{suffix}@example.test"))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        users.push(user);
+    }
+    let (owner, reader) = (users[0], users[1]);
+    let book: i64 = sqlx::query_scalar(
+        "INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
+         VALUES('ci:state02:library','ru','Pending Book','draft','basic',$1) RETURNING id",
+    )
+    .bind(owner)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let library = PgLibrary::new(pool.clone());
+    sqlx::query(
+        "UPDATE books SET lifecycle_status='pending_deletion',lifecycle_revision=2 WHERE id=$1",
+    )
+    .bind(book)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        library.add_book(reader, book).await,
+        Err(LibraryError::NotFound)
+    );
+    sqlx::query(
+        "INSERT INTO book_ordinary_deletion_requests
+         (book_id,request_revision,owner_user_id,previous_lifecycle_status,previous_visibility)
+         VALUES($1,2,$2,'in_progress','draft')",
+    )
+    .bind(book)
+    .bind(owner)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        library.add_book(reader, book).await,
+        Err(LibraryError::NotFound)
+    );
+    // A fresh revision models a later request after public publication.
+    sqlx::query("UPDATE books SET lifecycle_revision=4 WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO book_ordinary_deletion_requests
+         (book_id,request_revision,owner_user_id,previous_lifecycle_status,previous_visibility)
+         VALUES($1,4,$2,'in_progress','public')",
+    )
+    .bind(book)
+    .bind(owner)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE books SET access_level='adult' WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        library.add_book(reader, book).await,
+        Err(LibraryError::NotFound)
+    );
+    sqlx::query("UPDATE books SET access_level='basic' WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(library.add_book(reader, book).await, Ok(()));
+    let saved = library.list_books(reader, 10, None).await.unwrap();
+    assert_eq!(saved.items.len(), 1);
+    assert_eq!(saved.items[0].book_id, book);
+    assert!(saved.items[0].pending_deletion);
+    let pins: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM reader_saved_free_chapters WHERE user_id=$1")
+            .bind(reader)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(pins, 0);
+    library.remove_book(reader, book).await.unwrap();
+    for restriction in ["hidden", "blocked"] {
+        sqlx::query("UPDATE books SET visibility_status=$2 WHERE id=$1")
+            .bind(book)
+            .bind(restriction)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            library.add_book(reader, book).await,
+            Err(LibraryError::NotFound)
+        );
+    }
+    sqlx::query(
+        "UPDATE books SET visibility_status='active',lifecycle_status='ordinary_deleted',
+         lifecycle_revision=5,ordinary_deleted_at=clock_timestamp() WHERE id=$1",
+    )
+    .bind(book)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        library.add_book(reader, book).await,
+        Err(LibraryError::NotFound)
+    );
+    pool.close().await;
+}

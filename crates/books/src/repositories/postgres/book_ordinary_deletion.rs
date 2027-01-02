@@ -9,11 +9,12 @@ pub struct OrdinaryDeletionView {
     pub status: String,
     pub revision: i64,
     pub moderator_approved: bool,
+    pub cancel_available: bool,
 }
 
 impl PgAuthoring {
     /// Metadata is owner scoped; active translators and book moderators may not
-    /// initiate or complete deletion, regardless of their edit privileges.
+    /// initiate, withdraw or complete deletion, regardless of their edit privileges.
     pub async fn ordinary_deletion_view(
         &self,
         actor: i64,
@@ -28,13 +29,27 @@ impl PgAuthoring {
                  SELECT 1 FROM book_ordinary_deletion_decisions d
                  WHERE d.book_id=b.id AND d.request_revision=b.lifecycle_revision
                    AND d.decision='approve' AND b.lifecycle_status='pending_deletion'
-               ) AS moderator_approved
+               ) AS moderator_approved,
+               (b.lifecycle_status='pending_deletion' AND EXISTS (
+                 SELECT 1 FROM book_ordinary_deletion_requests r
+                 WHERE r.book_id=b.id AND r.request_revision=b.lifecycle_revision
+                   AND r.owner_user_id=$1
+                   AND NOT EXISTS (
+                     SELECT 1 FROM book_ordinary_deletion_decisions d
+                     WHERE d.book_id=r.book_id AND d.request_revision=r.request_revision
+                   )
+                   AND NOT EXISTS (
+                     SELECT 1 FROM book_ordinary_deletion_cancellations w
+                     WHERE w.book_id=r.book_id AND w.request_revision=r.request_revision
+                   )
+               )) AS cancel_available
              FROM books b JOIN users u ON u.id=$1 AND u.account_state='active'
              JOIN book_members m ON m.book_id=b.id AND m.user_id=$1
                  AND m.role='owner' AND m.is_active
              WHERE b.id=$2 AND b.owner_user_id=$1
-               AND b.visibility_status='active'
-               AND NOT b.admin_hold AND NOT b.is_deleted",
+               AND NOT b.is_deleted
+               AND (b.lifecycle_status='pending_deletion'
+                    OR (b.visibility_status='active' AND NOT b.admin_hold))",
         )
         .bind(actor)
         .bind(book_id)
@@ -52,6 +67,9 @@ impl PgAuthoring {
                     .map_err(|_| AuthorError::Unavailable)?,
                 moderator_approved: r
                     .try_get("moderator_approved")
+                    .map_err(|_| AuthorError::Unavailable)?,
+                cancel_available: r
+                    .try_get("cancel_available")
                     .map_err(|_| AuthorError::Unavailable)?,
             })
         })
@@ -75,7 +93,7 @@ impl PgAuthoring {
         if actor <= 0
             || book_id <= 0
             || expected_revision <= 0
-            || action != "start"
+            || !matches!(action, "start" | "cancel")
             || !expected_password_hash.starts_with("$argon2id$")
         {
             return Err(AuthorError::Invalid);
@@ -98,14 +116,15 @@ impl PgAuthoring {
              JOIN book_members m ON m.book_id=b.id AND m.user_id=$1
                  AND m.role='owner' AND m.is_active
              WHERE b.id=$2 AND b.owner_user_id=$1
-               AND b.visibility_status='active'
-               AND NOT b.admin_hold AND NOT b.is_deleted
+               AND NOT b.is_deleted
+               AND ($5='cancel' OR (b.visibility_status='active' AND NOT b.admin_hold))
              FOR UPDATE OF b FOR SHARE OF u,s,m",
         )
         .bind(actor)
         .bind(book_id)
         .bind(session_digest.as_slice())
         .bind(expected_password_hash)
+        .bind(action)
         .fetch_optional(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?
@@ -121,6 +140,68 @@ impl PgAuthoring {
             .map_err(|_| AuthorError::Unavailable)?;
         if revision != expected_revision {
             return Err(AuthorError::Conflict);
+        }
+        if action == "cancel" {
+            if before != "pending_deletion" {
+                return Err(AuthorError::Conflict);
+            }
+            // The same Book lock serializes reviewer approval/rejection and
+            // owner withdrawal. An old request or decided request cannot win.
+            let previous: Option<(String, String)> = sqlx::query_as(
+                "SELECT r.previous_lifecycle_status,r.previous_visibility
+                 FROM book_ordinary_deletion_requests r
+                 WHERE r.book_id=$1 AND r.request_revision=$2 AND r.owner_user_id=$3
+                   AND NOT EXISTS (
+                     SELECT 1 FROM book_ordinary_deletion_decisions d
+                     WHERE d.book_id=r.book_id AND d.request_revision=r.request_revision
+                   )
+                   AND NOT EXISTS (
+                     SELECT 1 FROM book_ordinary_deletion_cancellations w
+                     WHERE w.book_id=r.book_id AND w.request_revision=r.request_revision
+                   )",
+            )
+            .bind(book_id)
+            .bind(revision)
+            .bind(actor)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+            let (prior_status, prior_visibility) = previous.ok_or(AuthorError::Conflict)?;
+            let next_revision = revision.checked_add(1).ok_or(AuthorError::Conflict)?;
+            sqlx::query(
+                "INSERT INTO book_ordinary_deletion_cancellations
+                   (book_id,request_revision,owner_user_id,next_revision)
+                 VALUES($1,$2,$3,$4)",
+            )
+            .bind(book_id)
+            .bind(revision)
+            .bind(actor)
+            .bind(next_revision)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+            // Restore only the request's former publication/lifecycle facts.
+            // Never clear a visibility restriction, hold or age tier, or
+            // delete an archive snapshot belonging to the withdrawn request.
+            let changed = sqlx::query(
+                "UPDATE books SET lifecycle_status=$2,lifecycle_revision=$3,
+                        visibility=$4,ordinary_deleted_at=NULL
+                 WHERE id=$1 AND lifecycle_status='pending_deletion'
+                   AND lifecycle_revision=$5 AND NOT is_deleted",
+            )
+            .bind(book_id)
+            .bind(prior_status)
+            .bind(next_revision)
+            .bind(prior_visibility)
+            .bind(revision)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+            if changed.rows_affected() != 1 {
+                return Err(AuthorError::Conflict);
+            }
+            tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+            return Ok(next_revision);
         }
         // The owner can request removal, but only site moderation finalizes it.
         let next_state = match before.as_str() {

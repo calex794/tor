@@ -12,14 +12,38 @@ pub(super) async fn lock_book_owner(
     actor: i64,
     book: i64,
 ) -> Result<(), AuthorError> {
+    lock_owner_for_preferences(tx, actor, book, false).await
+}
+
+/// Pricing only: verified pending removal may still admit chapter purchases.
+/// Never use this lock as authority for age, guest policy or chapter edits.
+pub(super) async fn lock_book_price_owner(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: i64,
+    book: i64,
+) -> Result<(), AuthorError> {
+    lock_owner_for_preferences(tx, actor, book, true).await
+}
+
+async fn lock_owner_for_preferences(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: i64,
+    book: i64,
+    price_only: bool,
+) -> Result<(), AuthorError> {
     let locked: Option<i64> = sqlx::query_scalar(
-        "SELECT id FROM books WHERE id=$1 AND owner_user_id=$2
-           AND NOT is_deleted AND NOT admin_hold
-           AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-         FOR UPDATE",
+        "SELECT b.id FROM books b WHERE b.id=$1 AND b.owner_user_id=$2
+           AND NOT b.is_deleted AND NOT b.admin_hold
+           AND b.visibility_status<>'blocked'
+           AND (b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+                OR ($3 AND (b.lifecycle_status='pending_deletion' AND b.visibility_status='active'
+                    AND tor_book_direct_current_eligible(
+                        b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id))))
+         FOR UPDATE OF b",
     )
     .bind(book)
     .bind(actor)
+    .bind(price_only)
     .fetch_optional(&mut **tx)
     .await
     .map_err(|_| AuthorError::Unavailable)?;
@@ -73,7 +97,11 @@ impl PgAuthoring {
              LEFT JOIN author_chapter_price_defaults p ON p.user_id=u.id
              WHERE b.id=$1 AND b.owner_user_id=$2
                AND NOT b.is_deleted AND NOT b.admin_hold
-               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')",
+               AND b.visibility_status<>'blocked'
+               AND (b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+                    OR (b.lifecycle_status='pending_deletion' AND b.visibility_status='active'
+                    AND tor_book_direct_current_eligible(
+                        b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id)))",
         )
         .bind(book)
         .bind(actor)
@@ -155,7 +183,7 @@ impl PgAuthoring {
         if lock_session(&mut tx, digest).await? != actor {
             return Err(AuthorError::Forbidden);
         }
-        lock_book_owner(&mut tx, actor, book).await?;
+        lock_book_price_owner(&mut tx, actor, book).await?;
         let revision: i64 = sqlx::query_scalar(
             "UPDATE books
              SET chapter_price_override_minor=$4,chapter_price_revision=chapter_price_revision+1

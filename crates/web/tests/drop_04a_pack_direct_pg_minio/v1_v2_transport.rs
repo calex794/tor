@@ -16,6 +16,9 @@ use tor_storage::{
 };
 use tower::ServiceExt;
 
+#[path = "../support/state02_pending.rs"]
+mod state02_pending;
+
 pub(super) async fn assert_no_script_open(
     url: &str,
     app: &Router,
@@ -67,6 +70,47 @@ pub(super) async fn assert_no_script_open(
             );
         }
     }
+    let sql = |statement: &str| pg(url, statement);
+    let book: i64 = sql(&format!("SELECT book_id FROM chapters WHERE id={chapter}"))
+        .parse()
+        .unwrap();
+    let revision = state02_pending::enter(sql, book);
+    for endpoint in ["free-source-plan", "free-pack-source", "free-source"] {
+        let uri = format!("/api/v1/chapters/{chapter}/{endpoint}");
+        let denied = app
+            .clone()
+            .oneshot(Request::builder().uri(&uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(&uri)
+                    .header("cookie", format!("tor-dev-session={session}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{endpoint}");
+        let bytes = to_bytes(response.into_body(), 200_001).await.unwrap();
+        if endpoint == "free-source-plan" {
+            let plan: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(plan["transport"], "gateway");
+            assert_eq!(plan["version_id"], version.to_string());
+            assert!(plan.get("url").is_none());
+        } else {
+            assert_eq!(
+                hex::encode(Sha256::digest(&bytes)),
+                sql(&format!(
+                    "SELECT encode(content_sha256,'hex') FROM chapter_versions WHERE id={version}"
+                ))
+            );
+        }
+    }
+    state02_pending::withdraw(sql, book, revision);
 }
 
 pub(super) async fn assert_cross_transport_v1_v2(

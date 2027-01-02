@@ -95,7 +95,7 @@ fn render(
         String::new()
     } else {
         format!(
-            r#"<section class="book-detail-cover-panel book-detail-creator-top"><h2>Другие книги переводчика</h2><div class="book-detail-creator-list" tabindex="0" role="region" aria-label="Книги переводчика по лайкам">{creator}</div></section>"#
+            r#"<section class="book-detail-cover-panel book-detail-creator-top"><h2>Другие книги переводчика</h2><div class="book-detail-creator-list" tabindex="0" role="region" aria-label="Другие книги переводчика">{creator}</div></section>"#
         )
     };
     Html(
@@ -230,6 +230,17 @@ pub(super) async fn attach(
     let mut excluded = related_ids.to_vec();
     excluded.push(book);
     let html = render(html, &shelves, &covers, issuer, &excluded);
+    let mut seen: HashSet<_> = excluded.into_iter().collect();
+    for card in shelves.team.iter().chain(&shelves.creator_top) {
+        seen.insert(card.id);
+    }
+    let mut distinct = |id| i64::try_from(id).is_ok_and(|value| seen.insert(value));
+    let together: Vec<_> = together
+        .into_iter()
+        .filter(|row| distinct(row.id))
+        .collect();
+    let day = day.filter(|row| distinct(row.id));
+    let week = week.filter(|row| distinct(row.id));
     let co_read = co_read_panel(&together, &covers, issuer);
     Html(
         html.0

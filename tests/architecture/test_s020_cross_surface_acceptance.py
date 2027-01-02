@@ -123,7 +123,7 @@ class S020CrossSurfaceCoverage(unittest.TestCase):
                 "reader_library_items",
             ),
             "crates/web/src/auth/library_actions.rs": (
-                "public_book_page_for_session",
+                "direct_book_page_for_session(id, 1, None, digest.as_ref())",
                 "session_token_digest",
             ),
             "crates/recommendations/src/repositories/postgres.rs": (
@@ -155,6 +155,51 @@ class S020CrossSurfaceCoverage(unittest.TestCase):
             for token in tokens:
                 with self.subTest(path=path, token=token):
                     self.assertIn(token, content)
+
+    def test_direct_book_prompt_preserves_public_and_pending_age_gates(self):
+        # STATE-02 permits eligible direct reads of verified pending Books.
+        # The bookmark prompt itself must still require an authenticated actor.
+        source = self.read("crates/reading/src/repositories/postgres.rs")
+        direct = source.split("pub async fn direct_book_page_for_session(", 1)[1]
+        direct = direct.split("async fn book_page_in_scope(", 1)[0]
+        self.assertIn(
+            ".public_book_page_for_session(id, limit, after, session_digest)", direct
+        )
+        self.assertIn(
+            ".pending_book_page_for_session(id, limit, after, session_digest)", direct
+        )
+        pending = source.split("pub async fn pending_book_page_for_session(", 1)[1]
+        pending = pending.split("pub async fn direct_book_page_for_session(", 1)[0]
+        self.assertIn("self.book_page_in_scope(id, limit, after, session_digest, true)", pending)
+        library = self.read("crates/web/src/auth/library_actions.rs")
+        prompt = library.split("pub(super) async fn show_add(", 1)[1]
+        prompt = prompt.split("async fn write(", 1)[0]
+        self.assertIn("match session_user(&state, &headers).await", prompt)
+        self.assertIn('Ok(None) => return private_response(Redirect::to("/login"), &[])', prompt)
+        self.assertIn(".direct_book_page_for_session(id, 1, None, digest.as_ref())", prompt)
+        scoped = source.split("async fn book_page_in_scope(", 1)[1]
+        # Both metadata and TOC SQL exclude pending books from public scope.
+        # Guest direct reads are basic-tier only; a supplied digest must be live.
+        self.assertEqual(scoped.count("b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')"), 2)
+        for parameter in ("$2", "$5"):
+            with self.subTest(parameter=parameter):
+                self.assertIn(f"AND ({parameter}::bytea IS NULL OR EXISTS (", scoped)
+                self.assertIn(f"WHERE s.token_hash={parameter}::bytea AND s.revoked_at IS NULL", scoped)
+        self.assertGreaterEqual(scoped.count("b.access_level = 'basic' OR EXISTS"), 2)
+        for gate in (
+            "tor_book_direct_current_eligible(",
+            "b.visibility_status='active'",
+            "NOT b.admin_hold",
+            "NOT b.is_deleted",
+            "sess.revoked_at IS NULL",
+            "sess.expires_at>now()",
+            "acct.account_state='active'",
+            "b.access_level='adult' AND acct.adult_enabled",
+            "b.access_level='pro_adult'",
+            "ag.is_active",
+        ):
+            with self.subTest(gate=gate):
+                self.assertGreaterEqual(scoped.count(gate), 2)
 
     def test_source_contract_marks_this_as_coverage_not_final_signoff(self):
         report = self.read("docs/acceptance/s020-age-boundary-matrix.md")

@@ -63,15 +63,15 @@ module.exports=async function teamBookPicker(page,member,guest,base,canonical,le
   const settings=base+'/me/books/'+ids[0]+'/settings?tab=team';
   await page.goto(settings);
   const form=page.locator('form[action="/me/books/'+ids[0]+'/settings/team"]');
-  assert(await form.locator('[name=target_team_id][value="'+teamId+'"]').isChecked());
-  await form.locator('[name=target_team_id][value="0"]').check();
+  assert.equal(await form.locator('select[name=target_team_id]').inputValue(),teamId);
+  await form.locator('select[name=target_team_id]').selectOption('0');
   const [saved]=await Promise.all([
     page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/settings/team')),
     page.waitForNavigation(),
     form.getByRole('button',{name:'Сохранить',exact:true}).click(),
   ]);
   assert.equal(saved.status(),303);
-  assert(await form.locator('[name=target_team_id][value="0"]').isChecked());
+  assert.equal(await form.locator('select[name=target_team_id]').inputValue(),'0');
   await page.goto(base+canonical+'?pick=true');
   await waitModal();
   assert(!await dialog.locator('input[name=selected][value="'+ids[0]+'"]').isChecked());

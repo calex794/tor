@@ -89,6 +89,15 @@ pub(super) async fn insert_link(
     Ok(())
 }
 
+fn related_target_id(raw: &str) -> Option<i64> {
+    let value = raw.trim();
+    let value = value
+        .strip_prefix("https://pandaolate.ru/books/")
+        .or_else(|| value.strip_prefix("/books/"))
+        .unwrap_or(value);
+    value.parse::<i64>().ok().filter(|id| *id > 0)
+}
+
 impl PgAuthoring {
     pub async fn manageable_related_books(
         &self,
@@ -143,13 +152,29 @@ impl PgAuthoring {
         Ok(Some(ManagedRelatedBooks { title, linked }))
     }
 
-    /// Exact main-title or numeric ID match; never suggest private books.
+    /// Exact main-title, numeric ID or canonical book-link match.
     pub async fn find_related_candidates(
         &self,
         actor: i64,
         book_id: i64,
         title: &str,
     ) -> Result<Vec<RelatedBookCard>, AuthorError> {
+        self.find_related_candidates_scoped(actor, book_id, title, "all")
+            .await
+    }
+
+    /// The scope narrows the existing public candidate gate; it never grants
+    /// access to private books, hidden team links or other owners' settings.
+    pub async fn find_related_candidates_scoped(
+        &self,
+        actor: i64,
+        book_id: i64,
+        title: &str,
+        scope: &str,
+    ) -> Result<Vec<RelatedBookCard>, AuthorError> {
+        if !matches!(scope, "all" | "mine" | "team") {
+            return Err(AuthorError::Invalid);
+        }
         if self
             .manageable_related_books(actor, book_id)
             .await?
@@ -161,19 +186,53 @@ impl PgAuthoring {
         if needle.is_empty() || needle.chars().count() > 200 {
             return Err(AuthorError::Invalid);
         }
-        let target_id = title.trim().parse::<i64>().ok().filter(|id| *id > 0);
+        let target_id = related_target_id(title);
         let rows = sqlx::query(
-            "SELECT id, title FROM books
-             WHERE id<>$1
-               AND visibility='public' AND visibility_status='active'
-               AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-               AND NOT admin_hold AND NOT is_deleted
-               AND (book_registration_legacy_title_key(title)=$2 OR id=$3)
-             ORDER BY id LIMIT 20",
+            "SELECT target.id, target.title FROM books target
+             WHERE target.id<>$1
+               AND target.visibility='public' AND target.visibility_status='active'
+               AND target.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+               AND NOT target.admin_hold AND NOT target.is_deleted
+               AND (book_registration_legacy_title_key(target.title)=$2 OR target.id=$3)
+               AND (
+                 $4='all'
+                 OR ($4='mine' AND target.owner_user_id=$5 AND EXISTS (
+                     SELECT 1 FROM book_members m
+                     WHERE m.book_id=target.id AND m.user_id=$5
+                       AND m.role='owner' AND m.is_active
+                 ))
+                 OR ($4='team' AND EXISTS (
+                     SELECT 1 FROM books source
+                     JOIN translation_team_books origin ON origin.book_id=source.id
+                       AND origin.is_active AND NOT origin.team_hidden
+                     JOIN translation_team_books link ON link.team_id=origin.team_id
+                       AND link.book_id=target.id AND link.is_active AND NOT link.team_hidden
+                     JOIN translation_teams t ON t.id=origin.team_id
+                     JOIN users tu ON tu.id=t.owner_user_id AND tu.account_state='active'
+                     JOIN users u ON u.id=target.owner_user_id AND u.account_state='active'
+                     WHERE source.id=$1
+                       AND (source.owner_user_id=t.owner_user_id OR EXISTS (
+                         SELECT 1 FROM translation_team_members m
+                         WHERE m.team_id=t.id AND m.user_id=source.owner_user_id
+                       ))
+                       AND (target.owner_user_id=t.owner_user_id OR EXISTS (
+                         SELECT 1 FROM translation_team_members m
+                         WHERE m.team_id=t.id AND m.user_id=target.owner_user_id
+                       ))
+                       AND EXISTS (
+                         SELECT 1 FROM book_members m
+                         WHERE m.book_id=target.id AND m.user_id=target.owner_user_id
+                           AND m.role='owner' AND m.is_active
+                       )
+                 ))
+               )
+             ORDER BY target.id LIMIT 20",
         )
         .bind(book_id)
         .bind(needle)
         .bind(target_id)
+        .bind(scope)
+        .bind(actor)
         .fetch_all(&self.pool)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
@@ -344,6 +403,21 @@ impl PgCatalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn related_target_accepts_only_positive_ids_and_canonical_links() {
+        for input in ["42", " 42 ", "/books/42", "https://pandaolate.ru/books/42"] {
+            assert_eq!(related_target_id(input), Some(42));
+        }
+        for input in [
+            "0",
+            "-1",
+            "/books/42/chapters/7",
+            "https://other.example/books/42",
+        ] {
+            assert_eq!(related_target_id(input), None);
+        }
+    }
+
     #[test]
     fn s020_self_link_does_not_create_an_edge() {
         assert_eq!(normalized_title(" Ёж — и   кот "), "еж и кот");

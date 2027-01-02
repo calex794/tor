@@ -32,6 +32,12 @@ pub(super) fn router() -> Router<AuthState> {
 fn render(id: i64, book: &OrdinaryDeletionView, csrf: &str) -> Html<String> {
     let header = settings_header(id, "Удаление книги", &book.title);
     let (action, label, warning) = match book.status.as_str() {
+        "pending_deletion" if book.cancel_available => (
+            "cancel",
+            "Отозвать заявку на удаление",
+            "Заявка направлена на модерацию. До решения модератора её можно отозвать. \
+             Другие ограничения книги при этом сохраняются.",
+        ),
         "pending_deletion" => (
             "",
             "",
@@ -117,7 +123,7 @@ pub(super) async fn submit(
     }
     if id <= 0
         || form.expected_revision <= 0
-        || form.action != "start"
+        || !matches!(form.action.as_str(), "start" | "cancel")
         || form.account_password.is_empty()
         || form.account_password.len() > 1024
     {
@@ -171,10 +177,12 @@ pub(super) async fn submit(
     {
         Ok(_) => {
             let _ = state.accounts.clear_auth_attempt(&key).await;
-            private_response(
-                Redirect::to(&format!("/me/books/{id}/settings/delete")),
-                &[],
-            )
+            let destination = if form.action == "cancel" {
+                format!("/books/{id}")
+            } else {
+                format!("/me/books/{id}/settings/delete")
+            };
+            private_response(Redirect::to(&destination), &[])
         }
         Err(AuthorError::Conflict) => deny(StatusCode::CONFLICT),
         Err(AuthorError::Invalid) => deny(StatusCode::BAD_REQUEST),
@@ -193,6 +201,7 @@ mod tests {
             status: "in_progress".into(),
             revision: 3,
             moderator_approved: false,
+            cancel_available: false,
         };
         let start = render(19, &book, "csrf").0;
         assert!(start.contains("value=\"start\""));
@@ -203,6 +212,7 @@ mod tests {
             19,
             &OrdinaryDeletionView {
                 status: "pending_deletion".into(),
+                cancel_available: true,
                 ..book.clone()
             },
             "csrf",
@@ -210,6 +220,8 @@ mod tests {
         .0;
         assert!(!pending.contains("value=\"complete\""));
         assert!(pending.contains("Заявка направлена на модерацию"));
+        assert!(pending.contains("value=\"cancel\""));
+        assert!(pending.contains("name=\"account_password\""));
         let approved = render(
             19,
             &OrdinaryDeletionView {
@@ -221,6 +233,7 @@ mod tests {
         )
         .0;
         assert!(!approved.contains("value=\"complete\""));
+        assert!(!approved.contains("value=\"cancel\""));
         let done = render(
             19,
             &OrdinaryDeletionView {

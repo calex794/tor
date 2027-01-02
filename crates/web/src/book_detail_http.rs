@@ -11,6 +11,8 @@ use axum::{
 };
 use tor_books::services::GetPublicBook;
 
+mod pending;
+
 pub(super) async fn book_detail(
     State(state): State<AppState>,
     Path(id): Path<u64>,
@@ -47,6 +49,11 @@ pub(super) async fn book_detail(
                         &state, &headers, id, &uri, &query,
                     )
                     .await
+                {
+                    return response;
+                }
+                if let Some(response) =
+                    pending::response(&state, &headers, id, &uri, &query, digest.as_ref()).await
                 {
                     return response;
                 }

@@ -9,6 +9,7 @@ use axum::{
 use tor_discussions::repositories::public_chapter_comments::PgPublicChapterComments;
 use tor_reading::domain::renderer::valid_reader_length;
 use tor_reading::repositories::free_open_capture::PgFreeOpenCapture;
+use tor_reading::services::progress::SavedPlaceState;
 
 #[derive(serde::Deserialize)]
 pub(super) struct IssueFeedbackQuery {
@@ -40,11 +41,21 @@ pub(super) async fn page(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = tor_accounts::services::security::session_token_digest(&token);
-    let (chapter, requires_same_origin) = match state
+    let public = state
         .reader
         .public_chapter_with_transport_for_session(id, Some(&digest))
-        .await
-    {
+        .await;
+    let (resolved, pending_read) = match public {
+        Ok(None) => (
+            state
+                .reader
+                .pending_chapter_with_transport_for_session(id, Some(&digest))
+                .await,
+            true,
+        ),
+        other => (other, false),
+    };
+    let (chapter, requires_same_origin) = match resolved {
         Ok(Some((chapter, restricted))) if valid_reader_length(&chapter.body_markdown) => {
             (chapter, restricted)
         }
@@ -56,26 +67,40 @@ pub(super) async fn page(
     else {
         return deny(StatusCode::NOT_FOUND);
     };
-    let saved = match state
-        .progress
-        .saved_state(actor, chapter_id, version_id)
+    // The form revision and the pending anchor come from the same
+    // actor/session-scoped cursor. It cannot grant access to another edition.
+    let cursor = match state
+        .sync
+        .free_state_for_session(actor, chapter_id, Some(&digest))
         .await
     {
-        Ok(saved) => saved,
+        Ok(cursor) => cursor,
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    // A completion form uses the current per-book CAS revision, not a
-    // client-invented one. A late second device will receive 409.
-    let revision = match state.sync.free_state(actor, chapter_id).await {
-        Ok(Some(progress)) => progress.receipt.revision,
-        Ok(None) => 0,
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    let revision = cursor.as_ref().map_or(0, |p| p.receipt.revision);
+    let saved = if pending_read {
+        match cursor.as_ref() {
+            Some(p) if p.chapter_id == chapter_id && p.version_id == version_id => {
+                SavedPlaceState::Current(p.place)
+            }
+            Some(p) if p.chapter_id == chapter_id => SavedPlaceState::PreviousVersion,
+            _ => SavedPlaceState::NotSaved,
+        }
+    } else {
+        match state
+            .progress
+            .saved_state(actor, chapter_id, version_id)
+            .await
+        {
+            Ok(saved) => saved,
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        }
     };
     let completed = match state.sync.completion_event_id(actor, chapter_id).await {
         Ok(event) => event.is_some(),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    let demand = if completed && chapter.next_chapter_id.is_none() {
+    let demand = if !pending_read && completed && chapter.next_chapter_id.is_none() {
         let Ok(book_id) = i64::try_from(chapter.book_id) else {
             return deny(StatusCode::NOT_FOUND);
         };
@@ -98,14 +123,22 @@ pub(super) async fn page(
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     // The discussion is optional, never a fallback to an unrelated edition.
     // Recheck the session and the exact free version like /reader/{id}.
-    let comments = PgPublicChapterComments::new(state.accounts.pool().clone())
-        .list_free_for_session(chapter_id, version_id, None, 25, Some(&digest))
-        .await;
-    if comments.is_err() {
-        tracing::warn!("chapter discussion unavailable");
-    }
+    let comments = if pending_read {
+        None
+    } else {
+        match PgPublicChapterComments::new(state.accounts.pool().clone())
+            .list_free_for_session(chapter_id, version_id, None, 25, Some(&digest))
+            .await
+        {
+            Ok(comments) => comments,
+            Err(_) => {
+                tracing::warn!("chapter discussion unavailable");
+                None
+            }
+        }
+    };
     let options = pages::PrivateReaderOptions {
-        comments: comments.as_ref().ok().and_then(Option::as_ref),
+        comments: comments.as_ref(),
         demand,
         issue: query.issue.as_deref(),
     };
@@ -122,23 +155,37 @@ pub(super) async fn page(
     } else {
         pages::private_reader_with_options(id, &chapter, &csrf, saved, revision, completed, options)
     };
-    let html = crate::author_chapter_http::reader_link::decorate(
-        tor_books::repositories::postgres::PgAuthoring::new(state.accounts.pool().clone()),
-        actor,
-        (chapter.book_id as i64, chapter_id),
-        html,
-    )
-    .await;
-    let html = state
-        .editorial
-        .attach(
-            &headers,
-            tor_contracts::exposure::PromotionSlot::ChapterEndFree,
-            i64::try_from(chapter.book_id).ok(),
+    let html = if pending_read {
+        // Recheck after the cursor and completion reads. Neither a stale
+        // session nor a changed publication may expose the rendered text.
+        match state
+            .reader
+            .pending_chapter_with_transport_for_session(id, Some(&digest))
+            .await
+        {
+            Ok(Some((current, true))) if current == chapter => html,
+            Ok(_) => return deny(StatusCode::NOT_FOUND),
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        }
+    } else {
+        let html = crate::author_chapter_http::reader_link::decorate(
+            tor_books::repositories::postgres::PgAuthoring::new(state.accounts.pool().clone()),
+            actor,
+            (chapter.book_id as i64, chapter_id),
             html,
-            crate::editorial_http::display::issuer(&observation),
         )
         .await;
+        state
+            .editorial
+            .attach(
+                &headers,
+                tor_contracts::exposure::PromotionSlot::ChapterEndFree,
+                i64::try_from(chapter.book_id).ok(),
+                html,
+                crate::editorial_http::display::issuer(&observation),
+            )
+            .await
+    };
     let mut response = private_response(html, &cookies);
     // E-12: the only new script is self-hosted and cannot run inline JS.
     let csp = match crate::public_reader_http::free_reader_csp(
@@ -158,7 +205,7 @@ pub(super) async fn page(
             .record_for_session(actor, chapter_id, version_id, Some(&digest))
             .await
         {
-            Ok(true) if !chapter.body_markdown.trim().is_empty() => {
+            Ok(true) if !pending_read && !chapter.body_markdown.trim().is_empty() => {
                 response
                     .extensions_mut()
                     .insert(crate::flow_exposure::ReadingPage {
@@ -166,9 +213,19 @@ pub(super) async fn page(
                         binding: digest,
                     });
             }
+            Err(_) if pending_read => return deny(StatusCode::SERVICE_UNAVAILABLE),
+            Ok(false) if pending_read => return deny(StatusCode::NOT_FOUND),
             Err(error) => tracing::warn!(?error, "private exact FREE open not recorded"),
             Ok(_) => {}
         }
     }
-    crate::recommendation_http::visits::book_response(response, chapter.book_id, 1)
+    if pending_read {
+        response.headers_mut().insert(
+            "x-robots-tag",
+            axum::http::HeaderValue::from_static("noindex, nofollow"),
+        );
+        response
+    } else {
+        crate::recommendation_http::visits::book_response(response, chapter.book_id, 1)
+    }
 }

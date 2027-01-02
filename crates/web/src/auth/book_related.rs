@@ -1,5 +1,7 @@
 //! S020: directed promotional related-book management.
 //! Search uses a full main title or exact ID; no private candidate information.
+mod creator;
+
 use super::{
     book_origin_metadata::{properties_header, properties_tabs},
     deny, session_user, AuthState,
@@ -27,6 +29,7 @@ use tor_recommendations::repositories::{
 #[serde(deny_unknown_fields)]
 pub(super) struct SearchForm {
     title: String,
+    scope: Option<String>,
     csrf_token: Option<String>,
 }
 
@@ -39,7 +42,10 @@ pub(super) struct LinkForm {
 
 pub(super) fn router() -> Router<AuthState> {
     Router::new()
-        .route("/me/books/{id}/settings/related", get(page))
+        .route(
+            "/me/books/{id}/settings/related",
+            get(page).post(creator::save),
+        )
         .route("/me/books/{id}/settings/related/search", post(search))
         .route("/me/books/{id}/settings/related/add", post(add))
         .route("/me/books/{id}/settings/related/remove", post(remove))
@@ -91,13 +97,14 @@ fn render(
     csrf: &str,
     candidates: &[RelatedBookCard],
     info: &str,
-    shelves: Option<&BookPageShelves>,
+    search: Option<&SearchForm>,
+    automatic: (Option<&BookPageShelves>, &str),
 ) -> Html<String> {
     let mut current = String::new();
     for link in &book.linked {
         write!(
             current,
-            r#"<li><a href="/books/{target}">{title}</a>
+            r#"<li class="bp-promo-row"><div><a href="/books/{target}">{title}</a><small>№{target}</small></div>
               <form method="post" action="/me/books/{id}/settings/related/remove" class="author-editor__actions">
               <input type="hidden" name="csrf_token" value="{csrf}">
               <input type="hidden" name="target_id" value="{target}">
@@ -118,37 +125,51 @@ fn render(
         }
         write!(
             options,
-            r#"<option value="{target}">{title} · №{target}</option>"#,
+            r#"<li class="bp-promo-row"><div><a href="/books/{target}">{title}</a><small>№{target}</small></div>
+              <form method="post" action="/me/books/{id}/settings/related/add" class="author-editor__actions">
+              <input type="hidden" name="csrf_token" value="{csrf}">
+              <input type="hidden" name="target_id" value="{target}">
+              <button type="submit" class="ui-button">Добавить книгу</button></form></li>"#,
             title = pages::escape_html(&link.title),
             target = link.id,
+            csrf = pages::escape_html(csrf),
         )
         .expect("String");
     }
     let options = if options.is_empty() {
         String::new()
     } else {
-        format!(
-            r#"<form class="auth-form" method="post" action="/me/books/{id}/settings/related/add">
-            <input type="hidden" name="csrf_token" value="{csrf}">
-            <label for="related-target">Выберите найденную книгу</label>
-            <select class="ui-input" id="related-target" name="target_id" required>
-            <option value="">Выберите книгу</option>{options}</select>
-            <button type="submit" class="ui-button">Добавить книгу</button></form>"#,
-            csrf = pages::escape_html(csrf),
-        )
+        format!(r#"<ul class="bp-promo-list">{options}</ul>"#)
     };
     let mut seen: HashSet<i64> = book.linked.iter().map(|card| card.id).collect();
     seen.insert(id);
-    let (team, author) = match shelves {
-        Some(shelves) => (
-            automatic_list(&shelves.team, &mut seen),
-            automatic_list(&shelves.creator_top, &mut seen),
-        ),
-        None => (
-            "<p>Автоматическая подборка сейчас недоступна.</p>".to_owned(),
-            "<p>Автоматическая подборка сейчас недоступна.</p>".to_owned(),
-        ),
+    // Keep deduplication against the public team shelf, without exposing a
+    // separate team-shelf editor in properties.
+    let (shelves, editor) = automatic;
+    let author = match shelves {
+        Some(shelves) => {
+            let _ = automatic_list(&shelves.team, &mut seen);
+            automatic_list(&shelves.creator_top, &mut seen)
+        }
+        None => "<p>Автоматическая подборка сейчас недоступна.</p>".to_owned(),
     };
+    let scope = search
+        .and_then(|form| form.scope.as_deref())
+        .unwrap_or("all");
+    let query = pages::escape_html(search.map_or("", |form| form.title.as_str()));
+    let mut filters = String::new();
+    for (key, label) in [
+        ("all", "Все книги"),
+        ("mine", "Мои книги"),
+        ("team", "Книги команды"),
+    ] {
+        let checked = if scope == key { " checked" } else { "" };
+        write!(
+            filters,
+            r#"<label><input type="radio" name="scope" value="{key}"{checked}>{label}</label>"#
+        )
+        .expect("String");
+    }
     let tabs = properties_tabs(id, true);
     let content = format!(
         r#"{header}
@@ -157,16 +178,18 @@ fn render(
          <p>Связи односторонние: выбранные книги рекомендуются только на странице этой книги. Добавлять можно только существующие публичные книги.
          Скрытые и заблокированные книги никогда не появляются среди кандидатов.</p>
          <ul class="bp-promo-list">{current}</ul>
-         <form method="post" class="auth-form"
+         <form method="post" class="auth-form bp-promo-search"
                action="/me/books/{id}/settings/related/search">
          <input type="hidden" name="csrf_token" value="{csrf}">
-         <label for="related-name">Полное название или ID публичной книги</label>
-         <input id="related-name" name="title" maxlength="200" required class="ui-input">
+         <label class="bp-float-field"><input id="related-name" name="title" value="{query}" maxlength="200" required class="ui-input" placeholder=" "><span>Название, ID или ссылка на книгу</span></label>
          <button type="submit" class="ui-button">Найти</button>
-         </form><p>{info}</p>{options}
-         <h2>Книги команды</h2>{team}
-         <h2>Другие книги переводчика</h2>{author}
-         <p>Автоматические подборки зависят от доступности книг для конкретного читателя.</p>
+         <fieldset class="bp-promo-filters" aria-label="Область поиска">{filters}</fieldset>
+         </form><div aria-live="polite"><p>{info}</p>{options}</div>
+         <div class="bp-owner-group"><h2>Автоматические подборки</h2>
+         {editor}<div class="bp-preview-heading"><h3>Предпросмотр рекомендаций</h3>
+         <a href="/me/books/{id}/settings/related">Обновить выборку</a></div>
+         <div aria-label="Другие книги переводчика">{author}</div>
+         <p>Автоматические подборки зависят от доступности книг для конкретного читателя.</p></div>
          </section></div></div>"#,
         header = properties_header(id, &book.title),
         csrf = pages::escape_html(csrf),
@@ -182,6 +205,18 @@ fn render(
             &content,
         ),
     )
+}
+
+// Only successful owner pages with the real creator editor need the
+// existing local UI script. Other members, redirects and errors keep the
+// default script-free private policy. No blob or external script permission.
+fn promo_response(html: Html<String>, cookies: &[String], creator_editor: bool) -> Response {
+    let response = private_response(html, cookies);
+    if creator_editor {
+        super::book_description::with_description_counter(response, false)
+    } else {
+        response
+    }
 }
 
 pub(super) async fn page(
@@ -200,10 +235,16 @@ pub(super) async fn page(
         Err(error) => return error_response(error),
     };
     let (csrf, set_cookies) = state.cookies.csrf_for_page(&headers);
+    let editor = match state.authoring.creator_promo(actor, id).await {
+        Ok(Some(data)) => creator::fields(id, &data, &csrf),
+        Ok(None) => String::new(),
+        Err(error) => return error_response(error),
+    };
     let shelves = automatic_shelves(&state, actor, id).await;
-    private_response(
-        render(id, &book, &csrf, &[], "", shelves.as_ref()),
+    promo_response(
+        render(id, &book, &csrf, &[], "", None, (shelves.as_ref(), &editor)),
         &set_cookies,
+        !editor.is_empty(),
     )
 }
 
@@ -230,9 +271,10 @@ pub(super) async fn search(
         Ok(None) => return deny(StatusCode::NOT_FOUND),
         Err(error) => return error_response(error),
     };
+    let scope = form.scope.as_deref().unwrap_or("all");
     let matches = match state
         .authoring
-        .find_related_candidates(actor, id, &form.title)
+        .find_related_candidates_scoped(actor, id, &form.title, scope)
         .await
     {
         Ok(rows) => rows,
@@ -240,7 +282,7 @@ pub(super) async fn search(
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let info = if matches.is_empty() {
-        "Публичная книга с таким названием или ID не найдена."
+        "В выбранной области книга не найдена."
     } else if matches
         .iter()
         .all(|candidate| book.linked.iter().any(|entry| entry.id == candidate.id))
@@ -249,10 +291,24 @@ pub(super) async fn search(
     } else {
         "Выберите книгу из результатов поиска."
     };
+    let editor = match state.authoring.creator_promo(actor, id).await {
+        Ok(Some(data)) => creator::fields(id, &data, &csrf),
+        Ok(None) => String::new(),
+        Err(error) => return error_response(error),
+    };
     let shelves = automatic_shelves(&state, actor, id).await;
-    private_response(
-        render(id, &book, &csrf, &matches, info, shelves.as_ref()),
+    promo_response(
+        render(
+            id,
+            &book,
+            &csrf,
+            &matches,
+            info,
+            Some(&form),
+            (shelves.as_ref(), &editor),
+        ),
         &cookies,
+        !editor.is_empty(),
     )
 }
 
@@ -321,6 +377,29 @@ pub(super) async fn remove(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn s020_promo_script_permission_is_owner_editor_only() {
+        for editor in [false, true] {
+            let response = promo_response(Html(String::new()), &[], editor);
+            let headers = response.headers();
+            let csp = headers["content-security-policy"].to_str().unwrap();
+            assert_eq!(headers["cache-control"], "no-store");
+            assert!(csp.contains(if editor {
+                "script-src 'self';"
+            } else {
+                "script-src 'none';"
+            }));
+            assert!(csp.contains("frame-ancestors 'none'"));
+            assert!(csp.contains("form-action 'self'"));
+            assert!(csp.contains("default-src 'none'"));
+            assert!(!csp.contains("unsafe-inline"));
+            assert!(!csp.contains("unsafe-eval"));
+            assert!(!csp.contains("blob:"));
+            assert!(!csp.contains("connect-src"));
+        }
+    }
+
     #[test]
     fn s020_related_book_page_never_interpolates_private_html() {
         let example = ManagedRelatedBooks {
@@ -341,16 +420,15 @@ mod tests {
             }],
             ..BookPageShelves::default()
         };
-        let html = render(17, &example, "secret", &[], "", Some(&shelves)).0;
+        let preview = (Some(&shelves), "");
+        let html = render(17, &example, "secret", &[], "", None, preview).0;
         assert!(html.contains("data-bp-default=\"promo\""));
-        assert!(
-            html.contains(
-                r#"<a class="bp-book-title" href="/me/books/17">&lt;script&gt;unsafe&lt;/script&gt;</a>"#
-            )
-        );
+        assert!(html.contains(
+            r#"<a class="bp-book-title" href="/books/17">&lt;script&gt;unsafe&lt;/script&gt;</a>"#
+        ));
         assert_eq!(html.matches("data-bp-tab=").count(), 6);
         assert!(html.contains("Другие книги переводчика"));
-        assert!(html.contains("Книги команды"));
+        assert!(!html.contains("<h2>Книги команды</h2>"));
         assert!(html.contains("Другая &amp; книга"));
         assert!(!html.contains("Не повторять связь"));
         assert!(html.contains("&lt;script&gt;unsafe&lt;/script&gt;"));
@@ -361,9 +439,27 @@ mod tests {
             id: 53,
             title: "<unsafe>".into(),
         };
-        let result = render(17, &example, "secret", &[candidate], "", None).0;
-        assert!(result.contains(r#"name="target_id" required"#));
-        assert!(result.contains(r#"<option value="53">&lt;unsafe&gt; · №53</option>"#));
+        assert!(html.contains(r#"name="scope" value="all" checked"#));
+        let form = SearchForm {
+            title: "<unsafe>".into(),
+            scope: Some("mine".into()),
+            csrf_token: None,
+        };
+        let automatic = (None, "");
+        let result = render(
+            17,
+            &example,
+            "secret",
+            &[candidate],
+            "",
+            Some(&form),
+            automatic,
+        )
+        .0;
+        assert!(result.contains(r#"name="scope" value="mine" checked"#));
+        assert!(result.contains(r#"name="title" value="&lt;unsafe&gt;""#));
+        assert!(result.contains(r#"name="target_id" value="53""#));
+        assert!(result.contains(r#"href="/books/53">&lt;unsafe&gt;</a>"#));
         assert!(!result.contains("<unsafe>"));
     }
 }

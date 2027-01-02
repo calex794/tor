@@ -39,7 +39,8 @@ impl PgCheckout {
              WHERE c.id=$1 AND c.visibility='public' AND c.access_level='paid'
                AND c.price_amount>0 AND NOT c.admin_hold AND NOT c.is_deleted
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-               AND b.visibility='public' AND NOT b.admin_hold AND NOT b.is_deleted
+               AND tor_book_direct_current_eligible(b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id)
+               AND b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted
                AND NOT tor_package_chapter_locked(b.package_only_layer_id, b.package_only_until, b.package_only_days, c.registered_at)",
         )
         .bind(chapter_id)

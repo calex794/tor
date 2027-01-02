@@ -146,7 +146,7 @@ async fn s030_pg_stale_step_up_cannot_survive_owner_aba_cycle() {
             &url,
             &format!("SELECT current_revision FROM revenue_share_states WHERE book_id={book}")
         ),
-        "1",
+        "3",
     );
 }
 

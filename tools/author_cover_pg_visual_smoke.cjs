@@ -33,12 +33,12 @@ async function shot(page, viewport, scheme, state) {
   assert(await page.locator('.bp-tabs').count() === 1 &&
     await page.locator('.bp-tabs a').count() === 6,
     'Properties must use one horizontal tab bar');
-  assert(await page.locator('.bp-sections > section:visible').count() === 2 &&
+  assert(await page.locator('.bp-sections > section:visible').count() === 1 &&
     await page.locator('#bp-main').isVisible() && await page.locator('#bp-cover').isVisible(),
     'Cover shortcut and legacy URL must open the combined main and cover tab');
   const sections = await page.locator('.bp-sections > section').evaluateAll(nodes =>
     nodes.map(node => node.id).join(','));
-  assert(sections === 'bp-main,bp-cover,bp-origin,bp-access,bp-release,bp-team,bp-status',
+  assert(sections === 'bp-main,bp-origin,bp-access,bp-release,bp-team',
     'Unexpected order of book properties sections');
   assert(await page.locator('#bp-cover [data-cover-picker-input]').count() === 1,
     'Cover editor must be embedded in the properties page');
@@ -61,6 +61,9 @@ async function shot(page, viewport, scheme, state) {
     body: document.body.scrollWidth,
     border: getComputedStyle(document.querySelector('.book-cover-picker__frame')).borderTopStyle,
     frameRight: document.querySelector('.book-cover-picker__frame').getBoundingClientRect().right,
+    frameBottom: document.querySelector('.book-cover-picker__frame').getBoundingClientRect().bottom,
+    names: document.querySelector('.bp-main-names').getBoundingClientRect().toJSON(),
+    main: document.querySelector('#bp-main').getBoundingClientRect().toJSON(),
     controls: document.querySelector('.bp-cover-info').getBoundingClientRect().toJSON(),
     input: document.querySelector('[data-cover-picker-input]').getBoundingClientRect().toJSON(),
     inputOpacity: getComputedStyle(document.querySelector('[data-cover-picker-input]')).opacity,
@@ -68,8 +71,10 @@ async function shot(page, viewport, scheme, state) {
   assert(metrics.html <= metrics.viewport + 1 && metrics.body <= metrics.viewport + 1,
     viewport + '/' + scheme + ': horizontal overflow ' + JSON.stringify(metrics));
   assert(metrics.border === 'solid', 'BOOK-PROPERTIES-V1 cover frame missing');
-  if (metrics.viewport > 360) assert(metrics.controls.left >= metrics.frameRight - 1,
-    'Cover preview and controls must sit side by side');
+  if (metrics.viewport > 760) assert(metrics.names.left >= metrics.frameRight - 1 &&
+    metrics.controls.top >= metrics.frameBottom - 1, 'Cover and live title editor must be side by side');
+  else if (metrics.viewport > 360) assert(metrics.controls.left >= metrics.frameRight - 1,
+    'Cover preview and controls must sit side by side on compact widths');
   assert(metrics.controls.width >= 120 && metrics.input.width <= 1 &&
     metrics.inputOpacity === '0',
     viewport + '/' + scheme + ': file control must be visually hidden ' + JSON.stringify(metrics));
@@ -79,12 +84,12 @@ async function shot(page, viewport, scheme, state) {
   assert(await bookHeading.count() === 1 && await bookHeading.isVisible() &&
     (await bookHeading.innerText()).trim().length > 0,
     'BOOK-PROPERTIES linked book heading missing');
-  assert(await bookHeading.getAttribute('href') === new URL(page.url()).pathname.replace(/\/settings(?:\/covers)?$/, ''),
-    'book heading must link to the current chapter workspace');
+  assert(await bookHeading.getAttribute('href') === new URL(page.url()).pathname.replace(/^\/me/, '').replace(/\/settings(?:\/covers)?$/, ''),
+    'book heading must link to the canonical book page');
   await require('./enot_stackable_header.cjs').assertStackableHeader(
     page,'.bp-layout',viewport+'/cover/'+scheme+'/'+state);
   const {assertFormControl,assertFormPanel}=require('./enot_form_roles.cjs');
-  await assertFormPanel(page,'.book-covers-form',viewport+'/cover/'+scheme+'/panel');
+  await assertFormPanel(page,'#bp-main',viewport+'/cover/'+scheme+'/panel');
   await assertFormControl(page,'.book-covers-actions button[type="submit"]',null,viewport+'/cover/'+scheme+'/upload');
   await require('./ui_shell_audit.cjs').measureRegisteredCapture(page, ['cover-owner', viewport, scheme, state].join('-') + '.png');
   if (manualVisualReviewEnabled()) await page.screenshot({
@@ -554,7 +559,7 @@ async function readyCover(page, bookId, viewport, scheme) {
           'GLOBAL-UI-01: owner properties must have exactly one support trigger');
         assert(!await page.locator('[data-support-panel]').isVisible(),
           'GLOBAL-UI-01: support must not open over owner forms');
-        const mainForm = page.locator('#bp-main form');
+        const mainForm = page.locator('#bp-main form[data-property-save-form]');
         const descriptionField = mainForm.getByLabel('Описание', { exact: true });
         assert(await descriptionField.isVisible(),
           'S020: main tab embeds the actual description editor');
@@ -572,13 +577,19 @@ async function readyCover(page, bookId, viewport, scheme) {
           'S020: description persists and scoped redirect works');
         assert(await mainForm.getByLabel('Основное название', { exact: true }).inputValue() === titleBefore,
           'S020: description-only save preserves the title');
-        await page.goto(base + '/me/books/' + bookId + '/settings#bp-release');
-        await page.getByRole('link', { name: 'Состояние работы' }).click();
-        await page.getByLabel('Состояние работы').selectOption('paused');
-        await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+        await page.goto(base + '/me/books/' + bookId + '/settings?tab=release');
+        const projectForm = page.locator('#bp-release .bp-project-form');
+        assert(await projectForm.isVisible(), 'S020: publication tab must embed the status editor');
+        await projectForm.getByLabel('Статус перевода').selectOption('paused');
+        const [statusSaved] = await Promise.all([
+          page.waitForResponse(r => r.url() === base + '/me/books/' + bookId +
+            '/settings/project-status' && r.request().method() === 'POST'),
+          projectForm.getByRole('button', { name: 'Сохранить', exact: true }).click(),
+        ]);
+        assert(statusSaved.status() === 303, 'S020: publication form must save status');
         await page.waitForURL(base + '/me/books/' + bookId + '/settings#bp-release');
-        await page.getByRole('link', { name: 'Состояние работы' }).click();
-        assert(await page.getByLabel('Состояние работы').inputValue() === 'paused',
+        await page.goto(base + '/me/books/' + bookId + '/settings?tab=release');
+        assert(await projectForm.getByLabel('Статус перевода').inputValue() === 'paused',
           'S020: project status persists after member-scoped redirect');
         // S019: the same normalized URL from any site must not create a duplicate.
         // Keep query and path semantics; no external URL fetch.

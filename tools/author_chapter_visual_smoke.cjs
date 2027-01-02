@@ -678,6 +678,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await page.locator('#new-book-pane-main').isVisible(), 'keyboard tab navigation lost');
       assert(await createForm.evaluate(form => JSON.stringify([...new FormData(form)])) === creationSnapshot,
         'switching creation tabs lost form data');
+      await require('./new_book_tab_geometry.cjs').assertCreationTabGeometry(page, viewport);
       await inspectAuthorEditor(page, viewport, width, height, 'book');
       await page.getByRole('button', { name: 'Создать книгу' }).click();
       await page.waitForURL(url => /^\/books\/\d+$/.test(url.pathname));
@@ -697,7 +698,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           Math.max(...tops) - Math.min(...tops) <= 1;
       });
       assert(horizontal, 'property tabs must remain horizontal');
-      assert(await bookPanels.locator(':scope > section:visible').count() === 2 &&
+      assert(await bookPanels.locator(':scope > section:visible').count() === 1 &&
         await bookPanels.locator('#bp-main').isVisible() && await bookPanels.locator('#bp-cover').isVisible(),
         'main and cover must share the default tab');
       const checkBookTitle = async label => {
@@ -705,8 +706,8 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         const link = heading.locator('a.bp-book-title');
         assert(await heading.count() === 1 && await link.isVisible(), label + ': linked book heading missing');
         assert(await link.innerText() === 'Новая книга ' + viewport &&
-          await link.getAttribute('href') === '/me/books/' + bookId,
-          label + ': wrong book title or chapter workspace destination');
+          await link.getAttribute('href') === '/books/' + bookId,
+          label + ': wrong book title or canonical book destination');
         const centered = await heading.evaluate(node => {
           const content = node.closest('.account-main').getBoundingClientRect();
           const title = node.getBoundingClientRect();
@@ -750,9 +751,24 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       for (const pane of ['origin', 'access', 'release', 'team', 'main']) {
         await propertyTabs.locator('[data-bp-tab="' + pane + '"]').click();
         await page.waitForURL(bookSettings + '?tab=' + pane);
-        const count = pane === 'main' || pane === 'release' ? 2 : 1;
+        const count = 1;
         assert(await bookPanels.locator(':scope > section:visible').count() === count &&
           await bookPanels.locator('#bp-' + pane).isVisible(), 'wrong visible property pane: ' + pane);
+        if (pane === 'release') {
+          const release = bookPanels.locator('#bp-release');
+          const cadence = release.locator('[data-bp-schedule]');
+          const toggle = cadence.locator('input[name=enabled]');
+          assert(await release.locator('[data-queue-count]').textContent() === '0' &&
+            await release.locator('.bp-queue-forecast').count() === 0, 'empty queue has a forecast');
+          assert(!await toggle.isChecked() && !await cadence.locator('#schedule-times').isVisible(),
+            'disabled cadence must hide its settings');
+          await toggle.check({force: true});
+          assert(await cadence.locator('#schedule-times').isVisible(), 'cadence controls did not open');
+          await cadence.locator('button[type=reset]').click();
+          assert(!await toggle.isChecked() && !await cadence.locator('#schedule-times').isVisible(),
+            'reset did not restore disabled cadence');
+          await page.evaluate(() => window.scrollTo({top: 0, behavior: 'instant'}));
+        }
         if (width >= 1024) await stableGeometry(fixedGeometry, 'tab ' + pane);
       }
       assert(await bookPanels.locator('#book-description').inputValue() === 'Несохранённое описание',
@@ -778,7 +794,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       console.log('TOR_PROPERTIES_STABLE_TABS_OK ' + viewport);
       const sectionOrder = await bookPanels.locator(':scope > section').evaluateAll(nodes =>
         nodes.map(node => node.id).join(','));
-      assert(sectionOrder === 'bp-main,bp-cover,bp-origin,bp-access,bp-release,bp-team,bp-status',
+      assert(sectionOrder === 'bp-main,bp-origin,bp-access,bp-release,bp-team',
         'property sections are out of order');
       assert(await bookPanels.locator('#bp-origin #source-original').count() === 1,
         'source links must be editable below origin metadata');
@@ -791,6 +807,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         assert(await form.count() === 1 && await form.locator('[name=csrf_token]').count() === 1,
           'missing protected form ' + route);
       }
+      await require('./book_taxonomy_input_contract.cjs').verify(page, base, bookId);
       const sourceForm = bookPanels.locator('#bp-origin form');
       assert(await sourceForm.count() === 1 &&
         await sourceForm.locator('button[type=submit]').count() === 1 &&
@@ -798,12 +815,25 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         'sources must use one form with both revisions');
       assert(await sourceForm.locator('[data-property-save]').isDisabled(),
         'unchanged source settings must not be submitted');
-      const mainForm = bookPanels.locator('#bp-main form');
+      const mainForm = bookPanels.locator('#bp-main form[data-property-save-form]');
       assert(await mainForm.count() === 1 &&
         await mainForm.locator('button[type=submit]').count() === 1,
         'main settings must have one save action');
       assert(await mainForm.locator('[data-property-save]').isDisabled(),
         'unchanged main properties must not be submitted');
+      await propertyTabs.locator('[data-bp-tab="origin"]').click();
+      const savedGenres = await sourceForm.locator('[name="genres"]').inputValue();
+      const genreEntry = sourceForm.locator('#s020-genres.bp-tag-entry');
+      await genreEntry.fill('bp-v8-test');
+      await genreEntry.press('Enter');
+      assert((await sourceForm.locator('[name="genres"]').inputValue()).includes('bp-v8-test'),
+        'topic chip did not update the actual submitted field');
+      assert(await sourceForm.locator('[data-property-save]').isEnabled(), 'topic edit did not mark form dirty');
+      await sourceForm.locator('button[type=reset]').click();
+      assert(await sourceForm.locator('[name="genres"]').inputValue() === savedGenres,
+        'native source reset lost saved genres');
+      await page.waitForFunction(() => document.querySelector('#bp-origin [data-property-save]').disabled);
+      await propertyTabs.locator('[data-bp-tab="main"]').click();
       const annotation = bookPanels.locator('#book-description');
       const originalAnnotation = await annotation.inputValue();
       if (importedMetadata) {
@@ -854,15 +884,116 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await annotation.inputValue() === originalAnnotation, 'native reset lost description');
       await expectCount(originalAnnotation);
       await reviewPrivateMatrix(page, { surface: 'author', variant: 'book-properties', width, out,
+        fullPage: true,
         check: async label => {
           assert(await page.locator('.bp-index').count() === 0, label + ': duplicate property navigation');
           assert(await annotation.inputValue() === originalAnnotation, label + ': annotation changed');
         }
       });
+      // V8 acceptance must capture the real pane, not only the default Main.
+      // Keep the registered main capture name and use distinct names for the other five.
+      for (const pane of ['origin', 'access', 'release', 'team', 'promo']) {
+        await propertyTabs.locator('[data-bp-tab="' + pane + '"]').click();
+        await page.waitForURL(pane === 'promo' ? bookSettings + '/related' : bookSettings + '?tab=' + pane);
+        await reviewPrivateMatrix(page, {
+          surface: 'author', variant: 'book-properties-' + pane, width, out, fullPage: true,
+          check: async label => {
+            assert(await propertyTabs.locator('a').count() === 6 &&
+              await page.locator('.bp-index').count() === 0, label + ': wrong navigation');
+            assert(await bookPanels.locator(':scope > section:visible').count() === 1 &&
+              await bookPanels.locator('#bp-' + pane).isVisible(), label + ': wrong visible pane');
+            await checkBookTitle(label);
+          }
+        });
+      }
+      // Exercise the real combined POSTs; restore fixtures for later scenarios.
+      const submitProperty = async (form, action) => {
+        const [response] = await Promise.all([
+          page.waitForResponse(r => r.url() === bookSettings + action && r.request().method() === 'POST'),
+          page.waitForNavigation({waitUntil: 'load'}),
+          form.locator('[data-property-save]').click()
+        ]);
+        assert(response.status() === 303, viewport + ': property POST failed: ' + action);
+      };
+      await page.goto(bookSettings);
+      const alternates = mainForm.locator('[name=alt_title_1], [name=alt_title_2], [name=alt_title_3]');
+      const values = fields => fields.evaluateAll(nodes => nodes.map(node => node.value));
+      const restore = async (fields, saved) => {
+        for (let i = 0; i < saved.length; i++) await fields.nth(i).fill(saved[i]);
+      };
+      const compact = items => {
+        const result = [...new Set(items.map(item => item.trim()).filter(Boolean))];
+        return result.concat(Array(items.length - result.length).fill(''));
+      };
+      const originalAlternates = await values(alternates);
+      assert(originalAlternates.length === 3, viewport + ': missing alternative title fields');
+      const changedAlternate = 'V8 alternative ' + viewport;
+      const changedAnnotation = 'V8 description ' + viewport;
+      // The title repository stores a compact ordered list, not three
+      // independent nullable columns. Exercise a gap without assuming a slot.
+      const editedAlternates = [...originalAlternates];
+      editedAlternates[2] = changedAlternate;
+      await alternates.nth(2).fill(changedAlternate);
+      await annotation.fill(changedAnnotation);
+      await submitProperty(mainForm, '/titles');
+      await page.goto(bookSettings);
+      assert(JSON.stringify(await values(alternates)) === JSON.stringify(compact(editedAlternates)) &&
+        await annotation.inputValue() === changedAnnotation, viewport + ': Main changes did not survive reload');
+      await restore(alternates, originalAlternates);
+      await annotation.fill(originalAnnotation);
+      await submitProperty(mainForm, '/titles');
+      await page.goto(bookSettings);
+      assert(JSON.stringify(await values(alternates)) === JSON.stringify(originalAlternates) &&
+        await annotation.inputValue() === originalAnnotation, viewport + ': Main fixture restore failed');
+
+      await page.goto(bookSettings + '?tab=origin');
+      const originalAuthorField = sourceForm.locator('[name=author_name]');
+      const primarySourceField = sourceForm.locator('[name=source_url]');
+      const extraSources = sourceForm.locator('[name=extra_source_1], [name=extra_source_2]');
+      const originalAuthor = await originalAuthorField.inputValue();
+      const originalPrimarySource = await primarySourceField.inputValue();
+      const originalExtraSources = await values(extraSources);
+      assert(originalExtraSources.length === 2, viewport + ': missing optional source fields');
+      const changedAuthor = 'V8 author ' + viewport;
+      const changedSource = 'https://example.com/tor-v8/' + viewport;
+      const editedSources = [...originalExtraSources];
+      editedSources[1] = changedSource;
+      // Optional sources are read ORDER BY source_url. Compare the full set,
+      // including untouched entries, regardless of sorting or empty slots.
+      const sourceSet = items => JSON.stringify(items.filter(Boolean).sort());
+      await originalAuthorField.fill(changedAuthor);
+      await extraSources.nth(1).fill(changedSource);
+      await submitProperty(sourceForm, '/origin');
+      await page.goto(bookSettings + '?tab=origin');
+      assert(await originalAuthorField.inputValue() === changedAuthor &&
+        await primarySourceField.inputValue() === originalPrimarySource &&
+        sourceSet(await values(extraSources)) === sourceSet(editedSources),
+        viewport + ': Sources changes did not survive reload');
+      await originalAuthorField.fill(originalAuthor);
+      await restore(extraSources, originalExtraSources);
+      await submitProperty(sourceForm, '/origin');
+      await page.goto(bookSettings + '?tab=origin');
+      assert(await originalAuthorField.inputValue() === originalAuthor &&
+        await primarySourceField.inputValue() === originalPrimarySource &&
+        sourceSet(await values(extraSources)) === sourceSet(originalExtraSources),
+        viewport + ': Sources fixture restore failed');
+      console.log('TOR_PROPERTIES_V8_MAIN_ORIGIN_PG_OK ' + viewport);
+      await page.goto(bookSettings);
       await openingSettings.book(page, bookSettings, bookId);
       await inspect(page, viewport, 'book-paid-opening-settings');
       await page.goto(bookSettings + '#bp-access');
       const bookPriceForm = page.locator('form[action="/me/books/' + bookId + '/settings/chapter-price"]');
+      const levels = bookPriceForm.locator('input[type=radio][name=requested_level]');
+      assert(await levels.count() === 3 && await levels.first().isChecked(), 'wrong initial age tier');
+      await levels.nth(1).check();
+      const confirmation = bookPriceForm.locator('[name=age_confirm]');
+      assert(await confirmation.isVisible() && await confirmation.evaluate(el => el.required),
+        'age change must require confirmation');
+      await confirmation.check();
+      await bookPriceForm.locator('button[type=reset]').click();
+      await confirmation.waitFor({state: 'hidden'});
+      assert(await levels.first().isChecked() && !await confirmation.isChecked() &&
+        await bookPriceForm.locator('[data-access-save]').isDisabled(), 'age reset left pending changes');
       assert(await bookPriceForm.locator('[name="price_pc"]').inputValue() === '1,75',
         viewport + ': creation override missing');
       await bookPriceForm.locator('[name="price_pc"]').fill('');
@@ -879,9 +1010,61 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.waitForURL(bookSettings + '/related');
       assert(await page.locator('.bp-tabs [data-bp-tab="promo"][aria-current="page"]').count() === 1 &&
         await page.locator('#bp-promo').isVisible(), 'Promo must use the shared property navigation');
-      for (const heading of ['Связанные книги', 'Другие книги переводчика', 'Книги команды']) {
+      for (const heading of ['Связанные книги', 'Автоматические подборки', 'Предпросмотр рекомендаций']) {
         assert(await page.locator('#bp-promo').getByRole('heading', { name: heading, exact: true }).isVisible(),
           'missing Promo section: ' + heading);
+      }
+      const assertPromoPolicy = response => {
+        assert(response.status() === 200, viewport + ': Promo response failed');
+        const headers = response.headers();
+        const csp = headers['content-security-policy'] || '';
+        assert(headers['cache-control'] === 'no-store' &&
+          csp.includes("script-src 'self';") && csp.includes("frame-ancestors 'none'") &&
+          !/unsafe-inline|unsafe-eval|blob:/.test(csp), viewport + ': wrong Promo editor CSP');
+      };
+      assertPromoPolicy(await context.request.get(bookSettings + '/related'));
+      const creator = page.locator('#bp-promo [data-creator-promo]');
+      const creatorMode = creator.locator('select[name=mode]');
+      const creatorSave = creator.locator('[data-property-save]');
+      const creatorPool = creator.locator('.bp-creator-pool');
+      assert((await creatorMode.locator('option').evaluateAll(nodes => nodes.map(n => n.value))).join(',') ===
+        'popular,new,random,pool', viewport + ': creator modes missing');
+      const originalMode = await creatorMode.inputValue();
+      await creatorMode.selectOption('pool');
+      assert(await creatorPool.isVisible(), viewport + ': pool not available');
+      await creatorPool.locator('summary').click();
+      const poolQuery = creatorPool.getByRole('searchbox');
+      await poolQuery.waitFor({state: 'visible', timeout: 5000});
+      assert(await creatorSave.isEnabled(), viewport + ': changing creator mode did not enable save');
+      const poolCards = creatorPool.locator('[data-pool-cards] > div');
+      const initialCount = await poolCards.count();
+      const available = creatorPool.locator('[data-pool-row]:visible').first();
+      if (await available.count()) {
+        const target = await available.getAttribute('data-id');
+        await poolQuery.fill('/books/' + target);
+        await creatorPool.locator('[data-pool-row][data-id="' + target + '"] input').check();
+        assert(await poolCards.count() === initialCount + 1, viewport + ': missing selected card');
+        await poolQuery.fill('unmatched-' + target);
+        assert(await poolCards.count() === initialCount + 1, viewport + ': filter lost selection');
+        await poolCards.last().getByRole('button').click();
+        assert(await poolCards.count() === initialCount, viewport + ': card removal failed');
+      }
+      await poolQuery.fill(String(relatedId));
+      await creator.locator('button[type=reset]').click();
+      await page.waitForFunction(() => document.querySelector('[data-creator-promo] [data-property-save]').disabled);
+      assert(await creatorMode.inputValue() === originalMode, viewport + ': reset changed saved mode');
+      for (const mode of [originalMode === 'random' ? 'new' : 'random', originalMode]) {
+        const revision = creator.locator('input[name=revision]');
+        const before = Number(await revision.inputValue());
+        await creatorMode.selectOption(mode);
+        await Promise.all([
+          page.waitForResponse(r => r.url().endsWith('/settings/related') &&
+            r.request().method() === 'POST' && r.status() === 303),
+          creatorSave.click(),
+        ]);
+        await page.waitForFunction(expected =>
+          Number(document.querySelector('[data-creator-promo] input[name=revision]')?.value) === expected, before + 1);
+        assert(await creatorMode.inputValue() === mode, viewport + ': saved creator mode was lost');
       }
       assert(await page.locator('a[href="/books/' + relatedId + '"]').count() >= 1,
         viewport + ': related selection was not persisted with creation');
@@ -892,11 +1075,27 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await linked().getByRole('button', { name: 'Удалить связь' }).click();
       await page.waitForURL(bookSettings + '/related');
       assert(await linked().count() === 0, 'manual removal not persisted');
+      const scope = page.locator('#bp-promo input[name=scope]');
+      assert(await scope.count() === 3 && await scope.first().isChecked(), 'missing promo scope');
       await page.locator('#related-name').fill(relatedId);
-      await page.locator('form[action$="/settings/related/search"]').getByRole('button', {name:'Найти',exact:true}).click();
+      const [searchResponse] = await Promise.all([
+        page.waitForResponse(r => r.url() === bookSettings + '/related/search' &&
+          r.request().method() === 'POST'),
+        page.locator('form[action$="/settings/related/search"]').getByRole('button', {name:'Найти',exact:true}).click(),
+      ]);
+      assertPromoPolicy(searchResponse);
+      await creatorMode.selectOption('pool');
+      await creatorPool.locator('summary').click();
+      await poolQuery.waitFor({state: 'visible', timeout: 5000});
+      await creator.locator('button[type=reset]').click();
       assert(await linked().count() === 0, 'search must not create links');
-      await page.locator('#related-target').selectOption(relatedId);
-      await page.getByRole('button', {name:'Добавить книгу',exact:true}).click();
+      assert(await page.locator('#related-name').inputValue() === String(relatedId),
+        'search lost the original query');
+      const candidate = page.locator('#bp-promo form[action$="/settings/related/add"]').filter({
+        has: page.locator('input[name="target_id"][value="' + relatedId + '"]'),
+      });
+      assert(await candidate.count() === 1, 'exact ID search must expose only an explicit add action');
+      await candidate.getByRole('button', {name:'Добавить книгу',exact:true}).click();
       await page.waitForURL(bookSettings + '/related');
       assert(await linked().count() === 1, 'explicit ID selection not persisted');
       // Both navigation routes must lead to the same book, not a detached legacy editor.
@@ -909,8 +1108,12 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.locator('.book-settings-header a.bp-book-title').click();
       await page.waitForURL(base + '/books/' + bookId);
       const projectSettings = base + '/me/books/' + bookId + '/settings/project-status';
-      await page.goto(projectSettings);
-      assert(await page.getByLabel('Ссылка на проект ВК').inputValue() === 'https://vk.com/club123',
+      // The publication tab is the canonical V8 editor; the legacy URL
+      // is checked separately below for backwards compatibility.
+      await page.goto(bookSettings + '?tab=release');
+      const projectForm = bookPanels.locator('#bp-release .bp-project-form');
+      assert(await projectForm.isVisible(), viewport + ': missing publication status form');
+      assert(await projectForm.getByLabel('Ссылка на проект ВК').inputValue() === 'https://vk.com/club123',
         viewport + ': VK project link was not saved');
       assert(await page.getByLabel('Ссылка на проект в Telegram').inputValue() === 'https://t.me/project',
         viewport + ': Telegram project link was not saved');
@@ -918,14 +1121,15 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         && await page.evaluate(() => window.projectInjected === undefined),
         viewport + ': project comment was lost or rendered as markup');
       await inspect(page, viewport, 'book-project-settings');
-      await page.getByLabel('Состояние работы').selectOption('paused');
-      await page.getByLabel('Ссылка на проект ВК').fill('');
-      await page.getByLabel('Ссылка на проект в Telegram').fill('https://t.me/project_updated');
-      await page.getByLabel('Комментарий к состоянию проекта').fill('Выпуск приостановлен');
-      await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+      await projectForm.getByLabel('Статус перевода').selectOption('paused');
+      await projectForm.locator('.bp-project-links > summary').click();
+      await projectForm.getByLabel('Ссылка на проект ВК').fill('');
+      await projectForm.getByLabel('Ссылка на проект в Telegram').fill('https://t.me/project_updated');
+      await projectForm.getByLabel('Комментарий к состоянию проекта').fill('Выпуск приостановлен');
+      await submitProperty(projectForm, '/project-status');
       await page.waitForURL(base + '/me/books/' + bookId + '/settings#bp-release');
       await page.goto(projectSettings);
-      assert(await page.getByLabel('Состояние работы').inputValue() === 'paused'
+      assert(await page.getByLabel('Статус перевода').inputValue() === 'paused'
         && await page.getByLabel('Ссылка на проект ВК').inputValue() === ''
         && await page.getByLabel('Ссылка на проект в Telegram').inputValue() === 'https://t.me/project_updated'
         && await page.getByLabel('Комментарий к состоянию проекта').inputValue() === 'Выпуск приостановлен',

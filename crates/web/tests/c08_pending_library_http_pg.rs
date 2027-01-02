@@ -20,6 +20,11 @@ use tor_books::repositories::PgCatalog;
 use tor_reading::repositories::{PgLibrary, PgReader};
 use tower::ServiceExt;
 
+#[path = "c08_pending_library_http_pg/complete.rs"]
+mod complete;
+#[path = "c08_pending_library_http_pg/guest.rs"]
+mod guest;
+
 const ORIGIN: &str = "http://127.0.0.1:3098";
 
 fn pg(url: &str, sql: &str) -> String {
@@ -575,5 +580,396 @@ async fn c_08_pending_deletion_bookmark_survives_in_private_http_and_json() {
     bookmarks.remove_book(reader, revoked_book).await.unwrap();
     pg(&url, &format!("DELETE FROM books WHERE id={revoked_book}"));
     pg(&url, &format!("DELETE FROM books WHERE id={book}"));
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL tor_ci"]
+async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
+    let url = std::env::var("TEST_DATABASE_URL").expect("disposable PostgreSQL");
+    assert!(url.ends_with("/tor_ci"), "no persistent database");
+    let catalog = PgCatalog::connect(&url).await.unwrap();
+    let pool = catalog.pool().clone();
+    let accounts = PgAccounts::from_pool(pool.clone());
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let owner_token = generate_session_token();
+    let reader_token = generate_session_token();
+    let csrf = generate_session_token();
+    let password = hash_password("State02Pending2027").unwrap();
+    let owner = accounts
+        .register_with_session(
+            &format!("state02-owner-{nonce}@example.invalid"),
+            "Pending owner",
+            &password,
+            &session_token_digest(&owner_token),
+            NonZeroU32::new(3600).unwrap(),
+        )
+        .await
+        .unwrap();
+    let reader_id = accounts
+        .register_with_session(
+            &format!("state02-reader-{nonce}@example.invalid"),
+            "Pending reader",
+            &password,
+            &session_token_digest(&reader_token),
+            NonZeroU32::new(3600).unwrap(),
+        )
+        .await
+        .unwrap();
+    let book: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
+             VALUES('ci:state02:direct:{nonce}','ru','Pending direct book','public','basic',{owner})
+             RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    let chapter: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
+             VALUES({book},1,'Published paid offer','public','paid',100) RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    let version: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
+             VALUES({chapter},1,'PRIVATE PAID BODY STATE02') RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    pg(
+        &url,
+        &format!(
+            "INSERT INTO chapter_publications(chapter_id,version_id) VALUES({chapter},{version});
+             INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
+             VALUES({book},2,'UNRELEASED STATE02 TITLE','draft','free',0)"
+        ),
+    );
+    let free_chapter: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
+             VALUES({book},3,'Pending free chapter','public','free',0) RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    let free_version: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
+             VALUES({free_chapter},1,'Exact pending FREE text') RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    pg(
+        &url,
+        &format!(
+            "INSERT INTO chapter_publications(chapter_id,version_id)
+             VALUES({free_chapter},{free_version})"
+        ),
+    );
+    let reader = PgReader::new(pool.clone());
+    let app = tor_web::router_with_postgres_reading_auth(
+        catalog,
+        reader.clone(),
+        accounts.clone(),
+        false,
+        ORIGIN.to_owned(),
+    );
+    let owner_cookie = format!("tor-dev-session={owner_token}; tor-dev-csrf={csrf}");
+    let cookie = format!("tor-dev-session={reader_token}; tor-dev-csrf={csrf}");
+    let start = format!(
+        "csrf_token={csrf}&action=start&expected_revision=1&account_password=State02Pending2027"
+    );
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/me/books/{book}/settings/delete"),
+            &owner_cookie,
+            &start,
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
+
+    let direct = format!("/books/{book}");
+    let paid = format!("/reader/{chapter}");
+    let free = format!("/reader/{free_chapter}");
+    let settings = format!("/me/books/{book}/settings?tab=access");
+    let price_path = format!("/me/books/{book}/settings/chapter-price");
+    let owner_page = body(call(&app, "GET", &direct, &owner_cookie, "").await).await;
+    assert!(owner_page.contains(&settings));
+    let pricing = call(&app, "GET", &settings, &owner_cookie, "").await;
+    assert_eq!(pricing.status(), StatusCode::OK);
+    let pricing = body(pricing).await;
+    assert!(pricing.contains("name=\"price_pc\""));
+    assert!(!pricing.contains("name=\"requested_level\""));
+    assert!(!pricing.contains("name=\"guest_read_mode\""));
+    assert!(!pricing.contains("name=\"target_team_id\""));
+    assert_eq!(
+        call(&app, "GET", &settings, &cookie, "").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    let price_form = format!("csrf_token={csrf}&access_save=true&expected_revision=0&price_pc=2");
+    assert_eq!(
+        call(&app, "POST", &price_path, &owner_cookie, &price_form)
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        call(&app, "POST", &price_path, &owner_cookie, &price_form)
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT chapter_price_override_minor FROM books WHERE id={book}")
+        ),
+        "200"
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT price_amount FROM chapters WHERE id={chapter}")
+        ),
+        "100"
+    );
+    guest::verify(&app, &url, &reader, (book, chapter, free_chapter)).await;
+    assert!(reader
+        .public_book_page(book as u64, 10, None)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(reader
+        .public_paid_chapter_preview(chapter as u64)
+        .await
+        .unwrap()
+        .is_none());
+
+    let response = call(&app, "GET", &direct, &cookie, "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(response.headers()["x-robots-tag"], "noindex, nofollow");
+    let page = body(response).await;
+    assert!(page.contains("Книга ожидает удаления"));
+    assert!(page.contains("Published paid offer"));
+    assert!(page.contains(&format!("/me/library/add/{book}")));
+    assert!(!page.contains("UNRELEASED STATE02 TITLE"));
+    assert!(!page.contains("PRIVATE PAID BODY STATE02"));
+    assert!(!page.contains("property=\"og:title\""));
+
+    let response = call(&app, "GET", &paid, &cookie, "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["x-robots-tag"], "noindex, nofollow");
+    assert!(!body(response).await.contains("PRIVATE PAID BODY STATE02"));
+
+    let prompt = call(&app, "GET", &format!("/me/library/add/{book}"), &cookie, "").await;
+    assert_eq!(prompt.status(), StatusCode::OK);
+    assert!(body(prompt).await.contains("Pending direct book"));
+    let payload = format!("csrf_token={csrf}");
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("/me/library/{book}/save"),
+            &cookie,
+            &payload,
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
+    let library = PgLibrary::new(pool.clone());
+    let saved = library.list_books(reader_id, 10, None).await.unwrap();
+    assert_eq!(saved.items.len(), 1);
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT count(*) FROM reader_saved_free_chapters WHERE user_id={reader_id}")
+        ),
+        "0"
+    );
+    let free_response = call(&app, "GET", &free, &cookie, "").await;
+    assert_eq!(free_response.status(), StatusCode::OK);
+    assert_eq!(free_response.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(free_response.headers()["x-robots-tag"], "noindex, nofollow");
+    let free_html = body(free_response).await;
+    assert!(free_html.contains("Exact pending FREE text"));
+    assert!(!free_html.contains("property=\"og:title\""));
+    assert!(free_html.contains("data-free-progress-csrf="));
+    let toc = format!("/api/v1/books/{book}/toc/window?around_chapter_id={free_chapter}&limit=2");
+    let window = call(&app, "GET", &toc, &cookie, "").await;
+    assert_eq!(window.status(), StatusCode::OK);
+    assert_eq!(window.headers()["x-robots-tag"], "noindex, nofollow");
+    let window: serde_json::Value = serde_json::from_str(&body(window).await).unwrap();
+    assert_eq!(window["total_chapters"], 2);
+    assert!(window["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|chapter| { chapter["title"] != "UNRELEASED STATE02 TITLE" }));
+    let sync_path = format!("/api/v1/me/progress/free?chapter_id={free_chapter}");
+    let progress = call(&app, "GET", &sync_path, &cookie, "").await;
+    assert_eq!(progress.status(), StatusCode::OK);
+    let initial: serde_json::Value = serde_json::from_str(&body(progress).await).unwrap();
+    assert_eq!(initial["revision"], 0);
+    let save = |offset: i32, revision: i64| {
+        Request::builder()
+            .method("PUT")
+            .uri("/api/v1/me/progress/free")
+            .header(header::ORIGIN, ORIGIN)
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("x-csrf-token", &csrf)
+            .body(Body::from(
+                serde_json::json!({
+                    "chapter_id": free_chapter.to_string(),
+                    "version_id": free_version.to_string(),
+                    "block_id": 1,
+                    "char_offset": offset,
+                    "expected_revision": revision,
+                })
+                .to_string(),
+            ))
+            .unwrap()
+    };
+    let saved_position = app.clone().oneshot(save(2, 0)).await.unwrap();
+    assert_eq!(saved_position.status(), StatusCode::OK);
+    let stored: serde_json::Value = serde_json::from_str(&body(saved_position).await).unwrap();
+    assert_eq!(stored["revision"], 1);
+    assert_eq!(
+        app.clone().oneshot(save(3, 0)).await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
+    let restored = call(&app, "GET", &sync_path, &cookie, "").await;
+    assert_eq!(restored.status(), StatusCode::OK);
+    let restored: serde_json::Value = serde_json::from_str(&body(restored).await).unwrap();
+    assert_eq!(restored["revision"], 1);
+    assert_eq!(restored["char_offset"], 2);
+
+    let manual_path = format!("/read/{free_chapter}/place");
+    let manual = format!("csrf_token={csrf}&version_id={free_version}&block_index=1&char_offset=4");
+    let response = call(&app, "POST", &manual_path, &cookie, &manual).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    let restored = call(&app, "GET", &sync_path, &cookie, "").await;
+    assert_eq!(restored.status(), StatusCode::OK);
+    let restored: serde_json::Value = serde_json::from_str(&body(restored).await).unwrap();
+    assert_eq!(restored["revision"], 2);
+    assert_eq!(restored["char_offset"], 4);
+
+    let progress = tor_reading::repositories::PgReadingProgress::new(pool.clone());
+    let reader_digest = session_token_digest(&reader_token);
+    let resumes = progress
+        .continue_reading_for_session(reader_id, Some(&reader_digest))
+        .await
+        .unwrap();
+    assert!(resumes.iter().any(|entry| {
+        entry.book_id == book && entry.chapter_id == free_chapter && entry.block_index == 1
+    }));
+    assert!(progress
+        .continue_reading(reader_id)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(progress
+        .continue_reading_for_session(reader_id, Some(&session_token_digest(&owner_token)))
+        .await
+        .unwrap()
+        .is_empty());
+    let home = call(&app, "GET", "/me", &cookie, "").await;
+    assert_eq!(home.status(), StatusCode::OK);
+    assert!(body(home).await.contains(&format!("/read/{free_chapter}")));
+    complete::verify(
+        &app,
+        &url,
+        (reader_id, free_chapter, free_version),
+        (&cookie, &csrf),
+    )
+    .await;
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT version_id FROM reader_saved_free_chapters
+                 WHERE user_id={reader_id} AND chapter_id={free_chapter}"
+            )
+        ),
+        free_version.to_string()
+    );
+    assert_eq!(
+        reader
+            .public_chapter_for_session(
+                free_chapter as u64,
+                Some(&session_token_digest(&reader_token))
+            )
+            .await
+            .unwrap(),
+        None
+    );
+    pg(
+        &url,
+        &format!("UPDATE books SET visibility_status='blocked' WHERE id={book}"),
+    );
+    for path in [&direct, &paid, &free, &toc, &sync_path] {
+        assert_eq!(
+            call(&app, "GET", path, &cookie, "").await.status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+    assert_eq!(
+        app.clone().oneshot(save(5, 3)).await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        call(&app, "POST", &manual_path, &cookie, &manual)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert!(progress
+        .continue_reading_for_session(reader_id, Some(&reader_digest))
+        .await
+        .unwrap()
+        .is_empty());
+    pg(
+        &url,
+        &format!("UPDATE books SET visibility_status='active' WHERE id={book}"),
+    );
+    assert!(accounts
+        .revoke_session(&session_token_digest(&reader_token))
+        .await
+        .unwrap());
+    assert_eq!(
+        call(&app, "GET", &sync_path, &cookie, "").await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert!(progress
+        .continue_reading_for_session(reader_id, Some(&reader_digest))
+        .await
+        .unwrap()
+        .is_empty());
+    for path in [&direct, &paid, &free, &toc] {
+        assert_eq!(
+            call(&app, "GET", path, &cookie, "").await.status(),
+            StatusCode::NOT_FOUND
+        );
+    }
     pool.close().await;
 }

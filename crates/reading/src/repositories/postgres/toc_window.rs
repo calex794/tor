@@ -7,7 +7,8 @@ use crate::services::{
 };
 use sqlx::{postgres::PgRow, Postgres, Row, Transaction};
 
-// Keep the same publication and age predicates as public_book_page_for_session.
+// Direct navigation may include a verified pending-removal Book with a
+// live session or an eligible basic-tier guest. No discovery or text grant.
 // $1 = book, $2 = chapter number/id, $3 = optional session digest.
 const VISIBLE_CHAPTERS: &str = "\
     FROM chapters c \
@@ -15,7 +16,14 @@ const VISIBLE_CHAPTERS: &str = "\
     JOIN chapter_publications p ON p.chapter_id = c.id \
     JOIN chapter_versions v ON v.id = p.version_id AND v.chapter_id = c.id \
     WHERE c.book_id = $1 \
-      AND b.visibility = 'public' AND b.visibility_status = 'active' \
+      AND ((b.visibility='public' AND b.lifecycle_status<>'ordinary_deleted' \
+              AND NOT (b.lifecycle_status='pending_deletion' AND tor_book_direct_current_eligible(b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id))) \
+             OR ((b.lifecycle_status='pending_deletion' AND tor_book_direct_current_eligible(b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id)) AND ($3::bytea IS NULL OR EXISTS ( \
+          SELECT 1 FROM sessions pending_session JOIN users pending_user ON pending_user.id=pending_session.user_id \
+          WHERE pending_session.token_hash=$3::bytea AND pending_session.revoked_at IS NULL \
+            AND pending_session.expires_at>now() AND pending_user.account_state='active' \
+      )))) \
+      AND b.visibility_status = 'active' \
       AND NOT b.admin_hold AND NOT b.is_deleted \
       AND c.visibility = 'public' AND NOT c.admin_hold AND NOT c.is_deleted \
       AND (c.reader_released_at IS NULL OR c.reader_released_at <= now()) \

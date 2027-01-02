@@ -89,6 +89,7 @@ impl PgOwnerTransfer {
              LEFT JOIN revenue_share_states s ON s.book_id=b.id
              WHERE b.id=$1 AND b.owner_user_id=$2
                AND NOT b.admin_hold AND NOT b.is_deleted
+               AND b.visibility_status<>'blocked'
                AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
                AND EXISTS(SELECT 1 FROM book_members m
                           WHERE m.book_id=b.id AND m.user_id=$2
@@ -162,8 +163,7 @@ impl PgOwnerTransfer {
 
     /// Transfer by exact display name, as in NEwBOO. Ambiguous nicknames are
     /// rejected rather than arbitrarily choosing another user's account.
-    /// Existing Team links are retained only when the recipient is an active
-    /// member/owner of each linked Team. All Layer history is currently a
+    /// Detach the old Team and move future shares atomically. Layer history is a
     /// conservative hard stop: even an expired term can be renewed into an
     /// old composition, so "no live terms" alone is not a safe clearance.
     pub async fn transfer(
@@ -248,6 +248,7 @@ impl PgOwnerTransfer {
 
         let row = sqlx::query(
             "SELECT owner_user_id, NOT admin_hold AND NOT is_deleted
+               AND visibility_status<>'blocked'
                AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted') AS available
              FROM books WHERE id=$1 FOR UPDATE",
         )
@@ -288,27 +289,6 @@ impl PgOwnerTransfer {
             // of approving a team whose membership was not locked.
             return Err(AuthorError::Conflict);
         }
-        for team in &team_ids {
-            let eligible: bool = sqlx::query_scalar(
-                "SELECT EXISTS(
-                   SELECT 1 FROM translation_teams t
-                   JOIN users u ON u.id=$2 AND u.account_state='active'
-                   WHERE t.id=$1 AND
-                     (t.owner_user_id=$2 OR EXISTS(
-                       SELECT 1 FROM translation_team_members m
-                       WHERE m.team_id=t.id AND m.user_id=$2))
-                 )",
-            )
-            .bind(team)
-            .bind(recipient)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|_| AuthorError::Unavailable)?;
-            if !eligible {
-                return Err(AuthorError::Forbidden);
-            }
-        }
-
         let active_owner_member_id: Option<i64> = sqlx::query_scalar(
             "SELECT user_id FROM book_members
              WHERE book_id=$1 AND user_id=$2 AND is_active AND role='owner'
@@ -363,7 +343,7 @@ impl PgOwnerTransfer {
         .map_err(|_| AuthorError::Unavailable)?;
         let revenue_revision: Option<i64> = sqlx::query_scalar(
             "SELECT current_revision FROM revenue_share_states
-             WHERE book_id=$1 FOR SHARE",
+             WHERE book_id=$1 FOR UPDATE",
         )
         .bind(book_id)
         .fetch_optional(&mut *tx)
@@ -414,6 +394,18 @@ impl PgOwnerTransfer {
             | OwnerTransferDenial::RevenueSnapshotsWouldChange => AuthorError::Conflict,
             _ => AuthorError::Forbidden,
         })?;
+        // A transfer always leaves the Team, even for an existing member.
+        let detached = sqlx::query(
+            "UPDATE translation_team_books SET is_active=FALSE,updated_at=now()
+             WHERE book_id=$1 AND is_active",
+        )
+        .bind(book_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        if detached.rows_affected() != team_ids.len() as u64 {
+            return Err(AuthorError::Conflict);
+        }
         // The permit can only be instantiated here after server-owned facts
         // have been checked under the same Book + A + Team row locks.
         swap_owner_in_verified_transaction(
@@ -425,6 +417,18 @@ impl PgOwnerTransfer {
             TrustedTransferPermit { _issuer: () },
         )
         .await?;
+        let next = super::super::revenue_shares::transfer_schedule(
+            &mut tx,
+            book_id,
+            expected_owner,
+            recipient,
+            revenue_revision.ok_or(AuthorError::Conflict)?,
+        )
+        .await
+        .map_err(|error| match error {
+            crate::domain::shares::RevenueShareError::Unavailable => AuthorError::Unavailable,
+            _ => AuthorError::Conflict,
+        })?;
         sqlx::query(
             "INSERT INTO book_owner_transfer_events
              (book_id,previous_owner_user_id,new_owner_user_id,share_revision)
@@ -433,7 +437,28 @@ impl PgOwnerTransfer {
         .bind(book_id)
         .bind(expected_owner)
         .bind(recipient)
-        .bind(revenue_revision.ok_or(AuthorError::Conflict)?)
+        .bind(next)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        // Snapshot all active participants under the same Book lock as the
+        // membership swap. Do not enqueue a second share notice for this revision.
+        sqlx::query(
+            "INSERT INTO outbox_events
+               (event_type,schema_version,aggregate_kind,aggregate_id,dedupe_key,payload,required_consumers)
+             SELECT 'book.owner.transferred',1,'book',$1,
+                    'book-transfer:' || $1::bigint || ':' || $2::bigint || ':' || target,
+                    jsonb_build_object('actor_user_id',0,'recipient_user_id',target,
+                                       'object_id',$1::bigint,'revision',$2::bigint),
+                    ARRAY['user_notifications']::text[]
+             FROM (
+                 SELECT DISTINCT user_id AS target FROM book_members
+                 WHERE book_id=$1 AND is_active
+             ) AS recipients
+             ON CONFLICT(dedupe_key) DO NOTHING",
+        )
+        .bind(book_id)
+        .bind(next)
         .execute(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
