@@ -167,27 +167,19 @@ pub(super) async fn page(
     let (csrf_token, cookies) = state.cookies.csrf_for_page(&headers);
     let account_nav = pages::account_navigation("/notifications", &csrf_token);
     let csrf_token = pages::escape_html(&csrf_token);
-    let mut tab_links = String::new();
-    for (value, label, href) in [
-        ("notifications", "Все", "/notifications"),
-        ("discussions", "Обсуждения", "/me/inbox"),
-        ("releases", "Релизы", "/notifications?tab=releases"),
-        ("revisions", "Обновились", "/notifications?tab=revisions"),
-        ("digest", "Сводка за вчера", "/notifications?tab=digest"),
-        ("system", "Система", "/notifications?tab=system"),
-    ] {
-        let active = if value == tab { " is-active" } else { "" };
-        let current = if value == tab {
-            " aria-current=\"page\""
-        } else {
-            ""
-        };
-        write!(
-            tab_links,
-            "<a class=\"notifications-tab{active}\" href=\"{href}\"{current}>{label}</a>"
-        )
-        .expect("notification tab");
-    }
+    let tab_links = pages::account::section_tabs::render(
+        "Раздел уведомлений",
+        &[
+            ("notifications", "Все", "/notifications"),
+            ("discussions", "Обсуждения", "/me/inbox"),
+            ("releases", "Релизы", "/notifications?tab=releases"),
+            ("revisions", "Обновились", "/notifications?tab=revisions"),
+            ("digest", "Сводка за вчера", "/notifications?tab=digest"),
+            ("system", "Система", "/notifications?tab=system"),
+        ],
+        tab,
+        pages::account::section_tabs::Current::Page,
+    );
     let mut cards = String::new();
     for row in &rows {
         let status = if row.is_read {
@@ -285,7 +277,7 @@ pub(super) async fn page(
                <h1 class="ui-page-header__title">Уведомления</h1>
              </div></header>
              <div class="notifications-toolbar">
-               <nav class="ui-tabs notifications-tabs" aria-label="Раздел уведомлений">{tab_links}</nav>
+               {tab_links}
                <form class="notifications-read-all{read_all_empty}" method="post" action="/notifications/read-all">
                  <input type="hidden" name="csrf_token" value="{csrf_token}">
                  <button class="ui-button ui-button--ghost ui-button--small" type="submit">Отметить все прочитанными</button>

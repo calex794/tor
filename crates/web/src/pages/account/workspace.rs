@@ -9,10 +9,8 @@ pub fn account_navigation(active: &str, _csrf: &str) -> String {
         "/collections" => (active, "page", "Подборки"),
         path if path.starts_with("/collections/") => ("/collections", "location", "Подборки"),
         "/notifications" => (active, "page", "Уведомления"),
-        "/mail" => (active, "page", "Личная почта"),
-        "/mail/groups" => (active, "page", "Группы"),
-        path if path.starts_with("/mail/group") => ("/mail/groups", "location", "Группы"),
-        path if path.starts_with("/mail/") => ("/mail", "location", "Личная почта"),
+        "/mail" => (active, "page", "Почта"),
+        path if path.starts_with("/mail/") => ("/mail", "location", "Почта"),
         "/me/inbox" => (active, "page", "Обсуждения"),
         "/me/books" => (active, "page", "Мои книги"),
         "/me/stats/continuations" => (active, "page", "Статистика"),
@@ -83,8 +81,10 @@ mod tests {
             ("/collections/1", "/collections"),
             ("/mail", "/mail"),
             ("/mail/1", "/mail"),
-            ("/mail/groups", "/mail/groups"),
-            ("/mail/group-invitations", "/mail/groups"),
+            ("/mail/groups", "/mail"),
+            ("/mail/groups/1", "/mail"),
+            ("/mail/group-invitations", "/mail"),
+            ("/mail/group-transfers", "/mail"),
             ("/me/inbox", "/me/inbox"),
             ("/me/books", "/me/books"),
             ("/me/books/new", "/me/books"),
@@ -108,6 +108,7 @@ mod tests {
             assert!(!html.contains("href=\"/odmen"));
             assert!(!html.contains("href=\"/me/books/new\""));
         }
+        assert!(!account_navigation("/mail/groups", "").contains("href=\"/mail/groups\""));
         assert!(account_navigation("/me/rankings", "")
             .contains(r#"<details class="account-nav-group" open>"#));
     }

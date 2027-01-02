@@ -4,7 +4,7 @@ use axum::{
     response::{Html, IntoResponse},
 };
 use std::fmt::Write;
-mod account;
+pub(crate) mod account;
 pub(crate) mod admin_shell;
 pub(crate) mod book_detail_presentation;
 mod layer_storefront;
