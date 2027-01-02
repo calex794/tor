@@ -1,0 +1,198 @@
+# UI-CONSISTENCY-01 — единый roadmap пользовательского интерфейса TOR
+
+Статус: **план, реализация не начата**. Согласования: 1–2 января 2027 г.
+[Реестр требований (26 пакетов, исходные номера 1–400)](https://app.notion.com/p/44932a84beec81fd8075db22a5964b25) — источник продуктовых решений, исключений и приоритетов. Этот файл — исполнимый план и журнал приёмки одного интеграционного PR, а не новый дизайн. 400 — количество пронумерованных предложений, не количество принятых функций. 1–110 в реестре восстановлены по смыслу, не дословно.
+
+## 1. Исполнение
+
+- Один Draft PR `h/ui-consistency-01` → `main`. Внутри — небольшие предметные коммиты и девять контрольных этапов; никакого прямого push в main, отдельных PR на каждую страницу, незапрошенного merge или deployment.
+- Назначение: H-01/H-04/H-05/H-07/H-08/H-09/H-11/H-12 с релевантными сценариями из [tasks.tsv](../roadmap/tasks.tsv). Изменения бизнес-логики выполняет её существующий владелец A–G; общие контракты, миграции, карта модулей и wiring — через I по AGENTS.md. Сохранить исходные S и тесты; не вводить вторую систему авторизации, финансов, событий, storage или очередей.
+- Перед реализацией: [AGENTS.md](../../AGENTS.md), [decisions](../roadmap/decisions-v1.md), [HTTP](../roadmap/api-v1.md), [данные и события](../roadmap/data-and-events.md), [roadmap](../roadmap/README.md), [визуальный контракт](inventory/ui-visual-contract-20261229.md), действующий BOOK-V14 и актуальные согласованные версии свойств/состояний.
+- Для каждого этапа указать старое и новое поведение, владельца данных, сценарий S, точные пути/контракты, тест позитивный и негативный (PG, браузер, права), SHA и результаты CI. Отдельно: не применимо с причиной / уже существует с доказательством / новое / зависимость / отсутствуют исторические данные. Не отмечать готовность по макету или одному коммиту.
+- Соблюдать более строгий AGENTS: цель production-файла до 400 строк, существующий запрет выше 600; тесты предупреждение после 800, блокировка после 1000. Не ослаблять проверку размера и feature-layout. HTTP → service → repository; SSR-компоненты переиспользуются; междоменные порты через contracts.
+- Принятые решения не перепроектировать. Технические варианты сравнивать только для открытых вопросов, фиксировать их evidence; при продуктовой коллизии обратиться к владельцу проекта. Общие тесты по затронутым областям на каждом этапе, расширенные при ACL, SQL, деньгах и общих типах, полный CI на финальном интеграционном SHA.
+
+## 2. Зависимости и границы
+
+Состояния проверены при составлении плана 02.01.2027, не являются обещанием дальнейшего состояния. Повторно сверять HEAD, merge и changed files до каждого пересечения.
+
+| Связь | Направление | Действие в этом PR |
+| --- | --- | --- |
+| #2161 (слит по реестру) | BOOK-UNIFY | Развивать каноническую страницу, не возвращать отдельную книгу ЛК |
+| #2173, #2190 (открыты) | BOOK-STATE, платные главы до модерации | Использовать итоговый контракт четырёх статусов/прав; не создавать второй lifecycle |
+| #2174, #2185 (открыты) | Свойства V8, формы | Переходы к свойствам, общая геометрия; не переписывать V8 и обработчики |
+| #2180 (открыт) | Боковое меню библиотеки | Не дублировать изменения меню; интегрировать общую стабильную выдачу |
+| #2183 (открыт) | GLOBAL-UI | Не переписывать шапку, поддержку, глобальный вид/CSP; согласовать общие токены |
+| #2189 (открыт) | IMPORT-30MB | Ссылки и восстановление списка после импорта, не парсер и не storage |
+| #2202, #2205 (открыты) | Редактор, орфография | Только навигационные и визуальные контракты; пакет 8 снят |
+| #2207, #2200 (открыты) | Админка, безопасность | Не менять административную оболочку/аналитику безопасности |
+| TEAM-REDESIGN | Команды | Ссылка и общий контракт пагинации/видимости; не делать повторный redesign |
+| #2177, #2084, #2112, #2055 (слиты по сверке) | Меню, выход, геометрия, общий shell | Сохранить принятые контракты и регрессионные проверки |
+
+Открытый #391 (таксономия) и #305 (read/unread V2), #204 (права закреплённой V1) также требуют проверки пересечений, если затрагиваются соответствующие данные. Не cherry-pick чужую незавершённую разработку без сверки; независимую работу продолжать, зависимый этап не считать принятым до интеграции. Не изменять реальные тарифы Layer, алгоритм рейтинга/приглашений, расчёт денег, правила очереди, S3/шифрование, Panda Telegram, глобальный SEO, редактор или админку за рамками согласованного интерфейса.
+
+## 3. Карта этапов
+
+| Этап | Результат | Пакеты / требования | Предпосылки |
+| --- | --- | --- | --- |
+| R01 | Аудит и матрица соответствия | 1–400 | актуальный main |
+| R02 | Общие UI и data-контракты | 168–176, 382–400 | R01, I для общих контрактов |
+| R03 | Страница книги, оглавление | 1–80; 81–95 исключены | R02, BOOK-UNIFY/STATE |
+| R04 | Мои книги, операции, очереди | 96–176 | R02–03, STATE, существующий scheduler |
+| R05 | Условный ЛК, обзор, настройки | 177–234, 369–370 | R02, read projections R04 и финансовый ledger |
+| R06 | Почта, обсуждения, уведомления, подписки, подборки | 235–298 | R02, R05, разрешённые источники данных |
+| R07 | Layer, статистика, финансы | 299–314, 330–370 | R02, R04–05, D/B/C/E/F projections |
+| R08 | Личные книги, рейтинг, приглашения | 315–329, 371–381 | R02, R05, общая читалка/редактор по контракту |
+| R09 | Интеграция и финальная приёмка | 1–400, 382–400 | R01–08, актуальные зависимости |
+
+Внутри одной ветки допустимы независимые подпакеты при ясном владении файлами. Не заводить дополнительные PR в рамках UI-CONSISTENCY-01. Число этапов не равно проценту реализации.
+
+## R01. Аудит и трассировка
+
+Статус: запланирован. При составлении roadmap проверены Notion, AGENTS.md, основные roadmap-документы, `tasks.tsv`, UI-VISUAL-CONTRACT, открытые PR, выборочные файлы main.
+Наблюдения: `crates/web/templates/account_nav.html` ещё содержит details-группы, отдельные группы/апелляции/пароль/сеансы. `crates/web/src/author_pages/owned_book_list.rs` уже использует каноническую ссылку, owner cover action, lazy image, но содержит старые проекции и интеграцию списка Layer. `crates/web/src/book_follow_page/owner_preview.rs` имеет отдельную закрытую проекцию и большой notice; защита и private response обязательны. Это начальный аудит, не доказательство отсутствия всех функций.
+
+- [ ] R01.1 Зафиксировать точный base SHA, открыть дерево маршрутов/feature-layout, тесты, схемы, existing UI; проверить #2173/#2174/#2180/#2183/#2189/#2190/#2202/#2205 и TEAM-REDESIGN.
+- [ ] R01.2 Создать матрицу coverage в этой ветке: номер/диапазон требования, статус, существующий путь, владелец, этап, тест, evidence. Для 1–110 не изобретать точные номера; выделить поздние решения и исключения.
+- [ ] R01.3 Проверить владельцев и источники каждого счётчика: главы, платность/гранты, первые публикации, слоты, отзывы/оценки/благодарности, подписки, сообщения, unread, аналитика, Layer, ledger, рейтинг/рефералы. Разделить UI, read projection, новые события/команды, внешние зависимости.
+- [ ] R01.4 Зафиксировать baseline производительности (сценарии на 0/1/25/100/много книг и глав, SQL, payload, latency, explain, браузерная геометрия). Сверить действующие тесты и эталон BOOK-V14; зарегистрировать новые screen types в shell-contract.
+- [ ] R01.5 Разрешить пересечения с параллельными PR; план миграций/владения и безопасного включения согласовать с I. Не подменять неизвестные показатели нулём.
+
+Gate: вся область 26 пакетов имеет этап и критерий; открытые вопросы/зависимости явны; baseline и сценарии привязаны к SHA. Аудит не завершён только потому, что существует этот документ.
+
+## R02. Архитектурный фундамент
+
+- [ ] R02.1 Общие SSR-компоненты: навигация, заголовок, вкладки URL/aria-current, поиск/filter/sort, pager, карточки и пустые состояния, статусы, hints, counters, bulk bar; progressive enhancement, общая тема, keyboard/focus. Сохранить геометрию #2112: 1344 max, 288/272 sidebar, 24/16 gap, 32/20 top, 56 bottom; проверять существующие breakpoints 320, 390, 768, 800, 801, 1024, 1100, 1101, 1440 (не переопределять дизайн других семейств).
+- [ ] R02.2 Стабильная выдача: фиксированный порядок и неизменяемый ID tie-break, новый snapshot только при явном refresh/изменении фильтров/сортировки; новый контент не вклинивается; показатели обновляются без перестановки. Back/forward восстанавливает выдачу, страницу, размер и scroll. Один контракт для /me/books, каталога, библиотеки, профилей переводчиков, команд, прочих согласованных списков.
+- [ ] R02.3 Технический выбор фиксации: измерить существующие cursor/query paths, сравнить ограниченный actor/query-scoped snapshot ordered IDs и версионные read models. Не выдавать OFFSET или keyset по изменяемой метрике за стабильность. Без долгоживущей транзакции. Зафиксировать лимиты/TTL/инвалидирование/ресурсный бюджет по измерениям; expired snapshot — понятное обновление, не незаметная пересортировка. Снимок не разрешает доступ: фильтрация актуальных ACL при каждом чтении, новые выдачи при изменении прав, никакой выдачи устаревших закрытых ID/счётчиков другому actor.
+- [ ] R02.4 Массовый выбор ID, Shift-range, выбор страницы/выдачи; серверный preview и execute с bounded batches, CSRF/Origin, idempotency/revision существующего контракта, повторная авторизация каждого объекта, итог success/skipped/failed. Зафиксировать поведение при изменении состава/цены/состояния между preview и execute. Не выполнять скрытно по изменившемуся фильтру.
+- [ ] R02.5 Пакетные read projections по разрешённым ID, lazy-load, bounded inputs, агрегаты, typed ports, недоступное ≠ 0, точные money types, единые форматы времени/символов/PC; безопасное escaping, no-store для приватного.
+- [ ] R02.6 Архитектурные проверки: reuse компонентов, запрет дублирующих sidebar/CSS/JS/второй auth, file/layout limits, N+1, screen registry; не ломать existing gates.
+
+Gate: PG/браузер доказывают отсутствие повторов/пропусков из-за изменения сортируемых метрик между страницами; добавление и удаление объектов, истечение снимка, смена прав, back, multi-select, чужой токен, отсутствие JS. Приватный снимок не выдаёт чужих данных. Геометрия и a11y обеих тем.
+
+## R03. Страница книги и оглавление
+
+Пакеты 1–7 (1–80), S019/S020/S021/S022/S025/S048/S058, H-04/H-07/H-09; editor 81–95 вне scope.
+- [ ] R03.1 Сверить BOOK-V14 и унифицировать общую разметку и метаданные public/owner/closed /books/{id}: убрать ru, пустого автора, дубли; русский title, оригинальное и альтернативное под ним; кликабельные переводчик/команда/таксономия, символьный объём, статистика, реальные отдельные оценки. Язык перевода автоматически русский при создании; язык оригинала и фильтр сохранить.
+- [ ] R03.2 Компактный административный статус под названием, причина с ACL, обычная одобренная без бейджа; вкладки Главы/Комментарии/Отзывы/Связанные только по функциональности и правам; свойства/статистика/ошибки слева; не раскрывать закрытую книгу через SEO, рекомендации, счётчики или metadata. Ссылка оригинала только в свойствах, без reader-mode switch.
+- [ ] R03.3 Cover click для владельца; начальное/продолженное чтение по реальному прогрессу; zero chapters и approved позволяют library/follow; компактное пустое. В TOC добавить/импорт, сохранение маршрутов.
+- [ ] R03.4 Единая таблица оглавления: владелец title→editor, отдельно Читать; читатель title→reader; карандаш→быстрые свойства (title/price/paid/delay/delete), без ellipsis. Опубликованные и отложенные по общему порядку, без покупки своих глав; слот дата/время или часы без выдуманной даты, менее контрастные прочитанные; scroll и сортировка.
+- [ ] R03.5 Bulk главы (выбор страницы/Shift/все): цена, paid/free, delay/undelay, удаление с подтверждением. Использовать текущие команды и revision/ACL; не разрушить приобретённую редакцию. Удаление книги не входит.
+- [ ] R03.6 Две колонки owner TOC: просмотры/покупки и комментарии/спасибо; без дохода/настраиваемых колонок; относительная дата первого выпуска, hover exact, полная дата в editor; batch metrics и mobile. Сохранить первый выпуск/ID/историю при повторной отложке. Не менять алгоритм scheduler, paid grants, S3/GC.
+
+Gate: guest/reader/owner/team/revoked/blocked/deletion/pending/rejected/approved-zero, free/paid/acquired, old/new immutable versions, bulk preview and stale revision, 0/1/long TOC, no JS, mobile+desktop. PG and browser verify no data leak, purchase, first release and ordering preserved. Reuse existing paid/S3/reader tests.
+
+## R04. Мои книги
+
+Пакеты 9–13 (96–176), H-04/H-07, S019/S020/S021/S026/S030/S058. Нумерация 96–110 не целиком принята; окончательный макет главнее.
+- [ ] R04.1 Одна компактная горизонтальная карточка: cover 94×141 ориентир, высота ~160, 8–10 padding/4–6 row gap, без аннотации и второго режима; RU title / secondary, genre/tag, категория/роль/checkbox top-right. Cover click, title→book. Метрики главы/платные/очередь/рейтинг+votes/спасибо/символы/качество+votes. 4 быстрых действия +Глава/Импорт/шестерёнка/Статистика, без Ещё; дата регистрации, просмотры/день, доход PC/день и месяц с ACL. Действия по роли/состоянию.
+- [ ] R04.2 Четыре независимых translation states ongoing/completed/paused/abandoned; planned не новая опция; rare admin status под ролью справа, без пустой полосы/бейджа обычной книги; цвет и причина. Не создавать альтернативную модель #2173.
+- [ ] R04.3 Header count/create right, search по всем названиям и ID; filters translation/admin/team incl no team/category/role/schedule/reserve; sort release/registration/title/chapter count/month income/day views/reserve + direction; найдено, сброс при active; 25 default/50/100, no pager if one page, запоминание, debounce и возврат. Применить R02 snapshot и lazy covers. Layer перенести в R07.
+- [ ] R04.4 Bulk books: status, team assign/remove, price paid chapters, enable/disable schedule and settings, auto-open settings; preview и отчёт, серверные доменные команды/ACL. 137–138 исключены — ни массовой подачи, ни отзыва удаления книг. Индивидуальное удаление через свойства.
+- [ ] R04.5 Реальная очередь: count + дни по слотам, зелёный >=7, жёлтый >=3 и <7, красный <3/empty; выключена — count only; completed empty без warning; admin pause без ложного запаса. Hover next/last, click schedule, фильтры <3/<7, пакетно. Не отдельная строка или страница очередей.
+
+Gate: сравнение с утверждённой карточкой, 0/1/25/100 и длинные названия, stable metrics и filters, права на участника/владельца, реальные сценарии disabled/admin pause, перестановка/повторный выпуск, bulk mix allowed/denied/stale, нельзя массово удалить книгу; финансовые ACL, отсутствие N+1 и регрессий импорта.
+
+## R05. Оболочка ЛК, Обзор, Настройки
+
+Пакеты 14–16 (177–234), 369–370; H-01/H-03/H-08/H-11, S002 и связанные account scenarios.
+- [ ] R05.1 Server-side capability projection: читатель, первая зарегистрированная книга до модерации и с 0 глав, участник перевода без владения, существующий пакет, финансовая история после передачи/удаления. «Мои книги» всегда для регистрации первой, личные книги независимо; скрывать недоступные авторские разделы, не ручной toggle. Финансы/финансовые виджеты только после первого фактического дохода с книг, затем сохранять при нуле/выводе/удалении; читательский PC независим.
+- [ ] R05.2 Единое меню: Обзор, Библиотека, Подписки на авторов, Подборки, Уведомления, Почта, Обсуждения; Книги и авторство — Мои книги, Мои пакеты книг, Мои команды, Статистика, Финансы автора, Личные книги (условно); Аккаунт — Мой рейтинг, Приглашения, Настройки. Без details-групп desktop, компактные mono-icons, мобильное раскрытие, parent aria-current, стабильная ширина, счётчики без нулей. Exchange/refunds без изменений. Не возвращать Create/Logout в меню.
+- [ ] R05.3 Обзор: баланс PC, библиотека, новые непрочитанные главы, последние 3 продолжения, авторские views/day, income/day/month при первом доходе, график 7/14/30/90, очередь/low reserve, ошибки/модерация; deep links с filters. Пустые блоки скрыть; не дублировать analytics. Реальные bounded projections.
+- [ ] R05.4 Settings tabs Профиль/Безопасность/Уведомления/Рекомендации/Исключения, URL, старые GET в нужную вкладку, сохранять POST/CSRF. Avatar click, публичные данные, email verification; password/sessions/devices/existing links; type/channel notifications conditional author; существующие recommendation/exclusion contracts. Только действующие функции, dirty save и предупреждение при уходе. Telegram не переписывать.
+- [ ] R05.5 Интеграция capability/read models с R06/R07; старые deep links работают до и после redirect.
+
+Gate: matrix reader/first book/participant/team member/deleted books/Layer history/first income/zero balance/revoked; direct URL и SSR tests, password/session revocation, no CSS-only ACL; вкладки не сдвигают shell, no unsaved data loss, mobile, count consistency.
+
+## R06. Читательские и социальные разделы
+
+Пакеты 17–20 (235–298), H-08, S011/S012/S014/S057 и E/F/C соответствующие сценарии.
+- [ ] R06.1 Почта: tabs Личные сообщения/Группы, two-pane desktop/mobile list-thread, scroll return; реальные unread/time/preview, fixed composer, draft per actor+dialog с проверкой при смене аккаунта/отзыве доступа. Сохранить existing send, pagination, membership, ACL/CSRF и replay. Не вводить новый чат.
+- [ ] R06.2 Обсуждения: Ответы/Мои комментарии/Апелляции, название книги/главы, точный anchor, inline reply, статус и reason апелляции, существующая модерация.
+- [ ] R06.3 Уведомления: All/Unread/Reader/Author/System, conditional author tab; группировать chapters per book, errors per book, low queues; не объединять moderation/finance, сохранить individual IDs. Read one/all/category; относительное/точное время, прямые links; stable list, «Новые уведомления», не копировать почту; синхронизировать counts и link settings. Уточнить реальные типы и event owners; без генерации фиктивных событий.
+- [ ] R06.4 Подписки: avatar/nick→profile, count visible books, last release, new unread, since; search nickname/ID, sort activity/name/date/count, stable paging, per-creator notifications, unsubscribe. 279 нет, 280 заменён: inline collapsed expandable grouped books+chapter tiles, lazy fetch, books by last release, chapters TOC, unread only. Серый free; золотистый paid+lock или acquired+check, title/PC hint, доступная icon/label; не путать наличие гранта и платность, не выдавать недоступное.
+- [ ] R06.5 Подборки: Мои/Сохранённые/Публичные, create, four-cover mosaic (не раскрывать недоступные covers), title/count/saves/visibility/creator/update, search/sort/stable paging, gear/bookmark; без длинной аннотации, не смешивать библиотечные папки и Layer.
+
+Gate: E/PG/Browser actor isolation, чужие dialog/group/collection IDs, удалённая/скрытая книга, unread групп не уничтожает individual states, новые события не сдвигают страницы, group previews XSS, drafts/logout, paid tile purchase/read routes, keyboard/mobile themes. Проверить #305 и event replay.
+
+## R07. Layer, статистика и финансы
+
+Пакеты 21, 23, 24 (299–314, 330–370), B/D/C/E/F domain owners; S031/S032/S034/S035/S038/S039/S041 и остальные подтверждённые сценарии по матрице.
+- [ ] R07.1 «Мои пакеты книг» отдельная страница, create, collage, name→package, count, actual tariffs/status/active accesses/purchases/month income, gear/statistics, filters/pager. Не придумывать тарифы 30 дней/бессрочно из макета. Existing preview/compose/terms, grandfathered buyers, доступ к существующим Layer без книг; без bulk.
+- [ ] R07.2 Метрики: all/specific book, 7/30/90/365/custom, views vs unique readers (не суммировать daily unique как period unique), thanks/comments/library adds/follows/unfollows/original&translation rating changes, previous comparable period, chart switch, book compare/chapter drilldown, continuation stats, CSV. Проверить фактическую доступность истории; новые измерения только с момента достоверного сбора, неизвестное прочерк, без fabricated backfill. Bounded aggregates/read ports, не raw scans на каждый HTTP.
+- [ ] R07.3 Ledger-based finance tabs Обзор/По книгам/Операции/Выплаты; available vs processing; today/yesterday/current/previous month and range/chart; sources, books/chapters/Layer, own share/net, refunds/adjustments, filters, stable paging/CSV; actual payout states. Не менять суммы, распределение, возвраты или выплаты; отличать gross turnover/net accrual/withdrawable; не раскрывать чужие начисления.
+- [ ] R07.4 Capability from first actual book-related income incl retained financial history; reuse R05, not balance >0/current income >0. Verify scope of own books/transferred/deleted and historic participant. Consistent date boundaries/timezone with existing ledger; exact minor units.
+- [ ] R07.5 Источники и стоимость вычислений: event-to-projection владельца, идемпотентность/replay, индексы/refresh/backfill только авторитетных событий и через I; CSV actor isolation, escape formula cells, bounded/streaming export. Не изменять ledger исторически ради UI.
+
+Gate: PG transactions, actual grant and payout history, revenue/reversal/share reconciliation, zero vs missing, first income and retained history, no finance leak after ownership transfer, no Layer entitlement loss, chart totals vs sources, counts at date boundaries; performance budget and real browser drilldowns; no fake financial values.
+
+## R08. Личные книги, рейтинг, приглашения
+
+Пакеты 22, 25 (315–329, 371–381); C/reading, F/referrals, existing accounts/ratings, H-05/H-11.
+- [ ] R08.1 Личные книги (owner only): count/create, cover placeholder if unavailable, title/chapters/chars/last edit, search/sort/stable pagination, title→TOC, gear, read/+chapter. Common reader/editor/TOC visuals, no paid/publication controls; отдельные server routes/ACL/storage. Не включать в публичную аналитику, авторство или доходы. Editor internal work stays #2202/#2205.
+- [ ] R08.2 Rating: current position/points, chart and history, achievements/progress, use real existing score sources; no algorithm changes or fictitious history. Independent of registered books.
+- [ ] R08.3 Referrals: actual count/rewards, copy link, private paginated invitation history; no new reward rules/PII leak. Available without books.
+- [ ] R08.4 Cross-page navigation and return to R05, a11y and exact geometry in empty/nonempty states.
+
+Gate: real owner isolation for personal text and direct URLs, no payment or public inclusion, reader progress and edit workflows, rating history and progress from facts, referral reward reconciliation/private fields, mobile/desktop.
+
+## R09. Комплексная приёмка
+
+- [ ] R09.1 Обновить ветку с актуальным main, сверить зависимости, устранить conflicts с сохранением approved contracts; пересчитать всю coverage matrix. Все принятые строки mapped to evidence; excluded/duplicate/other PR marked with reasons. Нет unresolved product blocker; отсутствующая история данных не выдумана.
+- [ ] R09.2 Repository rules, feature-layout/file limits, roadmap checker, formatting, clippy/check, affected Rust/JS unit suites, real PG HTTP tests (clean schema + migrations + existing data where applicable). Check no route/CSRF/Origin/auth regressions.
+- [ ] R09.3 Реальная браузерная приёмка всех затронутых типов экранов по shell-contract, both themes, widths 320/390/768/800/801/1024/1100/1101/1440, keyboard and native no-JS routes; no jump/overflow, active parent, actual actions, screenshots and measurements on same SHA. Не принимать число screenshot без проверки содержимого.
+- [ ] R09.4 Негативные матрицы: guest, reader, owner, translator, team member, revoked user, admin according existing contracts; pending/rejected/approved-zero/blocked/deleting/deleted; free/paid/acquired, old pinned edition, other actor's IDs, stale snapshot, expired/replayed commands, concurrent bulk/release/finance changes. Preserve security, privacy, access and money.
+- [ ] R09.5 Performance: SQL counts do not scale per card/chapter, bounded read/export/snapshot memory, concurrency, indexes/explain, 0/1/25/100 and large lists, long TOC, slow network, lazy load; compare same baseline from R01 and document regressions. Use measured budget, not invented thresholds.
+- [ ] R09.6 Full mandatory Integration CI on exact final HEAD, all required checks green, no skipped unknown deps/relaxed gates; evidence links, visual review, final coverage, remaining limitations. Ready for review only then; merge and deployment governed by AGENTS and user request.
+
+## 4. Traceability — 26 packages
+
+| Package | Source numbers | Work | Notes |
+| --- | --- | --- | --- |
+| 1 | 1–7 | R03.1 | Language and fields |
+| 2 | 8–15 | R03.2 | Moderation |
+| 3 | 16–25 | R03.1–2 | Common page |
+| 4 | 26–35 | R03.2–3 | 32 properties only; 34 rejected |
+| 5 | 36–50 | R03.4 | 37 title editor; 38 pencil; 39 no ellipsis |
+| 6 | 51–65 | R02.4/R03.5 | Chapter bulk allowed |
+| 7 | 66–80 | R03.6 | 68 income removed; 74–75 fixed columns |
+| 8 | 81–95 | External #2202/#2205 | Excluded, integration links only |
+| 9 | 96–110 | R04.1–2 | Final card controls; range not all individually approved |
+| 10 | 111–125 | R04.3 | Search/filter/sort |
+| 11 | 126–140 | R02.4/R04.4 | 137–138 rejected, no bulk deletion books |
+| 12 | 141–155 | R04.5 | Real slots/queue |
+| 13 | 156–176 | R02.2–4/R04.3 | Stable list everywhere in scope |
+| 14 | 177–191 | R05.2/R05.4/R06.1–2 | Reused numbering 187–191, final semantics |
+| 15 | 192–219 | R05.1/R05.3 | Capability + overview |
+| 16 | 220–234 | R05.4 | Settings |
+| 17 | 235–249 | R06.1–2 | Mail/discussions |
+| 18 | 250–267 | R06.3 | Notifications |
+| 19 | 268–282 | R06.4 | 279 removed, 280 inline list + access colors |
+| 20 | 283–298 | R06.5 | Collections |
+| 21 | 299–314 | R07.1 | Layer |
+| 22 | 315–329 | R08.1 | Personal books |
+| 23 | 330–348 | R07.2/R07.5 | Nonfinancial metrics |
+| 24 | 349–370 | R07.3–5/R05.1 | First income then history |
+| 25 | 371–381 | R08.2–3 | Rank/referrals |
+| 26 | 382–400 | R02/R09, all stages | Shared components, architecture and acceptance |
+
+## 5. Control points and status log
+
+| Gate | State | Commit / CI / evidence |
+| --- | --- | --- |
+| R01 | Planned, initial sample inspected | this plan only |
+| R02 | Planned | — |
+| R03 | Planned | — |
+| R04 | Planned | — |
+| R05 | Planned | — |
+| R06 | Planned | — |
+| R07 | Planned | — |
+| R08 | Planned | — |
+| R09 | Planned | — |
+
+For each closed work item append exact SHA, code/tests, PG/browser run links, observed result and remaining limitation. Do not mark an entire gate complete by counting unchecked items or estimates. Update existing Notion registry with links and observed progress, not a second decision registry.
+
+## 6. Open technical questions
+
+Snapshot implementation/TTL/budget; complete source inventory for unique readers, historical ratings, unread counts, queue warnings and errors, Layer terms, financial history, mail preview and group unread, invitations; exact current TEAM-REDESIGN branch; retrieval of authoritative V14 artifact; mapping early 1–110 where precise numbering lost. These are engineering/evidence tasks R01/R02, not permission to change accepted product semantics. No estimates or release dates asserted.
