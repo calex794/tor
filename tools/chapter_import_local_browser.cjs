@@ -16,6 +16,8 @@ async function inspectLocalPreview(page, base, id, name) {
   try {
     await page.goto(root + '?view=local');
     const file = page.locator('#chapter-import-file');
+    await page.waitForFunction(() => !document.getElementById('chapter-import-file').disabled);
+    await require('./chapter_import_regex_browser.cjs').inspectRegex(page, file);
     await file.setInputFiles({
       name: 'local-preview.txt', mimeType: 'text/plain',
       buffer: Buffer.from('Глава 1: Уже есть\n' + 'x'.repeat(720001)

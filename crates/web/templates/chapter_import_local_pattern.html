@@ -5,5 +5,26 @@
     <option value="russian">Глава 1</option>
     <option value="english">Chapter 1</option>
     <option value="numbered">1. Название</option>
+    <option value="custom">Своё регулярное выражение</option>
   </select>
 </div>
+<fieldset id="import-local-regex-options" class="author-import-page__field" hidden disabled>
+  <legend>Регулярное выражение</legend>
+  <label for="import-local-regex-example">Примеры</label>
+  <select id="import-local-regex-example">
+    <option value="">Выберите пример</option>
+    <option value="^\s*Глава\s+(\d+).*$">Глава 123: Название</option>
+    <option value="^\s*Chapter\s+(\d+).*$">Chapter 123 Title</option>
+    <option value="^(\d+)[.)]\s+.+$">123. Название</option>
+    <option value="^第(\d+)章.*$">第123章 标题</option>
+    <option value="^第[一二三四五六七八九十百千零〇]+章.*$" data-sequence="true">第一章 标题 (номер по порядку)</option>
+    <option value="^§\s+(\d+)\s+—.*$">§ 123 — Название</option>
+  </select>
+  <label for="import-local-regex">Шаблон заголовка</label>
+  <input id="import-local-regex" type="text" maxlength="256" placeholder="^Глава\s+(\d+).*$"
+         autocomplete="off" spellcheck="false" aria-describedby="import-local-regex-help">
+  <label><input id="import-local-regex-case" type="checkbox" checked> Без учёта регистра</label>
+  <label><input id="import-local-regex-sequence" type="checkbox"> Нумеровать найденные главы по порядку</label>
+  <p id="import-local-regex-help" class="author-import-page__help">Совпадение со всей строкой заголовка. Первая группа (\d+) — номер главы. Поддерживаются группы, классы, альтернативы и повторения; обратные ссылки и просмотр вперёд/назад недоступны. После смены шаблона проверьте главы заново.</p>
+</fieldset>
+<p id="import-local-pattern-stats" class="author-import-page__help" role="status" hidden></p>

@@ -14,6 +14,13 @@
   const status = byId('chapter-import-status');
   const fileError = local('file-error');
   const pattern = local('pattern');
+  const regexOptions = local('regex-options');
+  const expression = local('regex');
+  const example = local('regex-example');
+  const ignoreCase = local('regex-case');
+  const sequence = local('regex-sequence');
+  const patternStats = local('pattern-stats');
+  const scanCancel = local('scan-cancel');
   const progress = local('progress');
   const editor = local('editor');
   const rows = local('rows');
@@ -55,6 +62,9 @@
     editor.disabled = false;
     editor.hidden = true;
     progress.hidden = true;
+    scanCancel.hidden = true;
+    patternStats.hidden = true;
+    patternStats.textContent = '';
     rows.replaceChildren();
     closeChapter();
     confirm.disabled = true;
@@ -99,8 +109,31 @@
     });
   }
 
+  function syncRegex(locked = false) {
+    const custom = pattern.value === 'custom';
+    regexOptions.hidden = !custom;
+    regexOptions.disabled = locked || !custom;
+  }
+
+  function selectedPattern() {
+    return pattern.value === 'custom'
+      ? { kind:'custom', expression:expression.value, ignoreCase:ignoreCase.checked, sequence:sequence.checked }
+      : pattern.value;
+  }
+
+  function showPatternStats(stats) {
+    const fmt = n => n.toLocaleString('ru-RU');
+    patternStats.hidden = false;
+    patternStats.textContent = stats.headings
+      ? 'Найдено заголовков: ' + fmt(stats.headings) + ' · Минимум: ' + fmt(stats.headingMin)
+        + ' · Максимум: ' + fmt(stats.headingMax) + ' · Средний объём: '
+        + fmt(Math.round(stats.headingTotal / stats.headings)) + ' символов'
+      : 'Заголовки не распознаны. Измените шаблон или разделите текст вручную.';
+  }
+
   function selectFile() {
     if (submission?.locked) return;
+    syncRegex();
     cancelWorker();
     submission?.setEditing(false);
     selectedFile = null;
@@ -341,28 +374,32 @@
     busy = true;
     submission.setEditing(true);
     abort = new AbortController();
+    scanCancel.hidden = false;
     try {
       newWorker();
       progress.value = 0;
       progress.hidden = false;
       message('Проверяем главы в браузере…');
-      await call('scan', {
-        file: selectedFile, encoding: encoding.value, pattern: pattern.value,
+      const scanned = await call('scan', {
+        file: selectedFile, encoding: encoding.value, pattern: selectedPattern(),
       }, update => {
         if (serial === generation) progress.value = update.bytes / update.total;
       });
       if (serial !== generation) return;
       progress.hidden = true;
+      showPatternStats(scanned);
       await loadExisting(serial);
       if (serial !== generation) return;
       offset = 0;
-      view.value = 'combined';
+      view.value = scanned.headings ? 'combined' : 'source';
       filter.value = 'all';
       sort.value = 'source';
       await render();
       if (serial !== generation) return;
       editor.hidden = false;
-      message('Предварительный просмотр готов. Текст остался на вашем устройстве.');
+      message(scanned.headings
+        ? 'Предварительный просмотр готов. Текст остался на вашем устройстве.'
+        : 'Заголовки не найдены. Проверьте шаблон или отредактируйте границы вручную.');
     } catch (error) {
       if (serial === generation) {
         cancelWorker();
@@ -375,12 +412,30 @@
         busy = false;
         submission.setEditing(false);
         progress.hidden = true;
+        scanCancel.hidden = true;
         preview.disabled = submission.locked || !selectedFile;
       }
     }
   }
 
-  for (const control of [fileInput, encoding, pattern]) control.addEventListener('change', selectFile);
+  for (const control of [fileInput, encoding, pattern, ignoreCase, sequence]) {
+    control.addEventListener('change', selectFile);
+  }
+  expression.addEventListener('input', () => {
+    example.value = '';
+    selectFile();
+  });
+  example.addEventListener('change', () => {
+    if (!example.value) return;
+    expression.value = example.value;
+    sequence.checked = example.selectedOptions[0]?.dataset.sequence === 'true';
+    selectFile();
+  });
+  scanCancel.addEventListener('click', () => {
+    if (submission.locked) return;
+    selectFile();
+    message('Проверка остановлена. Исходный файл не изменён.');
+  });
   preview.addEventListener('click', scan);
   for (const control of [view, filter, sort]) control.addEventListener('change', () => operate(async () => {
     offset = 0;
@@ -415,6 +470,8 @@
     cancel:byId('chapter-import-cancel'),restart:byId('chapter-import-restart'),
     lock(locked) {
       for (const control of [fileInput,encoding,pattern,delayed]) if (control) control.disabled = locked;
+      syncRegex(locked);
+      scanCancel.hidden = true;
       preview.disabled = locked || !selectedFile;
       editor.disabled = locked;
     },

@@ -35,7 +35,7 @@ test('explicit sequential numbering counts only matching headings, never preambl
 test('unsupported syntax and excessive compiled state size fail before scanning',()=>{
   for(const expression of [
     '', 'x'.repeat(257), 'abc', '(?=a)(1)', '(?<=a)(1)', '(?<number>1)', raw`(a)\1`,
-    '(1', '(1)[z-a]', '(1)[a[b]]', '(1){65}', '(1){3,2}', '(1)**', '(1)(?:x{64}){64}', '(1)\\',
+    '(1', '(1)[z-a]', '(1)[a[b]]', '(1){65}', '(1){3,2}', '(1)**', '(1)(?:x{64}){64}', '(1)(?:(?:){64}){64}{2}', '(1)(?:(?:(?:){64}){64}){64}', '(1)\\',
   ])assert.throws(()=>new ImportRegexMatcher(expression),/Некорректное/,expression);
 });
 test('ambiguous and nested quantifiers use bounded state work instead of backtracking',()=>{

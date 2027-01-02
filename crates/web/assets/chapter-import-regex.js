@@ -151,6 +151,7 @@ class ImportRegexParser {
 class ImportRegexProgram {
   constructor(ast) {
     this.code = [];
+    this.compileSteps = 0;
     const end = this.emit({ kind:'match' });
     this.start = this.compile(ast, end);
   }
@@ -168,6 +169,12 @@ class ImportRegexProgram {
   }
 
   compile(node, next) {
+    // Even repetitions of empty groups consume compilation work. Bound
+    // AST expansion separately from emitted states to avoid exponential
+    // compile time when a nested repetition emits no instructions.
+    if (++this.compileSteps > 4096) {
+      throw new Error(IMPORT_REGEX_ERROR + 'слишком сложное вложение повторений.');
+    }
     switch (node.kind) {
       case 'seq':
         for (let i = node.nodes.length - 1; i >= 0; i--) next = this.compile(node.nodes[i], next);
@@ -216,6 +223,9 @@ class ImportRegexMatcher {
     this.nextNumber = 1;
     this.steps = 0;
     this.budget = options.budget ?? IMPORT_REGEX_STEPS;
+    if (!Number.isSafeInteger(this.budget) || this.budget < 1 || this.budget > IMPORT_REGEX_STEPS) {
+      throw new Error(IMPORT_REGEX_ERROR + 'неверный бюджет вычислений.');
+    }
     this.seen = new Uint32Array(this.program.code.length);
     this.generation = 0;
   }

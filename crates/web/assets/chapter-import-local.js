@@ -222,6 +222,10 @@ class BoundaryIndex {
   stats() {
     let minChars = Infinity;
     let maxChars = 0;
+    let headings = 0;
+    let headingMin = Infinity;
+    let headingMax = 0;
+    let headingTotal = 0;
     let selected = 0;
     let conflicts = 0;
     let totalBodyChars = 0;
@@ -236,6 +240,12 @@ class BoundaryIndex {
       const row = this.range(i);
       minChars = Math.min(minChars, row.characters);
       maxChars = Math.max(maxChars, row.characters);
+      if (row.bodyStart > row.start) {
+        headings++;
+        headingMin = Math.min(headingMin, row.characters);
+        headingMax = Math.max(headingMax, row.characters);
+        headingTotal += row.characters;
+      }
       totalBodyChars += row.characters;
       if (this.occupied.has(row.number)) conflicts++;
       if (!this.selected(row)) continue;
@@ -255,6 +265,7 @@ class BoundaryIndex {
     return {
       count: this.count, selected, conflicts, invalid, duplicates, oversized, gaps, outOfOrder,
       minChars: minChars === Infinity ? 0 : minChars, maxChars, totalBodyChars,
+      headings, headingMin: headings ? headingMin : 0, headingMax, headingTotal,
     };
   }
 
