@@ -1,4 +1,6 @@
 //! S060. The existing FLOW gate and deadline cover every tab, including files.
+mod crawlers;
+mod indexing;
 mod reports;
 
 use super::super::admin_traffic::{dashboard, errors};
@@ -126,11 +128,12 @@ fn funnel(out: &mut String, p: &SeoPass) {
 }
 
 async fn coverage(out: &mut String, search: &PgSearch, provider: Provider, overview: bool) {
-    let (passes, diagnostics, errors, evidence) = tokio::join!(
+    let (passes, diagnostics, errors, evidence, external) = tokio::join!(
         search.seo_passes(),
         search.indexnow_diagnostics(),
         errors::seo(),
-        reports::read(provider)
+        reports::read(provider),
+        search.seo_index_observations(provider)
     );
     let configured = seo_http::preparation_generation();
     let rollout = match configured {
@@ -208,6 +211,7 @@ async fn coverage(out: &mut String, search: &PgSearch, provider: Provider, overv
         }
     }
     reports::coverage(out, evidence.as_ref(), provider);
+    indexing::render(out, provider, external);
     queue(out, q);
     out.push_str(&errors.1);
     let worker = worker_runtime::snapshot()[Worker::ChapterSeo as usize];
@@ -226,7 +230,8 @@ pub(super) async fn page(
     match tab {
         "overview" | "indexing" => coverage(&mut out, search, provider, tab == "overview").await,
         "robots" => {
-            out.push_str("<h2>Поисковые роботы</h2><p>Классы определены по заявленному агенту. Подтверждённые посещения и ошибки отдельных поисковиков неизвестны.</p>");
+            crawlers::render(&mut out).await;
+            out.push_str("<h2>Заявленные агенты EDGE</h2><p>Отдельные агрегаты по User-Agent, не складываются с DNS-наблюдением.</p>");
             out.push_str(
                 &dashboard::crawlers()
                     .await

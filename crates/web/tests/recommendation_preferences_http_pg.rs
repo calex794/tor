@@ -415,11 +415,54 @@ async fn explicit_topic_form_is_private_and_exclusions_are_account_scoped() {
     let saved = text(h.get(actor, "/me/recommendations").await).await;
     assert!(saved.contains(&format!(">id:{}</textarea>", h.other.id)));
     assert!(saved.contains(&format!("@{handle}")));
+    let own_handle = format!("owner{}", actor.id);
+    h.sql(&format!(
+        "INSERT INTO account_settings(user_id,handle) VALUES({},'{}')
+         ON CONFLICT(user_id) DO UPDATE SET handle=EXCLUDED.handle",
+        actor.id, own_handle
+    ));
+    let second = next.replace("expected_revision=1", "expected_revision=2");
+    let invalid = format!(
+        "{second}&excluded_owners=%40{own_handle}%0A%40missing{}",
+        actor.id
+    );
+    private(
+        &h.form(actor, endpoint, &invalid).await,
+        StatusCode::BAD_REQUEST,
+    );
+    assert_eq!(
+        h.sql(&format!(
+            "SELECT revision FROM rec_topic_preferences WHERE user_id={}",
+            actor.id
+        )),
+        "2"
+    );
+    let mixed = format!(
+        "{second}&excluded_owners=id%3A{}%0A%40{}%0A%40{handle}",
+        h.other.id,
+        own_handle.to_ascii_uppercase()
+    );
+    private(
+        &h.form(actor, endpoint, &mixed).await,
+        StatusCode::SEE_OTHER,
+    );
+    let mut ids = [actor.id, h.other.id];
+    ids.sort_unstable();
+    assert_eq!(
+        h.sql(&format!(
+            "SELECT excluded_owner_ids::text FROM rec_topic_preferences WHERE user_id={}",
+            actor.id
+        )),
+        format!("{{{},{}}}", ids[0], ids[1])
+    );
+    let saved = text(h.get(actor, "/me/recommendations").await).await;
+    assert!(saved.contains(&format!("@{own_handle}")));
+    assert!(saved.contains(&format!("@{handle}")));
     private(
         &h.form(
             actor,
             endpoint,
-            &next.replace("expected_revision=1", "expected_revision=2"),
+            &next.replace("expected_revision=1", "expected_revision=3"),
         )
         .await,
         StatusCode::SEE_OTHER,
@@ -429,11 +472,11 @@ async fn explicit_topic_form_is_private_and_exclusions_are_account_scoped() {
             "SELECT cardinality(excluded_owner_ids) FROM rec_topic_preferences WHERE user_id={}",
             actor.id
         )),
-        "1"
+        "2"
     );
     let clear = format!(
         "{}&excluded_owners=",
-        next.replace("expected_revision=1", "expected_revision=3")
+        next.replace("expected_revision=1", "expected_revision=4")
     );
     private(
         &h.form(actor, endpoint, &clear).await,
@@ -454,7 +497,7 @@ async fn explicit_topic_form_is_private_and_exclusions_are_account_scoped() {
     assert!(html.contains("name=\"add_preferred_fandoms\""));
     let chosen = format!(
         "{}&add_preferred_fandoms=FixtureFandom",
-        next.replace("expected_revision=1", "expected_revision=4")
+        next.replace("expected_revision=1", "expected_revision=5")
     );
     private(
         &h.form(actor, endpoint, &chosen).await,

@@ -192,6 +192,11 @@
     }
   },
   "reviewed_outside_guard": {
+    "TOR_FLOW_SEO_INDEX_IMPORT": {
+      "disposition": "operator_only",
+      "source": "crates/web/src/seo_analytics_worker/indexing.rs",
+      "reason": "Independent default-off read-only provider indexing observations in the existing FLOW worker; no submission or access change."
+    },
     "TOR_G09_OPERATOR_ENABLED": {
       "disposition": "operator_only",
       "source": "crates/web/src/g09_bootstrap.rs",
