@@ -6,9 +6,13 @@ Main base: 51fc70a262fdefead9e9b85ff02166b48ed8b3c3. S007 / C-08 / H interface.
 Existing saved shelf, explicit manual states, independent favorites,
 all-book union, completion history, age authorization and keyset paging
 are reused; no migration, SQL contract, purchase or access change.
-Expose the existing saved filters as native navigation links, distinguish
-resume from manually marked "Читаю", use "Приобретения" in the sidebar.
-Keep one aria-current per navigation, including combinations of filters.
+Original V10: exposed the existing saved filters as native navigation links.
+Decision 2027-01-01: sidebar links represent sections only. Rename the saved
+section to "Сохранённые книги"; all five manual states and independent favorites
+remain in its existing GET filter form, not in the sidebar. Direct filtered URLs
+continue to work and select the saved section. Preserve the six section counters
+and the archive parent highlight; do not change actor-local preferences, queries,
+access rules, or the database. Keep one aria-current per navigation.
 The approved prototype uses a list of recent visits; the current history
 is factual first completions, not invented visits. Preserve that boundary.
 
