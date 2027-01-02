@@ -1,12 +1,47 @@
 //! B-02/H-04: freeze ordered IDs, then hydrate bounded pages with live ACL.
 use super::{
-    owned_book_pages::{decode_row, CHAPTER_FACTS, OWNER_SCOPE, OWNER_STATE},
+    owned_book_pages::{chapter_facts, decode_row, owner_scope, owner_state},
     PgAuthoring,
 };
 use crate::services::{
     authoring::AuthorError,
     owned_book_list::{OwnedBookListRow, OwnedBookListSpec, OwnedBookSort, MAX_OWNER_SNAPSHOT_IDS},
 };
+
+macro_rules! chapter_join {
+    () => {
+        concat!("CROSS JOIN LATERAL (", chapter_facts!(), ") c")
+    };
+}
+
+macro_rules! owner_order_sql {
+    ($join:expr, $order:literal, $direction:literal) => {
+        concat!(
+            "WITH candidates AS (
+                SELECT b.id,b.title,b.created_at,",
+            owner_state!(),
+            " AS state FROM books b WHERE ",
+            owner_scope!(),
+            " AND ($2::text='' OR
+                    CASE WHEN $2 ~ '^[0-9]+$' THEN b.id::text=$2 ELSE
+                        position(lower($2) in lower(b.title))>0 OR
+                        position(lower($2) in lower(b.original_title))>0 OR
+                        EXISTS (SELECT 1 FROM unnest(b.alt_titles) AS alt(value)
+                            WHERE position(lower($2) in lower(alt.value))>0)
+                    END)
+             )
+             SELECT b.id FROM candidates b ",
+            $join,
+            " WHERE ($3::text='all' OR b.state=$3) ORDER BY ",
+            $order,
+            " ",
+            $direction,
+            " NULLS LAST,b.id ",
+            $direction,
+            " LIMIT $4"
+        )
+    };
+}
 
 impl PgAuthoring {
     /// One bounded read; no chapters or financial data in the stored order.
@@ -29,45 +64,40 @@ impl PgAuthoring {
         {
             return Err(AuthorError::Invalid);
         }
-        let order = match spec.sort {
-            OwnedBookSort::Registered => "b.created_at",
-            OwnedBookSort::Title => "lower(b.title)",
-            OwnedBookSort::Chapters => "c.chapter_count",
-            OwnedBookSort::Release => "c.last_release",
+        // Each sort resolves to a static SQL literal. User input is bound,
+        // never interpolated into a column expression or direction.
+        let sql = match (spec.sort, spec.descending) {
+            (OwnedBookSort::Registered, false) => owner_order_sql!("", "b.created_at", "ASC"),
+            (OwnedBookSort::Registered, true) => owner_order_sql!("", "b.created_at", "DESC"),
+            (OwnedBookSort::Title, false) => owner_order_sql!("", "lower(b.title)", "ASC"),
+            (OwnedBookSort::Title, true) => owner_order_sql!("", "lower(b.title)", "DESC"),
+            (OwnedBookSort::Chapters, false) => {
+                owner_order_sql!(chapter_join!(), "c.chapter_count", "ASC")
+            }
+            (OwnedBookSort::Chapters, true) => {
+                owner_order_sql!(chapter_join!(), "c.chapter_count", "DESC")
+            }
+            (OwnedBookSort::Release, false) => {
+                owner_order_sql!(chapter_join!(), "c.last_release", "ASC")
+            }
+            (OwnedBookSort::Release, true) => {
+                owner_order_sql!(chapter_join!(), "c.last_release", "DESC")
+            }
         };
-        let direction = if spec.descending { "DESC" } else { "ASC" };
-        // Aggregate only on an explicit chapter/release sort, not every request.
-        let join = if matches!(spec.sort, OwnedBookSort::Chapters | OwnedBookSort::Release) {
-            format!("CROSS JOIN LATERAL ({CHAPTER_FACTS}) c")
-        } else {
-            String::new()
-        };
-        let sql = format!(
-            "WITH candidates AS (
-                SELECT b.id,b.title,b.created_at,{OWNER_STATE} AS state
-                FROM books b
-                WHERE {OWNER_SCOPE} AND ($2::text='' OR
-                    CASE WHEN $2 ~ '^[0-9]+$' THEN b.id::text=$2 ELSE
-                        position(lower($2) in lower(b.title))>0 OR
-                        position(lower($2) in lower(b.original_title))>0 OR
-                        EXISTS (SELECT 1 FROM unnest(b.alt_titles) AS alt(value)
-                            WHERE position(lower($2) in lower(alt.value))>0)
-                    END)
-             )
-             SELECT b.id FROM candidates b {join}
-             WHERE ($3::text='all' OR b.state=$3)
-             ORDER BY {order} {direction} NULLS LAST,b.id {direction}
-             LIMIT $4"
-        );
         let mut tx = self
             .pool
-            .begin_with(
-                "BEGIN READ ONLY; SET LOCAL statement_timeout='2s';
-                 SET LOCAL lock_timeout='100ms'; SET LOCAL transaction_timeout='2500ms'",
-            )
+            .begin_with("BEGIN READ ONLY")
             .await
             .map_err(|_| AuthorError::Unavailable)?;
-        let ids = sqlx::query_scalar::<_, i64>(&sql)
+        sqlx::query(
+            "SELECT set_config('statement_timeout','2s',true),
+                    set_config('lock_timeout','100ms',true),
+                    set_config('transaction_timeout','2500ms',true)",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        let ids = sqlx::query_scalar::<_, i64>(sql)
             .bind(actor)
             .bind(&spec.search)
             .bind(&spec.filter)
@@ -99,15 +129,21 @@ impl PgAuthoring {
         }
         let mut tx = self
             .pool
-            .begin_with(
-                "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
-                 SET LOCAL statement_timeout='750ms'; SET LOCAL lock_timeout='75ms';
-                 SET LOCAL transaction_timeout='850ms'",
-            )
+            .begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .await
             .map_err(|_| AuthorError::Unavailable)?;
-        let count = sqlx::query_scalar::<_, i64>(&format!(
-            "SELECT count(*) FROM books b WHERE {OWNER_SCOPE} AND b.id=ANY($2::BIGINT[])"
+        sqlx::query(
+            "SELECT set_config('statement_timeout','750ms',true),
+                    set_config('lock_timeout','75ms',true),
+                    set_config('transaction_timeout','850ms',true)",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        let count = sqlx::query_scalar::<_, i64>(concat!(
+            "SELECT count(*) FROM books b WHERE ",
+            owner_scope!(),
+            " AND b.id=ANY($2::BIGINT[])"
         ))
         .bind(actor)
         .bind(ids)
@@ -120,16 +156,22 @@ impl PgAuthoring {
         }
         let end = offset.saturating_add(limit).min(ids.len());
         let selected = &ids[offset..end];
-        let sql = format!(
-            "SELECT b.id,b.title,{OWNER_STATE} AS state,c.chapter_count,c.paid_count,
+        let sql = concat!(
+            "SELECT b.id,b.title,",
+            owner_state!(),
+            " AS state,c.chapter_count,c.paid_count,
                     to_char(c.last_release AT TIME ZONE 'UTC','DD.MM.YYYY') AS last_release_date
              FROM unnest($2::BIGINT[]) WITH ORDINALITY AS wanted(id,ord)
              JOIN books b ON b.id=wanted.id
-             CROSS JOIN LATERAL ({CHAPTER_FACTS}) c
-             WHERE {OWNER_SCOPE}
-             ORDER BY wanted.ord"
+             CROSS JOIN LATERAL (",
+            chapter_facts!(),
+            ") c
+             WHERE ",
+            owner_scope!(),
+            "
+             ORDER BY wanted.ord",
         );
-        let rows = sqlx::query(&sql)
+        let rows = sqlx::query(sql)
             .bind(actor)
             .bind(selected)
             .fetch_all(&mut *tx)

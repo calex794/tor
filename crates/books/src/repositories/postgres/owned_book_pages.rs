@@ -10,7 +10,9 @@ const PAGE_SIZE: usize = 30;
 
 // Shared owner-only state and chapter facts for legacy and frozen-order reads.
 // Do not expand visibility or count archived/held chapters on the new path.
-pub(super) const OWNER_STATE: &str = r#"CASE
+macro_rules! owner_state {
+    () => {
+        r#"CASE
                      WHEN b.lifecycle_status='pending_deletion' THEN 'deletion'
                      WHEN b.visibility_status='blocked' THEN 'blocked'
                      WHEN b.visibility_status='pending_moderation' THEN 'moderation'
@@ -24,9 +26,19 @@ pub(super) const OWNER_STATE: &str = r#"CASE
                      WHEN b.visibility_status='active' AND b.visibility='public' THEN 'published'
                      WHEN b.visibility_status='active' AND b.visibility='draft' THEN 'unpublished'
                      ELSE 'unknown'
-                   END"#;
-pub(super) const OWNER_SCOPE: &str = "b.owner_user_id=$1 AND NOT b.is_deleted AND NOT b.admin_hold";
-pub(super) const CHAPTER_FACTS: &str = r#"SELECT count(*) AS chapter_count,
+                   END"#
+    };
+}
+pub(super) use owner_state;
+macro_rules! owner_scope {
+    () => {
+        "b.owner_user_id=$1 AND NOT b.is_deleted AND NOT b.admin_hold"
+    };
+}
+pub(super) use owner_scope;
+macro_rules! chapter_facts {
+    () => {
+        r#"SELECT count(*) AS chapter_count,
                         count(*) FILTER (WHERE c.access_level='paid') AS paid_count,
                         max(e.created_at) FILTER (WHERE c.visibility='public'
                           AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
@@ -34,7 +46,10 @@ pub(super) const CHAPTER_FACTS: &str = r#"SELECT count(*) AS chapter_count,
                  FROM chapters c
                  LEFT JOIN chapter_first_release_events e ON e.chapter_id=c.id
                  WHERE c.book_id=b.id AND NOT c.is_deleted AND NOT c.admin_hold
-                   AND c.author_draft_archived_at IS NULL"#;
+                   AND c.author_draft_archived_at IS NULL"#
+    };
+}
+pub(super) use chapter_facts;
 
 impl PgAuthoring {
     /// Scope and filter before pagination; aggregate only the bounded page.
@@ -58,12 +73,16 @@ impl PgAuthoring {
         {
             return Err(AuthorError::Invalid);
         }
-        let sql = format!(
+        let sql = concat!(
             "WITH candidates AS (
                  SELECT b.id,b.title,
-                   {OWNER_STATE} AS state
+                   ",
+            owner_state!(),
+            " AS state
                  FROM books b
-                 WHERE {OWNER_SCOPE}
+                 WHERE ",
+            owner_scope!(),
+            "
                    AND ($2::text='' OR CASE WHEN $2 ~ '^[0-9]+$' THEN b.id::text=$2
                         ELSE position(lower($2) in lower(b.title))>0 END)
                    AND ($4::bigint IS NULL OR b.id<$4)
@@ -76,11 +95,13 @@ impl PgAuthoring {
                     to_char(c.last_release AT TIME ZONE 'UTC','DD.MM.YYYY') AS last_release_date
              FROM page b
              CROSS JOIN LATERAL (
-                 {CHAPTER_FACTS}
+                 ",
+            chapter_facts!(),
+            "
              ) c
              ORDER BY b.id DESC",
         );
-        let rows = sqlx::query(&sql)
+        let rows = sqlx::query(sql)
             .bind(user_id)
             .bind(search)
             .bind(filter)

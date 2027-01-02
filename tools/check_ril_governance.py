@@ -3531,18 +3531,24 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "Ok(None) => return expired()" in render
                 and "author_index(state, actor, &list, headers," in render
                 and all(marker in repo for marker in (
-                    'const OWNER_SCOPE: &str = "b.owner_user_id=$1 AND NOT b.is_deleted AND NOT b.admin_hold"',
-                    "WHERE {OWNER_SCOPE}",
+                    "macro_rules! owner_scope",
+                    '"b.owner_user_id=$1 AND NOT b.is_deleted AND NOT b.admin_hold"',
+                    '"WHERE "',
+                    "owner_scope!(),",
                     ".bind(user_id)", ".bind(search)", ".bind(filter)", ".bind(before)",
                     "ORDER BY id DESC LIMIT $5",
                 ))
                 and all(marker in frozen for marker in (
-                    "WHERE {OWNER_SCOPE} AND ($2::text='' OR",
-                    "WHERE {OWNER_SCOPE} AND b.id=ANY($2::BIGINT[])",
+                    " AS state FROM books b WHERE ",
+                    '" AND ($2::text=\'\' OR',
+                    "SELECT count(*) FROM books b WHERE ",
+                    '" AND b.id=ANY($2::BIGINT[])"',
                     "if count != ids.len() as i64",
                     "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
                     "JOIN books b ON b.id=wanted.id",
-                    "WHERE {OWNER_SCOPE}\n             ORDER BY wanted.ord",
+                    "WHERE ",
+                    "ORDER BY wanted.ord",
+                    "owner_scope!(),",
                     ".bind(actor)", ".bind(ids)", ".bind(selected)",
                     "if rows.len() != selected.len()",
                 ))
