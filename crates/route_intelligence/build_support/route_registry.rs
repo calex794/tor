@@ -15,15 +15,36 @@ pub struct Row {
 const METHODS: &[&str] = &["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE"];
 const KINDS: &[&str] = &["Exact", "Prefix"];
 const SURFACES: &[&str] = &[
-    "Page", "Api", "Service", "Static", "TrafficSurface::Admin", "TrafficSurface::Internal",
+    "Page",
+    "Api",
+    "Service",
+    "Static",
+    "TrafficSurface::Admin",
+    "TrafficSurface::Internal",
 ];
 const AREAS: &[&str] = &[
-    "Auth", "Catalog", "Dashboard", "Reading", "Social", "System",
-    "ProductArea::Admin", "ProductArea::Advertising", "ProductArea::Billing",
-    "ProductArea::Mail", "ProductArea::Notifications", "ProductArea::Recommendations",
-    "ProductArea::Marketplace", "ProductArea::Storage",
+    "Auth",
+    "Catalog",
+    "Dashboard",
+    "Reading",
+    "Social",
+    "System",
+    "ProductArea::Admin",
+    "ProductArea::Advertising",
+    "ProductArea::Billing",
+    "ProductArea::Mail",
+    "ProductArea::Notifications",
+    "ProductArea::Recommendations",
+    "ProductArea::Marketplace",
+    "ProductArea::Storage",
 ];
-const COSTS: &[&str] = &["Read", "Free", "Write", "CostClass::ExpensiveRead", "CostClass::Background"];
+const COSTS: &[&str] = &[
+    "Read",
+    "Free",
+    "Write",
+    "CostClass::ExpensiveRead",
+    "CostClass::Background",
+];
 
 fn literal_path(value: &str, template: bool) -> bool {
     value.starts_with('/')
@@ -56,7 +77,10 @@ pub fn parse(input: &str) -> Result<Vec<Row>, String> {
         }
         let fields: Vec<_> = line.split('\t').collect();
         let [template, method, family, kind, surface, area, cost] = fields.as_slice() else {
-            return Err(format!("line {}: expected seven tab-separated fields", line_no + 1));
+            return Err(format!(
+                "line {}: expected seven tab-separated fields",
+                line_no + 1
+            ));
         };
         let write = matches!(*method, "POST" | "PUT" | "PATCH" | "DELETE");
         if !literal_path(template, true)
@@ -103,7 +127,10 @@ pub fn load(directory: &Path) -> Result<Vec<Row>, String> {
         paths.push(entry.path());
     }
     paths.sort_unstable();
-    if !paths.iter().any(|path| path.file_name().is_some_and(|name| name == "00-baseline.tsv")) {
+    if !paths.iter().any(|path| {
+        path.file_name()
+            .is_some_and(|name| name == "00-baseline.tsv")
+    }) {
         return Err("missing baseline route registry".into());
     }
     let mut input = String::new();
@@ -134,7 +161,13 @@ pub fn render(rows: &[Row]) -> (String, String) {
         writeln!(
             registry,
             "    RouteRegistration::new({:?}, {:?}, {:?}, {}, {}, {}, {}),",
-            row.template, row.method, row.family, row.kind, row.surface, row.area, row.cost,
+            row.template,
+            row.method,
+            row.family,
+            row.kind,
+            row.surface,
+            row.area,
+            row.cost,
         )
         .expect("format route");
         writeln!(

@@ -21,7 +21,9 @@ fn reordered_declarations_cannot_create_swapped_indices() {
         }
         let expected = rows
             .iter()
-            .map(|row| format!("RouteRegistration::new({:?}, {:?}", row.template, row.method))
+            .map(|row| {
+                format!("RouteRegistration::new({:?}, {:?}", row.template, row.method)
+            })
             .collect::<Vec<_>>();
         assert!(table.find(&expected[0]).unwrap() < table.find(&expected[1]).unwrap());
     }
@@ -48,7 +50,10 @@ fn generated_files_and_runtime_match_all_declarations() {
     let rows = codegen::load(&root).unwrap();
     let (table, dispatch) = codegen::render(&rows);
     assert_eq!(table, include_str!(concat!(env!("OUT_DIR"), "/ril_registry.rs")));
-    assert_eq!(dispatch, include_str!(concat!(env!("OUT_DIR"), "/ril_classifier.rs")));
+    assert_eq!(
+        dispatch,
+        include_str!(concat!(env!("OUT_DIR"), "/ril_classifier.rs"))
+    );
     assert_eq!(rows.len(), registry().len());
     for (row, route) in rows.iter().zip(registry()) {
         assert_eq!(row.template, route.template);

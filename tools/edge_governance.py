@@ -12,7 +12,6 @@ from collections import Counter
 import hashlib
 import json
 from pathlib import Path
-import re
 import sys
 
 from adopt_edge_vhost import HOST, MAX_CONFIG, directives, parse, value
