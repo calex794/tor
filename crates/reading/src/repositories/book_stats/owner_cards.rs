@@ -36,6 +36,23 @@ impl PgBookStats {
         actor: i64,
         ids: &[i64],
     ) -> Result<HashMap<i64, i64>, sqlx::Error> {
+        self.order_opens(actor, ids, false).await
+    }
+
+    pub async fn workspace_order_opens(
+        &self,
+        actor: i64,
+        ids: &[i64],
+    ) -> Result<HashMap<i64, i64>, sqlx::Error> {
+        self.order_opens(actor, ids, true).await
+    }
+
+    async fn order_opens(
+        &self,
+        actor: i64,
+        ids: &[i64],
+        workspace: bool,
+    ) -> Result<HashMap<i64, i64>, sqlx::Error> {
         if actor <= 0
             || ids.len() > 16_384
             || ids.iter().any(|id| *id <= 0)
@@ -56,13 +73,16 @@ impl PgBookStats {
             "SELECT b.id,",
             opens_today_sql!(),
             " FROM books b
-             WHERE b.id=ANY($2::bigint[]) AND b.owner_user_id=$1
+             WHERE b.id=ANY($2::bigint[])
                AND NOT b.is_deleted AND NOT b.admin_hold
                AND EXISTS (SELECT 1 FROM book_members m WHERE m.book_id=b.id
-                 AND m.user_id=$1 AND m.is_active AND m.role='owner')"
+                 AND m.user_id=$1 AND m.is_active
+                 AND ((m.role='owner' AND b.owner_user_id=$1)
+                      OR ($3 AND m.role IN ('translator','moderator'))))"
         ))
         .bind(actor)
         .bind(ids)
+        .bind(workspace)
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -75,6 +95,23 @@ impl PgBookStats {
         &self,
         actor: i64,
         ids: &[i64],
+    ) -> Result<HashMap<i64, OwnerCardReading>, sqlx::Error> {
+        self.card_summaries(actor, ids, false).await
+    }
+
+    pub async fn workspace_card_summaries(
+        &self,
+        actor: i64,
+        ids: &[i64],
+    ) -> Result<HashMap<i64, OwnerCardReading>, sqlx::Error> {
+        self.card_summaries(actor, ids, true).await
+    }
+
+    async fn card_summaries(
+        &self,
+        actor: i64,
+        ids: &[i64],
+        workspace: bool,
     ) -> Result<HashMap<i64, OwnerCardReading>, sqlx::Error> {
         if actor <= 0
             || ids.len() > 100
@@ -104,13 +141,16 @@ impl PgBookStats {
                         count(*) FILTER (WHERE rating_kind='translation') AS translation_votes
                  FROM user_book_star_ratings WHERE book_id=b.id
              ) r
-             WHERE b.id=ANY($2::bigint[]) AND b.owner_user_id=$1
+             WHERE b.id=ANY($2::bigint[])
                AND NOT b.is_deleted AND NOT b.admin_hold
                AND EXISTS (SELECT 1 FROM book_members m WHERE m.book_id=b.id
-                 AND m.user_id=$1 AND m.is_active AND m.role='owner')",
+                 AND m.user_id=$1 AND m.is_active
+                 AND ((m.role='owner' AND b.owner_user_id=$1)
+                      OR ($3 AND m.role IN ('translator','moderator'))))",
         ))
         .bind(actor)
         .bind(ids)
+        .bind(workspace)
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;

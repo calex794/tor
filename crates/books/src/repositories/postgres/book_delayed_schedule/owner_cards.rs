@@ -133,6 +133,7 @@ async fn read_queue_rows(
     actor: i64,
     ids: &[i64],
     details: bool,
+    workspace: bool,
 ) -> Result<Vec<CardRow>, AuthorError> {
     sqlx::query_as::<_, CardRow>(concat!(
             "SELECT b.id,CASE WHEN $3 THEN b.original_title ELSE '' END AS original_title,
@@ -165,12 +166,14 @@ async fn read_queue_rows(
              CROSS JOIN LATERAL (",
             queue_facts_sql!(""),
             ") facts
-             WHERE b.owner_user_id=$1 AND b.id=ANY($2::BIGINT[])
+             WHERE b.id=ANY($2::BIGINT[])
                AND NOT b.is_deleted AND NOT b.admin_hold
                AND EXISTS (SELECT 1 FROM book_members m WHERE m.book_id=b.id
-                   AND m.user_id=$1 AND m.is_active AND m.role='owner')"
+                   AND m.user_id=$1 AND m.is_active
+                   AND ((m.role='owner' AND b.owner_user_id=$1)
+                        OR ($4 AND m.role IN ('translator','moderator'))))"
         ))
-        .bind(actor).bind(ids).bind(details).fetch_all(&mut **tx).await
+        .bind(actor).bind(ids).bind(details).bind(workspace).fetch_all(&mut **tx).await
         .map_err(|_| AuthorError::Unavailable)
 }
 
@@ -182,6 +185,23 @@ impl PgAuthoring {
         &self,
         actor: i64,
         ids: &[i64],
+    ) -> Result<HashMap<i64, Option<i64>>, AuthorError> {
+        self.queue_order_keys(actor, ids, false).await
+    }
+
+    pub async fn workspace_queue_order_keys(
+        &self,
+        actor: i64,
+        ids: &[i64],
+    ) -> Result<HashMap<i64, Option<i64>>, AuthorError> {
+        self.queue_order_keys(actor, ids, true).await
+    }
+
+    async fn queue_order_keys(
+        &self,
+        actor: i64,
+        ids: &[i64],
+        workspace: bool,
     ) -> Result<HashMap<i64, Option<i64>>, AuthorError> {
         use crate::services::owned_book_list::MAX_OWNER_SNAPSHOT_IDS;
         if actor <= 0
@@ -207,7 +227,7 @@ impl PgAuthoring {
         .execute(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        let rows = read_queue_rows(&mut tx, actor, ids, false).await?;
+        let rows = read_queue_rows(&mut tx, actor, ids, false, workspace).await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         Ok(rows.iter().map(|row| (row.id, reserve_key(row))).collect())
     }
@@ -218,6 +238,23 @@ impl PgAuthoring {
         &self,
         actor: i64,
         ids: &[i64],
+    ) -> Result<HashMap<i64, OwnerBookCardFacts>, AuthorError> {
+        self.book_card_facts(actor, ids, false).await
+    }
+
+    pub async fn workspace_book_card_facts(
+        &self,
+        actor: i64,
+        ids: &[i64],
+    ) -> Result<HashMap<i64, OwnerBookCardFacts>, AuthorError> {
+        self.book_card_facts(actor, ids, true).await
+    }
+
+    async fn book_card_facts(
+        &self,
+        actor: i64,
+        ids: &[i64],
+        workspace: bool,
     ) -> Result<HashMap<i64, OwnerBookCardFacts>, AuthorError> {
         if actor <= 0
             || ids.len() > 100
@@ -246,7 +283,7 @@ impl PgAuthoring {
         .execute(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        let rows = read_queue_rows(&mut tx, actor, ids, true).await?;
+        let rows = read_queue_rows(&mut tx, actor, ids, true, workspace).await?;
         let mut result = HashMap::with_capacity(rows.len());
         let (mut keys, mut first_days, mut first_minutes, mut last_days, mut last_minutes) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());

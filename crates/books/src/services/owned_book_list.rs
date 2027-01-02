@@ -125,6 +125,7 @@ pub struct OwnedBookListSpec {
     /// None: all teams; Some(0): no active team; positive: exact team ID.
     pub team: Option<i64>,
     pub reserve: String,
+    pub role: WorkspaceRoleFilter,
     pub sort: OwnedBookSort,
     pub descending: bool,
     pub page_size: u16,
@@ -171,6 +172,7 @@ impl OwnedBookListSpec {
             schedule: "all".into(),
             team: None,
             reserve: "all".into(),
+            role: WorkspaceRoleFilter::All,
             sort: OwnedBookSort::parse(sort.unwrap_or("registered"))?,
             descending,
             page_size,
@@ -241,6 +243,11 @@ impl OwnedBookListSpec {
         Some(self)
     }
 
+    pub fn with_role_filter(mut self, raw: Option<&str>) -> Option<Self> {
+        self.role = WorkspaceRoleFilter::parse(raw)?;
+        Some(self)
+    }
+
     pub fn reserve_threshold(&self) -> Option<i64> {
         match self.reserve.as_str() {
             "lt3" => Some(3),
@@ -257,6 +264,7 @@ impl OwnedBookListSpec {
             || self.schedule != "all"
             || self.team.is_some()
             || self.reserve != "all"
+            || self.role != WorkspaceRoleFilter::All
     }
 }
 
@@ -332,6 +340,18 @@ pub fn rank_owned_book_metrics(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn role_is_validated_and_part_of_snapshot_identity() {
+        let base = OwnedBookListSpec::new(None, None, None, None, None).unwrap();
+        for role in ["owner", "translator", "moderator"] {
+            let filtered = base.clone().with_role_filter(Some(role)).unwrap();
+            assert!(filtered.is_filtered());
+            assert_ne!(base, filtered);
+            assert_eq!(filtered.role.as_str(), role);
+        }
+        assert!(base.with_role_filter(Some("team_owner")).is_none());
+    }
 
     #[test]
     fn metadata_filters_are_independent_validated_and_part_of_snapshot_identity() {

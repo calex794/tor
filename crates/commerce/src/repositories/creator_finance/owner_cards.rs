@@ -25,7 +25,7 @@ impl PgCreatorFinance {
         actor: i64,
         ids: &[i64],
     ) -> Result<HashMap<i64, OwnerCardIncome>, CreatorFinanceError> {
-        self.read_owner_income(actor, ids, false).await
+        self.read_owner_income(actor, ids, false, false).await
     }
 
     /// Rank by the same net month income used by cards, in one query.
@@ -35,7 +35,30 @@ impl PgCreatorFinance {
         ids: &[i64],
     ) -> Result<HashMap<i64, i64>, CreatorFinanceError> {
         Ok(self
-            .read_owner_income(actor, ids, true)
+            .read_owner_income(actor, ids, true, false)
+            .await?
+            .into_iter()
+            .map(|(id, income)| (id, income.month_minor))
+            .collect())
+    }
+
+    /// Only the actor's own current-period earnings, never another payee.
+    /// No row for a collaborator without a current share or recorded income.
+    pub async fn workspace_card_income(
+        &self,
+        actor: i64,
+        ids: &[i64],
+    ) -> Result<HashMap<i64, OwnerCardIncome>, CreatorFinanceError> {
+        self.read_owner_income(actor, ids, false, true).await
+    }
+
+    pub async fn workspace_order_income(
+        &self,
+        actor: i64,
+        ids: &[i64],
+    ) -> Result<HashMap<i64, i64>, CreatorFinanceError> {
+        Ok(self
+            .read_owner_income(actor, ids, true, true)
             .await?
             .into_iter()
             .map(|(id, income)| (id, income.month_minor))
@@ -47,6 +70,7 @@ impl PgCreatorFinance {
         actor: i64,
         ids: &[i64],
         ranking: bool,
+        workspace: bool,
     ) -> Result<HashMap<i64, OwnerCardIncome>, CreatorFinanceError> {
         let limit = if ranking { 16_384 } else { 100 };
         if actor <= 0
@@ -76,11 +100,13 @@ impl PgCreatorFinance {
         .map_err(|_| CreatorFinanceError::Unavailable)?;
         let rows = sqlx::query_as::<_, IncomeRow>(
             "WITH scope AS (
-                 SELECT b.id FROM books b
-                 WHERE b.id=ANY($2::bigint[]) AND b.owner_user_id=$1
+                 SELECT b.id,(m.role='owner') AS is_owner,m.share_percent
+                 FROM books b JOIN book_members m ON m.book_id=b.id
+                 WHERE b.id=ANY($2::bigint[])
                    AND NOT b.is_deleted AND NOT b.admin_hold
-                   AND EXISTS (SELECT 1 FROM book_members m WHERE m.book_id=b.id
-                     AND m.user_id=$1 AND m.is_active AND m.role='owner')
+                   AND m.user_id=$1 AND m.is_active
+                   AND ((m.role='owner' AND b.owner_user_id=$1)
+                        OR ($3 AND m.role IN ('translator','moderator')))
              ), period AS (
                  SELECT date_trunc('month',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS month_start,
                         date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS day_start
@@ -103,10 +129,12 @@ impl PgCreatorFinance {
              )
              SELECT b.id,COALESCE(i.today_minor,0)::bigint AS today_minor,
                     COALESCE(i.month_minor,0)::bigint AS month_minor
-             FROM scope b LEFT JOIN income i ON i.book_id=b.id",
+             FROM scope b LEFT JOIN income i ON i.book_id=b.id
+             WHERE b.is_owner OR b.share_percent>0 OR i.book_id IS NOT NULL",
         )
         .bind(actor)
         .bind(ids)
+        .bind(workspace)
         .fetch_all(&mut *tx)
         .await
         .map_err(|_| CreatorFinanceError::Unavailable)?;

@@ -161,6 +161,7 @@ impl PgAuthoring {
             })
             .and_then(|base| base.with_team_filter(Some(&spec.team_filter())))
             .and_then(|base| base.with_reserve_filter(Some(&spec.reserve)))
+            .and_then(|base| base.with_role_filter(Some(spec.role.as_str())))
             .as_ref()
                 != Some(spec)
         {
@@ -233,6 +234,22 @@ impl PgAuthoring {
         &self,
         actor: i64,
     ) -> Result<Vec<(i64, String)>, AuthorError> {
+        self.book_filter_teams(actor, None).await
+    }
+
+    pub async fn workspace_book_filter_teams(
+        &self,
+        actor: i64,
+    ) -> Result<Vec<(i64, String)>, AuthorError> {
+        self.book_filter_teams(actor, Some(WorkspaceRoleFilter::All))
+            .await
+    }
+
+    async fn book_filter_teams(
+        &self,
+        actor: i64,
+        role: Option<WorkspaceRoleFilter>,
+    ) -> Result<Vec<(i64, String)>, AuthorError> {
         if actor <= 0 {
             return Err(AuthorError::Forbidden);
         }
@@ -249,18 +266,33 @@ impl PgAuthoring {
         .execute(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        let rows = sqlx::query_as::<_, (i64, String)>(concat!(
-            "SELECT t.id,t.name FROM translation_teams t
-             WHERE EXISTS (
-                 SELECT 1 FROM translation_team_books link
-                 JOIN books b ON b.id=link.book_id
-                 WHERE link.team_id=t.id AND link.is_active AND ",
-            owner_scope!(),
-            ") ORDER BY lower(t.name),t.id LIMIT $2"
-        ))
-        .bind(actor)
-        .bind((MAX_OWNER_SNAPSHOT_IDS + 1) as i64)
-        .fetch_all(&mut *tx)
+        macro_rules! team_sql {
+            ($scope:expr) => {
+                concat!(
+                    "SELECT t.id,t.name FROM translation_teams t
+                     WHERE EXISTS (
+                         SELECT 1 FROM translation_team_books link
+                         JOIN books b ON b.id=link.book_id
+                         WHERE link.team_id=t.id AND link.is_active AND ",
+                    $scope,
+                    ") ORDER BY lower(t.name),t.id LIMIT $2"
+                )
+            };
+        }
+        let sql = if role.is_some() {
+            team_sql!(workspace_scope!("$3"))
+        } else {
+            team_sql!(owner_scope!())
+        };
+        let query = sqlx::query_as::<_, (i64, String)>(sql)
+            .bind(actor)
+            .bind((MAX_OWNER_SNAPSHOT_IDS + 1) as i64);
+        let query = match role {
+            Some(role) => query.bind(role.sql_roles()),
+            None => query,
+        };
+        let rows = query
+            .fetch_all(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
