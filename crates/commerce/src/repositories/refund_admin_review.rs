@@ -35,6 +35,7 @@ pub struct AdminRefundRequest {
 pub struct AdminRefundPage {
     pub requests: Vec<AdminRefundRequest>,
     pub has_more: bool,
+    pub has_previous: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,7 +64,7 @@ impl PgRefundAdminReview {
         before: Option<i64>,
     ) -> Result<Vec<AdminRefundRequest>, RefundAdminViewError> {
         Ok(self
-            .filtered(session_digest, before, None, None)
+            .filtered(session_digest, before, None, None, None)
             .await?
             .requests)
     }
@@ -76,8 +77,11 @@ impl PgRefundAdminReview {
         before: Option<i64>,
         state: Option<&str>,
         purchase_id: Option<i64>,
+        after: Option<i64>,
     ) -> Result<AdminRefundPage, RefundAdminViewError> {
-        if before.is_some_and(|id| id <= 0)
+        if (before.is_some() && after.is_some())
+            || before.is_some_and(|id| id <= 0)
+            || after.is_some_and(|id| id <= 0)
             || purchase_id.is_some_and(|id| id <= 0)
             || state.is_some_and(|value| {
                 !matches!(value, "pending" | "processing" | "approved" | "rejected")
@@ -116,8 +120,10 @@ impl PgRefundAdminReview {
 
         // At most 30 returned rows; one extra establishes the next page.
         // Observations are NOT an approval eligibility decision.
-        let mut rows = sqlx::query(
-            "SELECT q.id,q.purchase_id,q.user_id AS buyer_user_id,
+        macro_rules! page_sql {
+            ($order:literal) => {
+                concat!(
+                    "SELECT q.id,q.purchase_id,q.user_id AS buyer_user_id,
                     u.display_name AS buyer_name,b.title AS book_title,
                     c.title AS chapter_title,p.amount_minor,
                     q.reason,q.state,q.revision,p.refund_policy_version,
@@ -145,18 +151,37 @@ impl PgRefundAdminReview {
              WHERE ($1::bigint IS NULL OR q.id<$1)
                AND ($2::text IS NULL OR q.state=$2)
                AND ($3::bigint IS NULL OR q.purchase_id=$3)
-             ORDER BY q.id DESC LIMIT 31",
-        )
+               AND ($5::bigint IS NULL OR q.id>$5)",
+                    $order
+                )
+            };
+        }
+        let sql = if after.is_some() {
+            page_sql!(" ORDER BY q.id ASC LIMIT 31")
+        } else {
+            page_sql!(" ORDER BY q.id DESC LIMIT 31")
+        };
+        let mut rows = sqlx::query(sql)
         .bind(before)
         .bind(state)
         .bind(purchase_id)
         .bind(administrator)
+        .bind(after)
         .fetch_all(&mut *tx)
         .await
         .map_err(|_| RefundAdminViewError::Unavailable)?;
 
-        let has_more = rows.len() > 30;
+        let lookahead = rows.len() > 30;
+        let has_more = after.is_some() || lookahead;
+        let has_previous = if after.is_some() {
+            lookahead
+        } else {
+            before.is_some()
+        };
         rows.truncate(30);
+        if after.is_some() {
+            rows.reverse();
+        }
         let requests: Vec<AdminRefundRequest> = rows
             .into_iter()
             .map(|row| {
@@ -239,6 +264,10 @@ impl PgRefundAdminReview {
         tx.commit()
             .await
             .map_err(|_| RefundAdminViewError::Unavailable)?;
-        Ok(AdminRefundPage { requests, has_more })
+        Ok(AdminRefundPage {
+            requests,
+            has_more,
+            has_previous,
+        })
     }
 }

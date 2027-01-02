@@ -83,9 +83,15 @@ fn shell(body: &str, cookies: &[String]) -> Response {
 }
 
 fn form(target: i64, session_id: &str, csrf: &str, label: &str, action: &str) -> String {
-    let action = pages::escape_html(action);
+    let Some(suffix) = action
+        .strip_prefix("/odmen/security/sessions")
+        .filter(|value| value.is_empty() || value.starts_with('?'))
+    else {
+        return String::new();
+    };
+    let suffix = pages::escape_html(suffix);
     format!(
-        r#"<form class="admin-form ui-form-panel" method="post" action="{action}">
+        r#"<form class="admin-form ui-form-panel" method="post" action="/odmen/security/sessions{suffix}">
         <input type="hidden" name="user_id" value="{target}">
         <input type="hidden" name="session_id" value="{}">
         <input type="hidden" name="csrf_token" value="{}">

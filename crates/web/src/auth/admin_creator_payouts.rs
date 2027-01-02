@@ -1,7 +1,11 @@
 //! S039/D-09: closed administrator payout queue and rejection-only action.
 //! Internal wallet posting is separately opt-in; no external bank settlement.
 mod posting;
-use super::{deny, session_user, AuthState};
+use super::{
+    AuthState,
+    admin_refund_review::navigation::{self, QueueKind},
+    deny, session_user,
+};
 use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{rejection::FormRejection, DefaultBodyLimit, Form, Path, Query, State},
@@ -21,6 +25,7 @@ use tor_commerce::repositories::creator_payout_admin::{
 #[serde(deny_unknown_fields)]
 struct QueueQuery {
     before: Option<i64>,
+    after: Option<i64>,
     status: Option<String>,
     user_id: Option<String>,
 }
@@ -28,6 +33,8 @@ struct QueueQuery {
 struct QueueFilter {
     status: &'static str,
     user_id: Option<i64>,
+    before: Option<i64>,
+    after: Option<i64>,
 }
 
 const FILTERS: &[(&str, &str)] = &[
@@ -39,6 +46,7 @@ const FILTERS: &[(&str, &str)] = &[
 
 impl QueueFilter {
     fn parse(query: &QueueQuery) -> Result<Self, StatusCode> {
+        navigation::validate_cursors(query.before, query.after)?;
         let status = match query.status.as_deref().unwrap_or("pending") {
             "pending" => "pending",
             "posted" => "posted",
@@ -55,7 +63,12 @@ impl QueueFilter {
                     .ok_or(StatusCode::BAD_REQUEST)?,
             ),
         };
-        Ok(Self { status, user_id })
+        Ok(Self {
+            status,
+            user_id,
+            before: query.before,
+            after: query.after,
+        })
     }
 
     fn state(&self) -> Option<&'static str> {
@@ -87,12 +100,8 @@ impl QueueFilter {
         html
     }
 
-    fn next_path(&self, before: i64) -> String {
-        let mut path = format!("/odmen/finance/payouts?status={}&before={before}", self.status);
-        if let Some(id) = self.user_id {
-            write!(path, "&user_id={id}").expect("payout user filter");
-        }
-        path
+    fn path(&self, before: Option<i64>, after: Option<i64>) -> String {
+        navigation::queue_path(QueueKind::Payout, self.status, self.user_id, before, after)
     }
 }
 
@@ -252,7 +261,13 @@ async fn queue(
         Err(code) => return deny(code),
     };
     let page = match PgCreatorPayoutAdmin::new(state.accounts.pool().clone())
-        .filtered(&digest, query.before, filter.state(), filter.user_id)
+        .filtered(
+            &digest,
+            query.before,
+            filter.state(),
+            filter.user_id,
+            query.after,
+        )
         .await
     {
         Ok(page) => page,
@@ -307,16 +322,20 @@ async fn queue(
         }
         body.push_str(&card);
     }
-    if page.has_more
-        && let Some(last) = page.rows.last()
-    {
-        write!(
-            body,
-            r#"<p class="admin-report-pagination"><a href="{}">Следующие заявки</a></p>"#,
-            pages::escape_html(&filter.next_path(last.request.id)),
-        )
-        .expect("bounded payout cursor");
-    }
+    let previous = page.rows
+        .first()
+        .filter(|_| page.has_previous)
+        .map(|first| filter.path(None, Some(first.request.id)));
+    let next = page.rows
+        .last()
+        .filter(|_| page.has_more)
+        .map(|last| filter.path(Some(last.request.id), None));
+    body.push_str(&navigation::pagination(
+        &filter.path(None, None),
+        previous.as_deref(),
+        next.as_deref(),
+        filter.before.is_some() || filter.after.is_some(),
+    ));
     shell(&body, &cookies)
 }
 

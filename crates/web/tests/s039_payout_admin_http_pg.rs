@@ -331,6 +331,34 @@ async fn s039_http_admin_role_csrf_idempotent_rejection() {
         ),
         "1"
     );
+    // Thirty-five actual reservations exercise both directions of keyset paging.
+    let finance = PgCreatorFinance::new(pool.clone());
+    let mut ids = Vec::new();
+    for _ in 0..35 {
+        let key = IdempotencyKey::parse(&generate_session_token()).unwrap();
+        ids.push(finance.reserve_once(applicant, 1, &key).await.unwrap().id);
+    }
+    let first = html(request(&site, "GET", &filtered_path, &admin_cookie, ORIGIN, "").await).await;
+    assert!(first.contains(&format!("id=\"payout-{}\"", ids[34])));
+    assert!(first.contains(&format!("id=\"payout-{}\"", ids[5])));
+    assert!(!first.contains(&format!("id=\"payout-{}\"", ids[4])));
+    let older_path = format!("{PATH}?status=pending&before={}&user_id={applicant}", ids[5]);
+    assert!(first.contains(&older_path.replace('&', "&amp;")));
+    let older = html(request(&site, "GET", &older_path, &admin_cookie, ORIGIN, "").await).await;
+    assert!(older.contains(&format!("id=\"payout-{}\"", ids[4])));
+    assert!(older.contains(&format!("id=\"payout-{}\"", ids[0])));
+    assert!(!older.contains(&format!("id=\"payout-{}\"", ids[5])));
+    let newer_path = format!("{PATH}?status=pending&after={}&user_id={applicant}", ids[4]);
+    assert!(older.contains(&newer_path.replace('&', "&amp;")));
+    let newer = html(request(&site, "GET", &newer_path, &admin_cookie, ORIGIN, "").await).await;
+    for id in &ids[5..] {
+        assert!(newer.contains(&format!("id=\"payout-{id}\"")));
+    }
+    assert!(!newer.contains(&format!("id=\"payout-{}\"", ids[4])));
+    assert_eq!(
+        request(&site, "GET", &format!("{PATH}?before=1&after=2"), &admin_cookie, ORIGIN, "").await.status(),
+        StatusCode::BAD_REQUEST
+    );
     pg(
         &url,
         &format!(

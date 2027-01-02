@@ -1,5 +1,5 @@
 //! Read-only finance history; shares the existing administrator GET route.
-use super::{Cursor, purchase_time_msk};
+use super::{Cursor, navigation, purchase_time_msk};
 use crate::{auth_cookies::private_response, pages};
 use axum::{
     http::{HeaderValue, StatusCode},
@@ -22,6 +22,7 @@ pub(super) struct Filter {
     pub(super) kind: Option<i16>,
     pub(super) user_id: Option<i64>,
     pub(super) before: Option<FinanceHistoryCursor>,
+    pub(super) after: Option<FinanceHistoryCursor>,
 }
 
 fn positive(raw: &str) -> Result<i64, StatusCode> {
@@ -34,6 +35,8 @@ fn positive(raw: &str) -> Result<i64, StatusCode> {
 impl Filter {
     pub(super) fn parse(query: &Cursor) -> Result<Self, StatusCode> {
         if query.before.is_some()
+            || query.after.is_some()
+            || (query.history_before.is_some() && query.history_after.is_some())
             || query.q.is_some()
             || query.status.is_some()
             || query.purchase_id.is_some()
@@ -50,7 +53,8 @@ impl Filter {
             None | Some("") => None,
             Some(raw) => Some(positive(raw)?),
         };
-        let before = if let Some(raw) = &query.history_before {
+        let raw_cursor = query.history_before.as_ref().or(query.history_after.as_ref());
+        let anchor = if let Some(raw) = raw_cursor {
             if raw.len() > 45 {
                 return Err(StatusCode::BAD_REQUEST);
             }
@@ -76,7 +80,8 @@ impl Filter {
         Ok(Self {
             kind,
             user_id,
-            before,
+            before: if query.history_before.is_some() { anchor } else { None },
+            after: if query.history_after.is_some() { anchor } else { None },
         })
     }
 
@@ -88,14 +93,13 @@ impl Filter {
         }
     }
 
-    fn next_path(&self, cursor: FinanceHistoryCursor) -> String {
-        let mut path = format!(
-            "{PATH}&kind={}&history_before={}:{}:{}",
-            self.kind_name(),
-            cursor.micros,
-            cursor.kind,
-            cursor.id,
-        );
+    fn path(&self, cursor: Option<FinanceHistoryCursor>, newer: bool) -> String {
+        let mut path = format!("{PATH}&kind={}", self.kind_name());
+        if let Some(cursor) = cursor {
+            let name = if newer { "history_after" } else { "history_before" };
+            write!(path, "&{name}={}:{}:{}", cursor.micros, cursor.kind, cursor.id)
+                .expect("history cursor");
+        }
         if let Some(id) = self.user_id {
             write!(path, "&user_id={id}").expect("history user filter");
         }
@@ -200,14 +204,14 @@ pub(super) fn render(filter: Filter, page: FinanceHistoryPage) -> Response {
     for row in &page.rows {
         content.push_str(&render_row(row));
     }
-    if let Some(next) = page.next {
-        write!(
-            content,
-            r#"<p class="admin-report-pagination"><a href="{}">Следующие решения</a></p>"#,
-            pages::escape_html(&filter.next_path(next)),
-        )
-        .expect("history cursor");
-    }
+    let previous = page.previous.map(|cursor| filter.path(Some(cursor), true));
+    let next = page.next.map(|cursor| filter.path(Some(cursor), false));
+    content.push_str(&navigation::pagination(
+        &filter.path(None, false),
+        previous.as_deref(),
+        next.as_deref(),
+        filter.before.is_some() || filter.after.is_some(),
+    ));
     let mut response = private_response(
         pages::layout(
             "История финансовых решений — администратор",
@@ -247,7 +251,7 @@ mod tests {
         };
         let filter = Filter::parse(&query).unwrap();
         assert_eq!(
-            filter.next_path(filter.before.unwrap()),
+            filter.path(filter.before, false),
             "/odmen/finance/refunds?tab=history&kind=refund&history_before=1800000000000000:1:4&user_id=7"
         );
         query.history_before = Some("1800000000000000:2:4".into());

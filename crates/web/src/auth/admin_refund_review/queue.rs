@@ -1,6 +1,10 @@
 //! ADMIN-REDESIGN 05a: audited refund queue presentation.
 //! Financial decisions remain in the existing command handlers.
-use super::{approval, purchase_time_msk, rejection, Cursor};
+use super::{
+    Cursor, approval,
+    navigation::{self, QueueKind},
+    purchase_time_msk, rejection,
+};
 use crate::{auth::AuthState, pages};
 use axum::http::{HeaderMap, StatusCode};
 use std::fmt::Write as _;
@@ -19,10 +23,13 @@ const FILTERS: &[(&str, &str)] = &[
 pub(super) struct Filter {
     status: &'static str,
     pub(super) purchase_id: Option<i64>,
+    before: Option<i64>,
+    after: Option<i64>,
 }
 
 impl Filter {
     pub(super) fn parse(query: &Cursor) -> Result<Self, StatusCode> {
+        navigation::validate_cursors(query.before, query.after)?;
         let status = match query.status.as_deref().unwrap_or("pending") {
             "pending" => "pending",
             "processing" => "processing",
@@ -43,6 +50,8 @@ impl Filter {
         Ok(Self {
             status,
             purchase_id,
+            before: query.before,
+            after: query.after,
         })
     }
 
@@ -50,12 +59,8 @@ impl Filter {
         (self.status != "all").then_some(self.status)
     }
 
-    fn next_path(&self, before: i64) -> String {
-        let mut path = format!("{PATH}?status={}&before={before}", self.status);
-        if let Some(id) = self.purchase_id {
-            write!(path, "&purchase_id={id}").expect("purchase filter");
-        }
-        path
+    fn path(&self, before: Option<i64>, after: Option<i64>) -> String {
+        navigation::queue_path(QueueKind::Refund, self.status, self.purchase_id, before, after)
     }
 
     fn form(&self) -> String {
@@ -176,16 +181,20 @@ pub(super) fn render(
     for row in &page.requests {
         html.push_str(&render_request(row, &csrf, allow_approve, allow_reject));
     }
-    if page.has_more
-        && let Some(last) = page.requests.last()
-    {
-        write!(
-            html,
-            r#"<p class="admin-report-pagination"><a href="{}">Следующие заявки</a></p>"#,
-            pages::escape_html(&filter.next_path(last.id)),
-        )
-        .expect("refund cursor");
-    }
+    let previous = page.requests
+        .first()
+        .filter(|_| page.has_previous)
+        .map(|first| filter.path(None, Some(first.id)));
+    let next = page.requests
+        .last()
+        .filter(|_| page.has_more)
+        .map(|last| filter.path(Some(last.id), None));
+    html.push_str(&navigation::pagination(
+        &filter.path(None, None),
+        previous.as_deref(),
+        next.as_deref(),
+        filter.before.is_some() || filter.after.is_some(),
+    ));
     (html, cookies)
 }
 
@@ -201,7 +210,7 @@ mod tests {
         query.purchase_id = Some("17".into());
         let filter = Filter::parse(&query).unwrap();
         assert_eq!(
-            filter.next_path(9),
+            filter.path(Some(9), None),
             "/odmen/finance/refunds?status=approved&before=9&purchase_id=17"
         );
         query.purchase_id = Some("0".into());

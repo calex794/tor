@@ -32,6 +32,7 @@ pub struct PayoutQueueRow {
 pub struct PayoutQueuePage {
     pub rows: Vec<PayoutQueueRow>,
     pub has_more: bool,
+    pub has_previous: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,7 +86,7 @@ impl PgCreatorPayoutAdmin {
         before: Option<i64>,
     ) -> Result<Vec<PayoutAdminRow>, PayoutAdminError> {
         Ok(self
-            .filtered(session_digest, before, None, None)
+            .filtered(session_digest, before, None, None, None)
             .await?
             .rows
             .into_iter()
@@ -101,8 +102,11 @@ impl PgCreatorPayoutAdmin {
         before: Option<i64>,
         state: Option<&str>,
         user_id: Option<i64>,
+        after: Option<i64>,
     ) -> Result<PayoutQueuePage, PayoutAdminError> {
-        if before.is_some_and(|id| id <= 0)
+        if (before.is_some() && after.is_some())
+            || before.is_some_and(|id| id <= 0)
+            || after.is_some_and(|id| id <= 0)
             || user_id.is_some_and(|id| id <= 0)
             || state.is_some_and(|value| !matches!(value, "pending" | "posted" | "rejected"))
         {
@@ -122,11 +126,10 @@ impl PgCreatorPayoutAdmin {
             .await
             .map_err(|_| PayoutAdminError::Unavailable)?;
         let admin = Self::active_administrator(&mut tx, session_digest).await?;
-        let mut rows = sqlx::query_as::<
-            _,
-            (i64, i64, i64, String, String, Option<i64>, Option<String>, Option<String>),
-        >(
-            "SELECT id,user_id,amount_minor,state,
+        macro_rules! page_sql {
+            ($order:literal) => {
+                concat!(
+                    "SELECT id,user_id,amount_minor,state,
                     to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI'),
                     decision_actor_id,decision_reason,
                     to_char(decided_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI')
@@ -134,11 +137,24 @@ impl PgCreatorPayoutAdmin {
              WHERE ($1::bigint IS NULL OR id<$1)
                AND ($2::text IS NULL OR state=$2)
                AND ($3::bigint IS NULL OR user_id=$3)
-             ORDER BY id DESC LIMIT 31",
-        )
+               AND ($4::bigint IS NULL OR id>$4)",
+                    $order
+                )
+            };
+        }
+        let sql = if after.is_some() {
+            page_sql!(" ORDER BY id ASC LIMIT 31")
+        } else {
+            page_sql!(" ORDER BY id DESC LIMIT 31")
+        };
+        let mut rows = sqlx::query_as::<
+            _,
+            (i64, i64, i64, String, String, Option<i64>, Option<String>, Option<String>),
+        >(sql)
         .bind(before)
         .bind(state)
         .bind(user_id)
+        .bind(after)
         .fetch_all(&mut *tx)
         .await
         .map_err(|_| PayoutAdminError::Unavailable)?;
@@ -153,8 +169,17 @@ impl PgCreatorPayoutAdmin {
         tx.commit()
             .await
             .map_err(|_| PayoutAdminError::Unavailable)?;
-        let has_more = rows.len() > 30;
+        let lookahead = rows.len() > 30;
+        let has_more = after.is_some() || lookahead;
+        let has_previous = if after.is_some() {
+            lookahead
+        } else {
+            before.is_some()
+        };
         rows.truncate(30);
+        if after.is_some() {
+            rows.reverse();
+        }
         Ok(PayoutQueuePage {
             rows: rows
                 .into_iter()
@@ -176,6 +201,7 @@ impl PgCreatorPayoutAdmin {
                 )
                 .collect(),
             has_more,
+            has_previous,
         })
     }
 

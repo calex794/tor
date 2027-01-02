@@ -29,6 +29,7 @@ pub struct FinanceHistoryRow {
 pub struct FinanceHistoryPage {
     pub rows: Vec<FinanceHistoryRow>,
     pub next: Option<FinanceHistoryCursor>,
+    pub previous: Option<FinanceHistoryCursor>,
 }
 
 impl PgRefundAdminReview {
@@ -40,10 +41,13 @@ impl PgRefundAdminReview {
         kind: Option<i16>,
         user_id: Option<i64>,
         before: Option<FinanceHistoryCursor>,
+        after: Option<FinanceHistoryCursor>,
     ) -> Result<FinanceHistoryPage, RefundAdminViewError> {
-        if kind.is_some_and(|value| !matches!(value, 1 | 2))
+        let anchor = before.or(after);
+        if (before.is_some() && after.is_some())
+            || kind.is_some_and(|value| !matches!(value, 1 | 2))
             || user_id.is_some_and(|id| id <= 0)
-            || before.is_some_and(|cursor| {
+            || anchor.is_some_and(|cursor| {
                 cursor.micros <= 0
                     || cursor.id <= 0
                     || !matches!(cursor.kind, 1 | 2)
@@ -76,8 +80,10 @@ impl PgRefundAdminReview {
         .await
         .map_err(unavailable)?;
         let administrator = administrator.ok_or(RefundAdminViewError::NotFound)?;
-        let mut rows: Vec<FinanceHistoryRow> = sqlx::query_as(
-            "WITH decisions AS (
+        macro_rules! page_sql {
+            ($order:literal) => {
+                concat!(
+                    "WITH decisions AS (
                 SELECT 1::smallint AS kind,q.id,
                     (extract(epoch FROM q.decided_at)*1000000)::bigint AS micros,
                     to_char(q.decided_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI') AS decided_utc,
@@ -107,20 +113,39 @@ impl PgRefundAdminReview {
                   AND r.state IN ('posted','rejected') AND r.decided_at IS NOT NULL
              )
              SELECT * FROM decisions
-             WHERE $3::bigint IS NULL OR (micros,kind,id)<($3,$4::smallint,$5::bigint)
-             ORDER BY micros DESC,kind DESC,id DESC LIMIT 31",
-        )
-        .bind(kind)
-        .bind(user_id)
-        .bind(before.map(|cursor| cursor.micros))
-        .bind(before.map(|cursor| cursor.kind))
-        .bind(before.map(|cursor| cursor.id))
+             WHERE $3::bigint IS NULL",
+                    $order
+                )
+            };
+        }
+        let sql = if after.is_some() {
+            page_sql!(" OR (micros,kind,id)>($3,$4::smallint,$5::bigint)
+                ORDER BY micros ASC,kind ASC,id ASC LIMIT 31")
+        } else {
+            page_sql!(" OR (micros,kind,id)<($3,$4::smallint,$5::bigint)
+                ORDER BY micros DESC,kind DESC,id DESC LIMIT 31")
+        };
+        let mut rows: Vec<FinanceHistoryRow> = sqlx::query_as(sql)
+            .bind(kind)
+            .bind(user_id)
+            .bind(anchor.map(|cursor| cursor.micros))
+            .bind(anchor.map(|cursor| cursor.kind))
+            .bind(anchor.map(|cursor| cursor.id))
         .fetch_all(&mut *tx)
         .await
         .map_err(unavailable)?;
 
-        let has_more = rows.len() > 30;
+        let lookahead = rows.len() > 30;
+        let has_more = after.is_some() || lookahead;
+        let has_previous = if after.is_some() {
+            lookahead
+        } else {
+            before.is_some()
+        };
         rows.truncate(30);
+        if after.is_some() {
+            rows.reverse();
+        }
         let refund_count = rows.iter().filter(|row| row.kind == 1).count() as i32;
         // Reuse both existing immutable read audits. before_id is NULL:
         // the composite history cursor is not a refund request ID.
@@ -157,6 +182,19 @@ impl PgRefundAdminReview {
         } else {
             None
         };
-        Ok(FinanceHistoryPage { rows, next })
+        let previous = if has_previous {
+            rows.first().map(|row| FinanceHistoryCursor {
+                micros: row.micros,
+                kind: row.kind,
+                id: row.id,
+            })
+        } else {
+            None
+        };
+        Ok(FinanceHistoryPage {
+            rows,
+            next,
+            previous,
+        })
     }
 }

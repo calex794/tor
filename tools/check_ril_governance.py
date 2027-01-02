@@ -2398,7 +2398,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         if operation == "filtered":
             guarded = guarded and all(marker in repo for marker in (
                 "INSERT INTO finance_creator_payout_admin_audit",
-                "ORDER BY id DESC LIMIT 31", "tx.commit()",
+                "ORDER BY id DESC LIMIT 31", "ORDER BY id ASC LIMIT 31", "tx.commit()",
             ))
         if operation == "reject_once":
             guarded = guarded and all(marker in evidence for marker in (
@@ -2476,15 +2476,18 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             search_repo = _production((root / "crates/commerce/src/repositories/admin_support_refunds.rs")
                                       .read_text(encoding="utf-8"))
             guarded = guarded and all(marker in body for marker in (
-                "PgRefundAdminReview::new", ".filtered(&digest, query.before,",
+                "PgRefundAdminReview::new", ".filtered(",
                 "PgSupportRefunds::new", ".search(&digest, term)",
                 "queue::render(&state, &headers, filter, page)",
+            )) and bool(re.search(
+                r"\.filtered\(\s*&digest,\s*query\.before,\s*filter\.state\(\),\s*filter\.purchase_id,\s*query\.after,?\s*\)",
+                body,
             )) and all(marker in repo for marker in (
                 "s.revoked_at IS NULL", "s.expires_at>clock_timestamp()",
                 "u.account_state='active'", "a.role='administrator' AND a.is_active",
                 "FOR SHARE OF s,u,a", ".bind(session_digest.as_slice())",
                 "INSERT INTO finance_direct_refund_admin_access_audit",
-                "tx.commit()", "ORDER BY q.id DESC LIMIT 31",
+                "tx.commit()", "ORDER BY q.id DESC LIMIT 31", "ORDER BY q.id ASC LIMIT 31",
             )) and all(marker in search_repo for marker in (
                 "FOR SHARE OF s,u,a", "INSERT INTO finance_direct_refund_admin_access_audit",
             ))
@@ -2492,15 +2495,19 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                                         .read_text(encoding="utf-8"))
             guarded = guarded and all(marker in body for marker in (
                 'Some("history")', "history::Filter::parse(&query)",
-                ".history(&digest, filter.kind, filter.user_id, filter.before)",
+                ".history(",
                 "return history::render(filter, page)",
+            )) and bool(re.search(
+                r"\.history\(\s*&digest,\s*filter\.kind,\s*filter\.user_id,\s*filter\.before,\s*filter\.after,?\s*\)",
+                body,
             )) and all(marker in history_repo for marker in (
                 "s.revoked_at IS NULL", "s.expires_at>clock_timestamp()",
                 "u.account_state='active'", "a.role='administrator' AND a.is_active",
                 "FOR SHARE OF s,u,a", ".bind(session_digest.as_slice())",
                 "INSERT INTO finance_direct_refund_admin_access_audit",
                 "INSERT INTO finance_creator_payout_admin_audit",
-                "ORDER BY micros DESC,kind DESC,id DESC LIMIT 31", "tx.commit()",
+                "ORDER BY micros DESC,kind DESC,id DESC LIMIT 31",
+                "ORDER BY micros ASC,kind ASC,id ASC LIMIT 31", "tx.commit()",
             ))
         elif operation == "user_purchases":
             guarded = guarded and "PgSupportRefunds::new" in evidence

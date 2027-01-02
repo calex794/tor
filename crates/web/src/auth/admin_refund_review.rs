@@ -2,6 +2,7 @@
 //! A rejection records the terminal request state without moving money.
 mod approval;
 mod history;
+pub(super) mod navigation;
 mod prepare;
 mod queue;
 mod rejection;
@@ -26,6 +27,7 @@ use tor_commerce::repositories::refund_admin_review::{PgRefundAdminReview, Refun
 #[serde(deny_unknown_fields)]
 pub(super) struct Cursor {
     before: Option<i64>,
+    after: Option<i64>,
     q: Option<String>,
     status: Option<String>,
     purchase_id: Option<String>,
@@ -33,6 +35,7 @@ pub(super) struct Cursor {
     kind: Option<String>,
     user_id: Option<String>,
     history_before: Option<String>,
+    history_after: Option<String>,
 }
 
 pub(super) fn router() -> Router<AuthState> {
@@ -119,7 +122,13 @@ pub(super) async fn page(
                 Err(status) => return deny(status),
             };
             let page = match PgRefundAdminReview::new(state.accounts.pool().clone())
-                .history(&digest, filter.kind, filter.user_id, filter.before)
+                .history(
+                    &digest,
+                    filter.kind,
+                    filter.user_id,
+                    filter.before,
+                    filter.after,
+                )
                 .await
             {
                 Ok(page) => page,
@@ -133,7 +142,8 @@ pub(super) async fn page(
         }
         None if query.kind.is_none()
             && query.user_id.is_none()
-            && query.history_before.is_none() => {}
+            && query.history_before.is_none()
+            && query.history_after.is_none() => {}
         _ => return deny(StatusCode::BAD_REQUEST),
     }
     let mut body = String::from(
@@ -181,7 +191,13 @@ pub(super) async fn page(
             Err(status) => return deny(status),
         };
         let page = match PgRefundAdminReview::new(state.accounts.pool().clone())
-            .filtered(&digest, query.before, filter.state(), filter.purchase_id)
+            .filtered(
+                &digest,
+                query.before,
+                filter.state(),
+                filter.purchase_id,
+                query.after,
+            )
             .await
         {
             Ok(page) => page,
