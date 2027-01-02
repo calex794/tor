@@ -371,7 +371,9 @@ async fn book_like_public_count_browser_csrf_repeat_unlike_moderation_and_limit(
     );
     for cookie in ["", cookie_a.as_str()] {
         assert_eq!(
-            call(&app, "GET", &detail, cookie, ORIGIN, "").await.status(),
+            call(&app, "GET", &detail, cookie, ORIGIN, "")
+                .await
+                .status(),
             StatusCode::NOT_FOUND
         );
     }
@@ -387,7 +389,10 @@ async fn book_like_public_count_browser_csrf_repeat_unlike_moderation_and_limit(
     let pending_direct = call(&app, "GET", &detail, &cookie_a, ORIGIN, "").await;
     assert_eq!(pending_direct.status(), StatusCode::OK);
     assert_eq!(pending_direct.headers()[header::CACHE_CONTROL], "no-store");
-    assert_eq!(pending_direct.headers()["x-robots-tag"], "noindex, nofollow");
+    assert_eq!(
+        pending_direct.headers()["x-robots-tag"],
+        "noindex, nofollow"
+    );
     assert!(html(pending_direct)
         .await
         .contains("Заголовок &lt;like&gt;"));
