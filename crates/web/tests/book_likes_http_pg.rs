@@ -352,7 +352,7 @@ async fn book_like_public_count_browser_csrf_repeat_unlike_moderation_and_limit(
         .await
         .contains("Нравится: 2"));
 
-    // An unverified legacy pending flag is not an authenticated Book grant.
+    // An unverified legacy pending flag is not a direct Book grant.
     // Reactions disappear from discovery without deleting their history.
     pg(
         &url,
@@ -382,20 +382,22 @@ async fn book_like_public_count_browser_csrf_repeat_unlike_moderation_and_limit(
         &format!("UPDATE books SET lifecycle_status='in_progress' WHERE id={book}"),
     );
     let revision = state02_pending::enter(|statement| pg(&url, statement), book);
-    assert_eq!(
-        call(&app, "GET", &detail, "", ORIGIN, "").await.status(),
-        StatusCode::NOT_FOUND
-    );
-    let pending_direct = call(&app, "GET", &detail, &cookie_a, ORIGIN, "").await;
-    assert_eq!(pending_direct.status(), StatusCode::OK);
-    assert_eq!(pending_direct.headers()[header::CACHE_CONTROL], "no-store");
-    assert_eq!(
-        pending_direct.headers()["x-robots-tag"],
-        "noindex, nofollow"
-    );
-    assert!(html(pending_direct)
-        .await
-        .contains("Заголовок &lt;like&gt;"));
+    // Verified basic-tier metadata stays reachable by direct link for guests
+    // and signed-in readers, but never becomes publicly discoverable again.
+    for cookie in ["", cookie_a.as_str()] {
+        let pending_direct = call(&app, "GET", &detail, cookie, ORIGIN, "").await;
+        assert_eq!(pending_direct.status(), StatusCode::OK);
+        assert_eq!(pending_direct.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(
+            pending_direct.headers()["x-robots-tag"],
+            "noindex, nofollow"
+        );
+        assert!(html(pending_direct)
+            .await
+            .contains("Заголовок &lt;like&gt;"));
+    }
+    assert_eq!(likes.public_count(book).await.unwrap(), None);
+    assert!(likes.visible_summary(user_a, book).await.unwrap().is_none());
     assert_eq!(
         call(&app, "GET", &like, &cookie_a, ORIGIN, "")
             .await
