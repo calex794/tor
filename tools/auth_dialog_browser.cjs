@@ -121,6 +121,16 @@ async function openDialog(page, mobile = false) {
   const dialog = page.locator('#tor-auth-dialog');
   await dialog.locator('form[action="/login"]').waitFor();
   assert.equal(await dialog.isVisible(), true);
+  assert.equal(await dialog.locator('.auth-form--floating > .auth-float-field').count(), 2);
+  const emptyPassword = await dialog.getByLabel('Пароль', {exact:true}).evaluate(input => {
+    const label = input.nextElementSibling;
+    const field = input.getBoundingClientRect();
+    const text = label.getBoundingClientRect();
+    return { position: getComputedStyle(label).position,
+      offset: Math.abs((text.top + text.bottom - field.top - field.bottom) / 2) };
+  });
+  assert.equal(emptyPassword.position, 'absolute');
+  assert.ok(emptyPassword.offset <= 2, 'modal label must stay inside the empty field');
   await require('./enot_typography_roles.cjs').assertHeadingRole(
     dialog.locator('.tor-auth-dialog__header h2'),['card'],mobile?'mobile/auth-dialog':'desktop/auth-dialog');
   assert.equal(await page.locator('.site-header a[href="/register"]').count(), 0);
