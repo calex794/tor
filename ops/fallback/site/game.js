@@ -1,5 +1,12 @@
 "use strict";
 (() => {
+  // Match the ordinary site's allowlisted, non-sensitive theme preference.
+  try {
+    const prefix = "tor-ui-theme-v1=";
+    const theme = document.cookie.split(";").map(value => value.trim())
+      .find(value => value.startsWith(prefix))?.slice(prefix.length);
+    if (["light", "dark", "system"].includes(theme)) document.documentElement.dataset.torTheme = theme;
+  } catch (_) { /* System theme remains available. */ }
   const byId = id => document.getElementById(id);
   const board = byId("board");
   const ctx = board.getContext("2d");

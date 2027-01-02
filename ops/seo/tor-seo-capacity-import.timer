@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh TOR SEO capacity measurements
+
+[Timer]
+OnCalendar=*-*-* 06:37:00 UTC
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

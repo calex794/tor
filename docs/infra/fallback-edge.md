@@ -75,3 +75,7 @@ accepts old immutable fallback releases. Native Nginx parser, request-size and
 rate-limit errors (e.g. 413/429) need a separate live logging/inheritance review
 before interception; their current response/status and security evidence are
 intentionally unchanged. A disconnected VPS/TLS/DNS cannot serve any page.
+
+## GLOBAL-UI-01 — brand parity
+
+The existing signed style.css carries a deterministic inline copy of the two reviewed Pandaolate header PNGs. Run python3 tools/generate_fallback_brand.py after a brand asset change; CI checks the copy. The signed payload names and immutable-release layout remain unchanged. The static header works without upstream and has no account controls; no third-party assets are loaded. The isolated outage documents allow data: images (not data: scripts) and use only a fixed theme enum from the existing cookie, otherwise the system theme. Public game logic and denial/HTTP status contracts are retained. The isolated acceptance covers the real Nginx 404 and 502 card, both themes and mobile/desktop. Production activation remains a separate verified release.

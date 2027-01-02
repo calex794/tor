@@ -23,6 +23,9 @@ async function check({adminPage,readerPage,guestPage,base,book,run,sql,privateRe
       VALUES(${source},(now() AT TIME ZONE 'UTC')::date-3,'available',300,1000,2.5,53,0,false);
       INSERT INTO flow_seo_pages(source_id,day,path,clicks,impressions,position)
       SELECT ${source},(now() AT TIME ZONE 'UTC')::date-3,'/books/'||b,2,10,4 FROM unnest(ARRAY[${[book,...extras].join(',')}]) b;`);
+    sql(`INSERT INTO flow_seo_index_observations(provider,day,source_id,state,finished_at,observation)
+      VALUES('google',(now() AT TIME ZONE 'UTC')::date,${source},'available',now(),
+        jsonb_build_object('scope','google_sample','generation',1,'revision',0,'selected',5,'indexed',3,'alternate',1,'excluded',0,'unknown',1,'skipped',0))`);
     const url=base+'/odmen/audience/seo?provider=google&days=7';
     const before=sql('SELECT (SELECT count(*) FROM rec_subjects)||\'|\'||(SELECT count(*) FROM reader_chapter_completions)||\'|\'||(SELECT count(*) FROM outbox_events)');
     for(const width of [390,1440]) {
@@ -38,6 +41,11 @@ async function check({adminPage,readerPage,guestPage,base,book,run,sql,privateRe
         await adminPage.waitForURL(u=>u.searchParams.get('tab')===key);
         assert.equal(await adminPage.locator('.seo-tabs [aria-current=page]').getAttribute('data-seo-tab'),key);
         assert.ok(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),key);
+        if(key==='indexing'){
+          assert.ok(await adminPage.getByText('Google: выборочные проверки глав',{exact:true}).isVisible());
+          assert.ok(await adminPage.getByText(/В индексе по нашему canonical: 3/).isVisible());
+          assert.ok(await adminPage.getByText(/не статистически репрезентативная выборка/).isVisible());
+        }
         if(key==='topics')assert.equal(await adminPage.getByTestId('seo-page').count(),0);
       }
       await privateResponse(await adminPage.goto(url),200);

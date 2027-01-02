@@ -68,7 +68,7 @@ jobs:
   seo-capacity:
     needs: plan
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 65
     env:
       SEO_CAPACITY_CHAPTERS: '200000'
     steps:

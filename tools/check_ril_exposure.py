@@ -144,6 +144,38 @@ def check_repository(root: Path = ROOT) -> list[str]:
         problems.append("example production unit must explicitly enable auth")
     if "TOR_RIL_SINGLE_INSTANCE=1" in unit:
         problems.append("sample systemd must not enable personal path analysis by default")
+    # The Panda intake is served only by a separate opt-in Unix listener.
+    # Check all production web source files, not only the public router root.
+    private_panda_source = "crates/web/src/panda_inbox_http.rs"
+    private_panda_runtime = "crates/web/src/flow_runtime/panda.rs"
+    panda_bindings = {
+        ("POST", "/internal/panda/v1/inbox/claim", "claim", "panda_inbox"),
+        ("POST", "/internal/panda/v1/inbox/commit", "commit", "panda_inbox"),
+    }
+    panda_present = any(row.get("policy") == "panda_inbox"
+                        or row.get("source") == private_panda_source for row in routes)
+    panda_private = False
+    if panda_present:
+        try:
+            runtime = (root / private_panda_runtime).read_text(encoding="utf-8").split("#[cfg(test)]", 1)[0]
+            occurrences = {}
+            for file in (root / "crates/web/src").rglob("*.rs"):
+                code = file.read_text(encoding="utf-8").split("#[cfg(test)]", 1)[0]
+                count = len(re.findall(r"\bprivate_router\s*\(", code))
+                if count:
+                    occurrences[file.relative_to(root).as_posix()] = count
+            panda_private = (
+                occurrences == {private_panda_source: 1, private_panda_runtime: 1}
+                and "UnixListener::bind(&path)" in runtime
+                and "crate::panda_inbox_http::private_router(service)" in runtime
+                and "axum::serve(listener, app)" in runtime
+                and "TcpListener" not in runtime
+                and "Environment=TOR_PANDA_INBOX_ENABLED=1" not in unit
+            )
+        except OSError:
+            pass
+        if not panda_private:
+            problems.append("Panda inbox must remain isolated on its default-off Unix listener")
     for row in routes:
         template = row["template"]
         policy = row["policy"]
@@ -263,6 +295,11 @@ def check_repository(root: Path = ROOT) -> list[str]:
                 row["source"] == "crates/web/src/auth/postbox_feedback.rs"
                 and key == ("POST", "/internal/mail/postbox-feedback", "receive", "postbox_relay")
             )
+            # Only the two exact private routes may exist off the public listener.
+            # Bearer, scope and transaction proof is independently checked in RIL-08.
+            allow_private_panda = (
+                panda_private and row["source"] == private_panda_source and key in panda_bindings
+            )
             # SEC-TRAFFIC: reviewed exact, read-only operator aggregates.
             allow_admin_traffic = (
                 row["source"] == "crates/web/src/auth/admin_traffic.rs"
@@ -279,7 +316,8 @@ def check_repository(root: Path = ROOT) -> list[str]:
                     or allow_appeal or allow_paid or allow_paid_appeal or allow_free
                     or allow_audience or allow_free_appeal or allow_g09 or allow_surprise or allow_observations or allow_editorial
                     or allow_ratio_admin or allow_rec_admin_page or allow_continuation_admin or allow_s3_connection or allow_admin_sessions
-                    or allow_system_mail or allow_postbox_relay or allow_admin_traffic or allow_book_creation):
+                    or allow_system_mail or allow_postbox_relay or allow_admin_traffic or allow_book_creation
+                    or allow_private_panda):
                 problems.append(f"internal/admin route is not denied: {row['method']} {template}")
         if template == "/api/v1/chapters/{id}/read" and policy != "deny":
             problems.append("unconnected reader API must remain disabled")
