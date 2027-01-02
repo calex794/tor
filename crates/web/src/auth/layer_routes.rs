@@ -4,7 +4,7 @@ use crate::{auth_cookies::private_response, author_pages, pages};
 use axum::{
     extract::{Query, State},
     http::{HeaderMap, StatusCode},
-    response::{Redirect, Response},
+    response::{IntoResponse, Redirect, Response},
     Router,
 };
 use serde::Deserialize;
@@ -35,6 +35,18 @@ pub(super) fn routes() -> Router<AuthState> {
         .merge(layer_create::routes())
         .merge(layer_offer_manage::routes())
         .merge(layer_paid_sales::routes())
+}
+
+pub(super) async fn selection_script() -> Response {
+    (
+        [
+            ("content-type", "text/javascript; charset=utf-8"),
+            ("cache-control", "public, max-age=300"),
+            ("x-content-type-options", "nosniff"),
+        ],
+        include_str!("../../assets/owner-book-selection.js"),
+    )
+        .into_response()
 }
 
 #[derive(Deserialize, Default)]

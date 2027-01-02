@@ -93,3 +93,92 @@ impl OwnedBookListSpec {
         })
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OwnedBookSelectionMode {
+    Explicit,
+    AllExcept,
+}
+
+/// Resolve against server-owned frozen IDs, never a new filter evaluation.
+/// Invalid, duplicate or foreign IDs invalidate the entire request.
+/// Callers still must recheck live ACL and command revisions before writing.
+pub fn resolve_owned_book_selection(
+    order: &[i64],
+    mode: OwnedBookSelectionMode,
+    requested: &[i64],
+) -> Option<Vec<i64>> {
+    use std::collections::HashSet;
+    if order.len() > MAX_OWNER_SNAPSHOT_IDS || requested.len() > order.len() {
+        return None;
+    }
+    let valid: HashSet<_> = order.iter().copied().collect();
+    let requested_set: HashSet<_> = requested.iter().copied().collect();
+    if valid.len() != order.len()
+        || valid.iter().any(|id| *id <= 0)
+        || requested_set.len() != requested.len()
+        || !requested_set.is_subset(&valid)
+    {
+        return None;
+    }
+    Some(
+        order
+            .iter()
+            .copied()
+            .filter(|id| match mode {
+                OwnedBookSelectionMode::Explicit => requested_set.contains(id),
+                OwnedBookSelectionMode::AllExcept => !requested_set.contains(id),
+            })
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selection_preserves_frozen_order_and_rejects_foreign_ids() {
+        let order = [17, 4, 82, 9];
+        assert_eq!(
+            resolve_owned_book_selection(&order, OwnedBookSelectionMode::Explicit, &[82, 17]),
+            Some(vec![17, 82])
+        );
+        assert_eq!(
+            resolve_owned_book_selection(&order, OwnedBookSelectionMode::AllExcept, &[4]),
+            Some(vec![17, 82, 9])
+        );
+        for invalid in [&[99][..], &[4, 4], &[0]] {
+            assert_eq!(
+                resolve_owned_book_selection(&order, OwnedBookSelectionMode::Explicit, invalid),
+                None
+            );
+            assert_eq!(
+                resolve_owned_book_selection(&order, OwnedBookSelectionMode::AllExcept, invalid),
+                None
+            );
+        }
+        assert_eq!(
+            resolve_owned_book_selection(&[4, 4], OwnedBookSelectionMode::AllExcept, &[]),
+            None
+        );
+    }
+
+    #[test]
+    fn empty_selection_is_not_all_and_limits_are_explicit() {
+        let order = [1, 2];
+        assert_eq!(
+            resolve_owned_book_selection(&order, OwnedBookSelectionMode::Explicit, &[]),
+            Some(vec![])
+        );
+        assert_eq!(
+            resolve_owned_book_selection(&order, OwnedBookSelectionMode::AllExcept, &[]),
+            Some(vec![1, 2])
+        );
+        let oversized = vec![1; MAX_OWNER_SNAPSHOT_IDS + 1];
+        assert_eq!(
+            resolve_owned_book_selection(&oversized, OwnedBookSelectionMode::AllExcept, &[]),
+            None
+        );
+    }
+}

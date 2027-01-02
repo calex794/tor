@@ -120,10 +120,17 @@ fn render_index(
                     escape_html(date)
                 )
             });
+            let selection = snapshot.map_or_else(String::new, |_| {
+                format!(
+                    r#"<input type="checkbox" class="owner-book-select" data-owner-select-id="{}" aria-label="Выбрать книгу: {}" hidden>"#,
+                    book.id,
+                    escape_html(&book.title)
+                )
+            });
             write!(
                 &mut list,
                 r#"<li class="author-workspace__book"><div class="author-workspace__book-summary">{cover}<div class="owner-book-copy">
-<div class="owner-book-heading"><h3><a class="author-book-link" href="{workspace}">{title}</a></h3>{status_html}</div>
+<div class="owner-book-heading"><h3><a class="author-book-link" href="{workspace}">{title}</a></h3>{status_html}{selection}</div>
 <div class="owner-book-meta"><span>Глав: {total} · платных: {paid}</span>{date}</div>
 <div class="owner-book-bottom"><div class="owner-book-quick-actions author-workspace__actions">
 <a class="text-link" href="/me/books/{id}/chapters/new">+ Глава</a>
@@ -145,6 +152,9 @@ fn render_index(
             .expect("write String");
         }
         list.push_str("</ul>");
+    }
+    if let Some(nav) = snapshot.filter(|nav| nav.total > 0) {
+        list = selection_list(&list, nav);
     }
     let filters = snapshot.map_or_else(|| owned_book_filters(page), snapshot_filters);
     let navigation = snapshot.map_or_else(|| owned_book_pagination(page), snapshot_pagination);
@@ -333,4 +343,24 @@ fn snapshot_pagination(nav: &OwnedBookNavigation<'_>) -> String {
     }
     html.push_str("</form></nav>");
     html
+}
+
+/// Only a frozen list has meaningful "all results" selection semantics.
+/// Without JS all ordinary links and forms stay available.
+fn selection_list(list: &str, nav: &OwnedBookNavigation<'_>) -> String {
+    format!(
+        r#"<div data-owner-selection data-snapshot="{}" data-total="{}">
+<div class="owner-selection-controls" data-owner-selection-controls hidden>
+<label><input type="checkbox" data-owner-select-page> Выбрать страницу</label>
+<button type="button" class="ui-button ui-button--ghost" data-owner-select-all>Выбрать все найденные книги</button>
+</div>
+{list}
+<div class="owner-selection-bar" data-owner-selection-bar hidden>
+<span data-owner-selected-count role="status" aria-live="polite"></span>
+<button type="button" class="ui-button ui-button--ghost" data-owner-clear>Снять выделение</button>
+</div>
+</div><script src="/assets/owner-book-selection.js" defer></script>"#,
+        escape_html(nav.token),
+        nav.total,
+    )
 }

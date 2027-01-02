@@ -313,6 +313,10 @@ fn router_inner(
         )
         .route("/assets/mentions.js", get(book_comments::mention_script))
         .route(
+            "/assets/owner-book-selection.js",
+            get(layer_routes::selection_script),
+        )
+        .route(
             "/api/v1/social/mentions/discover",
             get(book_comments::discover_mentions),
         )

@@ -1,0 +1,128 @@
+/* Presentation only: a selection is never authorization for a write. */
+(function () {
+  "use strict";
+  const MAX = 16384;
+  const KEY = "tor.owner-selection.v1";
+  const validId = id => typeof id === "string" && /^[1-9][0-9]{0,18}$/.test(id)
+    && (id.length < 19 || id <= "9223372036854775807");
+
+  // Strings preserve BIGINT identities beyond Number.MAX_SAFE_INTEGER.
+  // "all" means the exact frozen order minus explicit exclusions.
+  function selection(total, saved) {
+    if (!Number.isInteger(total) || total < 0 || total > MAX) throw new RangeError("total");
+    let all = false;
+    let ids = new Set();
+    if (saved && typeof saved.all === "boolean" && Array.isArray(saved.ids)
+      && saved.ids.length <= total && saved.ids.every(validId)
+      && new Set(saved.ids).size === saved.ids.length) {
+      all = saved.all;
+      ids = new Set(saved.ids);
+    }
+    const has = id => validId(id) && (all ? !ids.has(id) : ids.has(id));
+    return {
+      has,
+      count: () => all ? total - ids.size : ids.size,
+      set(id, checked) {
+        if (!validId(id)) return;
+        if (checked === all) ids.delete(id);
+        else if (ids.size < total) ids.add(id);
+      },
+      selectAll() { all = true; ids.clear(); },
+      clear() { all = false; ids.clear(); },
+      save() { return { all, ids: [...ids] }; }
+    };
+  }
+  function range(pageIds, anchor, current) {
+    const end = pageIds.indexOf(current);
+    if (end < 0) return [];
+    const start = pageIds.indexOf(anchor);
+    return start < 0 ? [current]
+      : pageIds.slice(Math.min(start, end), Math.max(start, end) + 1);
+  }
+  function restore(total, token, saved) {
+    return selection(total, saved && saved.token === token && saved.total === total
+      ? saved.selection : null);
+  }
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = { selection, range, restore };
+    return;
+  }
+  function bind(root) {
+    const token = root.dataset.snapshot;
+    const total = Number(root.dataset.total);
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token || "")
+      || !Number.isInteger(total) || total < 1 || total > MAX) return;
+    const boxes = [...root.querySelectorAll("[data-owner-select-id]")];
+    const pageIds = boxes.map(box => box.dataset.ownerSelectId);
+    if (!boxes.length || boxes.length > 100 || !pageIds.every(validId)
+      || new Set(pageIds).size !== pageIds.length || boxes.length > total) return;
+    const controls = root.querySelector("[data-owner-selection-controls]");
+    const page = root.querySelector("[data-owner-select-page]");
+    const bar = root.querySelector("[data-owner-selection-bar]");
+    const counter = root.querySelector("[data-owner-selected-count]");
+    const allButton = root.querySelector("[data-owner-select-all]");
+    const clearButton = root.querySelector("[data-owner-clear]");
+    if (!controls || !page || !bar || !counter || !allButton || !clearButton) return;
+
+    function read() {
+      try { return JSON.parse(sessionStorage.getItem(KEY) || "null"); }
+      catch (_) { return null; }
+    }
+    let state = restore(total, token, read());
+    let anchor = null;
+    function draw() {
+      for (const box of boxes) box.checked = state.has(box.dataset.ownerSelectId);
+      const n = boxes.filter(box => box.checked).length;
+      page.checked = n === boxes.length;
+      page.indeterminate = n > 0 && n < boxes.length;
+      const count = state.count();
+      counter.textContent = "Выбрано: " + count + " из " + total;
+      bar.hidden = count === 0;
+      allButton.disabled = count === total;
+    }
+    function commit() {
+      try {
+        sessionStorage.setItem(KEY, JSON.stringify({
+          token, total, selection: state.save()
+        }));
+      } catch (_) { /* Current-page selection still works with blocked storage. */ }
+      draw();
+    }
+    boxes.forEach(box => {
+      box.hidden = false;
+      box.addEventListener("click", event => {
+        const id = box.dataset.ownerSelectId;
+        const ids = event.shiftKey ? range(pageIds, anchor, id) : [id];
+        for (const target of ids) state.set(target, box.checked);
+        anchor = id;
+        commit();
+      });
+    });
+    page.addEventListener("change", () => {
+      for (const id of pageIds) state.set(id, page.checked);
+      anchor = null;
+      commit();
+    });
+    allButton.addEventListener("click", () => {
+      state.selectAll();
+      anchor = null;
+      commit();
+    });
+    clearButton.addEventListener("click", () => {
+      state.clear();
+      anchor = null;
+      commit();
+    });
+    window.addEventListener("pageshow", event => {
+      if (!event.persisted) return;
+      const saved = read();
+      if (saved) state = restore(total, token, saved);
+      anchor = null;
+      draw();
+    });
+    controls.hidden = false;
+    commit();
+  }
+  document.querySelectorAll("[data-owner-selection]").forEach(bind);
+})();

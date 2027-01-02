@@ -3662,6 +3662,13 @@
       "source": "crates/web/src/panda_inbox_http.rs",
       "handler": "commit",
       "policy": "panda_inbox"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/owner-book-selection.js",
+      "source": "crates/web/src/auth.rs",
+      "handler": "layer_routes::selection_script",
+      "policy": "public"
     }
   ]
 }

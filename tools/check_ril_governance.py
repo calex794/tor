@@ -3533,8 +3533,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and all(marker in repo for marker in (
                     "macro_rules! owner_scope",
                     '"b.owner_user_id=$1 AND NOT b.is_deleted AND NOT b.admin_hold"',
-                    '"WHERE "',
-                    "owner_scope!(),",
+                    'WHERE ",\n            owner_scope!(),',
                     ".bind(user_id)", ".bind(search)", ".bind(filter)", ".bind(before)",
                     "ORDER BY id DESC LIMIT $5",
                 ))

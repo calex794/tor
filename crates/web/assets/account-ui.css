@@ -792,3 +792,25 @@
 .account-main .ranking-actions { margin-top:var(--tor-space-3); }
 .account-main .ui-empty-state > .ui-form-actions { margin-top:var(--tor-space-3); }
 .referral-totals > p { min-width:0; }
+
+/* UI-CONSISTENCY-01: scoped owner-list selection, no global checkbox rules. */
+.author-books-page .owner-selection-controls,
+.author-books-page .owner-selection-bar {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px;
+}
+.author-books-page .owner-selection-controls { margin:0 0 12px; }
+.author-books-page .owner-selection-controls label {
+  display:inline-flex; align-items:center; gap:6px; min-height:32px;
+}
+.author-books-page .owner-book-select {
+  flex:0 0 auto; align-self:flex-start; margin-inline-start:auto;
+}
+.author-books-page [data-owner-selection] input[type="checkbox"] {
+  width:18px; height:18px; accent-color:var(--primary-color); cursor:pointer;
+}
+.author-books-page .owner-selection-bar {
+  position:sticky; bottom:0; z-index:2; justify-content:space-between;
+  margin-top:8px; padding:8px 12px; border:1px solid var(--border-color);
+  border-radius:var(--radius-md); background:var(--bg-surface);
+}
+.author-books-page [data-owner-selection] [hidden] { display:none; }
