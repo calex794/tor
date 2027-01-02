@@ -1,6 +1,9 @@
 //! G-owned private source object capability.
 use async_trait::async_trait;
 
+mod terminal_cleanup;
+pub use terminal_cleanup::cleanup_terminal_source;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChapterImportStoreError {
     Invalid,

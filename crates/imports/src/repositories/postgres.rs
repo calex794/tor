@@ -1,7 +1,7 @@
 //! G-owned PostgreSQL queue. No chapter writes or S3 I/O occur in this repository.
 use crate::domain::{
     structured_source::{MAX_MANIFEST_BYTES, MIN_MANIFEST_BYTES, SOURCE_FILENAME},
-    ChapterImportClaim, ChapterImportStatus, ImportJobsError,
+    ChapterImportClaim, ChapterImportStatus, ImportJobsError, TerminalImportSource,
 };
 use sqlx::{PgPool, Row};
 
@@ -382,28 +382,34 @@ impl PgImportJobs {
         row.map(|r| decode_status(&r)).transpose()
     }
 
-    /// Return the internal key only to trusted cleanup code after cancellation.
+    /// Return private source metadata only after the owner wins cancellation.
     pub async fn cancel_source_for_owner(
         &self,
         actor: i64,
         book: i64,
         job: i64,
-    ) -> Result<Option<String>, ImportJobsError> {
-        sqlx::query_scalar(
+    ) -> Result<Option<TerminalImportSource>, ImportJobsError> {
+        let row: Option<(String, String, Vec<u8>, i64)> = sqlx::query_as(
             "UPDATE chapter_import_jobs j SET status='cancelled',locked_until=NULL,
                     lease_epoch=j.lease_epoch+1,updated_at=now(),finished_at=now()
              FROM books b WHERE j.id=$1 AND j.book_id=$2 AND j.actor_user_id=$3
                AND b.id=j.book_id AND b.owner_user_id=$3
                AND NOT b.is_deleted AND NOT b.admin_hold
                AND j.status IN ('queued','running')
-             RETURNING j.source_key",
+             RETURNING j.source_key,j.source_filename,j.source_sha256,j.source_bytes",
         )
         .bind(job)
         .bind(book)
         .bind(actor)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|_| ImportJobsError::Unavailable)
+        .map_err(|_| ImportJobsError::Unavailable)?;
+        Ok(row.map(|(key, filename, sha256, bytes)| TerminalImportSource {
+            key,
+            filename,
+            sha256,
+            bytes,
+        }))
     }
 
     pub async fn fail_if_current(

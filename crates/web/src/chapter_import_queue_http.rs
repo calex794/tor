@@ -21,7 +21,7 @@ use tor_books::{
 use tor_imports::{
     domain::{ChapterImportStatus, ImportJobsError},
     repositories::postgres::PgImportJobs,
-    services::{ChapterImportObjectStore, ChapterImportStoreError},
+    services::{cleanup_terminal_source, ChapterImportObjectStore, ChapterImportStoreError},
 };
 
 use crate::auth_cookies::{private_response, CookiePolicy};
@@ -472,8 +472,8 @@ async fn cancel(
         .cancel_source_for_owner(actor_id, book_id, job_id)
         .await
     {
-        Ok(Some(key)) => {
-            let _ = state.storage.delete(&key).await;
+        Ok(Some(source)) => {
+            cleanup_terminal_source(state.storage.as_ref(), &source, None).await;
             private_response(Json(CancelResponse { cancelled: true }), &[])
         }
         Ok(None) => private_response(Json(CancelResponse { cancelled: false }), &[]),

@@ -12,11 +12,11 @@ use tor_books::{
 };
 use tor_imports::{
     domain::{
-        structured_source::{part_key, SourceManifest, MAX_MANIFEST_BYTES, SOURCE_FILENAME},
-        ChapterImportClaim,
+        structured_source::{SourceManifest, MAX_MANIFEST_BYTES, SOURCE_FILENAME},
+        ChapterImportClaim, TerminalImportSource,
     },
     repositories::postgres::PgImportJobs,
-    services::{ChapterImportObjectStore, ChapterImportStoreError},
+    services::{cleanup_terminal_source, ChapterImportObjectStore, ChapterImportStoreError},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,19 +69,19 @@ impl ChapterImportWorker {
         let mut trace = AttemptTrace::new(&claim);
         let mut manifest = None;
         let result = self.run_claim(&claim, &mut trace, &mut manifest).await;
-        // Only a terminal state written by the current lease may clean up
-        // parts. The manifest contains no user-provided storage paths.
+        // Only a terminal state written by the current lease may clean up.
+        // Retried, stale and uncertain outcomes leave the source intact.
         if matches!(
             &result,
             Ok(ChapterImportWorkerResult::Completed | ChapterImportWorkerResult::Failed)
         ) {
-            if let Some(manifest) = manifest {
-                for index in 0..manifest.parts().len() {
-                    if let Some(key) = part_key(&claim.source_key, index) {
-                        let _ = self.storage.delete(&key).await;
-                    }
-                }
-            }
+            trace.enter(4);
+            cleanup_terminal_source(
+                self.storage.as_ref(),
+                &TerminalImportSource::from(&claim),
+                manifest.as_ref(),
+            )
+            .await;
         }
         trace.finish(&result);
         result
@@ -164,13 +164,7 @@ impl ChapterImportWorker {
                 .await
         };
         match committed {
-            Ok(_) => {
-                // The succeeded state and all chapters are already committed.
-                // Cleanup failure leaves only an unreferenced private staging object.
-                trace.enter(4); // Cleanup outside the commit transaction.
-                let _ = self.storage.delete(&claim.source_key).await;
-                Ok(ChapterImportWorkerResult::Completed)
-            }
+            Ok(_) => Ok(ChapterImportWorkerResult::Completed),
             Err(AuthorError::Unavailable) => {
                 self.retryable_failure(claim, "database_unavailable").await
             }
@@ -217,7 +211,6 @@ impl ChapterImportWorker {
             return Ok(ChapterImportWorkerResult::Stale);
         }
         if !retry {
-            let _ = self.storage.delete(&claim.source_key).await;
             Ok(ChapterImportWorkerResult::Failed)
         } else {
             Ok(ChapterImportWorkerResult::Retried)
