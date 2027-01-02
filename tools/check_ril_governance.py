@@ -1754,9 +1754,8 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         if entry["method"] == "GET":
             registry = _production((root / "crates/accounts/src/repositories/admin_users.rs")
                                    .read_text(encoding="utf-8"))
-            registry_sql = (root / "crates/accounts/src/repositories/admin_users/registry.sql").read_text(
-                encoding="utf-8"
-            )
+            registry_sql_match = re.search(r'const REGISTRY_SQL: &str = r#"([\s\S]*?)"#;', registry)
+            registry_sql = registry_sql_match.group(1) if registry_sql_match else ""
             store_guard = store_guard and all(marker in registry for marker in (
                 "filters.validate()?", "statement_timeout", "lock_timeout",
                 "s.token_hash=$1 AND s.revoked_at IS NULL", "s.expires_at>now()",

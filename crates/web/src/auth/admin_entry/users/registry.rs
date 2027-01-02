@@ -3,7 +3,9 @@ use crate::pages;
 use axum::http::StatusCode;
 use serde::Deserialize;
 use std::fmt::Write as _;
-use tor_accounts::repositories::admin_users::{AdminUserRow, AdminUsersPage, UserCursor, UserFilters};
+use tor_accounts::repositories::admin_users::{
+    AdminUserRow, AdminUsersPage, UserCursor, UserFilters,
+};
 
 const PATH: &str = "/odmen/users";
 
@@ -220,7 +222,12 @@ fn filters_markup(query: &Lookup) -> String {
     let state = select(
         "Состояние",
         "state",
-        &[("", "Все"), ("active", "Активен"), ("suspended", "Ограничен"), ("closed", "Закрыт")],
+        &[
+            ("", "Все"),
+            ("active", "Активен"),
+            ("suspended", "Ограничен"),
+            ("closed", "Закрыт"),
+        ],
         query.state.as_deref().unwrap_or(""),
     );
     let creation = select(
@@ -238,7 +245,12 @@ fn filters_markup(query: &Lookup) -> String {
     let sort = select(
         "Сортировка",
         "sort",
-        &[("newest", "Сначала новые"), ("oldest", "Сначала старые"), ("name", "По нику"), ("login", "Последний вход")],
+        &[
+            ("newest", "Сначала новые"),
+            ("oldest", "Сначала старые"),
+            ("name", "По нику"),
+            ("login", "Последний вход"),
+        ],
         query.sort.as_deref().unwrap_or("newest"),
     );
     let size = select(
@@ -291,7 +303,13 @@ fn creation_label(row: &AdminUserRow) -> &str {
 fn identity(row: &AdminUserRow, query: &Lookup) -> String {
     let name = pages::escape_html(&row.name);
     let initial = pages::escape_html(
-        &row.name.trim_start_matches('@').chars().next().unwrap_or('?').to_uppercase().collect::<String>(),
+        &row.name
+            .trim_start_matches('@')
+            .chars()
+            .next()
+            .unwrap_or('?')
+            .to_uppercase()
+            .collect::<String>(),
     );
     let path = pages::escape_html(&query.path(Some((row.id, "main"))));
     format!(
@@ -308,8 +326,18 @@ fn pagination(page: &AdminUsersPage, query: &Lookup) -> String {
         .collect::<String>();
     let mut markup = String::new();
     for (enabled, row, direction, label) in [
-        (page.has_previous, page.rows.first(), "previous", "Предыдущая страница"),
-        (page.has_next, page.rows.last(), "next", "Следующая страница"),
+        (
+            page.has_previous,
+            page.rows.first(),
+            "previous",
+            "Предыдущая страница",
+        ),
+        (
+            page.has_next,
+            page.rows.last(),
+            "next",
+            "Следующая страница",
+        ),
     ] {
         if enabled && let Some(row) = row {
             write!(
@@ -387,8 +415,16 @@ pub(super) fn render_account(
     let back = pages::escape_html(&query.path(None));
     let main = pages::escape_html(&query.path(Some((row.id, "main"))));
     let rights = pages::escape_html(&query.path(Some((row.id, "rights"))));
-    let main_current = if tab == "main" { r#" aria-current="page""# } else { "" };
-    let rights_current = if tab == "rights" { r#" aria-current="page""# } else { "" };
+    let main_current = if tab == "main" {
+        r#" aria-current="page""#
+    } else {
+        ""
+    };
+    let rights_current = if tab == "rights" {
+        r#" aria-current="page""#
+    } else {
+        ""
+    };
     let id = row.id;
     let sessions = if id == actor {
         "/me/security/sessions".to_owned()
@@ -434,10 +470,17 @@ mod tests {
 
     #[test]
     fn exact_search_and_legacy_detail_are_distinct() {
-        let legacy = Lookup { q: Some("42".into()), ..Default::default() };
+        let legacy = Lookup {
+            q: Some("42".into()),
+            ..Default::default()
+        };
         assert_eq!(legacy.target(), Some(42));
         assert_eq!(legacy.tab().unwrap(), "rights");
-        let list = Lookup { q: Some("42".into()), size: Some(20), ..Default::default() };
+        let list = Lookup {
+            q: Some("42".into()),
+            size: Some(20),
+            ..Default::default()
+        };
         assert_eq!(list.target(), None);
         assert_eq!(list.filters().unwrap().search, Some("42"));
     }
@@ -445,15 +488,21 @@ mod tests {
     #[test]
     fn account_links_retain_only_typed_local_return_state() {
         let query = Lookup {
-            q: Some("A&b/#".into()), cursor_key: Some("name +".into()),
-            cursor_id: Some(8), direction: Some("next".into()), size: Some(50),
+            q: Some("A&b/#".into()),
+            cursor_key: Some("name +".into()),
+            cursor_id: Some(8),
+            direction: Some("next".into()),
+            size: Some(50),
             ..Default::default()
         };
         assert_eq!(
             query.path(Some((42, "main"))),
             "/odmen/users?q=A%26b%2F%23&size=50&cursor_key=name%20%2B&cursor_id=8&direction=next&user_id=42&tab=main"
         );
-        let invalid = Lookup { cursor_id: Some(1), ..Default::default() };
+        let invalid = Lookup {
+            cursor_id: Some(1),
+            ..Default::default()
+        };
         assert!(invalid.filters().is_err());
     }
 }

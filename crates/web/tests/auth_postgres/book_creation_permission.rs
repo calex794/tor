@@ -133,11 +133,7 @@ pub(super) async fn grant_and_verify(
     assert!(!filtered.contains(&format!(r#"data-user-id="{target}""#)));
 
     let list_path = format!("/odmen/users?q={target}&size=20");
-    let response = send(
-        app,
-        request("GET", &list_path, "", &admin_session, ORIGIN),
-    )
-    .await;
+    let response = send(app, request("GET", &list_path, "", &admin_session, ORIGIN)).await;
     assert_eq!(response.status(), StatusCode::OK);
     let table = body_of(response).await;
     assert!(table.contains(&format!(r#"data-user-id="{target}""#)));
@@ -145,11 +141,7 @@ pub(super) async fn grant_and_verify(
     assert!(!table.contains("name=\"enabled\""));
 
     let main_path = format!("/odmen/users?user_id={target}&tab=main&q={target}&size=50");
-    let response = send(
-        app,
-        request("GET", &main_path, "", &admin_session, ORIGIN),
-    )
-    .await;
+    let response = send(app, request("GET", &main_path, "", &admin_session, ORIGIN)).await;
     assert_eq!(response.status(), StatusCode::OK);
     let main = body_of(response).await;
     assert!(main.contains("admin-user-facts"));
@@ -199,9 +191,7 @@ pub(super) async fn grant_and_verify(
         .status(),
         StatusCode::FORBIDDEN
     );
-    let rights_path = format!(
-        "/odmen/users?q={target}&size=50&user_id={target}&tab=rights"
-    );
+    let rights_path = format!("/odmen/users?q={target}&size=50&user_id={target}&tab=rights");
     let response = send(
         app,
         request(
@@ -214,7 +204,10 @@ pub(super) async fn grant_and_verify(
     )
     .await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    assert_eq!(response.headers()[header::LOCATION].to_str().unwrap(), rights_path);
+    assert_eq!(
+        response.headers()[header::LOCATION].to_str().unwrap(),
+        rights_path
+    );
     assert!(lookup.book_creation_allowed(target).await.unwrap());
     assert_eq!(
         send(app, request("GET", "/me/books/new", "", session, ORIGIN))

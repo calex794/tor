@@ -142,10 +142,7 @@ async fn save(
         .set_book_creation_permission(&digest, form.user_id, form.expected, enabled)
         .await
     {
-        Ok(()) => private_response(
-            Redirect::to(&destination),
-            &[],
-        ),
+        Ok(()) => private_response(Redirect::to(&destination), &[]),
         Err(BookCreationPermissionError::Denied) => deny(StatusCode::FORBIDDEN),
         Err(BookCreationPermissionError::Missing) => deny(StatusCode::NOT_FOUND),
         Err(BookCreationPermissionError::Conflict) => deny(StatusCode::CONFLICT),
