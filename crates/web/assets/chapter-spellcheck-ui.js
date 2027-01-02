@@ -46,7 +46,7 @@
   status.setAttribute("role", "status");
   const inspect = button("Слово под курсором", () => {
     const hit = mirror.atCaret();
-    if (hit && open(hit, true)) panel.querySelector("button")?.focus({preventScroll:true});
+    if (hit && open(hit, true, inspect)) panel.querySelector("button")?.focus({preventScroll:true});
   });
   const dictionary = button("Словарь: " + personal.size, () => {
     close();
@@ -71,11 +71,13 @@
   let worker = null, ready = false, revision = 0, request = 0;
   let timer = 0, hoverTimer = 0, hideTimer = 0, bootTimer = 0, suggestTimer = 0;
   let checking = false, dirty = true, checkedText = null, active = null;
+  let explicitAnchor = null;
   let sent = null, pending = null, pendingApply = false;
   const suggestions = new Map();
   function close() {
     clearTimeout(hoverTimer); clearTimeout(hideTimer);
-    active = null; pendingApply = false; panel.hidden = true; panel.replaceChildren();
+    active = null; explicitAnchor = null; pendingApply = false;
+    panel.hidden = true; panel.replaceChildren();
   }
   function place(anchor) {
     panel.hidden = false;
@@ -83,8 +85,10 @@
     panel.style.left = Math.max(margin,
       Math.min(anchor.left, innerWidth - panel.offsetWidth - margin)) + "px";
     const below = anchor.bottom + margin;
-    panel.style.top = (below + panel.offsetHeight <= innerHeight - margin ? below :
-      Math.max(margin, anchor.top - panel.offsetHeight - margin)) + "px";
+    const top = below + panel.offsetHeight <= innerHeight - margin
+      ? below : anchor.top - panel.offsetHeight - margin;
+    panel.style.top = Math.max(margin,
+      Math.min(top, innerHeight - panel.offsetHeight - margin)) + "px";
   }
   function exact(hit) {
     return enabled.checked && checkedText === field.value &&
@@ -132,6 +136,7 @@
     if (!active || !exact(active)) return close();
     const hit = active;
     const list = suggestions.get(hit.token.word);
+    const restoreFocus = panel.contains(document.activeElement);
     panel.replaceChildren(make("p", hit.token.word));
     if (list === undefined) panel.append(make("p", "Поиск исправления…"));
     else if (!list.length) panel.append(make("p", "Подходящих вариантов нет."));
@@ -144,7 +149,8 @@
     panel.append(button("Пропустить", () => dismissWord(hit, false)),
       button("Добавить в словарь", () => dismissWord(hit, true)),
       button("Закрыть", () => { close(); field.focus({preventScroll:true}); }));
-    place(hit.mark.getBoundingClientRect());
+    place((explicitAnchor || hit.mark).getBoundingClientRect());
+    if (restoreFocus) panel.querySelector("button")?.focus({preventScroll:true});
   }
   function askSuggestion() {
     if (!ready || !active || !exact(active) || pending ||
@@ -154,25 +160,29 @@
     worker.postMessage({kind:"suggest", ...pending});
     suggestTimer = setTimeout(failed, 10000);
   }
-  function open(hit, immediate = false) {
+  function open(hit, immediate = false, anchor = null) {
     if (!exact(hit)) return false;
     if (active?.token.start === hit.token.start && !panel.hidden) {
       clearTimeout(hideTimer);
+      if (anchor) { explicitAnchor = anchor; show(); }
+      if (immediate) askSuggestion();
       return true;
     }
     close();
     active = hit;
+    explicitAnchor = anchor;
     show();
     if (immediate) askSuggestion();
     else hoverTimer = setTimeout(askSuggestion, 120);
     return true;
   }
   function hideSoon() {
+    if (explicitAnchor) return;
     clearTimeout(hideTimer);
     hideTimer = setTimeout(close, 450);
   }
   field.addEventListener("pointermove", event => {
-    if (event.pointerType === "touch" || event.buttons) return;
+    if (explicitAnchor || event.pointerType === "touch" || event.buttons) return;
     const hit = mirror.atPoint(event.clientX, event.clientY);
     if (hit) open(hit); else if (active) hideSoon();
   });
@@ -203,8 +213,15 @@
       close(); field.focus({preventScroll:true});
     }
   });
-  field.addEventListener("scroll", close, {passive:true});
-  window.addEventListener("scroll", () => { if (!panel.hidden) close(); }, {passive:true});
+  // Caret inspection is an explicit keyboard/touch action, not a transient
+  // hover. The mark may be off-screen when the toolbar is clicked.
+  function onScroll() {
+    if (panel.hidden) return;
+    if (explicitAnchor && active && exact(active)) place(explicitAnchor.getBoundingClientRect());
+    else close();
+  }
+  field.addEventListener("scroll", onScroll, {passive:true});
+  window.addEventListener("scroll", onScroll, {passive:true});
   window.addEventListener("resize", close);
 
   function queueCheck() {

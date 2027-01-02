@@ -5,6 +5,8 @@
 //! authorizes a signed object or a purchase on its own.
 use crate::paid_delivery::PositiveId;
 
+pub mod book_state;
+
 /// Book project membership. Not a reading subscription or team role.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BookRole {

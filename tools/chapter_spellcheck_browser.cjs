@@ -69,6 +69,16 @@ async function inspectChapterSpellcheck(page, viewport) {
     } else {
       await field.evaluate(node => { node.focus(); node.setSelectionRange(6, 6); });
       await page.getByRole("button", {name:"Слово под курсором",exact:true}).click();
+      await panel.getByRole("button", {name:"профессионально",exact:true}).waitFor();
+      // The toolbar may be below the textarea. A document scroll must not
+      // close the explicit correction panel or place it outside the viewport.
+      await page.evaluate(() => window.scrollBy(0, 40));
+      await panel.getByRole("button", {name:"профессионально",exact:true}).waitFor();
+      assert(await panel.evaluate(node => {
+        const rect = node.getBoundingClientRect();
+        return rect.top >= 0 && rect.bottom <= innerHeight + 1 &&
+          rect.left >= 0 && rect.right <= innerWidth + 1;
+      }), "explicit correction panel escaped viewport");
       await panel.getByRole("button", {name:"профессионально",exact:true}).click();
       assert.equal(await field.inputValue(), "Она профессионально ответила.");
       await checked(page, 0);

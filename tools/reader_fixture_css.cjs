@@ -27,6 +27,7 @@ const orderedNewbooFiles = [
   "reader-surface.css",
   "team-storefront.css",
   "admin-seo.css",
+  "chapter-spellcheck.css",
 ];
 // Extract the actual Rust handler's include_str! order, so future changes
 // cannot silently turn this Chromium smoke into a stale visual fixture.
