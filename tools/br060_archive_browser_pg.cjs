@@ -415,8 +415,14 @@ async function finalizeOrdinaryDelete(owner, reviewer, reader, book) {
   const pending = await owner.goto(url);
   assert.equal(pending.status(), 200);
   assert(await owner.getByText(/Заявка направлена на модерацию/).isVisible());
-  assert.equal(await owner.locator('[name=action]').count(), 0,
-    'owner must have no unreviewed finalization path');
+  // STATE-02 allows withdrawal, not owner approval or finalization.
+  const ownerActions = await owner.locator('[name=action]').evaluateAll(nodes =>
+    nodes.map(node => node.value));
+  assert.deepEqual(ownerActions, ['cancel'],
+    'only withdrawal may be offered while the independent decision is pending');
+  assert(await owner.getByRole('button', { name: 'Отозвать заявку на удаление', exact: true }).isVisible());
+  assert.equal(pg('SELECT COUNT(*) FROM book_ordinary_deletion_decisions WHERE book_id=' + book), '0');
+  assert.equal(pg('SELECT COUNT(*) FROM book_ordinary_deletion_cancellations WHERE book_id=' + book), '0');
   assert.equal((await reader.goto(base + '/moderation/books/deletions')).status(), 403,
     'ordinary reader has no moderator queue permission');
 

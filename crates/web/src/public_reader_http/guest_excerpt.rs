@@ -1,7 +1,7 @@
 //! Guest excerpt response: no storage grant, full reader or open evidence.
 use super::{auth_cookies, free_reader_csp, pages};
 use axum::{
-    http::{header, HeaderValue, StatusCode},
+    http::{header, HeaderValue},
     response::Response,
 };
 
@@ -48,6 +48,7 @@ pub(super) fn guest_excerpt_response(
 #[cfg(test)]
 mod guest_excerpt_response_tests {
     use super::*;
+    use axum::http::StatusCode;
     use tor_reading::services::GuestChapterExcerpt;
 
     #[test]
