@@ -147,6 +147,21 @@ async fn b_stats_pg_book_uniqueness_repeat_visibility_and_purchases() {
     assert_eq!(report.work_rating.average().as_deref(), Some("3.50"));
     assert_eq!(report.translation_rating, RatingStat { sum: 4, votes: 1 });
     assert_eq!(report.translation_rating.average().as_deref(), Some("4.00"));
+    // Same metrics on the owner's list; the other reader may not read the
+    // private projection. Use the existing owner relation and live role.
+    sqlx::query("UPDATE books SET owner_user_id=$1 WHERE id=$2")
+        .bind(user).bind(book).execute(&pool).await.unwrap();
+    sqlx::query(
+        "INSERT INTO book_members(book_id,user_id,role,is_active)
+         VALUES($1,$2,'owner',true) ON CONFLICT DO NOTHING",
+    ).bind(book).bind(user).execute(&pool).await.unwrap();
+    let card = repo.owner_card_summaries(user, &[book]).await.unwrap();
+    let card = card.get(&book).unwrap();
+    assert_eq!(card.opens_today, 12);
+    assert_eq!(card.thanks, report.thanks);
+    assert_eq!(card.work, report.work_rating);
+    assert_eq!(card.translation, report.translation_rating);
+    assert!(repo.owner_card_summaries(second_user, &[book]).await.unwrap().is_empty());
     assert_eq!(report.chapters[0].thanks, 2);
     assert_eq!(report.chapters[1].thanks, 1);
     assert_eq!(report.top_by_thanks.first().map(|row| row.count), Some(2));
@@ -181,6 +196,12 @@ async fn b_stats_pg_book_uniqueness_repeat_visibility_and_purchases() {
         .unwrap();
     repo.record_open(chapter_ids[0], Some(user)).await.unwrap();
     assert!(repo.report(book, None).await.unwrap().is_none());
+    assert!(repo.owner_card_summaries(user, &[book]).await.unwrap().is_empty());
+    // Restore the original unowned book before testing reader erasure.
+    sqlx::query("DELETE FROM book_members WHERE book_id=$1 AND user_id=$2")
+        .bind(book).bind(user).execute(&pool).await.unwrap();
+    sqlx::query("UPDATE books SET owner_user_id=NULL WHERE id=$1")
+        .bind(book).execute(&pool).await.unwrap();
     // CASCADE deletes the per-reader identity when user is removed.
     sqlx::query("DELETE FROM users WHERE id=$1")
         .bind(user)

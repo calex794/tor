@@ -1,10 +1,13 @@
 //! H-04: the owner list is an operational list, not a second catalog.
 use crate::pages::{escape_html, private_account_layout as layout};
 use axum::response::Html;
-use std::{collections::{HashMap, HashSet}, fmt::Write};
+use std::{collections::HashSet, fmt::Write};
 use tor_books::repositories::postgres::book_delayed_schedule::OwnerBookCardFacts;
 use tor_books::services::owned_book_list::{OwnedBookListSpec, OwnedBookSort, OwnedBooksPage};
 use tor_commerce::domain::layers::OwnedLayerSummary;
+
+mod card_metrics;
+pub(crate) use card_metrics::OwnerCardMetrics;
 
 pub fn index(
     page: &OwnedBooksPage,
@@ -12,7 +15,7 @@ pub fn index(
     csrf: &str,
     uploads_enabled: bool,
 ) -> Html<String> {
-    render_index(page, covers, None, csrf, uploads_enabled, None, &HashMap::new())
+    render_index(page, covers, None, csrf, uploads_enabled, None, &OwnerCardMetrics::default())
 }
 
 pub fn index_with_layers(
@@ -22,7 +25,7 @@ pub fn index_with_layers(
     csrf: &str,
     uploads_enabled: bool,
 ) -> Html<String> {
-    render_index(page, covers, Some(layers), csrf, uploads_enabled, None, &HashMap::new())
+    render_index(page, covers, Some(layers), csrf, uploads_enabled, None, &OwnerCardMetrics::default())
 }
 
 pub(crate) struct OwnedBookNavigation<'a> {
@@ -39,9 +42,9 @@ pub(crate) fn index_with_card_facts(
     csrf: &str,
     uploads_enabled: bool,
     navigation: Option<&OwnedBookNavigation<'_>>,
-    facts: &HashMap<i64, OwnerBookCardFacts>,
+    metrics: &OwnerCardMetrics,
 ) -> Html<String> {
-    render_index(page, covers, layers, csrf, uploads_enabled, navigation, facts)
+    render_index(page, covers, layers, csrf, uploads_enabled, navigation, metrics)
 }
 
 fn render_index(
@@ -51,7 +54,7 @@ fn render_index(
     csrf: &str,
     uploads_enabled: bool,
     snapshot: Option<&OwnedBookNavigation<'_>>,
-    facts: &HashMap<i64, OwnerBookCardFacts>,
+    metrics: &OwnerCardMetrics,
 ) -> Html<String> {
     let mut list = String::new();
     if page.books.is_empty() {
@@ -91,24 +94,28 @@ fn render_index(
                 uploads_enabled,
                 cover,
             );
-            let info = facts.get(&book.id);
+            let info = metrics.facts.get(&book.id);
             let status = admin_status(book.id, &book.state);
             let workspace = format!("/books/{}", book.id);
-            let date = book.last_release_date.as_ref().map_or_else(String::new, |date| {
-                format!(r#"<span class="owner-book-date" title="Последний выпуск главы (UTC)">Выпуск: {}</span>"#,
-                    escape_html(date))
-            });
+            let date = card_metrics::relative_update(book.last_release_date.as_deref());
+            let reading = metrics.reading.get(&book.id);
+            let income = metrics.income.get(&book.id);
+            let counts = card_metrics::chapter_counts(book.chapter_count, book.paid_count);
+            let rating_and_thanks = card_metrics::reading_metrics(reading);
+            let finance = card_metrics::bottom_metrics(reading, income);
             let selection = snapshot.map_or_else(String::new, |_| {
                 format!(
                     r#"<input type="checkbox" class="owner-book-select" data-owner-select-id="{}" aria-label="Выбрать книгу: {}" hidden>"#,
                     book.id, escape_html(&book.title)
                 )
             });
-            let secondary = info.filter(|v| !v.original_title.is_empty() && v.original_title != book.title)
-                .map_or_else(String::new, |v| format!(
-                    r#"<div class="owner-book-secondary-title" title="{}">{}</div>"#,
-                    escape_html(&v.original_title), escape_html(&v.original_title)
-                ));
+            let secondary = info
+                .and_then(|v| v.alternative_title.as_deref().or(Some(v.original_title.as_str())))
+                .filter(|value| !value.trim().is_empty() && *value != book.title)
+                .map_or_else(String::new, |value| {
+                    let value = escape_html(value);
+                    format!(r#"<div class="owner-book-secondary-title" title="{value}">{value}</div>"#)
+                });
             let taxonomy = info.map_or_else(String::new, |v| {
                 let labels = v.genres.iter().chain(v.tags.iter()).map(|s| escape_html(s)).collect::<Vec<_>>().join(" · ");
                 if labels.is_empty() { String::new() } else {
@@ -136,15 +143,13 @@ fn render_index(
 <div class="owner-book-heading"><div class="owner-book-titles"><h3><a class="author-book-link" href="{workspace}">{title}</a></h3>{secondary}</div>
 <div class="owner-book-badges"><div class="owner-book-badge-line">{category}<span class="owner-book-chip">Создатель</span>{selection}</div>{status}</div></div>
 {taxonomy}
-<div class="owner-book-meta"><span>Глав: {total} · платных: {paid}</span>{queue}</div>
-<div class="owner-book-quick-actions author-workspace__actions">{project}{add_actions}
+<div class="owner-book-meta">{counts}{queue}{rating_and_thanks}</div>
+<div class="owner-book-quick-actions author-workspace__actions">{project}{date}<span class="owner-book-action-spacer"></span>{add_actions}
 <a class="owner-book-gear text-link" href="/me/books/{id}/settings" aria-label="Свойства книги" title="Свойства книги"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="7"/></svg></a></div>
-<div class="owner-book-bottom">{registration}{date}<a class="text-link owner-book-statistics" href="/books/{id}/stats/reading?days=7">Статистика</a></div>
+<div class="owner-book-bottom">{registration}{finance}<a class="text-link owner-book-statistics" href="/books/{id}/stats/reading?days=7">Статистика</a></div>
 </div></div></li>"#,
                 id = book.id,
                 title = escape_html(&book.title),
-                total = book.chapter_count,
-                paid = book.paid_count,
             )
             .expect("write String");
         }
@@ -455,6 +460,7 @@ mod tests {
         OwnerBookCardFacts {
             id: 1,
             original_title: String::new(),
+            alternative_title: None,
             project_status: "ongoing".into(),
             catalog_section: String::new(),
             genres: vec![],

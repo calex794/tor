@@ -304,10 +304,24 @@ pub(super) async fn author_index(
         None
     };
     let ids: Vec<_> = books.iter().map(|book| book.id).collect();
-    let facts = state.authoring.owned_book_card_facts(actor, &ids)
-        .await.unwrap_or_default();
+    let reader = tor_reading::repositories::book_stats::PgBookStats::new(
+        state.accounts.pool().clone(),
+    );
+    let finance = tor_commerce::repositories::creator_finance::PgCreatorFinance::new(
+        state.accounts.pool().clone(),
+    );
+    let (facts, reading, income) = tokio::join!(
+        state.authoring.owned_book_card_facts(actor, &ids),
+        reader.owner_card_summaries(actor, &ids),
+        finance.owner_card_income(actor, &ids),
+    );
+    let metrics = author_pages::OwnerCardMetrics {
+        facts: facts.unwrap_or_default(),
+        reading: reading.unwrap_or_default(),
+        income: income.unwrap_or_default(),
+    };
     let html = author_pages::index_with_card_facts(
-        page, &covers, layers.as_deref(), &csrf, state.cover_upload_enabled, navigation, &facts
+        page, &covers, layers.as_deref(), &csrf, state.cover_upload_enabled, navigation, &metrics
     );
     let mut response = private_response(html, &cookies);
     if navigation.is_some() && !books.is_empty() {

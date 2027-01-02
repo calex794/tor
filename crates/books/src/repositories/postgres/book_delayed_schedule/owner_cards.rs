@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 struct CardRow {
     id: i64,
     original_title: String,
+    alternative_title: Option<String>,
     project_status: String,
     catalog_section: String,
     genres: Vec<String>,
@@ -33,6 +34,7 @@ struct CardRow {
 pub struct OwnerBookCardFacts {
     pub id: i64,
     pub original_title: String,
+    pub alternative_title: Option<String>,
     pub project_status: String,
     pub catalog_section: String,
     pub genres: Vec<String>,
@@ -127,7 +129,10 @@ impl PgAuthoring {
                     set_config('transaction_timeout','1500ms',true)"
         ).execute(&mut *tx).await.map_err(|_| AuthorError::Unavailable)?;
         let rows = sqlx::query_as::<_, CardRow>(concat!(
-            "SELECT b.id,b.original_title,b.project_status,b.catalog_section,b.genres,b.tags,
+            "SELECT b.id,b.original_title,
+                    (SELECT a.value FROM unnest(b.alt_titles) WITH ORDINALITY AS a(value,ord)
+                     WHERE btrim(a.value)<>'' AND a.value<>b.title ORDER BY a.ord LIMIT 1) AS alternative_title,
+                    b.project_status,b.catalog_section,b.genres,b.tags,
                     to_char(b.created_at AT TIME ZONE 'Europe/Moscow','DD.MM.YYYY') AS registered_date,
                     (b.visibility='public' AND b.visibility_status='active'
                         AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')) AS active,
@@ -174,6 +179,7 @@ impl PgAuthoring {
             result.insert(row.id, OwnerBookCardFacts {
                 id: row.id,
                 original_title: row.original_title,
+                alternative_title: row.alternative_title,
                 project_status: row.project_status,
                 catalog_section: row.catalog_section,
                 genres: row.genres,
@@ -216,7 +222,7 @@ mod tests {
     use super::*;
     fn row() -> CardRow {
         CardRow {
-            id: 1, original_title: String::new(), project_status: String::new(),
+            id: 1, original_title: String::new(), alternative_title: None, project_status: String::new(),
             catalog_section: String::new(), genres: vec![], tags: vec![],
             registered_date: String::new(), active: true, enabled: true,
             waiting: 4, blocked: false, first_gap: 1, total_gap: 2,

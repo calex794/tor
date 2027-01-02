@@ -858,7 +858,7 @@
 .author-books-page .is-warn { color:var(--owner-queue-warn); }
 .author-books-page .is-low { color:var(--owner-queue-low); }
 .author-books-page .is-done { color:var(--owner-queue-done); }
-.author-books-page .owner-translation-state { font-weight:650; font-size:13px; margin-inline-end:auto; }
+.author-books-page .owner-translation-state { font-weight:650; font-size:13px; }
 .author-books-page .owner-book-quick-actions { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; min-width:0; }
 .author-books-page .owner-book-quick-actions a, .author-books-page .owner-book-statistics { display:inline-flex; align-items:center; min-height:32px; font-size:13px; }
 .author-books-page .owner-book-gear { min-width:32px; justify-content:center; }
@@ -873,3 +873,28 @@
   .author-books-page .owner-book-quick-actions a, .author-books-page .owner-book-statistics, .author-books-page .owner-book-queue { min-height:44px; }
   .author-books-page .owner-book-gear { min-width:44px; }
 }
+
+/* Match the approved card: same compact metric line, actions, separated footer. */
+.author-books-page .owner-book-chip { background:transparent; color:var(--text-muted); padding:0; }
+.author-books-page .owner-book-badge-line .owner-book-chip:nth-last-of-type(1) { border:1px solid var(--border-color); border-radius:5px; padding:3px 6px; color:var(--text-main); }
+.author-books-page .owner-book-select {
+  appearance:none; border:1px solid var(--border-dark); border-radius:50%;
+  background:var(--bg-surface); display:grid; place-content:center;
+}
+.author-books-page .owner-book-select:checked {
+  background:var(--primary-color); border-color:var(--primary-color);
+}
+.author-books-page .owner-book-select:checked::after {
+  content:""; width:4px; height:8px; border:solid white;
+  border-width:0 2px 2px 0; transform:rotate(45deg);
+}
+.author-books-page .owner-book-select:focus-visible { outline:2px solid var(--primary-color); outline-offset:2px; }
+.author-books-page .owner-book-meta { gap:3px 7px; color:var(--text-main); }
+.author-books-page .owner-metric { display:inline-flex; align-items:center; gap:3px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.author-books-page .owner-metric svg { width:13px; height:13px; flex:none; }
+.author-books-page .owner-metric-rating svg { color:var(--owner-queue-warn); }
+.author-books-page .owner-book-date { font-size:12px; color:var(--text-muted); }
+.author-books-page .owner-book-action-spacer { flex:1 1 0; min-width:0; }
+.author-books-page .owner-book-bottom { border-top:1px solid var(--border-color); padding-top:4px; gap:4px 8px; }
+.author-books-page .owner-book-income { font-variant-numeric:tabular-nums; }
+.author-books-page .owner-book-gear { border:1px solid var(--border-color); border-radius:6px; }
