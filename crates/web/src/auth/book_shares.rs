@@ -36,6 +36,8 @@ mod free_comment_reviews;
 mod paid_comment_appeals;
 #[path = "book_paid_comment_reviews.rs"]
 mod paid_comment_reviews;
+#[path = "book_shares/review_inbox.rs"]
+mod review_inbox;
 
 #[derive(Clone)]
 struct ShareState {
