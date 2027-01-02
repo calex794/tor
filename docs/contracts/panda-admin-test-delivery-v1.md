@@ -29,3 +29,16 @@ tests the end-to-end wire contract with PostgreSQL.
 
 Rollback: disable the future dispatcher, keep additive tables and attempts.
 No original migration edited, no secrets, real destinations or source text.
+
+## Private HTTP slice
+
+The existing opt-in Unix listener now accepts the three exact delivery routes.
+It shares the inbox bearer, bounded semaphore, deadline, body limit and
+transactional credential fence. Only the Admin test profile may claim or
+record. Begin derives a fixed synthetic text and a verified destination after
+committing the existing grant transaction. No arbitrary recipient or text.
+A moved receipt stores only a domain-separated HMAC of the target and exact
+attempt using the current envelope key; the raw target is not persisted or
+used for future delivery. After key rotation an old moved replay fails closed;
+explicit identity verification remains necessary. No producer, Admin step-up
+or deployment yet.

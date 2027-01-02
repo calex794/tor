@@ -151,6 +151,9 @@ def check_repository(root: Path = ROOT) -> list[str]:
     panda_bindings = {
         ("POST", "/internal/panda/v1/inbox/claim", "claim", "panda_inbox"),
         ("POST", "/internal/panda/v1/inbox/commit", "commit", "panda_inbox"),
+        ("POST", "/internal/panda/v1/delivery/claim", "delivery_claim", "panda_inbox"),
+        ("POST", "/internal/panda/v1/delivery/begin", "delivery_begin", "panda_inbox"),
+        ("POST", "/internal/panda/v1/delivery/record", "delivery_record", "panda_inbox"),
     }
     panda_present = any(row.get("policy") == "panda_inbox"
                         or row.get("source") == private_panda_source for row in routes)
@@ -295,7 +298,7 @@ def check_repository(root: Path = ROOT) -> list[str]:
                 row["source"] == "crates/web/src/auth/postbox_feedback.rs"
                 and key == ("POST", "/internal/mail/postbox-feedback", "receive", "postbox_relay")
             )
-            # Only the two exact private routes may exist off the public listener.
+            # Only the exact private Panda routes may exist off the public listener.
             # Bearer, scope and transaction proof is independently checked in RIL-08.
             allow_private_panda = (
                 panda_private and row["source"] == private_panda_source and key in panda_bindings

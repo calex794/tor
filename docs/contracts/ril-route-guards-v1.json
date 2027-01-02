@@ -3662,6 +3662,27 @@
       "source": "crates/web/src/panda_inbox_http.rs",
       "handler": "commit",
       "policy": "panda_inbox"
+    },
+    {
+      "method": "POST",
+      "template": "/internal/panda/v1/delivery/claim",
+      "source": "crates/web/src/panda_inbox_http.rs",
+      "handler": "delivery_claim",
+      "policy": "panda_inbox"
+    },
+    {
+      "method": "POST",
+      "template": "/internal/panda/v1/delivery/begin",
+      "source": "crates/web/src/panda_inbox_http.rs",
+      "handler": "delivery_begin",
+      "policy": "panda_inbox"
+    },
+    {
+      "method": "POST",
+      "template": "/internal/panda/v1/delivery/record",
+      "source": "crates/web/src/panda_inbox_http.rs",
+      "handler": "delivery_record",
+      "policy": "panda_inbox"
     }
   ]
 }

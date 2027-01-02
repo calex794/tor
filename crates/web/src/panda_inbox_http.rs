@@ -10,7 +10,10 @@ use axum::{
 use std::{sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
 use tor_ingest::{
-    domain::panda_inbox::{credential_digest, InboxError, MAX_HTTP_BODY},
+    domain::{
+        panda_delivery::Operation,
+        panda_inbox::{credential_digest, InboxError, MAX_HTTP_BODY},
+    },
     services::panda_inbox::PandaInbox,
 };
 
@@ -24,6 +27,9 @@ pub fn private_router(service: PandaInbox) -> Router {
     Router::new()
         .route("/internal/panda/v1/inbox/claim", post(claim))
         .route("/internal/panda/v1/inbox/commit", post(commit))
+        .route("/internal/panda/v1/delivery/claim", post(delivery_claim))
+        .route("/internal/panda/v1/delivery/begin", post(delivery_begin))
+        .route("/internal/panda/v1/delivery/record", post(delivery_record))
         .with_state(InboxState {
             service,
             permits: Arc::new(Semaphore::new(2)),
@@ -31,14 +37,33 @@ pub fn private_router(service: PandaInbox) -> Router {
 }
 
 async fn claim(State(state): State<InboxState>, request: Request) -> Response {
-    handle(state, request, false).await
+    handle(state, request, Route::Claim).await
 }
 
 async fn commit(State(state): State<InboxState>, request: Request) -> Response {
-    handle(state, request, true).await
+    handle(state, request, Route::Commit).await
 }
 
-async fn handle(state: InboxState, request: Request, commit: bool) -> Response {
+async fn delivery_claim(State(state): State<InboxState>, request: Request) -> Response {
+    handle(state, request, Route::Delivery(Operation::Claim)).await
+}
+
+async fn delivery_begin(State(state): State<InboxState>, request: Request) -> Response {
+    handle(state, request, Route::Delivery(Operation::Begin)).await
+}
+
+async fn delivery_record(State(state): State<InboxState>, request: Request) -> Response {
+    handle(state, request, Route::Delivery(Operation::Record)).await
+}
+
+#[derive(Clone, Copy)]
+enum Route {
+    Claim,
+    Commit,
+    Delivery(Operation),
+}
+
+async fn handle(state: InboxState, request: Request, route: Route) -> Response {
     // Refuse rather than enqueue requests when the private adapter is busy.
     let Ok(_permit) = state.permits.try_acquire() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
@@ -63,17 +88,23 @@ async fn handle(state: InboxState, request: Request, commit: bool) -> Response {
         {
             return Err(InboxError::Invalid);
         }
-        let limit = if commit { MAX_HTTP_BODY } else { 1024 };
+        let limit = match route {
+            Route::Commit => MAX_HTTP_BODY,
+            Route::Claim => 1024,
+            Route::Delivery(_) => 4096,
+        };
         let bytes = to_bytes(request.into_body(), limit)
             .await
             .map_err(|_| InboxError::Invalid)?;
         let body = serde_json::from_slice(&bytes).map_err(|_| InboxError::Invalid)?;
-        let cursor = if commit {
-            state.service.commit(&digest, principal, &body).await?
-        } else {
-            state.service.claim(&digest, principal, &body).await?
+        let value = match route {
+            Route::Commit => state.service.commit(&digest, principal, &body).await?.json(),
+            Route::Claim => state.service.claim(&digest, principal, &body).await?.json(),
+            Route::Delivery(operation) => {
+                state.service.delivery(&digest, principal, operation, &body).await?
+            }
         };
-        Ok::<_, InboxError>(cursor.json())
+        Ok::<_, InboxError>(value)
     })
     .await;
     let mut response = match outcome {

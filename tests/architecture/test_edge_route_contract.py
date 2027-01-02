@@ -39,7 +39,9 @@ class EdgeRouteContract(unittest.TestCase):
     def test_panda_routes_are_never_public(self):
         pairs = route_pairs()
         patterns = expressions(render_http(pairs))
-        for route in ("/internal/panda/v1/inbox/claim", "/internal/panda/v1/inbox/commit"):
+        for route in ("/internal/panda/v1/inbox/claim", "/internal/panda/v1/inbox/commit",
+                      "/internal/panda/v1/delivery/claim", "/internal/panda/v1/delivery/begin",
+                      "/internal/panda/v1/delivery/record"):
             self.assertIn(("POST", route), pairs)
             self.assertNotIn(("POST", route), public_pairs(pairs))
             for method in ("GET", "HEAD", "POST"):
