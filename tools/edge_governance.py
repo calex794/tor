@@ -19,6 +19,7 @@ from adopt_edge_vhost import HOST, MAX_CONFIG, directives, parse, value
 import check_ril_exposure as exposure
 import check_ril_governance as guards
 import check_ril_routes as routes
+from ril_route_registry import registry_rows
 from generate_edge_routes import GENERATED, ROOT, route_pairs, render_http, public_pairs
 from managed_edge_release import EdgeError
 
@@ -37,29 +38,6 @@ def candidate(root=ROOT):
         raise ValueError("unexpected template")
     return f"include {HTTP};\n" + text.replace(
         f"include {FALLBACK};", f"include {PROXY};\n        include {FALLBACK};")
-
-
-def taxonomy(registry, classifier):
-    rows = []
-    for match in re.finditer(r"RouteRegistration::new\((.*?)\)", registry, re.S):
-        fields = [x.strip() for x in match[1].strip().rstrip(",").split(",")]
-        if len(fields) != 7:
-            raise ValueError("unreviewed registry syntax")
-        path, method, family = (json.loads(x) for x in fields[:3])
-        if not re.fullmatch(r"/[A-Za-z0-9._/-]{0,95}", family):
-            raise ValueError("unbounded family")
-        if method in guards.WRITES and fields[-1] not in {"Write", "CostClass::ExpensiveRead"}:
-            raise ValueError("unreviewed write cost")
-        rows.append((path, method, family, *fields[3:]))
-    indexes = re.findall(
-        r'\(\s*Some\(\s*"([^"]+)"\s*\)\s*,\s*"([A-Z]+)"\s*,?\s*\)\s*=>\s*'
-        r'(?:\{\s*)?Some\((\d+)\)', classifier)
-    if (not rows or len(indexes) != len(rows)
-            or len(set((p, m) for p, m, *_ in rows)) != len(rows)
-            or sorted(int(i) for _, _, i in indexes) != list(range(len(rows)))
-            or any(rows[int(i)][:2] != (p, m) for p, m, i in indexes)):
-        raise ValueError("classifier does not resolve the ordered registry")
-    return rows
 
 
 def _loopback(entries):
@@ -155,7 +133,7 @@ def topology(text):
 def snapshot(text, root=ROOT):
     """No client values, raw configuration, route names or handler text in the report."""
     findings = topology(text)
-    ordered = taxonomy(*[(root / name).read_text() for name in routes.CLASSIFIERS[1:]])
+    ordered = registry_rows(root)
     pairs = route_pairs(root)
     if {(m, p) for p, m, *_ in ordered} != pairs or routes.check(root):
         findings.add("incomplete_taxonomy")

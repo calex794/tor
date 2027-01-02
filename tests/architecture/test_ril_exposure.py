@@ -61,8 +61,11 @@ class RilExposureTests(unittest.TestCase):
     def test_current_contract_is_loopback_and_off_by_default(self):
         self.assertEqual(check_repository(self.root), [])
         report = fingerprint(self.root)
-        self.assertEqual(report["route_bindings"], 523)  # Three extra bindings share existing route pairs.
-        self.assertEqual(report["route_pairs"], 520)
+        bindings = json.loads((self.root / "docs/contracts/ril-route-guards-v1.json")
+                              .read_text(encoding="utf-8"))["routes"]
+        self.assertEqual(report["route_bindings"], len(bindings))
+        self.assertEqual(report["route_pairs"],
+                         len({(row["template"], row["method"]) for row in bindings}))
         self.assertEqual(len(report["sha256"]), 64)
         audit, issues = run(self.root)
         self.assertEqual(issues, [])

@@ -12,11 +12,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CLASSIFIERS = (
-    Path("crates/route_intelligence/src/domain/mod.rs"),
-    Path("crates/route_intelligence/src/domain/routes.rs"),
-    Path("crates/route_intelligence/src/domain/routes/classifier.rs"),
-)
+from ril_route_registry import registered_pairs
+
 _METHODS = r"get|post|put|patch|delete|head|options|trace"
 
 
@@ -69,33 +66,12 @@ def _literal_routes(source: str, filename: str) -> tuple[set[tuple[str, str]], l
     return routes, problems
 
 
-def _reference(source: str) -> tuple[set[tuple[str, str]], set[tuple[str, str]], list[str]]:
-    registered = re.findall(
-        r'RouteRegistration::new\(\s*"([^"]+)"\s*,\s*"([A-Z]+)"\s*,',
-        source,
-        re.S,
-    )
-    matches = re.findall(
-        r'\(\s*Some\(\s*"([^"]+)"\s*\)\s*,\s*"([A-Z]+)"\s*,?\s*\)\s*=>\s*(?:\{\s*)?Some\(\d+\)',
-        source,
-        re.S,
-    )
-    issues = []
-    if len(registered) != len(set(registered)):
-        issues.append("RIL taxonomy contains duplicate route+method registrations")
-    if len(matches) != len(set(matches)):
-        issues.append("RIL classifier contains duplicate route+method patterns")
-    return set(registered), set(matches), issues
-
-
 def check(root: Path = ROOT) -> list[str]:
     problems: list[str] = []
     try:
-        source = "\n".join((root / src).read_text(encoding="utf-8") for src in CLASSIFIERS)
-        registered, classifier, issues = _reference(source)
-    except OSError as exc:
-        return [f"missing RIL classifier registry: {exc}"]
-    problems.extend(issues)
+        registered = registered_pairs(root)
+    except (OSError, ValueError) as exc:
+        return [f"invalid RIL route registry: {exc}"]
     actual: set[tuple[str, str]] = set()
     sources = list((root / "crates").glob("*/src/**/*.rs"))
     if not sources:
@@ -111,10 +87,6 @@ def check(root: Path = ROOT) -> list[str]:
         problems.append(f"missing RIL taxonomy for Axum route: {route[1]} {route[0]}")
     for route in sorted(registered - actual):
         problems.append(f"stale RIL taxonomy without Axum route: {route[1]} {route[0]}")
-    for route in sorted(registered - classifier):
-        problems.append(f"RIL classifier does not cover taxonomy: {route[1]} {route[0]}")
-    for route in sorted(classifier - registered):
-        problems.append(f"RIL classifier contains unregistered taxonomy: {route[1]} {route[0]}")
     return problems
 
 
@@ -124,4 +96,4 @@ if __name__ == "__main__":
         print("FAIL:", error, file=sys.stderr)
     if errors:
         raise SystemExit(1)
-    print("TOR RIL governance: registered Axum routes match taxonomy and classifier")
+    print("TOR RIL governance: registered Axum routes match the build-time taxonomy")

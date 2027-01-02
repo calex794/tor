@@ -10,7 +10,8 @@ import json
 import re
 from pathlib import Path
 
-from check_ril_routes import CLASSIFIERS, ROOT, _reference, check
+from check_ril_routes import ROOT, check
+from ril_route_registry import registered_pairs
 
 METHODS = frozenset({"get", "post", "put", "patch", "delete", "head", "options", "trace"})
 PREFIX = "/api/v1/"
@@ -76,10 +77,7 @@ def inventory(root: Path = ROOT) -> dict:
     problems = check(root)
     if problems:
         raise ValueError("route governance failed:\n" + "\n".join(problems))
-    source = "\n".join((root / p).read_text(encoding="utf-8") for p in CLASSIFIERS)
-    registered, _, problems = _reference(source)
-    if problems:
-        raise ValueError("\n".join(problems))
+    registered = registered_pairs(root)
     spec = json.loads((root / "docs/contracts/openapi-v1.json").read_text(encoding="utf-8"))
     return compare(registered, spec)
 

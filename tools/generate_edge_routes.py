@@ -287,11 +287,9 @@ def route_pairs(root: Path = ROOT) -> set[tuple[str, str]]:
             or set(bindings) != set(inventory)):
         raise ValueError("RIL policy and UI route binding inventory drift")
     pairs = {(row[0], row[1]) for row in bindings}
-    source = "\n".join((root / p).read_text(encoding="utf-8")
-                       for p in check_ril_routes.CLASSIFIERS)
-    registered, classifier, issues = check_ril_routes._reference(source)
-    if issues or pairs != {(m, p) for p, m in registered} or registered != classifier:
-        raise ValueError("RIL registry, classifier and route policy drift")
+    registered = check_ril_routes.registered_pairs(root)
+    if pairs != {(m, p) for p, m in registered}:
+        raise ValueError("RIL registry and route policy drift")
     if not BLOCKED <= pairs or RELAY not in pairs:
         raise ValueError("review explicit private exclusions and relay exception")
     relay = [r for r in data["routes"]
