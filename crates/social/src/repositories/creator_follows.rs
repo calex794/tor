@@ -3,6 +3,9 @@
 //! target the active user account directly, never a cover credit.
 #![forbid(unsafe_code)]
 
+mod loyalty;
+pub use loyalty::CreatorLoyaltyState;
+
 use sqlx::{PgPool, Row};
 
 #[derive(Clone)]
@@ -195,8 +198,8 @@ impl PgCreatorFollows {
         .await?)
     }
 
-    /// One POST either starts a new period or preserves the original start
-    /// date on retry. Actor identity is provided by the authenticated web tier.
+    /// Starts a new active period, restores eligible frozen tenure, or
+    /// preserves an already active period on retry. The web tier supplies the actor.
     pub async fn follow_from_book(
         &self,
         follower: i64,
@@ -248,18 +251,7 @@ impl PgCreatorFollows {
         if follower == creator {
             return Err(CreatorFollowError::Forbidden);
         }
-        sqlx::query(
-            "INSERT INTO creator_follow_periods
-                (follower_user_id,creator_user_id,source_book_id,source_kind)
-             VALUES ($1,$2,$3,'book_page')
-             ON CONFLICT (follower_user_id,creator_user_id) WHERE ended_at IS NULL
-             DO NOTHING",
-        )
-        .bind(follower)
-        .bind(creator)
-        .bind(book_id)
-        .execute(&mut *tx)
-        .await?;
+        loyalty::start_period(&mut tx, follower, creator, Some(book_id)).await?;
         tx.commit().await?;
         Ok(creator)
     }
@@ -304,17 +296,7 @@ impl PgCreatorFollows {
         if !creator_active {
             return Err(CreatorFollowError::NotFound);
         }
-        sqlx::query(
-            "INSERT INTO creator_follow_periods
-                (follower_user_id,creator_user_id,source_book_id,source_kind)
-             VALUES ($1,$2,NULL,'profile')
-             ON CONFLICT (follower_user_id,creator_user_id) WHERE ended_at IS NULL
-             DO NOTHING",
-        )
-        .bind(follower)
-        .bind(creator)
-        .execute(&mut *tx)
-        .await?;
+        loyalty::start_period(&mut tx, follower, creator, None).await?;
         tx.commit().await?;
         Ok(creator)
     }
@@ -335,7 +317,7 @@ impl PgCreatorFollows {
         }
         sqlx::query(
             "UPDATE creator_follow_periods
-             SET ended_at=clock_timestamp()
+             SET ended_at=GREATEST(started_at,clock_timestamp()), restore_allowed=TRUE
              WHERE follower_user_id=$1 AND creator_user_id=$2 AND ended_at IS NULL",
         )
         .bind(follower)
