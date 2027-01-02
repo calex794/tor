@@ -16,12 +16,14 @@ use tor_recommendations::domain::{
     topic_preferences::{TopicPreferences, MAX_EXCLUDED_OWNERS, MAX_TOPIC_BYTES},
 };
 use tor_search::services::catalog_taxonomy::CatalogTaxonomyView;
+use crate::pages::account::settings::SettingsTab;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct TopicsForm {
     expected_revision: i64,
     csrf_token: String,
+    return_tab: Option<String>,
     preferred_genres: String,
     preferred_tags: String,
     preferred_fandoms: String,
@@ -50,11 +52,35 @@ pub(super) fn form(
     owner_labels: &[(i64, String)],
     taxonomy: &CatalogTaxonomyView,
 ) -> String {
+    render_form(settings, csrf, owner_labels, taxonomy, None)
+}
+
+pub(super) fn tab_form(
+    settings: &TopicPreferences,
+    csrf: &str,
+    owner_labels: &[(i64, String)],
+    taxonomy: &CatalogTaxonomyView,
+    tab: SettingsTab,
+) -> String {
+    render_form(settings, csrf, owner_labels, taxonomy, Some(tab))
+}
+
+fn render_form(
+    settings: &TopicPreferences,
+    csrf: &str,
+    owner_labels: &[(i64, String)],
+    taxonomy: &CatalogTaxonomyView,
+    tab: Option<SettingsTab>,
+) -> String {
+    let heading = if tab == Some(SettingsTab::Exclusions) { "Исключённые темы и авторы" } else { "Настройки рекомендаций" };
     let mut html = format!(
-        r#"<section class="book-section-card"><h2>Настройки рекомендаций</h2><p>Выберите тему из каталога и сохраните. За одно сохранение можно добавить по одной теме в каждую группу. Уже выбранные и редкие темы можно редактировать по строкам. До 16 значений в каждой группе. Исключения действуют в верхней витрине и рекомендациях, включая продвижение; прямой доступ к книгам не изменяется.</p><form class="auth-form" method="post" action="/me/recommendations/topics"><input type="hidden" name="expected_revision" value="{}"><input type="hidden" name="csrf_token" value="{}">"#,
+        r#"<section class="book-section-card"><h2>{heading}</h2><p>Выберите тему из каталога и сохраните. За одно сохранение можно добавить по одной теме в каждую группу. Уже выбранные и редкие темы можно редактировать по строкам. До 16 значений в каждой группе. Исключения действуют в верхней витрине и рекомендациях, включая продвижение; прямой доступ к книгам не изменяется.</p><form class="auth-form" method="post" action="/me/recommendations/topics"><input type="hidden" name="expected_revision" value="{}"><input type="hidden" name="csrf_token" value="{}">"#,
         settings.revision,
         escape_html(csrf),
     );
+    if let Some(tab) = tab {
+        let _ = write!(html, r#"<input type="hidden" name="return_tab" value="{}">"#, tab.key());
+    }
     for (name, label, values, available) in [
         (
             "preferred_genres",
@@ -93,6 +119,18 @@ pub(super) fn form(
             &taxonomy.fandoms,
         ),
     ] {
+        let preferred = name.starts_with("preferred_");
+        let visible = match tab {
+            Some(SettingsTab::Recommendations) => preferred,
+            Some(SettingsTab::Exclusions) => !preferred,
+            _ => true,
+        };
+        if !visible {
+            // Complete-row CAS is preserved; stale forms cannot erase a
+            // concurrent update from the other tab.
+            let _ = write!(html, r#"<textarea hidden name="{name}">{}</textarea>"#, escape_html(&values.join("\n")));
+            continue;
+        }
         let _ = write!(
             html,
             r#"<label for="rec-{name}">{label}</label><textarea class="ui-input" id="rec-{name}" name="{name}" rows="3">{}</textarea>"#,
@@ -103,6 +141,7 @@ pub(super) fn form(
     if taxonomy.genres.is_empty() && taxonomy.tags.is_empty() && taxonomy.fandoms.is_empty() {
         html.push_str("<p>Список тем каталога пока недоступен. Сохранённые значения можно редактировать вручную.</p>");
     }
+    if tab != Some(SettingsTab::Recommendations) {
     let owners = settings
         .excluded_owner_ids
         .iter()
@@ -120,6 +159,7 @@ pub(super) fn form(
             let _ = write!(html, "<li>id:{id} — {}</li>", escape_html(label));
         }
         html.push_str("</ul>");
+    }
     }
     html.push_str(r#"<button class="ui-button" type="submit">Сохранить предпочтения</button></form></section>"#);
     html
@@ -258,6 +298,12 @@ pub(super) async fn submit(
         Ok(value) => value,
         Err(status) => return deny(status),
     };
+    let destination = match form.return_tab.as_deref() {
+        None => "/me/recommendations",
+        Some("recommendations") => "/me/settings?tab=recommendations",
+        Some("exclusions") => "/me/settings?tab=exclusions",
+        _ => return deny(axum::http::StatusCode::BAD_REQUEST),
+    };
     let excluded_owner_ids = match tokio::time::timeout(
         std::time::Duration::from_millis(750),
         resolve_owners(&state, actor, &digest, form.excluded_owners.as_deref()),
@@ -283,7 +329,7 @@ pub(super) async fn submit(
         .save_topic_preferences(actor, &digest, preferences)
         .await
     {
-        Ok(_) => private_response(Redirect::to("/me/recommendations"), &[]),
+        Ok(_) => private_response(Redirect::to(destination), &[]),
         Err(error) => api::error(error),
     }
 }
@@ -291,6 +337,28 @@ pub(super) async fn submit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn split_tabs_preserve_complete_revisioned_form_without_duplicate_controls() {
+        let settings = TopicPreferences {
+            revision: 5,
+            preferred_genres: vec!["Fantasy".into()],
+            excluded_tags: vec!["<hidden>".into()],
+            ..Default::default()
+        };
+        let taxonomy = CatalogTaxonomyView::default();
+        let preferred = tab_form(&settings, "csrf", &[], &taxonomy, SettingsTab::Recommendations);
+        assert!(preferred.contains("name=\"return_tab\" value=\"recommendations\""));
+        assert!(preferred.contains("name=\"expected_revision\" value=\"5\""));
+        assert!(preferred.contains("id=\"rec-preferred_genres\""));
+        assert!(preferred.contains("<textarea hidden name=\"excluded_tags\">&lt;hidden&gt;</textarea>"));
+        assert!(!preferred.contains("id=\"rec-excluded-owners\""));
+        let excluded = tab_form(&settings, "csrf", &[], &taxonomy, SettingsTab::Exclusions);
+        assert!(excluded.contains("<textarea hidden name=\"preferred_genres\">Fantasy</textarea>"));
+        assert!(excluded.contains("id=\"rec-excluded_tags\""));
+        assert!(excluded.contains("id=\"rec-excluded-owners\""));
+        assert!(!excluded.contains("id=\"rec-preferred_genres\""));
+    }
 
     #[test]
     fn catalog_choices_are_escaped_and_preserve_existing_values() {

@@ -17,7 +17,6 @@ const ICONS: &[(&str, &str)] = &[
     ("/me/referrals", r#"<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v9h14v-9M12 8v13m0-13C3 8 6 0 10 5l2 3c9 0 6-8 2-3z"/>"#),
     ("/me/comment-appeals", r#"<path d="M12 3v18M6 21h12M3 7h18M6 7l-4 8h8zm12 0-4 8h8z"/>"#),
     ("/me/settings", r#"<circle cx="12" cy="12" r="3"/><path d="m9 3 6 0 1 4 4 1 1 5-4 2-2 5H9l-2-5-4-2 1-5 4-1z"/>"#),
-    ("/me/recommendations", r#"<path d="m12 3 2.5 6 6.5.5-5 4 1.5 6-5.5-3.5L6.5 19.5l1.5-6-5-4L9.5 9z"/>"#),
     ("/me/refunds/swap", r#"<path d="M3 8h18l-4-4m4 12H3l4 4"/>"#),
     ("/me/refunds", r#"<path d="M7 8h9a5 5 0 1 1 0 10H8M7 8l5-5M7 8l5 5"/>"#),
 ];

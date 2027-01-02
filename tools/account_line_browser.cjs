@@ -230,7 +230,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
           assert.equal(await alice.page.locator('.account-main').count(),1,route);
           const target=route.startsWith('/mail/')?'/mail':
             /^\/me\/(free|paid)-comment-appeals$/.test(route)?'/me/comment-appeals':
-            ['/me/settings/password','/me/security/sessions','/me/notification-settings'].includes(route)?'/me/settings':route;
+            ['/me/settings/password','/me/security/sessions','/me/notification-settings','/me/recommendations'].includes(route)?'/me/settings':route;
           assert.equal(await sidebar.locator('a[aria-current]').getAttribute('href'),target,route);
           if (route === '/mail' || route.startsWith('/mail/')) {
             assert.equal(await sidebar.locator('a[href="/mail/groups"]').count(),0,route);

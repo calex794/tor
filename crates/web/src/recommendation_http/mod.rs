@@ -19,6 +19,7 @@ mod decorate;
 mod home_cards;
 mod organic;
 mod pages;
+pub(crate) use pages::settings_page;
 pub(crate) mod shelf_card;
 mod topics;
 pub(crate) use api::retired;

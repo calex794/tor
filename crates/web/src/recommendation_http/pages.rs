@@ -317,26 +317,33 @@ pub(super) async fn page(
     headers: HeaderMap,
     Query(query): Query<PageQuery>,
 ) -> Response {
+    // Preserve the combined legacy GET while consumers migrate to the tabs.
+    settings_content(state, headers, query.after, None).await
+}
+
+pub(crate) async fn settings_page(
+    state: Runtime,
+    headers: HeaderMap,
+    after: Option<i64>,
+    tab: html::account::settings::SettingsTab,
+) -> Response {
+    settings_content(state, headers, after, Some(tab)).await
+}
+
+async fn settings_content(
+    state: Runtime,
+    headers: HeaderMap,
+    after: Option<i64>,
+    tab: Option<html::account::settings::SettingsTab>,
+) -> Response {
+    use html::account::settings::{self, SettingsTab};
     let (user_id, digest) = match actor(&state, &headers).await {
         Ok(value) => value,
         Err(StatusCode::UNAUTHORIZED) => return private_response(Redirect::to("/login"), &[]),
         Err(status) => return deny(status),
     };
-    let hidden = match state
-        .store
-        .hidden_books(user_id, query.after.unwrap_or(0))
-        .await
-    {
-        Ok(value) => value,
-        Err(error) => return api::error(error),
-    };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    let mut body = String::from(
-        "<h1>Рекомендации</h1>\
-         <p>«Не интересно» скрывает книгу только для вас на 30 дней. \
-         Вернуть книгу можно в списке ниже. Это явный выбор в вашей учётной записи; \
-         он не включает учёт посещений и чтения.</p>",
-    );
+    let mut body = String::new();
     match state.store.topic_preferences_available().await {
         Ok(true) => {
             let preferences = match state.store.topic_preferences(user_id, &digest).await {
@@ -347,50 +354,58 @@ pub(super) async fn page(
                 super::topics::owner_labels(&state, &preferences.excluded_owner_ids),
                 super::topics::catalogue_topics(&state),
             );
-            body.push_str(&super::topics::form(
-                &preferences,
-                &csrf,
-                &labels,
-                &taxonomy,
-            ));
+            let form = match tab {
+                None => super::topics::form(&preferences, &csrf, &labels, &taxonomy),
+                Some(tab) => super::topics::tab_form(&preferences, &csrf, &labels, &taxonomy, tab),
+            };
+            body.push_str(&form);
         }
         Ok(false) => {}
         Err(error) => return api::error(error),
     }
-    body.push_str("<h2>Скрытые книги</h2>");
-    for book in &hidden {
-        let _ = write!(
-            body,
-            "<article><a href=\"/books/{}\">{}</a>{}</article>",
-            html::escape_html(&book.book_id),
-            html::escape_html(&book.title),
-            choice_form(&book.book_id, book.revision, false, &csrf)
-        );
+    if tab != Some(SettingsTab::Recommendations) {
+        let hidden = match state.store.hidden_books(user_id, after.unwrap_or(0)).await {
+            Ok(value) => value,
+            Err(error) => return api::error(error),
+        };
+        body.push_str(r#"<section class="book-section-card" id="excluded-books"><h2>Скрытые книги</h2><p>«Не интересно» скрывает книгу только для вас на 30 дней. Вернуть книгу можно в списке ниже.</p>"#);
+        for book in &hidden {
+            let _ = write!(
+                body,
+                r#"<article><a href="/books/{}">{}</a>{}</article>"#,
+                html::escape_html(&book.book_id),
+                html::escape_html(&book.title),
+                choice_form(&book.book_id, book.revision, false, &csrf)
+            );
+        }
+        if hidden.is_empty() {
+            body.push_str("<p>Скрытых доступных книг нет.</p>");
+        }
+        if hidden.len() == 20
+            && let Some(last) = hidden.last()
+        {
+            let prefix = if tab.is_some() {
+                "/me/settings?tab=exclusions&amp;after="
+            } else {
+                "/me/recommendations?after="
+            };
+            let _ = write!(
+                body,
+                r#"<p><a href="{prefix}{}">Следующая страница</a></p>"#,
+                html::escape_html(&last.book_id),
+            );
+        }
+        body.push_str("</section>");
     }
-    if hidden.is_empty() {
-        body.push_str("<p>Скрытых доступных книг нет.</p>");
-    }
-    if hidden.len() == 20
-        && let Some(last) = hidden.last()
-    {
-        let _ = write!(
-            body,
-            "<p><a href=\"/me/recommendations?after={}\">Следующая страница</a></p>",
-            html::escape_html(&last.book_id)
-        );
-    }
-    if state.enabled
+    // Only the historical page retains the feed, not the settings tabs.
+    if tab.is_none() && state.enabled
         && let Ok(feed) =
             api::load(&state, Some((user_id, digest)), Surface::Library, None, 10).await
     {
         body.push_str(&panel(&feed, &csrf));
     }
     secure_page(
-        html::layout(
-            "Рекомендации",
-            "Скрытые книги и личный выбор",
-            &html::account_workspace("/me/recommendations", &csrf, "", &body),
-        ),
+        settings::render(tab.unwrap_or(SettingsTab::Recommendations), &csrf, &body),
         &cookies,
     )
 }

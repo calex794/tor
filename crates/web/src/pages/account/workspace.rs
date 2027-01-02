@@ -83,7 +83,7 @@ fn account_navigation_for(
         "/me/notification-settings" | "/me/settings/password" | "/me/security/sessions" => (
             "/me/settings", "location", "Настройки",
         ),
-        "/me/recommendations" => (active, "page", "Рекомендации"),
+        "/me/recommendations" => ("/me/settings", "location", "Настройки"),
         _ => return navigation.replace("<!--WORKSPACE_CURRENT-->", "Мои разделы"),
     };
     navigation = navigation.replace("<!--WORKSPACE_CURRENT-->", title);

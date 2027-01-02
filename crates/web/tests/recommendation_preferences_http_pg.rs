@@ -382,6 +382,19 @@ async fn explicit_topic_form_is_private_and_exclusions_are_account_scoped() {
     let html = text(saved).await;
     assert!(html.contains(">Marvel</textarea>"));
     assert!(html.contains(">home-blocked-topic</textarea>"));
+    let preferred = h.get(actor, "/me/settings?tab=recommendations").await;
+    private(&preferred, StatusCode::OK);
+    let preferred = text(preferred).await;
+    assert!(preferred.contains("id=\"rec-preferred_fandoms\""));
+    assert!(preferred.contains("<textarea hidden name=\"excluded_tags\">home-blocked-topic</textarea>"));
+    assert!(!preferred.contains("id=\"rec-excluded_tags\""));
+    let exclusions = h.get(actor, "/me/settings?tab=exclusions").await;
+    private(&exclusions, StatusCode::OK);
+    let exclusions = text(exclusions).await;
+    assert!(exclusions.contains("id=\"rec-excluded_tags\""));
+    assert!(exclusions.contains("<textarea hidden name=\"preferred_fandoms\">Marvel</textarea>"));
+    assert!(exclusions.contains("id=\"excluded-books\""));
+    assert!(!exclusions.contains("id=\"rec-preferred_fandoms\""));
     assert!(!text(h.get(&h.other, "/me/recommendations").await)
         .await
         .contains(">home-blocked-topic</textarea>"));

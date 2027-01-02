@@ -15,6 +15,7 @@ use crate::pages::account::settings::SettingsTab;
 #[derive(Deserialize)]
 struct SettingsQuery {
     tab: Option<String>,
+    after: Option<i64>,
 }
 
 async fn settings_page(
@@ -26,10 +27,14 @@ async fn settings_page(
         Some(SettingsTab::Profile) => profile_http::page(State(state), headers).await,
         Some(SettingsTab::Security) => session_security::page(State(state), headers).await,
         Some(SettingsTab::Notifications) => notification_settings::page(State(state), headers).await,
-        Some(SettingsTab::Recommendations | SettingsTab::Exclusions) => {
-            crate::auth_cookies::private_response(
-                axum::response::Redirect::to("/me/recommendations"), &[],
-            )
+        Some(tab @ (SettingsTab::Recommendations | SettingsTab::Exclusions)) => {
+            if query.after.is_some_and(|id| id <= 0) {
+                return super::deny(StatusCode::BAD_REQUEST);
+            }
+            crate::recommendation_http::settings_page(
+                crate::recommendation_http::Runtime::new(state.accounts.clone(), state.cookies.clone()),
+                headers, query.after, tab,
+            ).await
         }
         None => super::deny(StatusCode::BAD_REQUEST),
     }
