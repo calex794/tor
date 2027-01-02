@@ -21,6 +21,9 @@ pub(crate) fn summary(value: Option<&IndexNowDiagnostics>) -> String {
         Some("key_pending") => "ключ ожидает проверки провайдером",
         Some("key_unavailable") => "HTTPS-файл ключа недоступен или не совпадает",
         Some("retry") => "повтор",
+        Some("uncertain") => "ответ потерян; запланирован автоматический повтор",
+        Some("recovering") => "истекла аренда; ожидается автоматическое восстановление",
+        Some("sending") => "отправка выполняется",
         Some("rejected") => "отказ",
         _ => "нет наблюдения",
     };
@@ -33,10 +36,16 @@ pub(crate) fn summary(value: Option<&IndexNowDiagnostics>) -> String {
     } else {
         format!("{} с", value.sender_pause_seconds)
     };
+    let health =
+        if value.pending_capped > 0 && value.failure_age_seconds.is_some_and(|age| age >= 86_400) {
+            " Последовательность неуспешных попыток длится более суток; проверьте состояние."
+        } else {
+            ""
+        };
     format!(
         "Все сохранённые типы URL, включая отключённые: ожидают {}; наступил срок {}; \
          самое старое наступившее задание: {}. Пауза отправителя: {}. \
-         Последний результат: {} ({}); принятие уведомления не означает индексацию.",
+         Последний результат: {} ({}); принятие уведомления не означает индексацию.{health}",
         capped(value.pending_capped),
         capped(value.due_capped),
         overdue,
@@ -60,6 +69,7 @@ mod tests {
             sender_pause_seconds: 120,
             last_http_status: Some(429),
             last_outcome: Some("retry".to_owned()),
+            failure_age_seconds: Some(60),
         };
         let report = summary(Some(&value));
         for expected in ["1001+", "360 с", "120 с", "429", "не означает индексацию"]
@@ -71,5 +81,14 @@ mod tests {
             ..value
         };
         assert!(summary(Some(&indefinite)).contains("до проверки администратором"));
+        let prolonged = IndexNowDiagnostics {
+            sender_pause_seconds: 3600,
+            last_outcome: Some("uncertain".to_owned()),
+            failure_age_seconds: Some(86_400),
+            ..indefinite
+        };
+        let report = summary(Some(&prolonged));
+        assert!(report.contains("автоматический повтор"));
+        assert!(report.contains("более суток"));
     }
 }

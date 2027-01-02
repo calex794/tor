@@ -1,4 +1,7 @@
 //! Real PG fixture: a never-public URL cannot enter the notification queue.
+#[path = "indexnow/auto.rs"]
+mod auto;
+
 use sqlx::PgPool;
 use tor_search::{
     domain::{
@@ -268,6 +271,7 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
         .indexnow_release_sender(epoch, 30, None)
         .await
         .unwrap());
+    auto::check_uncertain_submission(&pool, &search, scope, &path).await;
 
     sqlx::query("DELETE FROM seo_indexnow_urls WHERE path=$1")
         .bind(path.as_str())
@@ -722,6 +726,7 @@ async fn check_batched_dispatch(pool: &PgPool, search: &PgSearch) {
         .execute(pool)
         .await
         .unwrap();
+    assert!(search.indexnow_begin_submission(epoch).await.unwrap());
     assert!(search
         .indexnow_release_sender(epoch, 30, Some(IndexNowResponse::Accepted))
         .await

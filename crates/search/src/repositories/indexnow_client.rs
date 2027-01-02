@@ -4,7 +4,7 @@ use crate::domain::{
     seo_urls::TrustedSeoOrigin,
     SearchError,
 };
-use crate::services::indexnow::IndexNowTransport;
+use crate::services::indexnow::{IndexNowTransport, SubmissionPermit};
 use async_trait::async_trait;
 use std::time::{Duration, SystemTime};
 
@@ -125,10 +125,17 @@ impl IndexNowClient {
     /// The managed dispatcher must recheck the durable claim and live
     /// public/withdrawn decision before invoking this transport.
     pub async fn send(&self, paths: &[IndexNowPath]) -> Result<IndexNowResponse, SearchError> {
-        let body = payload(&self.origin, &self.key, paths).ok_or(SearchError::Invalid)?;
+        if paths.is_empty() || paths.len() > crate::domain::indexnow::MAX_BATCH {
+            return Err(SearchError::Invalid);
+        }
         if !self.key_verified().await {
             return Ok(IndexNowResponse::KeyUnavailable);
         }
+        self.post(paths).await
+    }
+
+    async fn post(&self, paths: &[IndexNowPath]) -> Result<IndexNowResponse, SearchError> {
+        let body = payload(&self.origin, &self.key, paths).ok_or(SearchError::Invalid)?;
         #[cfg(test)]
         let endpoint = self.fixture.as_ref().map(|base| format!("{base}/indexnow"));
         #[cfg(test)]
@@ -156,8 +163,20 @@ impl IndexNowClient {
 
 #[async_trait]
 impl IndexNowTransport for IndexNowClient {
+    async fn preflight(&self) -> bool {
+        self.key_verified().await
+    }
+
     async fn submit(&self, paths: &[IndexNowPath]) -> Result<IndexNowResponse, SearchError> {
         self.send(paths).await
+    }
+
+    async fn submit_preflighted(
+        &self,
+        paths: &[IndexNowPath],
+        _permit: SubmissionPermit,
+    ) -> Result<IndexNowResponse, SearchError> {
+        self.post(paths).await
     }
 }
 
