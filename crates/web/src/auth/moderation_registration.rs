@@ -155,7 +155,10 @@ fn render(
                 "<p>Заявку должен рассмотреть другой модератор.</p>"
             };
             let meta = queue_card::metadata(
-                filters.infos.get(&(item.book_id, item.revision)),
+                filters
+                    .infos
+                    .get(&(item.book_id, item.revision))
+                    .map(Into::into),
                 item.owner_user_id,
                 "Владелец",
             );
