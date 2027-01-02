@@ -200,46 +200,50 @@ async fn resolve_owners(
     if entries.len() > MAX_EXCLUDED_OWNERS {
         return Err(FeedbackError::Limited);
     }
-    let mut ids = Vec::with_capacity(entries.len());
+    let mut choices = Vec::with_capacity(entries.len());
+    let mut handles = Vec::new();
     for entry in entries {
-        let id = if let Some(handle) = entry.strip_prefix('@') {
-            let (id, _, _) = state
-                .accounts
-                .public_profile_by_handle(handle)
-                .await
-                .map_err(|_| FeedbackError::Unavailable)?
-                .ok_or(FeedbackError::Invalid)?;
-            id
+        if let Some(handle) = entry.strip_prefix('@') {
+            handles.push(handle);
+            choices.push(None);
         } else if let Some(value) = entry.strip_prefix("id:") {
             let id = value.parse::<i64>().map_err(|_| FeedbackError::Invalid)?;
             if !current.excluded_owner_ids.contains(&id) {
                 return Err(FeedbackError::Invalid);
             }
-            id
+            choices.push(Some(id));
         } else {
             return Err(FeedbackError::Invalid);
-        };
-        ids.push(id);
+        }
     }
-    Ok(ids)
+    let mut resolved = state
+        .accounts
+        .public_profile_ids_by_handles(&handles)
+        .await
+        .map_err(|_| FeedbackError::Unavailable)?
+        .into_iter();
+    // An unresolved new handle rejects the entire submission. Existing
+    // numeric IDs are still accepted only from this reader's saved choices.
+    choices
+        .into_iter()
+        .map(|id| {
+            id.or_else(|| resolved.next().flatten())
+                .ok_or(FeedbackError::Invalid)
+        })
+        .collect()
 }
 
 // Only resolve identities already in the reader's saved preference row.
 pub(super) async fn owner_labels(state: &Runtime, ids: &[i64]) -> Vec<(i64, String)> {
-    let lookup = async {
-        let mut labels = Vec::new();
-        for &id in ids {
-            if let Ok(Some((name, handle))) = state.accounts.public_profile_address_parts(id).await
-                && let Some(label) = handle.map(|value| format!("@{value}")).or(name)
-            {
-                labels.push((id, label));
-            }
-        }
-        labels
-    };
-    tokio::time::timeout(std::time::Duration::from_millis(150), lookup)
-        .await
-        .unwrap_or_default()
+    match tokio::time::timeout(
+        std::time::Duration::from_millis(150),
+        state.accounts.public_profile_labels(ids),
+    )
+    .await
+    {
+        Ok(Ok(labels)) => labels,
+        _ => Vec::new(),
+    }
 }
 
 pub(super) async fn submit(

@@ -6,11 +6,7 @@ use std::future::Future;
 
 /// No capability (and no provider HEAD) for speculative navigation or
 /// a HEAD/Range probe of the direct JSON grant endpoint.
-pub(super) fn direct_allowed(
-    method: &Method,
-    headers: &HeaderMap,
-    cookies: &CookiePolicy,
-) -> bool {
+pub(super) fn direct_allowed(method: &Method, headers: &HeaderMap, cookies: &CookiePolicy) -> bool {
     *method == Method::GET
         && cookies.same_origin(headers)
         && !headers.contains_key(header::RANGE)

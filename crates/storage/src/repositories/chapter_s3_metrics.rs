@@ -145,7 +145,9 @@ pub fn append_prometheus(text: &mut String) {
             text,
             "tor_chapter_s3_verified_read_bytes_total{{scope=\"{}\"}} {}",
             scope.label(),
-            COUNTERS[scope as usize].verified_bytes.load(Ordering::Relaxed)
+            COUNTERS[scope as usize]
+                .verified_bytes
+                .load(Ordering::Relaxed)
         )
         .expect("String");
     }
@@ -177,7 +179,8 @@ mod tests {
         append_prometheus(&mut text);
         assert_eq!(text.matches("tor_chapter_s3_sdk_calls_total{").count(), 24);
         assert_eq!(
-            text.matches("tor_chapter_s3_verified_read_bytes_total{").count(),
+            text.matches("tor_chapter_s3_verified_read_bytes_total{")
+                .count(),
             4
         );
         assert_eq!(text.matches("tor_direct_presign_cache_total{").count(), 10);

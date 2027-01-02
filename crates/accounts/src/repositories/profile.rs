@@ -2,6 +2,7 @@
 use super::PgAccounts;
 pub use crate::services::profile::Profile;
 use crate::services::profile::ProfileUpdate;
+use std::collections::HashMap;
 
 #[derive(Debug)]
 pub enum ProfileError {
@@ -23,6 +24,33 @@ impl From<sqlx::Error> for ProfileError {
             Self::Unavailable
         }
     }
+}
+
+const MAX_PROFILE_BATCH: usize = 200;
+const PUBLIC_HANDLE_SQL: &str = "SELECT u.id,
+                    CASE WHEN strpos(lower(u.display_name),u.email_normalized)=0
+                         THEN u.display_name ELSE 'Читатель' END,
+                    s.handle
+             FROM account_settings s JOIN users u ON u.id=s.user_id
+             WHERE s.handle=ANY($1::text[]) AND u.account_state='active'";
+const PUBLIC_ADDRESS_SQL: &str =
+    "SELECT u.id, CASE WHEN strpos(lower(u.display_name),u.email_normalized)=0
+                         THEN u.display_name END, s.handle
+             FROM users u LEFT JOIN account_settings s ON s.user_id=u.id
+             WHERE u.id=ANY($1::bigint[]) AND u.account_state='active'";
+
+type ProfileAddressRow = (i64, Option<String>, Option<String>);
+
+fn normalized_public_handle(handle: &str) -> Option<String> {
+    let handle = handle.to_ascii_lowercase();
+    if !(3..=32).contains(&handle.len())
+        || !handle
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_.".contains(&byte))
+    {
+        return None;
+    }
+    Some(handle)
 }
 
 impl PgAccounts {
@@ -61,25 +89,46 @@ impl PgAccounts {
         &self,
         handle: &str,
     ) -> Result<Option<(i64, String, String)>, sqlx::Error> {
-        let handle = handle.to_ascii_lowercase();
-        if !(3..=32).contains(&handle.len())
-            || !handle
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b"_.".contains(&byte))
-        {
+        let Some(handle) = normalized_public_handle(handle) else {
             return Ok(None);
+        };
+        sqlx::query_as(PUBLIC_HANDLE_SQL)
+            .bind(&[handle][..])
+            .fetch_optional(self.pool())
+            .await
+    }
+
+    /// Resolve bounded public handles in input order. Invalid, unknown and
+    /// inactive handles have no identity, even in a mixed valid batch.
+    pub async fn public_profile_ids_by_handles(
+        &self,
+        handles: &[&str],
+    ) -> Result<Vec<Option<i64>>, sqlx::Error> {
+        if handles.len() > MAX_PROFILE_BATCH {
+            return Err(sqlx::Error::Protocol(
+                "public handle batch too large".into(),
+            ));
         }
-        sqlx::query_as(
-            "SELECT u.id,
-                    CASE WHEN strpos(lower(u.display_name),u.email_normalized)=0
-                         THEN u.display_name ELSE 'Читатель' END,
-                    s.handle
-             FROM account_settings s JOIN users u ON u.id=s.user_id
-             WHERE s.handle=$1 AND u.account_state='active'",
-        )
-        .bind(handle)
-        .fetch_optional(self.pool())
-        .await
+        let normalized: Vec<_> = handles
+            .iter()
+            .map(|handle| normalized_public_handle(handle))
+            .collect();
+        let valid: Vec<_> = normalized.iter().filter_map(Option::as_deref).collect();
+        if valid.is_empty() {
+            return Ok(vec![None; handles.len()]);
+        }
+        let rows = sqlx::query_as::<_, (i64, String, String)>(PUBLIC_HANDLE_SQL)
+            .bind(&valid)
+            .fetch_all(self.pool())
+            .await?;
+        let ids: HashMap<_, _> = rows
+            .into_iter()
+            .map(|(id, _, handle)| (handle, id))
+            .collect();
+        Ok(normalized
+            .into_iter()
+            .map(|handle| handle.and_then(|handle| ids.get(&handle).copied()))
+            .collect())
     }
 
     /// For redirects from canonical actor-ID writes, not numeric public lookup.
@@ -87,15 +136,42 @@ impl PgAccounts {
         &self,
         user_id: i64,
     ) -> Result<Option<(Option<String>, Option<String>)>, sqlx::Error> {
-        sqlx::query_as(
-            "SELECT CASE WHEN strpos(lower(u.display_name),u.email_normalized)=0
-                         THEN u.display_name END, s.handle
-             FROM users u LEFT JOIN account_settings s ON s.user_id=u.id
-             WHERE u.id=$1 AND u.account_state='active'",
-        )
-        .bind(user_id)
-        .fetch_optional(self.pool())
-        .await
+        let row: Option<ProfileAddressRow> = sqlx::query_as(PUBLIC_ADDRESS_SQL)
+            .bind(&[user_id][..])
+            .fetch_optional(self.pool())
+            .await?;
+        Ok(row.map(|(_, name, handle)| (name, handle)))
+    }
+
+    /// Labels for already-authorized IDs in a private saved preference row.
+    /// Not an API for arbitrary public numeric account lookup.
+    pub async fn public_profile_labels(
+        &self,
+        ids: &[i64],
+    ) -> Result<Vec<(i64, String)>, sqlx::Error> {
+        if ids.len() > MAX_PROFILE_BATCH {
+            return Err(sqlx::Error::Protocol("public label batch too large".into()));
+        }
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let rows: Vec<ProfileAddressRow> = sqlx::query_as(PUBLIC_ADDRESS_SQL)
+            .bind(ids)
+            .fetch_all(self.pool())
+            .await?;
+        let labels: HashMap<_, _> = rows
+            .into_iter()
+            .filter_map(|(id, name, handle)| {
+                handle
+                    .map(|value| format!("@{value}"))
+                    .or(name)
+                    .map(|label| (id, label))
+            })
+            .collect();
+        Ok(ids
+            .iter()
+            .filter_map(|id| labels.get(id).map(|label| (*id, label.clone())))
+            .collect())
     }
 
     /// Account-owned display-name projection for private support admin queues.

@@ -33,7 +33,7 @@ class RuntimeFlagInventoryTests(unittest.TestCase):
         retired = data["retired_runtime_switches"]
         reviewed = data["reviewed_outside_guard"]
         self.assertEqual(len(retired), 7)
-        self.assertEqual(len(reviewed), 7)
+        self.assertEqual(len(reviewed), 8)
         self.assertFalse(set(retired) & set(data["boolean"]))
         for name, item in retired.items():
             contract = (ROOT / item["contract"]).read_text(encoding="utf-8")

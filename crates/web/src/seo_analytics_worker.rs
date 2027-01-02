@@ -1,4 +1,5 @@
 //! Operator-enabled, fixed-provider imports. Secrets never enter SQL or HTTP pages.
+mod indexing;
 use crate::worker_runtime::{self, Outcome, Worker};
 use std::{path::PathBuf, time::Duration};
 use tor_accounts::repositories::PgAccounts;
@@ -6,6 +7,7 @@ use tor_search::{
     domain::seo_analytics::{Provider, Source, SourceKey},
     repositories::{seo_analytics::PgSeoAnalytics, seo_provider::ProviderClient},
     services::seo_analytics::sync_one,
+    PgSearch,
 };
 
 struct Config {
@@ -68,7 +70,10 @@ async fn token(path: PathBuf) -> Option<String> {
 }
 /// One task per process, no network until the explicit flag and full source config.
 /// Configuration errors do not break ordinary reading or invent an empty source.
-pub fn start(accounts: Option<PgAccounts>) -> Option<tokio::task::JoinHandle<()>> {
+pub fn start(
+    accounts: Option<PgAccounts>,
+    chapter_source_ready: bool,
+) -> Option<tokio::task::JoinHandle<()>> {
     if std::env::var("TOR_FLOW_SEO_IMPORT").as_deref() != Ok("1") {
         worker_runtime::record_startup(Worker::SeoAnalytics, true, false, false);
         return None;
@@ -78,6 +83,7 @@ pub fn start(accounts: Option<PgAccounts>) -> Option<tokio::task::JoinHandle<()>
         return None;
     };
     let store = PgSeoAnalytics::new(accounts.pool().clone());
+    let search = PgSearch::new(accounts.pool().clone());
     let configs: Vec<_> = [Provider::Google, Provider::Yandex]
         .into_iter()
         .filter_map(config)
@@ -143,6 +149,25 @@ pub fn start(accounts: Option<PgAccounts>) -> Option<tokio::task::JoinHandle<()>
                         .await,
                     );
                     outcome = outcome.merge(observed);
+                }
+                if refresh {
+                    let observed = match tokio::time::timeout(
+                        Duration::from_secs(135),
+                        indexing::poll(&store, &search, &client, source, chapter_source_ready),
+                    )
+                    .await
+                    {
+                        Ok(Ok(true)) => Outcome::Progress,
+                        Ok(Ok(false)) => Outcome::Idle,
+                        Ok(Err(_)) => Outcome::Failure,
+                        Err(_) => Outcome::Timeout,
+                    };
+                    outcome = outcome.merge(observed);
+                    // Do not stack a daily inspection and the ordinary
+                    // analytics request for one provider in the same cycle.
+                    if observed != Outcome::Idle {
+                        continue;
+                    }
                 }
                 // Provider work owns no database connection. The durable epoch fences late results.
                 let observed = match tokio::time::timeout(

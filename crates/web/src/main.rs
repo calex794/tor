@@ -557,16 +557,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
         pending_ranking_consumer.map(tor_web::ranking_consumer::start_rankings_consumer);
     let _achievements_consumer = pending_achievements_consumer
         .map(tor_web::achievement_consumer::start_achievements_consumer);
-    // Replay atomically committed registration outbox facts after restart.
     let _referral_consumer =
         pending_referral_consumer.map(tor_web::referral_consumer::start_referral_consumer);
     let _social_notification_consumer =
         pending_social_notifications.map(social_notification_consumer::start);
     let _support_cleanup = pending_support_cleanup.map(support_cleanup::start);
-    // Every PostgreSQL server retains cleanup, including public AUTH=0 mode.
     let contextual_builder =
         tor_web::recommendation_worker::start_contextual(pending_security_retention.clone());
-    let seo_import = tor_web::seo_analytics_worker::start(pending_security_retention.clone());
+    let seo_import = tor_web::seo_analytics_worker::start(
+        pending_security_retention.clone(),
+        pending_seo_worker.is_some(),
+    );
     let mut backgrounds =
         tor_web::flow_runtime::Backgrounds::start(pending_security_retention.clone())?;
     backgrounds.extend(pending_guest_prefix.map(guest_prefix_bootstrap::start));

@@ -400,7 +400,11 @@ mod tests {
         .unwrap();
         assert!(text.contains("tor_http_request_duration_seconds_count"));
         assert!(text.contains("tor_flow_observer_active "));
-        assert_eq!(text.matches("tor_chapter_delivery_responses_total{").count(), 5);
+        assert_eq!(
+            text.matches("tor_chapter_delivery_responses_total{")
+                .count(),
+            5
+        );
         #[cfg(any(feature = "s3-free", feature = "s3-paid"))]
         {
             assert_eq!(text.matches("tor_chapter_s3_sdk_calls_total{").count(), 24);

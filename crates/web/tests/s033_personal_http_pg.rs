@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 #[path = "support/book_creation_fixture.rs"]
 mod book_creation_fixture;
+#[path = "support/global_ui_csp.rs"]
+mod global_ui_csp;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},

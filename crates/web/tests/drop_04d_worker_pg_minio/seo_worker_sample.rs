@@ -104,6 +104,11 @@ pub(super) async fn check(f: &Fixture, ids: &[u64], real: i64, origin: &TrustedS
         started.elapsed().as_micros()
     );
 
+    if std::env::var("TOR_SEO_MANAGED_SOAK").as_deref() == Ok("1") {
+        assert_eq!(ids.len(), 200_000);
+        super::seo_worker_soak::check(f, first, book, generation, origin).await;
+    }
+
     let scope = IndexNowScope::new(true, Some(real), false).unwrap();
     for &id in &ids[1..=32] {
         assert!(search
