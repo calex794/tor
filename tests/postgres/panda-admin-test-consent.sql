@@ -128,9 +128,30 @@ BEGIN
        OR EXISTS (SELECT FROM public.panda_claim_admin_test_delivery(bot,'admin','test')) THEN
         RAISE EXCEPTION 'contact recovery restored consent or unknown work';
     END IF;
+    -- Re-enable after a handed-off request was paused, before its late 429.
+    IF NOT public.panda_admin_test_set_consent(a,bot,v_binding,4,4,false,'immediate') THEN
+        RAISE EXCEPTION 'fresh consent rejected';
+    END IF;
+    UPDATE public.panda_delivery_intents SET created_at=clock_timestamp()-interval '61 seconds'
+    WHERE id=v_next;
+    UPDATE public.panda_delivery_attempts SET handed_at=clock_timestamp()-interval '61 seconds'
+    WHERE id=v_attempt;
+    v_next := public.panda_admin_test_enqueue(a,bot,v_binding,5,5,gen_random_uuid());
+    SELECT epoch INTO STRICT v_epoch FROM public.panda_claim_admin_test_delivery(bot,'admin','test');
+    SELECT attempt,destination INTO STRICT v_attempt,v_destination
+    FROM public.panda_begin_admin_test_delivery(bot,'admin','test',v_next,v_epoch,v_binding);
+    IF NOT public.panda_admin_test_set_consent(a,bot,v_binding,5,5,true,'immediate')
+       OR NOT public.panda_admin_test_set_consent(a,bot,v_binding,6,6,false,'immediate')
+       OR NOT public.panda_record_admin_test_delivery(bot,'admin','test',v_next,v_epoch,v_binding,
+           v_attempt,'rate_limited',NULL,30,NULL)
+       OR (SELECT status FROM public.panda_delivery_intents WHERE id=v_next)<>'cancelled'
+       OR (SELECT retry_after_s FROM public.panda_delivery_attempts WHERE id=v_attempt)<>30
+       OR EXISTS (SELECT FROM public.panda_claim_admin_test_delivery(bot,'admin','test')) THEN
+        RAISE EXCEPTION 'late 429 resurrected work or lost its receipt';
+    END IF;
     UPDATE public.account_roles SET is_active=false WHERE user_id=v_user AND role='administrator';
     IF EXISTS (SELECT FROM public.panda_admin_test_notification_context(a,bot,v_binding))
-       OR public.panda_admin_test_set_consent(a,bot,v_binding,4,4,false,'immediate') THEN
+       OR public.panda_admin_test_set_consent(a,bot,v_binding,7,7,false,'immediate') THEN
         RAISE EXCEPTION 'revoked administrator retained access';
     END IF;
 END;
