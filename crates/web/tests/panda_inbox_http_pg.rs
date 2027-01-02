@@ -10,6 +10,9 @@ use tor_ingest::{
     services::panda_inbox::{EnvelopeKey, PandaInbox},
 };
 
+#[path = "panda_inbox_http_pg/admin_web.rs"]
+mod admin_web;
+
 const BOT: i64 = 77999101;
 
 fn pg(url: &str, sql: &str) -> String {

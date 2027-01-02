@@ -27,3 +27,8 @@ revoke, full panel and production activation remain separate.
 
 Visual inventory is registered as not reviewed; do not mark accepted
 without browser evidence. Only disposable PG fixtures may exercise it.
+
+The existing foundation PG HTTP suite runs the test with fixture-only IDs
+and explicit enablement, checking role, CSRF, exact session/recipient,
+revisions, default-off, duplicate submission, pause and actual queue state.
+It does not call Telegram or activate any runtime.
