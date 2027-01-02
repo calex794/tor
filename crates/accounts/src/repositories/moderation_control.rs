@@ -17,6 +17,27 @@ pub struct ControlFilters<'a> {
     pub size: i64,
 }
 
+impl ControlFilters<'_> {
+    /// Validate the same typed filters before listing or retaining a return URL.
+    pub fn validate(&self) -> Result<(), ModerationBooksError> {
+        if self.before.is_some_and(|id| id <= 0)
+            || self.after.is_some_and(|id| id <= 0)
+            || (self.before.is_some() && self.after.is_some())
+            || !matches!(self.size, 20 | 50 | 100)
+            || self.search.is_some_and(|q| q.len() > 120 || q.contains('\0'))
+            || self.status.is_some_and(|s| {
+                !matches!(s, "active" | "hidden" | "pending_moderation" | "blocked")
+            })
+            || self.level.is_some_and(|s| {
+                !matches!(s, "basic" | "adult" | "pro_adult" | "legacy")
+            })
+        {
+            return Err(ModerationBooksError::Invalid);
+        }
+        Ok(())
+    }
+}
+
 #[derive(sqlx::FromRow)]
 pub struct ControlBook {
     pub id: i64,
@@ -105,20 +126,7 @@ impl PgAccounts {
         session: &[u8; 32],
         filters: ControlFilters<'_>,
     ) -> Result<ControlPage, ModerationBooksError> {
-        if filters.before.is_some_and(|id| id <= 0)
-            || filters.after.is_some_and(|id| id <= 0)
-            || (filters.before.is_some() && filters.after.is_some())
-            || !matches!(filters.size, 20 | 50 | 100)
-            || filters.search.is_some_and(|q| q.len() > 120 || q.contains('\0'))
-            || filters.status.is_some_and(|s| {
-                !matches!(s, "active" | "hidden" | "pending_moderation" | "blocked")
-            })
-            || filters.level.is_some_and(|s| {
-                !matches!(s, "basic" | "adult" | "pro_adult" | "legacy")
-            })
-        {
-            return Err(ModerationBooksError::Invalid);
-        }
+        filters.validate()?;
         let mut tx = self
             .pool()
             .begin()
