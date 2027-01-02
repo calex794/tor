@@ -19,6 +19,13 @@ pub(super) fn storage_routes() -> Router<AuthState> {
     Router::new()
 }
 
+pub(super) fn finance_return(
+    raw: &str,
+    expected_buyer: Option<i64>,
+) -> Result<String, StatusCode> {
+    users::registry::parse_finance_return(raw, expected_buyer)
+}
+
 pub(super) fn routes() -> Router<AuthState> {
     storage_routes()
         .merge(sessions::router())

@@ -236,6 +236,7 @@ fn render_purchase(
     csrf: &str,
     enabled: bool,
     rejection_enabled: bool,
+    return_field: &str,
 ) -> String {
     let mut body = format!(
         "<article class=\"admin-record\"><h2>{} / {}</h2>
@@ -279,7 +280,9 @@ fn render_purchase(
             p.support_intent,
         ) {
             (Some(request), Some("pending"), Some(revision), true) => {
-                body.push_str(&approval::support_form(request, revision, csrf));
+                body.push_str(&approval::support_form_with_return(
+                    request, revision, csrf, return_field,
+                ));
             }
             (None, _, _, _) | (_, Some("rejected"), _, _) => {
                 if let Some(conversation) = support {
@@ -291,7 +294,7 @@ fn render_purchase(
                          <input type=\"hidden\" name=\"purchase_id\" value=\"{}\">
                          <input type=\"hidden\" name=\"conversation_id\" value=\"{}\">
                          <input type=\"hidden\" name=\"command_key\" value=\"{}\">
-                         <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">
+                         <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">{return_field}
                          <label>Основание исключительного возврата через поддержку
                            <textarea class=\"ui-textarea\" name=\"reason\" maxlength=\"1000\" required></textarea>
                          </label>
@@ -312,7 +315,9 @@ fn render_purchase(
         p.request_id,
         p.request_revision,
     ) {
-        body.push_str(&rejection::form(request, revision, csrf));
+        body.push_str(&rejection::form_with_return(
+            request, revision, csrf, return_field,
+        ));
     }
     body.push_str("</article>");
     body
@@ -364,6 +369,7 @@ pub(super) async fn buyer(
         &detail,
         &csrf,
         &format!("/odmen/finance/refunds/user/{user_id}?before="),
+        &navigation::buyer_token(user_id, cursor.before),
     ));
     page_shell(&body, &cookies)
 }
@@ -375,7 +381,9 @@ pub(super) fn account_purchase_cards(
     detail: &RefundUserDetail,
     csrf: &str,
     next_prefix: &str,
+    return_token: &str,
 ) -> String {
+    let return_field = navigation::return_field(return_token);
     let enabled = approval::enabled(state);
     let rejection_enabled = rejection::enabled(state);
     let mut body = String::new();
@@ -404,6 +412,7 @@ pub(super) fn account_purchase_cards(
             csrf,
             enabled,
             rejection_enabled,
+            &return_field,
         ));
     }
     if count == 30
@@ -445,7 +454,9 @@ mod tests {
             request_revision: None,
             support_intent: false,
         };
-        let html = render_purchase(&row, 12, Some(7), "csrf", true, false);
+        let return_field = navigation::return_field("buyer:12:8");
+        let html = render_purchase(&row, 12, Some(7), "csrf", true, false, &return_field);
+        assert!(html.contains(r#"name="queue_return" value="buyer:12:8""#));
         assert!(html.contains("&lt;script&gt;"));
         assert!(html.contains("&lt;img src=x&gt;"));
         assert!(!html.contains("<script>"));
@@ -459,12 +470,12 @@ mod tests {
         pending.request_id = Some(31);
         pending.request_revision = Some(1);
         pending.request_state = Some("pending".into());
-        let off = render_purchase(&pending, 12, Some(7), "csrf", true, false);
+        let off = render_purchase(&pending, 12, Some(7), "csrf", true, false, &return_field);
         assert!(!off.contains("/odmen/finance/refunds/reject"));
-        let on = render_purchase(&pending, 12, Some(7), "csrf", true, true);
+        let on = render_purchase(&pending, 12, Some(7), "csrf", true, true, &return_field);
         assert!(on.contains("/odmen/finance/refunds/reject"));
         pending.request_state = Some("rejected".into());
-        assert!(!render_purchase(&pending, 12, Some(7), "csrf", true, true)
+        assert!(!render_purchase(&pending, 12, Some(7), "csrf", true, true, &return_field)
             .contains("/odmen/finance/refunds/reject"));
     }
 }

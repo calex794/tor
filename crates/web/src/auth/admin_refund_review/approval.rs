@@ -35,7 +35,8 @@ pub(super) fn enabled(state: &AuthState) -> bool {
         && std::env::var("TOR_ADMIN_SUPPORT_REFUNDS_ENABLED").as_deref() == Ok("1")
 }
 
-pub(super) fn support_form(request: i64, revision: i64, csrf: &str) -> String {
+#[cfg(test)]
+fn support_form(request: i64, revision: i64, csrf: &str) -> String {
     support_form_with_return(request, revision, csrf, "")
 }
 
@@ -234,7 +235,7 @@ pub(super) async fn submit(
                 &format!(
                     r#"<p role="status">Решение по заявке №{} принято.
                        Внутренний возврат: {} PC.
-                       {}.</p><p><a href="{destination}">К заявкам</a></p>"#,
+                       {}.</p><p><a href="{destination}">Вернуться</a></p>"#,
                     receipt.request_id,
                     crate::pc_amount::amount(receipt.credited_minor),
                     if receipt.replayed {

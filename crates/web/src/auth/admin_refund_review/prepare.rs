@@ -1,7 +1,7 @@
 //! S036: only a site administrator may prepare a support-linked refund.
 //! This operation writes an intent but never credits funds.
 use super::super::{deny, session_user, AuthState};
-use super::{approval, response_error};
+use super::{approval, navigation, response_error};
 use crate::auth_cookies::private_response;
 use axum::{
     extract::{rejection::FormRejection, Form, State},
@@ -21,6 +21,7 @@ pub(super) struct PrepareForm {
     command_key: String,
     reason: String,
     csrf_token: String,
+    queue_return: Option<String>,
 }
 
 fn positive(s: &str) -> Option<i64> {
@@ -55,6 +56,10 @@ pub(super) async fn submit(
     ) else {
         return deny(StatusCode::BAD_REQUEST);
     };
+    let destination = match navigation::prepare_return(buyer, form.queue_return.as_deref()) {
+        Ok(path) => path,
+        Err(status) => return deny(status),
+    };
     let Some(token) = state.cookies.session_token(&headers) else {
         return deny(StatusCode::UNAUTHORIZED);
     };
@@ -71,10 +76,7 @@ pub(super) async fn submit(
         )
         .await;
     match prepared {
-        Ok(_) => private_response(
-            Redirect::to(&format!("/odmen/finance/refunds/user/{buyer}")),
-            &[],
-        ),
+        Ok(_) => private_response(Redirect::to(&destination), &[]),
         Err(err) => response_error(err),
     }
 }

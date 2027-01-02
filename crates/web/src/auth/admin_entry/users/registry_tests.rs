@@ -131,3 +131,23 @@ fn finance_and_history_cursors_are_restricted_to_their_own_tabs() {
     };
     assert!(wrong.filters().is_err());
 }
+
+#[test]
+fn finance_return_rebuilds_local_tab_and_preserves_filters() {
+    let raw = "q=A%26b%2F%23&sort=name&size=50&cursor_key=name%20%2B&cursor_id=8&direction=next&user_id=42&tab=finance&purchase_before=7";
+    assert_eq!(
+        parse_finance_return(raw, Some(42)).unwrap(),
+        format!("/odmen/users?{raw}")
+    );
+    assert!(parse_finance_return(raw, Some(43)).is_err());
+    for invalid in [
+        "https://evil.invalid",
+        "user_id=42&tab=rights",
+        "user_id=42&tab=finance&purchase_before=0",
+        "user_id=42&tab=finance&user_id=43",
+        "user_id=42&tab=finance&return_url=https://evil.invalid",
+        "user_id=42&tab=finance#outside",
+    ] {
+        assert!(parse_finance_return(invalid, None).is_err(), "{invalid}");
+    }
+}

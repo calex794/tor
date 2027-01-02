@@ -97,12 +97,59 @@ fn optional_id(raw: &str) -> Result<Option<i64>, StatusCode> {
         .ok_or(StatusCode::BAD_REQUEST)
 }
 
-/// Only a validated status and positive numeric filters/cursors may influence
-/// the return destination. It is not a URL and grants no financial authority.
+pub(crate) fn buyer_token(buyer: i64, before: Option<i64>) -> String {
+    format!("buyer:{buyer}:{}", before.unwrap_or(0))
+}
+
+fn buyer_path(buyer: i64, before: Option<i64>) -> String {
+    let mut path = format!("/odmen/finance/refunds/user/{buyer}");
+    if let Some(id) = before {
+        write!(path, "?before={id}").expect("buyer cursor");
+    }
+    path
+}
+
+fn purchase_return(
+    raw: &str,
+    expected_buyer: Option<i64>,
+) -> Result<String, StatusCode> {
+    if let Some(query) = raw.strip_prefix("account:") {
+        return super::super::admin_entry::finance_return(query, expected_buyer);
+    }
+    let mut parts = raw.split(':');
+    if parts.next() != Some("buyer") {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let buyer = optional_id(parts.next().ok_or(StatusCode::BAD_REQUEST)?)?
+        .ok_or(StatusCode::BAD_REQUEST)?;
+    let before = optional_id(parts.next().ok_or(StatusCode::BAD_REQUEST)?)?;
+    if parts.next().is_some() || expected_buyer.is_some_and(|id| id != buyer) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    Ok(buyer_path(buyer, before))
+}
+
+pub(crate) fn prepare_return(
+    buyer: i64,
+    raw: Option<&str>,
+) -> Result<String, StatusCode> {
+    match raw {
+        None => Ok(buyer_path(buyer, None)),
+        Some(raw) => purchase_return(raw, Some(buyer)),
+    }
+}
+
+/// A validated queue or exact-buyer presentation context can influence only
+/// the return destination. It grants no financial authority.
 pub(crate) fn return_path(kind: QueueKind, raw: Option<&str>) -> Result<String, StatusCode> {
     let Some(raw) = raw else {
         return Ok(kind.path().to_owned());
     };
+    if matches!(kind, QueueKind::Refund)
+        && (raw.starts_with("buyer:") || raw.starts_with("account:"))
+    {
+        return purchase_return(raw, None);
+    }
     if raw.len() > 80 {
         return Err(StatusCode::BAD_REQUEST);
     }
@@ -190,6 +237,30 @@ mod tests {
             return_path(QueueKind::Payout, None).unwrap(),
             "/odmen/finance/payouts"
         );
+    }
+
+    #[test]
+    fn purchase_context_is_restricted_to_refunds_and_validated_buyer() {
+        let token = buyer_token(42, Some(7));
+        assert_eq!(
+            return_path(QueueKind::Refund, Some(&token)).unwrap(),
+            "/odmen/finance/refunds/user/42?before=7"
+        );
+        assert_eq!(
+            prepare_return(42, None).unwrap(),
+            "/odmen/finance/refunds/user/42"
+        );
+        assert!(prepare_return(43, Some(&token)).is_err());
+        assert!(prepare_return(42, Some("pending:17:0:0")).is_err());
+        assert!(return_path(QueueKind::Payout, Some(&token)).is_err());
+        let account = "account:size=50&user_id=42&tab=finance&purchase_before=7";
+        assert_eq!(
+            prepare_return(42, Some(account)).unwrap(),
+            "/odmen/users?size=50&user_id=42&tab=finance&purchase_before=7"
+        );
+        assert!(prepare_return(43, Some(account)).is_err());
+        assert!(return_path(QueueKind::Refund, Some("account://evil.invalid")).is_err());
+        assert!(return_path(QueueKind::Refund, Some("buyer:0:0")).is_err());
     }
 
     #[test]

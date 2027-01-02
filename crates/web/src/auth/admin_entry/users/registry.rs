@@ -166,6 +166,14 @@ impl Lookup {
         Ok(self.purchase_before)
     }
 
+    pub(super) fn finance_path(&self, user: i64, before: Option<i64>) -> String {
+        let mut path = self.path(Some((user, "finance")));
+        if let Some(id) = before {
+            write!(path, "&purchase_before={id}").expect("purchase cursor");
+        }
+        path
+    }
+
     pub(super) fn history_cursor(
         &self,
     ) -> Result<Option<tor_accounts::repositories::admin_account_history::HistoryCursor>, StatusCode> {
@@ -298,6 +306,30 @@ impl Lookup {
             .join("&");
         format!("{PATH}?{query}")
     }
+}
+
+/// Decode only the existing typed user-registry query, never a URL supplied
+/// by the client. Rebuild the canonical local Finance tab from validated fields.
+pub(crate) fn parse_finance_return(
+    raw: &str,
+    expected_buyer: Option<i64>,
+) -> Result<String, StatusCode> {
+    let invalid = StatusCode::BAD_REQUEST;
+    if raw.is_empty() || raw.len() > 3072 || raw.contains('#') {
+        return Err(invalid);
+    }
+    let uri: axum::http::Uri = format!("{PATH}?{raw}").parse().map_err(|_| invalid)?;
+    if uri.query() != Some(raw) {
+        return Err(invalid);
+    }
+    let axum::extract::Query(query) =
+        axum::extract::Query::<Lookup>::try_from_uri(&uri).map_err(|_| invalid)?;
+    query.filters()?;
+    let buyer = query.target().ok_or(invalid)?;
+    if query.tab()? != "finance" || expected_buyer.is_some_and(|id| id != buyer) {
+        return Err(invalid);
+    }
+    Ok(query.finance_path(buyer, query.purchase_cursor()?))
 }
 
 fn encode(value: &str) -> String {

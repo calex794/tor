@@ -36,7 +36,8 @@ pub(super) fn enabled(state: &AuthState) -> bool {
         && std::env::var("TOR_REFUND_REJECTION_HTTP_ENABLED").as_deref() == Ok("1")
 }
 
-pub(super) fn form(request: i64, revision: i64, csrf: &str) -> String {
+#[cfg(test)]
+fn form(request: i64, revision: i64, csrf: &str) -> String {
     form_with_return(request, revision, csrf, "")
 }
 
@@ -233,7 +234,7 @@ pub(super) async fn submit(
                 &format!(
                     r#"<p role="status">Заявка №{} отклонена.
                        {}. Финансовые операции не выполнялись.</p>
-                       <p><a href="{destination}">К заявкам</a></p>"#,
+                       <p><a href="{destination}">Вернуться</a></p>"#,
                     receipt.request_id,
                     if receipt.replayed {
                         "Повтор решения"
