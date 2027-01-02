@@ -542,6 +542,29 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
         StatusCode::CONFLICT
     );
 
+    // Filter the actual active association before snapshot and pagination.
+    for (id, expected) in [(target, true), (0, false), (c, false)] {
+        let team = if id == 0 { "none".into() } else { id.to_string() };
+        let path = format!("/me/books?q={book}&team={team}");
+        let result = send(&app, "GET", &path, &owner_cookies, "").await;
+        assert_eq!(result.status(), StatusCode::OK);
+        let html = body(result).await;
+        assert_eq!(
+            html.contains(&format!("class=\"author-book-link\" href=\"/books/{book}\"")),
+            expected
+        );
+    }
+    let path = format!("/me/books?q={raced}&team=none");
+    let result = send(&app, "GET", &path, &owner_cookies, "").await;
+    assert_eq!(result.status(), StatusCode::OK);
+    let html = body(result).await;
+    assert!(html.contains(&format!("class=\"author-book-link\" href=\"/books/{raced}\"")));
+    assert!(html.contains(&format!("<option value=\"{target}\">")));
+    assert_eq!(
+        send(&app, "GET", "/me/books?team=-1", &owner_cookies, "").await.status(),
+        StatusCode::BAD_REQUEST
+    );
+
     // A new plan can assign the remaining book, then remove both links.
     for (target_id, changed) in [(target, 1), (0, 2)] {
         let review = format!("action=preview&{selection}&target_team_id={target_id}");

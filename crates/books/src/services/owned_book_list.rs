@@ -59,6 +59,8 @@ pub struct OwnedBookListSpec {
     pub translation: String,
     pub category: String,
     pub schedule: String,
+    /// None: all teams; Some(0): no active team; positive: exact team ID.
+    pub team: Option<i64>,
     pub sort: OwnedBookSort,
     pub descending: bool,
     pub page_size: u16,
@@ -97,6 +99,7 @@ impl OwnedBookListSpec {
             translation: "all".into(),
             category: "all".into(),
             schedule: "all".into(),
+            team: None,
             sort: OwnedBookSort::parse(sort.unwrap_or("registered"))?,
             descending,
             page_size,
@@ -131,12 +134,36 @@ impl OwnedBookListSpec {
         Some(self)
     }
 
+    pub fn with_team_filter(mut self, raw: Option<&str>) -> Option<Self> {
+        self.team = match raw.unwrap_or("all") {
+            "all" => None,
+            "none" => Some(0),
+            value => {
+                let id = value.parse::<i64>().ok()?;
+                if id <= 0 || id.to_string() != value {
+                    return None;
+                }
+                Some(id)
+            }
+        };
+        Some(self)
+    }
+
+    pub fn team_filter(&self) -> String {
+        match self.team {
+            None => "all".into(),
+            Some(0) => "none".into(),
+            Some(id) => id.to_string(),
+        }
+    }
+
     pub fn is_filtered(&self) -> bool {
         !self.search.is_empty()
             || self.filter != "all"
             || self.translation != "all"
             || self.category != "all"
             || self.schedule != "all"
+            || self.team.is_some()
     }
 }
 
@@ -207,6 +234,21 @@ mod tests {
         }
         assert!(OwnedBookListSpec::new(None, Some("deletion"), None, None, None)
             .unwrap().is_filtered());
+    }
+
+    #[test]
+    fn team_filter_is_exact_and_part_of_snapshot_identity() {
+        let base = OwnedBookListSpec::new(None, None, None, None, None).unwrap();
+        let no_team = base.clone().with_team_filter(Some("none")).unwrap();
+        let team = base.clone().with_team_filter(Some("42")).unwrap();
+        assert_ne!(base, no_team);
+        assert_ne!(no_team, team);
+        assert!(no_team.is_filtered());
+        assert_eq!(team.team, Some(42));
+        assert_eq!(team.team_filter(), "42");
+        for bad in ["0", "-1", "01", "abc", "9223372036854775808"] {
+            assert!(base.clone().with_team_filter(Some(bad)).is_none());
+        }
     }
 
     #[test]

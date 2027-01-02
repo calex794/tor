@@ -36,6 +36,14 @@ macro_rules! owner_order_sql {
                         SELECT 1 FROM book_delayed_publication_settings s
                         WHERE s.book_id=b.id AND s.enabled
                     ))
+                AND ($8::bigint IS NULL OR
+                    ($8=0 AND NOT EXISTS (
+                        SELECT 1 FROM translation_team_books link
+                        WHERE link.book_id=b.id AND link.is_active
+                    )) OR ($8>0 AND EXISTS (
+                        SELECT 1 FROM translation_team_books link
+                        WHERE link.book_id=b.id AND link.is_active AND link.team_id=$8
+                    )))
              )
              SELECT b.id FROM candidates b ",
             $join,
@@ -69,6 +77,7 @@ impl PgAuthoring {
             .and_then(|base| base.with_metadata_filters(
                 Some(&spec.translation), Some(&spec.category), Some(&spec.schedule)
             ))
+            .and_then(|base| base.with_team_filter(Some(&spec.team_filter())))
             .as_ref()
                 != Some(spec)
         {
@@ -115,11 +124,45 @@ impl PgAuthoring {
             .bind(&spec.translation)
             .bind(&spec.category)
             .bind(&spec.schedule)
+            .bind(spec.team)
             .fetch_all(&mut *tx)
             .await
             .map_err(|_| AuthorError::Unavailable)?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         Ok(ids)
+    }
+
+    /// Only teams with a current association to one of this actor's books.
+    /// No private team roster or unrelated team names are exposed.
+    pub async fn owned_book_filter_teams(
+        &self,
+        actor: i64,
+    ) -> Result<Vec<(i64, String)>, AuthorError> {
+        if actor <= 0 {
+            return Err(AuthorError::Forbidden);
+        }
+        let mut tx = self.pool.begin_with("BEGIN READ ONLY")
+            .await.map_err(|_| AuthorError::Unavailable)?;
+        sqlx::query(
+            "SELECT set_config('statement_timeout','750ms',true),
+                    set_config('lock_timeout','75ms',true),
+                    set_config('transaction_timeout','1s',true)",
+        ).execute(&mut *tx).await.map_err(|_| AuthorError::Unavailable)?;
+        let rows = sqlx::query_as::<_, (i64, String)>(concat!(
+            "SELECT t.id,t.name FROM translation_teams t
+             WHERE EXISTS (
+                 SELECT 1 FROM translation_team_books link
+                 JOIN books b ON b.id=link.book_id
+                 WHERE link.team_id=t.id AND link.is_active AND ",
+            owner_scope!(),
+            ") ORDER BY lower(t.name),t.id LIMIT $2"
+        )).bind(actor).bind((MAX_OWNER_SNAPSHOT_IDS + 1) as i64)
+            .fetch_all(&mut *tx).await.map_err(|_| AuthorError::Unavailable)?;
+        tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+        if rows.len() > MAX_OWNER_SNAPSHOT_IDS {
+            return Err(AuthorError::Unavailable);
+        }
+        Ok(rows)
     }
 
     /// Check membership for the whole order, then read the current page in the

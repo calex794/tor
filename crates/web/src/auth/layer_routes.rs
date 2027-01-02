@@ -63,6 +63,7 @@ pub(super) struct OwnerBooksQuery {
     translation: Option<String>,
     category: Option<String>,
     schedule: Option<String>,
+    team: Option<String>,
     before: Option<i64>,
     sort: Option<String>,
     direction: Option<String>,
@@ -80,6 +81,7 @@ impl OwnerBooksQuery {
             || self.translation.is_some()
             || self.category.is_some()
             || self.schedule.is_some()
+            || self.team.is_some()
     }
 
     fn spec(&self) -> Option<OwnedBookListSpec> {
@@ -94,7 +96,8 @@ impl OwnerBooksQuery {
             self.translation.as_deref(),
             self.category.as_deref(),
             self.schedule.as_deref(),
-        )
+        )?
+        .with_team_filter(self.team.as_deref())
     }
 }
 
@@ -273,7 +276,9 @@ async fn render_order(
         before: None,
         next: None,
     };
+    let teams = state.authoring.owned_book_filter_teams(actor).await;
     let navigation = author_pages::OwnedBookNavigation {
+        teams: teams.as_deref().ok(),
         token: &order.token,
         spec: &order.spec,
         page,

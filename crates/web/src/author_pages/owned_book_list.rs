@@ -29,6 +29,7 @@ pub fn index_with_layers(
 }
 
 pub(crate) struct OwnedBookNavigation<'a> {
+    pub(crate) teams: Option<&'a [(i64, String)]>,
     pub(crate) token: &'a str,
     pub(crate) spec: &'a OwnedBookListSpec,
     pub(crate) page: usize,
@@ -367,6 +368,25 @@ fn snapshot_filters(nav: &OwnedBookNavigation<'_>) -> String {
         ("enabled", "Расписание включено"),
         ("disabled", "Расписание выключено"),
     ].into_iter().map(|(value, label)| option(value, label, spec.schedule == value)).collect::<String>();
+    let mut team = option("all", "Все команды", spec.team.is_none())
+        + &option("none", "Без команды", spec.team == Some(0));
+    if let Some(teams) = nav.teams {
+        for (id, name) in teams {
+            team.push_str(&option(&id.to_string(), &escape_html(name), spec.team == Some(*id)));
+        }
+    }
+    // A previously selected team can disappear after a transfer. Preserve
+    // the selection without disclosing any name outside the current scope.
+    if let Some(id) = spec.team.filter(|id| *id > 0) {
+        if !nav.teams.is_some_and(|teams| teams.iter().any(|(team, _)| *team == id)) {
+            team.push_str(&option(&id.to_string(), "Ранее выбранная команда", true));
+        }
+    }
+    let teams_note = if nav.teams.is_none() {
+        r#"<span class="text-muted">Список команд временно недоступен</span>"#
+    } else {
+        ""
+    };
     let reset = if spec.is_filtered() {
         format!(r#"<a class="text-link" href="/me/books?sort={}&amp;direction={}&amp;page_size={}&amp;refresh=1">Сбросить фильтры</a>"#,
             spec.sort.as_str(), if spec.descending { "desc" } else { "asc" }, spec.page_size)
@@ -396,6 +416,7 @@ fn snapshot_filters(nav: &OwnedBookNavigation<'_>) -> String {
 <select name="translation" aria-label="Статус перевода">{translation}</select>
 <select name="category" aria-label="Категория книги">{category}</select>
 <select name="schedule" aria-label="Расписание книги">{schedule}</select>
+<select name="team" aria-label="Команда книги">{team}</select>{teams_note}
 <select name="sort" aria-label="Сортировка книг">{sorts}</select>
 <select name="direction" aria-label="Направление сортировки">{directions}</select>
 <select name="page_size" aria-label="Книг на странице">{sizes}</select>
