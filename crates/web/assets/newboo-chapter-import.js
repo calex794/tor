@@ -23,6 +23,18 @@
   let accepted = null;
   let requestSerial = 0;
   let activeJob = null;
+  let sending = false;
+  let entryBlocked = true;
+  const formatSwitch = document.getElementById('chapter-import-format-switch');
+  function setFormatLocked(locked) {
+    if (formatSwitch) formatSwitch.setAttribute('aria-disabled', String(locked));
+  }
+  if (formatSwitch) formatSwitch.addEventListener('click', event => {
+    if (sending || activeJob) {
+      event.preventDefault();
+      message('Завершите или отмените текущее задание перед сменой формата.');
+    }
+  });
 
   function invalidate() {
     requestSerial++;
@@ -91,6 +103,7 @@
   // command or automatically submit another import.
   function finishJob(text) {
     activeJob = null;
+    setFormatLocked(false);
     cancelButton.hidden = true;
     if (restartLink) restartLink.hidden = false;
     message(text);
@@ -119,7 +132,8 @@
   async function watchJob(jobId) {
     activeJob = String(jobId);
     const watched = activeJob;
-    const query = '?job=' + encodeURIComponent(watched);
+    const query = '?view=legacy&job=' + encodeURIComponent(watched);
+    setFormatLocked(true);
     window.history.replaceState(null, '', window.location.pathname + query);
     cancelButton.hidden = false;
     if (restartLink) restartLink.hidden = true;
@@ -181,6 +195,7 @@
   }
 
   async function readSelectedFile() {
+    if (entryBlocked || sending || activeJob) return;
     invalidate();
     previewButton.disabled = true;
     textInput.value = '';
@@ -195,11 +210,15 @@
       return;
     }
     const lowName = selected.name.toLowerCase();
+    if (lowName.endsWith('.txt')) {
+      message('Для TXT используйте импорт до 30 МБ по ссылке выше.');
+      return;
+    }
     if (selected.name.includes('/') || selected.name.includes('\\')
-      || !(lowName.endsWith('.txt') || lowName.endsWith('.md')
+      || !(lowName.endsWith('.md')
         || lowName.endsWith('.docx') || lowName.endsWith('.zip'))) {
       previewButton.disabled = true;
-      message('Разрешены только TXT, MD, DOCX и ZIP.');
+      message('Разрешены только MD, DOCX и ZIP.');
       return;
     }
     const isDocx = lowName.endsWith('.docx');
@@ -257,6 +276,7 @@
   }
 
   previewButton.addEventListener('click', async () => {
+    if (entryBlocked || sending || activeJob) return;
     if (!filename) {
       message('Сначала выберите файл.');
       return;
@@ -303,7 +323,9 @@
         message('Не удалось проверить файл: ' + error.message);
       }
     } finally {
-      previewButton.disabled = false;
+      if (serial === requestSerial && !sending && !activeJob && !entryBlocked) {
+        previewButton.disabled = !filename;
+      }
     }
   });
 
@@ -340,7 +362,12 @@
   });
 
   confirmButton.addEventListener('click', async () => {
-    if (!accepted) return;
+    if (!accepted || entryBlocked || sending || activeJob) return;
+    sending = true;
+    setFormatLocked(true);
+    fileInput.disabled = true;
+    encodingInput.disabled = true;
+    textInput.disabled = true;
     confirmButton.disabled = true;
     previewButton.disabled = true;
     if (delayedInput) delayedInput.disabled = true;
@@ -385,16 +412,56 @@
       }
       confirmButton.disabled = !accepted;
       previewButton.disabled = false;
-      if (delayedInput && !activeJob) delayedInput.disabled = false;
+      if (!activeJob) {
+        fileInput.disabled = false;
+        encodingInput.disabled = false;
+        textInput.disabled = false;
+        if (delayedInput) delayedInput.disabled = false;
+      }
+    } finally {
+      sending = false;
+      if (!activeJob) setFormatLocked(false);
     }
   });
 
   const jobFromUrl = new URLSearchParams(window.location.search).get('job');
-  if (jobFromUrl && /^\d+$/.test(jobFromUrl)) {
-    watchJob(jobFromUrl);
-  } else {
-    latestJob().then((latest) => {
-      if (latest && latest.job_id) watchJob(latest.job_id);
-    }).catch(() => {});
+  // Check the shared local journal even on direct entry to this view.
+  // Never discard manual edits or an approved TXT command.
+  fileInput.disabled = true;
+  encodingInput.disabled = true;
+  textInput.disabled = true;
+  if (delayedInput) delayedInput.disabled = true;
+  async function startLegacy() {
+    if (root.dataset.importOwner && typeof ImportResumeStore !== 'undefined') {
+      try {
+        const storage = new ImportResumeStore(root.dataset.importOwner,bookId,window.indexedDB);
+        const saved = await storage.read();
+        if (saved && (saved.corrupt || saved.record.approval || saved.record.edits.length)) {
+          message('Есть сохранённая разметка TXT или незавершённая загрузка. Вернитесь в импорт TXT, завершите, отмените или сбросьте её.');
+          return;
+        }
+        // Only an untouched preview can be released without discarding edits.
+        if (saved) await storage.clear(saved.revision);
+      } catch (error) {
+        message('Не удалось проверить сохранённую разметку TXT: ' + error.message + ' Обновите страницу.');
+        return;
+      }
+    }
+    if (jobFromUrl && /^\d+$/.test(jobFromUrl)) {
+      await watchJob(jobFromUrl);
+      return;
+    }
+    const latest = await latestJob();
+    if (latest && latest.job_id) {
+      await watchJob(latest.job_id);
+      return;
+    }
+    entryBlocked = false;
+    fileInput.disabled = false;
+    encodingInput.disabled = false;
+    textInput.disabled = false;
+    if (delayedInput) delayedInput.disabled = false;
+    await readSelectedFile();
   }
+  startLegacy().catch(error => message('Не удалось открыть импорт: ' + error.message));
 })();

@@ -3,8 +3,8 @@
 // Freeze the reviewed selection and persist the exact command before any
 // upload. A reload probes that command, never substitutes another job.
 class LocalImportSubmission {
-  constructor({ root, call, message, lock, progress, confirm, cancel, restart, delayed, resume }) {
-    Object.assign(this,{call,message,lock,progress,confirm,cancel,restart,delayed,resume});
+  constructor({ root, call, message, lock, progress, confirm, cancel, restart, delayed, resume, queueNotice }) {
+    Object.assign(this,{call,message,lock,progress,confirm,cancel,restart,delayed,resume,queueNotice});
     this.book = root.dataset.bookId;
     this.abort = new AbortController();
     this.client = new ImportUploadClient(this.book,
@@ -22,15 +22,16 @@ class LocalImportSubmission {
     this.resumeApproval = null;
     this.networkStarted = false;
     this.expired = false;
+    this.queueAvailable = true;
     this.job = null;
-    this.restart.href = window.location.pathname + '?view=local';
+    this.restart.href = window.location.pathname;
     this.confirm.addEventListener('click', () => this.submit());
     this.cancel.addEventListener('click', () => this.cancelRequest());
   }
 
   sync() {
     this.confirm.disabled = this.editing || this.running || this.stopping || this.terminal || Boolean(this.job)
-      || (!this.ready && !this.manifest) || this.expired || this.resume.corrupt;
+      || (!this.ready && !this.manifest) || this.expired || this.resume.corrupt || !this.queueAvailable;
     this.cancel.hidden = this.terminal || (!this.locked && !this.resumeApproval);
     this.cancel.disabled = this.stopping || this.editing;
     this.restart.hidden = !this.terminal || this.settling;
@@ -107,7 +108,7 @@ class LocalImportSubmission {
 
   rememberJob() {
     this.freeze();
-    const query = new URLSearchParams({view:'local',job:this.job});
+    const query = new URLSearchParams({job:this.job});
     window.history.replaceState(null,'',window.location.pathname + '?' + query);
   }
 
@@ -228,6 +229,11 @@ class LocalImportSubmission {
       } else {
         data = requested && /^[1-9]\d{0,15}$/.test(requested)
           ? await this.client.status(requested) : await this.client.latest();
+      }
+      this.queueAvailable = this.client.queueAvailable !== false;
+      if (!this.queueAvailable && this.queueNotice) {
+        this.queueNotice.hidden = false;
+        this.queueNotice.textContent = 'Сохранение TXT недоступно: очередь импорта не подключена. Предпросмотр остаётся локальным. Обратитесь к администратору.';
       }
       if (data) {
         this.job = importJobId(data);

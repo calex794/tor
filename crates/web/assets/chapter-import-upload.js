@@ -27,8 +27,13 @@ class ImportUploadClient {
     const response = await this.fetcher(this.base + path, {
       credentials: 'same-origin', cache: 'no-store', signal: this.signal, ...options,
     });
-    if (missing && response.status === 404) return null;
     const data = await response.json().catch(() => null);
+    if (missing && response.status === 404) {
+      // The mounted queue returns a JSON error when it has no active job.
+      // A router-level 404 is not a usable upload capability.
+      this.queueAvailable = Boolean(data && typeof data.error === 'string');
+      return null;
+    }
     if (!response.ok || !data || typeof data !== 'object') {
       const error = new Error(data?.error || 'Сервер не подтвердил запрос (' + response.status + ').');
       error.status = response.status;

@@ -11,6 +11,7 @@
   const encoding = byId('chapter-import-encoding');
   const preview = byId('chapter-import-preview');
   const confirm = byId('chapter-import-confirm');
+  const formatSwitch = byId('chapter-import-format-switch');
   const status = byId('chapter-import-status');
   const fileError = local('file-error');
   const pattern = local('pattern');
@@ -507,9 +508,11 @@
   });
   submission = new LocalImportSubmission({
     root,call,message,progress,confirm,delayed,resume,
+    queueNotice:byId('chapter-import-queue-notice'),
     cancel:byId('chapter-import-cancel'),restart:byId('chapter-import-restart'),
     lock(locked) {
       fileInput.disabled = locked;
+      if (formatSwitch) formatSwitch.setAttribute('aria-disabled',String(locked));
       encoding.disabled = locked || resume.protectedSettings();
       pattern.disabled = encoding.disabled;
       if (delayed) delayed.disabled = locked || Boolean(resume.record?.approval);
@@ -518,6 +521,12 @@
       preview.disabled = locked || !selectedFile;
       editor.disabled = locked || Boolean(resume.record?.approval);
     },
+  });
+  if (formatSwitch) formatSwitch.addEventListener('click',event => {
+    if (submission.locked || submission.editing || busy || resume.record?.approval || resume.record?.edits.length || resume.corrupt || resume.dirty) {
+      event.preventDefault();
+      message('Завершите или отмените загрузку либо сбросьте локальные правки перед сменой формата.');
+    }
   });
   resume.onChange = () => {
     encoding.disabled = submission.locked || resume.protectedSettings();
