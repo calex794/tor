@@ -180,7 +180,7 @@ async fn owner_preview_confirm_and_registration() {
     );
     let worker_asset = call(
         &app,
-        "/assets/chapter-import.js?part=worker-v1",
+        "/assets/chapter-import.js?part=worker-v2",
         "GET",
         "",
         ORIGIN,

@@ -6,9 +6,23 @@ decision. Existing owner/session/CSRF checks, holds, fingerprint validation,
 legacy 700,000-byte source bound, lease epochs, verified S3 writes and atomic
 publication remain. S023 IMPORT-30MB removes the separate 500-chapter batch
 cap; large logical batches may use SINGLE when they do not fit the existing
-physical PACK envelope. No remote URL/crawler is introduced. The local TXT
-preview does not upload the source; structured confirmation is a separate
-implementation step.
+physical PACK envelope. No remote URL/crawler is introduced. The canonical owner import page uses a local TXT preview (30,000,000
+source bytes) and sends only the selected structured records after explicit
+confirmation. MD, ZIP and DOCX remain available via the same owner route
+with `?view=legacy`, using their previous limits and validation. Direct TXT
+file selection in that legacy UI is rejected; old bounded HTTP contracts
+remain compatible, including text extracted from archives. The prior
+`?view=local` URL remains an alias. Page and worker asset versions advance
+together so a cached legacy script cannot take over the default TXT page.
+
+The local editor is available without an enabled queue; confirmation is
+disabled when the queue route is absent. There is deliberately no fallback
+that sends the complete TXT to an older writer. This makes private staging
+and queue readiness a prerequisite for saving through the new TXT UI.
+Unfinished local manual edits or approvals block the archive UI on the same
+browser until explicitly reset/cancelled or completed. Queue admission and
+the final transaction independently enforce authorization and reviewed TOC
+identity; the client journal is not a security boundary.
 
 | Setting | Dependencies | Schema | Outcome |
 | --- | --- | --- | --- |

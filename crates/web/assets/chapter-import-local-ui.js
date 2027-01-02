@@ -74,7 +74,7 @@
   }
 
   function newWorker() {
-    const current = new Worker('/assets/chapter-import.js?part=worker-v1');
+    const current = new Worker('/assets/chapter-import.js?part=worker-v2');
     current.onmessage = ({ data }) => {
       if (worker !== current) return;
       const request = pending.get(data.id);
