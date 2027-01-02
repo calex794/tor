@@ -7,7 +7,7 @@ use crate::{
 use axum::{
     extract::{DefaultBodyLimit, Form, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode},
-    response::Response,
+    response::{Redirect, Response},
     routing::get,
     Router,
 };
@@ -82,9 +82,10 @@ fn shell(body: &str, cookies: &[String]) -> Response {
     response
 }
 
-fn form(target: i64, session_id: &str, csrf: &str, label: &str) -> String {
+fn form(target: i64, session_id: &str, csrf: &str, label: &str, action: &str) -> String {
+    let action = pages::escape_html(action);
     format!(
-        r#"<form class="admin-form ui-form-panel" method="post" action="/odmen/security/sessions">
+        r#"<form class="admin-form ui-form-panel" method="post" action="{action}">
         <input type="hidden" name="user_id" value="{target}">
         <input type="hidden" name="session_id" value="{}">
         <input type="hidden" name="csrf_token" value="{}">
@@ -104,10 +105,36 @@ fn render_target(target: i64, overview: &AdminSessionOverview, csrf: &str) -> St
         pages::escape_html(&overview.display_name),
         pages::escape_html(&overview.account_state),
     );
+    body.push_str(&render_sessions(
+        target,
+        overview,
+        csrf,
+        "/odmen/security/sessions",
+        false,
+    ));
+    body
+}
+
+pub(super) fn render_account_sessions(
+    target: i64,
+    overview: &AdminSessionOverview,
+    csrf: &str,
+    action: &str,
+) -> String {
+    render_sessions(target, overview, csrf, action, true)
+}
+
+fn render_sessions(
+    target: i64,
+    overview: &AdminSessionOverview,
+    csrf: &str,
+    action: &str,
+    moscow: bool,
+) -> String {
     if overview.sessions.is_empty() {
-        body.push_str(r#"<p class="admin-report-empty">Действующих сеансов нет.</p>"#);
-        return body;
+        return r#"<p class="admin-report-empty">Действующих сеансов нет.</p>"#.to_owned();
     }
+    let mut body = String::new();
     body.push_str("<p>Показано до 50 сеансов. Массовый отзыв охватывает все устройства. Новый вход остаётся возможен, если аккаунт не заблокирован.</p>");
     body.push_str(r#"<details class="admin-record"><summary>Завершить все сеансы</summary>"#);
     body.push_str(&form(
@@ -115,20 +142,26 @@ fn render_target(target: i64, overview: &AdminSessionOverview, csrf: &str) -> St
         "all",
         csrf,
         "Завершить все сеансы пользователя",
+        action,
     ));
     body.push_str("</details>");
     for session in &overview.sessions {
+        let (zone, opened, expires) = if moscow {
+            ("МСК", &session.opened_msk, &session.expires_msk)
+        } else {
+            ("UTC", &session.opened_utc, &session.expires_utc)
+        };
         let _ = write!(
             body,
             "<article class=\"admin-record\"><h3>Браузер: {}</h3>
-             <div class=\"admin-record__meta\"><p>Вход (UTC): {}</p><p>Действует до (UTC): {}</p>
+             <div class=\"admin-record__meta\"><p>Вход ({zone}): {}</p><p>Действует до ({zone}): {}</p>
              <p>ID сеанса: <code>{}</code></p></div>
              <details><summary>Действия с сеансом</summary>{}</details></article>",
             pages::escape_html(&session.browser_family),
-            pages::escape_html(&session.opened_utc),
-            pages::escape_html(&session.expires_utc),
+            pages::escape_html(opened),
+            pages::escape_html(expires),
             pages::escape_html(&session.id),
-            form(target, &session.id, csrf, "Завершить этот сеанс"),
+            form(target, &session.id, csrf, "Завершить этот сеанс", action),
         );
     }
     body
@@ -177,6 +210,7 @@ async fn page(
 async fn revoke(
     State(state): State<AuthState>,
     headers: HeaderMap,
+    Query(query): Query<super::users::registry::Lookup>,
     Form(form): Form<RevokeForm>,
 ) -> Response {
     let (digest, actor) = match operator(&state, &headers).await {
@@ -195,6 +229,10 @@ async fn revoke(
     {
         return deny(StatusCode::BAD_REQUEST);
     }
+    let destination = match query.session_return(form.user_id) {
+        Ok(destination) => destination,
+        Err(status) => return deny(status),
+    };
     let key = session_token_digest(&format!("auth:admin-revoke-session:{actor}"));
     match state.accounts.permit_auth_attempt(&key, 8, 600).await {
         Ok(true) => {}
@@ -221,6 +259,10 @@ async fn revoke(
         .revoke_administrator_target_sessions(&digest, form.user_id, selected, &proof)
         .await
     {
+        Ok(_) if destination.is_some() => private_response(
+            Redirect::to(destination.as_deref().expect("checked destination")),
+            &[],
+        ),
         Ok(count) => shell(
             &format!(
                 r#"<p>Завершено сеансов: {count}.</p>

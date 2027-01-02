@@ -11,7 +11,7 @@ const PATH: &str = "/odmen/users";
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Lookup {
+pub(crate) struct Lookup {
     q: Option<String>,
     user_id: Option<i64>,
     tab: Option<String>,
@@ -24,6 +24,8 @@ pub(super) struct Lookup {
     cursor_key: Option<String>,
     cursor_id: Option<i64>,
     direction: Option<String>,
+    book_before: Option<i64>,
+    book_after: Option<i64>,
 }
 
 fn present(value: &Option<String>) -> Option<&str> {
@@ -54,6 +56,8 @@ impl Lookup {
             || self.cursor_key.is_some()
             || self.cursor_id.is_some()
             || self.direction.is_some()
+            || self.book_before.is_some()
+            || self.book_after.is_some()
         {
             return None;
         }
@@ -73,11 +77,17 @@ impl Lookup {
             (Some(_), None) if self.legacy_target().is_some() => Ok("rights"),
             (Some(_), None | Some("main")) => Ok("main"),
             (Some(_), Some("rights")) => Ok("rights"),
+            (Some(_), Some("books")) => Ok("books"),
+            (Some(_), Some("sessions")) => Ok("sessions"),
             _ => Err(StatusCode::BAD_REQUEST),
         }
     }
 
     pub(super) fn filters(&self) -> Result<UserFilters<'_>, StatusCode> {
+        if (self.book_before.is_some() || self.book_after.is_some()) && self.tab()? != "books" {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+        self.book_cursors()?;
         let cursor = match (&self.cursor_key, self.cursor_id, self.direction.as_deref()) {
             (None, None, None) => None,
             (Some(key), Some(id), Some("next" | "previous")) => Some(UserCursor {
@@ -115,6 +125,37 @@ impl Lookup {
             Ok(exact)
         } else {
             Ok(filters)
+        }
+    }
+
+    pub(super) fn book_cursors(&self) -> Result<(Option<i64>, Option<i64>), StatusCode> {
+        if self.book_before.is_some_and(|id| id <= 0)
+            || self.book_after.is_some_and(|id| id <= 0)
+            || (self.book_before.is_some() && self.book_after.is_some())
+        {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+        Ok((self.book_before, self.book_after))
+    }
+
+    pub(super) fn book_path(&self, user: i64, cursor: i64, backwards: bool) -> String {
+        let field = if backwards { "book_after" } else { "book_before" };
+        format!("{}&{field}={cursor}", self.path(Some((user, "books"))))
+    }
+
+    pub(super) fn session_action(&self, user: i64) -> String {
+        self.path(Some((user, "sessions")))
+            .replacen(PATH, "/odmen/security/sessions", 1)
+    }
+
+    /// The legacy POST without query keeps its original response. An embedded
+    /// form can return only to this exact account's typed Sessions tab.
+    pub(crate) fn session_return(&self, user: i64) -> Result<Option<String>, StatusCode> {
+        self.filters()?;
+        match (self.target(), self.tab()?) {
+            (None, "list") => Ok(None),
+            (Some(id), "sessions") if id == user => Ok(Some(self.path(Some((user, "sessions"))))),
+            _ => Err(StatusCode::BAD_REQUEST),
         }
     }
 
@@ -406,37 +447,43 @@ fn permission_form(row: &AdminUserRow, query: &Lookup, csrf: &str) -> String {
 
 pub(super) fn render_account(
     row: &AdminUserRow,
-    actor: i64,
     query: &Lookup,
     tab: &str,
     csrf: &str,
+    tab_content: &str,
 ) -> String {
     let name = pages::escape_html(&row.name);
     let back = pages::escape_html(&query.path(None));
-    let main = pages::escape_html(&query.path(Some((row.id, "main"))));
-    let rights = pages::escape_html(&query.path(Some((row.id, "rights"))));
-    let main_current = if tab == "main" {
-        r#" aria-current="page""#
-    } else {
-        ""
-    };
-    let rights_current = if tab == "rights" {
-        r#" aria-current="page""#
-    } else {
-        ""
-    };
     let id = row.id;
-    let sessions = if id == actor {
-        "/me/security/sessions".to_owned()
-    } else {
-        format!("/odmen/security/sessions?user_id={id}")
-    };
+    let mut links = String::new();
+    for (key, label) in [
+        ("main", "Основное"),
+        ("rights", "Права"),
+        ("books", "Книги"),
+        ("messages", "Сообщения"),
+        ("sessions", "Сеансы"),
+        ("finance", "Финансы"),
+    ] {
+        let path = match key {
+            "messages" => format!("/odmen/mail/users/{id}"),
+            "finance" => format!("/odmen/finance/refunds/user/{id}"),
+            _ => query.path(Some((id, key))),
+        };
+        let current = if tab == key { r#" aria-current="page""# } else { "" };
+        write!(
+            links,
+            r#"<a href="{}"{current}>{label}</a>"#,
+            pages::escape_html(&path),
+        )
+        .expect("String");
+    }
     let mut body = format!(
         r#"<section class="admin-user-detail"><a href="{back}">К списку пользователей</a><h1>{name} (#{id})</h1>
-        <nav class="admin-shell__tabs admin-user-tabs" aria-label="Карточка пользователя"><a href="{main}"{main_current}>Основное</a><a href="{rights}"{rights_current}>Права</a>
-        <a href="/odmen/mail/users/{id}">Сообщения</a><a href="{sessions}">Сеансы</a><a href="/odmen/finance/refunds/user/{id}">Финансы</a></nav>"#
+        <nav class="admin-shell__tabs admin-user-tabs" aria-label="Карточка пользователя">{links}</nav>"#
     );
-    if tab == "rights" {
+    if matches!(tab, "books" | "sessions") {
+        body.push_str(tab_content);
+    } else if tab == "rights" {
         write!(
             body,
             "<h2>Права</h2><p>Роли: {}</p><p>Состояние: {}</p><p>Создание книг: {}</p>{}",

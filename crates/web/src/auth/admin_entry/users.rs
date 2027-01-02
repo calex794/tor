@@ -19,8 +19,10 @@ use tor_accounts::{
     services::security::session_token_digest,
 };
 
+#[path = "users/books.rs"]
+mod books;
 #[path = "users/registry.rs"]
-mod registry;
+pub(super) mod registry;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -95,18 +97,58 @@ async fn page(
         Err(AdminUsersError::Denied) => return deny(StatusCode::FORBIDDEN),
         Err(AdminUsersError::Unavailable) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    if let Err(status) = administrator(&state, &headers).await {
-        return deny(status);
-    }
     if tab == "list" {
+        if let Err(status) = administrator(&state, &headers).await {
+            return deny(status);
+        }
         return shell(&registry::render_list(&result, &query), &[]);
     }
     let Some(row) = result.rows.first() else {
         return deny(StatusCode::NOT_FOUND);
     };
+    let target = row.id;
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+    let tab_content = match tab {
+        "books" => {
+            let (before, after) = match query.book_cursors() {
+                Ok(cursors) => cursors,
+                Err(status) => return deny(status),
+            };
+            let books = match state
+                .accounts
+                .administrator_owned_books(&digest, target, before, after)
+                .await
+            {
+                Ok(books) => books,
+                Err(AdminUsersError::Invalid) => return deny(StatusCode::BAD_REQUEST),
+                Err(AdminUsersError::Denied) => return deny(StatusCode::FORBIDDEN),
+                Err(AdminUsersError::Unavailable) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+            };
+            books::render(&books, &query, target)
+        }
+        "sessions" if target == result.actor => {
+            r#"<p>Собственные сеансы доступны в <a href="/me/security/sessions">настройках аккаунта</a>.</p>"#.to_owned()
+        }
+        "sessions" => {
+            let overview = match state
+                .accounts
+                .administrator_session_overview(&digest, target)
+                .await
+            {
+                Ok(Some(overview)) => overview,
+                Ok(None) => return deny(StatusCode::NOT_FOUND),
+                Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+            };
+            let action = query.session_action(target);
+            super::sessions::render_account_sessions(target, &overview, &csrf, &action)
+        }
+        _ => String::new(),
+    };
+    if let Err(status) = administrator(&state, &headers).await {
+        return deny(status);
+    }
     shell(
-        &registry::render_account(row, result.actor, &query, tab, &csrf),
+        &registry::render_account(row, &query, tab, &csrf, &tab_content),
         &cookies,
     )
 }
