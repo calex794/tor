@@ -1,4 +1,5 @@
 //! TEAM-01/S028: one active Team, explicit owner moves and database race fence.
+mod bulk_opening;
 use super::book_creation_fixture;
 use super::{body, cookie, csrf_from_page, send, signup, ORIGIN};
 use axum::http::StatusCode;
@@ -564,4 +565,5 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
         Some(BookRole::Owner)
     );
     assert_eq!(members.active_role(other_id, book).await.unwrap(), None);
+    bulk_opening::run(&app, &authoring, owner_id, &owner, &owner_cookies, &csrf, [book, raced]).await;
 }
