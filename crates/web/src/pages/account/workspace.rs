@@ -92,7 +92,9 @@ mod tests {
         for active in ["/me", "/me/books", "/me/library"] {
             assert!(!account_navigation_for(active, false).contains("href=\"/me/layers\""));
             assert_eq!(
-                account_navigation_for(active, true).matches("href=\"/me/layers\"").count(),
+                account_navigation_for(active, true)
+                    .matches("href=\"/me/layers\"")
+                    .count(),
                 1
             );
         }

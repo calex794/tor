@@ -91,7 +91,11 @@ pub fn layers_index_for_owner(
         )
         .replace("<!--LAYER_COUNT-->", &layers.len().to_string())
         .replace("<!--LAYER_LIST-->", &list);
-    layout("Мои пакеты книг", "Ваши книжные пакеты и их состав.", &content)
+    layout(
+        "Мои пакеты книг",
+        "Ваши книжные пакеты и их состав.",
+        &content,
+    )
 }
 
 #[cfg(test)]

@@ -367,10 +367,21 @@ fn create_links_require_an_explicit_grant_or_administrator_role() {
 #[test]
 fn layer_capability_projection_skips_public_pages_and_binary_requests() {
     let mut headers = HeaderMap::new();
-    for path in ["/me", "/me/books", "/mail/groups", "/collections/1", "/personal-books"] {
+    for path in [
+        "/me",
+        "/me/books",
+        "/mail/groups",
+        "/collections/1",
+        "/personal-books",
+    ] {
         assert!(account_navigation_route(path, &headers));
     }
-    for path in ["/catalog", "/meerkat", "/me/books/2/cover/card.webp", "/assets/appearance.js"] {
+    for path in [
+        "/catalog",
+        "/meerkat",
+        "/me/books/2/cover/card.webp",
+        "/assets/appearance.js",
+    ] {
         assert!(!account_navigation_route(path, &headers));
     }
     headers.insert("sec-fetch-dest", HeaderValue::from_static("image"));

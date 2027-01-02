@@ -42,7 +42,15 @@ pub(crate) fn index_with_card_facts(
     metrics: &OwnerCardMetrics,
     total_owned: Option<i64>,
 ) -> Html<String> {
-    render_index(page, covers, csrf, uploads_enabled, navigation, metrics, total_owned)
+    render_index(
+        page,
+        covers,
+        csrf,
+        uploads_enabled,
+        navigation,
+        metrics,
+        total_owned,
+    )
 }
 
 fn render_index(
@@ -109,32 +117,53 @@ fn render_index(
                 )
             });
             let secondary = info
-                .and_then(|v| v.alternative_title.as_deref().or(Some(v.original_title.as_str())))
+                .and_then(|v| {
+                    v.alternative_title
+                        .as_deref()
+                        .or(Some(v.original_title.as_str()))
+                })
                 .filter(|value| !value.trim().is_empty() && *value != book.title)
                 .map_or_else(String::new, |value| {
                     let value = escape_html(value);
-                    format!(r#"<div class="owner-book-secondary-title" title="{value}">{value}</div>"#)
+                    format!(
+                        r#"<div class="owner-book-secondary-title" title="{value}">{value}</div>"#
+                    )
                 });
             let taxonomy = info.map_or_else(String::new, |v| {
-                let labels = v.genres.iter().chain(v.tags.iter()).map(|s| escape_html(s)).collect::<Vec<_>>().join(" · ");
-                if labels.is_empty() { String::new() } else {
+                let labels = v
+                    .genres
+                    .iter()
+                    .chain(v.tags.iter())
+                    .map(|s| escape_html(s))
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                if labels.is_empty() {
+                    String::new()
+                } else {
                     format!(r#"<div class="owner-book-taxonomy" title="{labels}">{labels}</div>"#)
                 }
             });
-            let category = info.and_then(|v| category_label(&v.catalog_section)).map_or_else(String::new, |s| {
-                format!(r#"<span class="owner-book-chip">{s}</span>"#)
-            });
+            let category = info
+                .and_then(|v| category_label(&v.catalog_section))
+                .map_or_else(String::new, |s| {
+                    format!(r#"<span class="owner-book-chip">{s}</span>"#)
+                });
             let project = info.map_or_else(String::new, |v| translation_status(&v.project_status));
-            let registration = info.map_or_else(String::new, |v| format!(
-                r#"<span title="Дата регистрации книги (МСК)">С {}</span>"#,
-                escape_html(&v.registered_date)
-            ));
+            let registration = info.map_or_else(String::new, |v| {
+                format!(
+                    r#"<span title="Дата регистрации книги (МСК)">С {}</span>"#,
+                    escape_html(&v.registered_date)
+                )
+            });
             let queue = queue_badge(book.id, info);
             let add_actions = if matches!(book.state.as_str(), "deletion" | "blocked" | "unknown") {
                 String::new()
             } else {
-                format!(r#"<a class="text-link" href="/me/books/{id}/chapters/new">+ Глава</a>
-<a class="text-link" href="/me/books/{id}/chapters/import">Импорт</a>"#, id=book.id)
+                format!(
+                    r#"<a class="text-link" href="/me/books/{id}/chapters/new">+ Глава</a>
+<a class="text-link" href="/me/books/{id}/chapters/import">Импорт</a>"#,
+                    id = book.id
+                )
             };
             write!(
                 &mut list,
@@ -248,7 +277,9 @@ fn queue_badge(id: i64, facts: Option<&OwnerBookCardFacts>) -> String {
         }
     };
     let hint = escape_html(&hint);
-    format!(r#"<a class="owner-book-queue {tone}" href="/me/books/{id}/settings/delayed-publication" title="{hint}" aria-label="Очередь: {text}. {hint}"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>{text}</a>"#)
+    format!(
+        r#"<a class="owner-book-queue {tone}" href="/me/books/{id}/settings/delayed-publication" title="{hint}" aria-label="Очередь: {text}. {hint}"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>{text}</a>"#
+    )
 }
 
 fn owned_book_filters(page: &OwnedBooksPage) -> String {
@@ -329,7 +360,10 @@ fn snapshot_filters(nav: &OwnedBookNavigation<'_>) -> String {
         ("completed", "Завершён"),
         ("paused", "Приостановлен"),
         ("abandoned", "Заброшен"),
-    ].into_iter().map(|(value, label)| option(value, label, spec.translation == value)).collect::<String>();
+    ]
+    .into_iter()
+    .map(|(value, label)| option(value, label, spec.translation == value))
+    .collect::<String>();
     let category = [
         ("all", "Все категории"),
         ("novels/chinese", "Китайские"),
@@ -337,23 +371,36 @@ fn snapshot_filters(nav: &OwnedBookNavigation<'_>) -> String {
         ("novels/japanese", "Японские"),
         ("novels/original", "Авторские"),
         ("fanfic/translated", "Фанфики"),
-    ].into_iter().map(|(value, label)| option(value, label, spec.category == value)).collect::<String>();
+    ]
+    .into_iter()
+    .map(|(value, label)| option(value, label, spec.category == value))
+    .collect::<String>();
     let schedule = [
         ("all", "Любое расписание"),
         ("enabled", "Расписание включено"),
         ("disabled", "Расписание выключено"),
-    ].into_iter().map(|(value, label)| option(value, label, spec.schedule == value)).collect::<String>();
+    ]
+    .into_iter()
+    .map(|(value, label)| option(value, label, spec.schedule == value))
+    .collect::<String>();
     let mut team = option("all", "Все команды", spec.team.is_none())
         + &option("none", "Без команды", spec.team == Some(0));
     if let Some(teams) = nav.teams {
         for (id, name) in teams {
-            team.push_str(&option(&id.to_string(), &escape_html(name), spec.team == Some(*id)));
+            team.push_str(&option(
+                &id.to_string(),
+                &escape_html(name),
+                spec.team == Some(*id),
+            ));
         }
     }
     // A previously selected team can disappear after a transfer. Preserve
     // the selection without disclosing any name outside the current scope.
     if let Some(id) = spec.team.filter(|id| *id > 0) {
-        if !nav.teams.is_some_and(|teams| teams.iter().any(|(team, _)| *team == id)) {
+        if !nav
+            .teams
+            .is_some_and(|teams| teams.iter().any(|(team, _)| *team == id))
+        {
             team.push_str(&option(&id.to_string(), "Ранее выбранная команда", true));
         }
     }
@@ -366,10 +413,17 @@ fn snapshot_filters(nav: &OwnedBookNavigation<'_>) -> String {
         ("all", "Любой запас"),
         ("lt3", "Запас менее 3 дней"),
         ("lt7", "Запас менее 7 дней"),
-    ].into_iter().map(|(value, label)| option(value, label, spec.reserve == value)).collect::<String>();
+    ]
+    .into_iter()
+    .map(|(value, label)| option(value, label, spec.reserve == value))
+    .collect::<String>();
     let reset = if spec.is_filtered() {
-        format!(r#"<a class="text-link" href="/me/books?sort={}&amp;direction={}&amp;page_size={}&amp;refresh=1">Сбросить фильтры</a>"#,
-            spec.sort.as_str(), if spec.descending { "desc" } else { "asc" }, spec.page_size)
+        format!(
+            r#"<a class="text-link" href="/me/books?sort={}&amp;direction={}&amp;page_size={}&amp;refresh=1">Сбросить фильтры</a>"#,
+            spec.sort.as_str(),
+            if spec.descending { "desc" } else { "asc" },
+            spec.page_size
+        )
     } else {
         String::new()
     };
@@ -520,7 +574,13 @@ mod tests {
     #[test]
     fn queue_color_and_empty_completion_are_independent_of_translation_state() {
         let mut v = facts();
-        for (days, tone) in [(7, "is-ok"), (6, "is-warn"), (3, "is-warn"), (2, "is-low"), (0, "is-low")] {
+        for (days, tone) in [
+            (7, "is-ok"),
+            (6, "is-warn"),
+            (3, "is-warn"),
+            (2, "is-low"),
+            (0, "is-low"),
+        ] {
             v.reserve_days = Some(days);
             let html = queue_badge(1, Some(&v));
             assert!(html.contains(tone));

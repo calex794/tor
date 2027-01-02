@@ -576,7 +576,8 @@ async fn frozen_owner_list(
     let response = send(app, request("GET", &filter_path, "", session, ORIGIN)).await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
     let filtered_path = response.headers()[header::LOCATION].to_str().unwrap();
-    let filtered = body_of(send(app, request("GET", filtered_path, "", session, ORIGIN)).await).await;
+    let filtered =
+        body_of(send(app, request("GET", filtered_path, "", session, ORIGIN)).await).await;
     assert_eq!(displayed_ids(&filtered), vec![candidate]);
     assert!(filtered.contains("Сбросить фильтры"));
     assert!(filtered.contains("value=\"paused\" selected"));
@@ -585,7 +586,8 @@ async fn frozen_owner_list(
     let response = send(app, request("GET", &no_match, "", session, ORIGIN)).await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
     let filtered_path = response.headers()[header::LOCATION].to_str().unwrap();
-    let filtered = body_of(send(app, request("GET", filtered_path, "", session, ORIGIN)).await).await;
+    let filtered =
+        body_of(send(app, request("GET", filtered_path, "", session, ORIGIN)).await).await;
     assert!(displayed_ids(&filtered).is_empty());
     assert!(filtered.contains("Нет подходящих книг"));
     for invalid in [
@@ -595,7 +597,9 @@ async fn frozen_owner_list(
         "/me/books?before=1&translation=paused",
     ] {
         assert_eq!(
-            send(app, request("GET", invalid, "", session, ORIGIN)).await.status(),
+            send(app, request("GET", invalid, "", session, ORIGIN))
+                .await
+                .status(),
             StatusCode::BAD_REQUEST
         );
     }
@@ -625,7 +629,9 @@ async fn frozen_metric_order(
         fixture_sql(&format!(
             "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
              VALUES({id},1,'Metric fixture','draft','free',0) RETURNING id"
-        )).parse::<i64>().unwrap()
+        ))
+        .parse::<i64>()
+        .unwrap()
     };
     let high_chapter = chapter(high);
     let rising_chapter = chapter(rising);
@@ -648,15 +654,27 @@ async fn frozen_metric_order(
     assert_eq!(first.len(), 25);
     assert_eq!(first[0], high);
     assert_eq!(first[1], rising);
-    let token = html.split("name=\"snapshot\" value=\"").nth(1).unwrap()
-        .split('"').next().unwrap();
+    let token = html
+        .split("name=\"snapshot\" value=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
     fixture_sql(&format!(
         "UPDATE book_chapter_open_daily SET opens=100,anonymous_opens=100
          WHERE chapter_id={rising_chapter}"
     ));
     let old = format!("/me/books?snapshot={token}&page=1");
-    assert_eq!(ids(&body_of(send(app, request("GET", &old, "", session, ORIGIN)).await).await), first);
-    let refresh = send(app, request("GET", &format!("{path}&refresh=1"), "", session, ORIGIN)).await;
+    assert_eq!(
+        ids(&body_of(send(app, request("GET", &old, "", session, ORIGIN)).await).await),
+        first
+    );
+    let refresh = send(
+        app,
+        request("GET", &format!("{path}&refresh=1"), "", session, ORIGIN),
+    )
+    .await;
     assert_eq!(refresh.status(), StatusCode::SEE_OTHER);
     let new_path = refresh.headers()[header::LOCATION].to_str().unwrap();
     let response = send(app, request("GET", new_path, "", session, ORIGIN)).await;
@@ -677,7 +695,11 @@ async fn frozen_metric_order(
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(ids(&body_of(response).await), vec![high]);
     }
-    let bad = send(app, request("GET", "/me/books?reserve=bad", "", session, ORIGIN)).await;
+    let bad = send(
+        app,
+        request("GET", "/me/books?reserve=bad", "", session, ORIGIN),
+    )
+    .await;
     assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
     println!("H_OWNER_METRIC_ORDER_FROZEN_REFRESH_OK");
 }

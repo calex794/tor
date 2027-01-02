@@ -76,16 +76,24 @@ fn html_route(method: &Method, path: &str) -> bool {
 
 // Only account document routes use the additional author navigation projection.
 fn account_navigation_route(path: &str, headers: &HeaderMap) -> bool {
-    ["/me", "/mail", "/notifications", "/collections", "/personal-books"]
-        .iter()
-        .any(|prefix| {
-            path == *prefix || path.strip_prefix(*prefix).is_some_and(|tail| tail.starts_with('/'))
-        })
-        && !path.contains("/cover/")
+    [
+        "/me",
+        "/mail",
+        "/notifications",
+        "/collections",
+        "/personal-books",
+    ]
+    .iter()
+    .any(|prefix| {
+        path == *prefix
+            || path
+                .strip_prefix(*prefix)
+                .is_some_and(|tail| tail.starts_with('/'))
+    }) && !path.contains("/cover/")
         && !path.contains("/assets/")
-        && headers.get("sec-fetch-dest").is_none_or(|value| {
-            value == "document" || value == "iframe"
-        })
+        && headers
+            .get("sec-fetch-dest")
+            .is_none_or(|value| value == "document" || value == "iframe")
 }
 
 // Only a user-activated same-origin document navigation counts here, not
