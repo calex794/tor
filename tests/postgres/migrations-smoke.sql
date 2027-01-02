@@ -277,3 +277,6 @@ $seo_rollout$;
 
 \ir direct-edition-upgrade.sql
 \ir wallet-entry-matrix.sql
+
+-- S060: privileged recovery is fenced and cannot shorten finite cooldowns.
+\ir indexnow-recovery.sql

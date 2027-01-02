@@ -17,7 +17,8 @@ impl PgSearch {
         }
         let result = sqlx::query(
             "UPDATE seo_indexnow_sender
-             SET next_attempt_at=GREATEST(next_attempt_at,clock_timestamp()+interval '1 hour')
+             SET next_attempt_at=GREATEST(next_attempt_at,clock_timestamp()+interval '1 hour'),
+                 manual_pause_until=GREATEST(manual_pause_until,clock_timestamp()+interval '1 hour')
              WHERE singleton",
         )
         .execute(&self.pool)
@@ -33,7 +34,7 @@ impl PgSearch {
         sqlx::query_scalar(
             "UPDATE seo_indexnow_sender
              SET lease_epoch=lease_epoch+1,lease_until=clock_timestamp()+interval '60 seconds'
-             WHERE singleton AND next_attempt_at<=clock_timestamp()
+             WHERE singleton AND NOT dispatch_pending AND next_attempt_at<=clock_timestamp()
                AND (lease_until IS NULL OR lease_until<=clock_timestamp())
              RETURNING lease_epoch",
         )
@@ -57,6 +58,25 @@ impl PgSearch {
         .map_err(|_| SearchError::Unavailable)
     }
 
+    /// Persist the uncertainty fence BEFORE invoking the transport. If the
+    /// process dies or cannot observe a definitive response, expiration of
+    /// the lease must not admit another provider request.
+    pub async fn indexnow_begin_submission(&self, epoch: i64) -> Result<bool, SearchError> {
+        if self.viewer_digest.is_some() || epoch <= 0 {
+            return Err(SearchError::Invalid);
+        }
+        let result = sqlx::query(
+            "UPDATE seo_indexnow_sender SET dispatch_pending=true
+             WHERE singleton AND lease_epoch=$1 AND NOT dispatch_pending
+               AND lease_until>clock_timestamp()+interval '16 seconds'",
+        )
+        .bind(epoch)
+        .execute(&self.pool)
+        .await
+        .map_err(|_| SearchError::Unavailable)?;
+        Ok(result.rows_affected() == 1)
+    }
+
     /// Commit provider-wide cooldown before individual row acknowledgements.
     /// A crash after this commit may retry URL rows, but cannot skip the pause.
     /// Idle cycles preserve the last real provider outcome and rate-limit streak.
@@ -67,7 +87,11 @@ impl PgSearch {
         pause_seconds: i64,
         response: Option<IndexNowResponse>,
     ) -> Result<bool, SearchError> {
-        if self.viewer_digest.is_some() || epoch <= 0 || !(30..=86_400).contains(&pause_seconds) {
+        if self.viewer_digest.is_some()
+            || epoch <= 0
+            || !(30..=86_400).contains(&pause_seconds)
+            || matches!(response, Some(IndexNowResponse::RetryAfter { status: None, .. }))
+        {
             return Err(SearchError::Invalid);
         }
         // NULL represents an unrepresentably long provider hint.
@@ -93,7 +117,7 @@ impl PgSearch {
         };
         let result = sqlx::query(
             "UPDATE seo_indexnow_sender
-             SET lease_until=NULL,next_attempt_at=GREATEST(next_attempt_at,
+             SET lease_until=NULL,dispatch_pending=false,next_attempt_at=GREATEST(next_attempt_at,
                  CASE WHEN $5::bigint IS NULL THEN 'infinity'::timestamptz
                  ELSE clock_timestamp()+GREATEST($2::bigint,$5::bigint,
                    CASE WHEN $3::text='retry' AND $4::integer=429
@@ -108,7 +132,8 @@ impl PgSearch {
                                       ELSE clock_timestamp() END,
                  last_outcome=COALESCE($3,last_outcome),
                  last_http_status=CASE WHEN $3 IS NULL THEN last_http_status ELSE $4 END
-             WHERE singleton AND lease_epoch=$1 AND lease_until>clock_timestamp()",
+             WHERE singleton AND lease_epoch=$1 AND lease_until>clock_timestamp()
+               AND dispatch_pending=($3::text IS NOT NULL)",
         )
         .bind(epoch)
         .bind(pause_seconds)

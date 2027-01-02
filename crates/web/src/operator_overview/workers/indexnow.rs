@@ -21,6 +21,7 @@ pub(crate) fn summary(value: Option<&IndexNowDiagnostics>) -> String {
         Some("key_pending") => "ключ ожидает проверки провайдером",
         Some("key_unavailable") => "HTTPS-файл ключа недоступен или не совпадает",
         Some("retry") => "повтор",
+        Some("uncertain") => "ответ провайдера не подтверждён; требуется проверка",
         Some("rejected") => "отказ",
         _ => "нет наблюдения",
     };

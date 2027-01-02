@@ -40,7 +40,8 @@ fn retry_seconds(response: IndexNowResponse, attempts: i64) -> Option<i64> {
 }
 
 /// One lease, one small batch, at most one external request. The 45-second
-/// deadline is shorter than both leases. A timeout leaves work retryable.
+/// deadline is shorter than both leases. A lost provider outcome leaves work
+/// pending behind the durable operator-recovery fence.
 pub async fn dispatch_one(
     search: &PgSearch,
     provider: &dyn IndexNowTransport,
@@ -96,17 +97,20 @@ async fn dispatch_leased(
         }
         return Ok(report);
     }
-    if !search.indexnow_sender_current(epoch).await? {
+    if !search.indexnow_begin_submission(epoch).await? {
         return Err(SearchError::Unavailable);
     }
     let paths: Vec<_> = current.iter().map(|claim| claim.path.clone()).collect();
+    // A lost response may have contained an arbitrarily long Retry-After.
+    // Leave the durable fence in place; a timeout or transport error does
+    // not establish that the provider permits another request.
     let response =
         match tokio::time::timeout(Duration::from_secs(15), provider.submit(&paths)).await {
+            Ok(Ok(IndexNowResponse::RetryAfter { status: None, .. })) => {
+                return Err(SearchError::Unavailable);
+            }
             Ok(Ok(response)) => response,
-            _ => IndexNowResponse::RetryAfter {
-                seconds: 60,
-                status: None,
-            },
+            _ => return Err(SearchError::Unavailable),
         };
     let attempts = current
         .iter()

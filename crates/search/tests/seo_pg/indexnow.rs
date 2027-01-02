@@ -268,6 +268,7 @@ async fn seo_scale_indexnow_live_gate_and_stale_claim() {
         .indexnow_release_sender(epoch, 30, None)
         .await
         .unwrap());
+    check_uncertain_submission(&pool, &search, scope, &path).await;
 
     sqlx::query("DELETE FROM seo_indexnow_urls WHERE path=$1")
         .bind(path.as_str())
@@ -579,6 +580,103 @@ async fn check_sender_resilience(
     reopened.close().await;
 }
 
+async fn check_uncertain_submission(
+    pool: &PgPool,
+    search: &PgSearch,
+    scope: IndexNowScope,
+    path: &IndexNowPath,
+) {
+    struct Interrupted(std::sync::Arc<tokio::sync::Notify>);
+
+    #[async_trait::async_trait]
+    impl IndexNowTransport for Interrupted {
+        async fn submit(&self, _: &[IndexNowPath]) -> Result<IndexNowResponse, SearchError> {
+            self.0.notify_one();
+            std::future::pending().await
+        }
+    }
+
+    assert!(search
+        .indexnow_observe_public(path, 1, [9; 32], None, true)
+        .await
+        .unwrap());
+    elapsed(pool).await;
+    let entered = std::sync::Arc::new(tokio::sync::Notify::new());
+    let transport = Interrupted(entered.clone());
+    let other = PgSearch::new(pool.clone());
+    let task = tokio::spawn(async move { dispatch_one(&other, &transport, scope).await });
+    tokio::time::timeout(std::time::Duration::from_secs(10), entered.notified())
+        .await
+        .unwrap();
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+
+    let epoch: i64 = sqlx::query_scalar(
+        "SELECT lease_epoch FROM seo_indexnow_sender WHERE singleton AND dispatch_pending",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert!(!search.indexnow_begin_submission(epoch).await.unwrap());
+    assert!(!search.indexnow_release_sender(epoch, 30, None).await.unwrap());
+    assert!(search.indexnow_pause_hour().await.unwrap());
+
+    // Only the isolated fixture simulates elapsed lease and retry deadlines.
+    sqlx::query(
+        "UPDATE seo_indexnow_sender SET lease_until=now()-interval '1 second',
+         next_attempt_at=now() WHERE singleton",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let reopened = PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    let restart = PgSearch::new(reopened.clone());
+    assert!(restart.indexnow_acquire_sender().await.unwrap().is_none());
+    let state = restart.indexnow_diagnostics().await.unwrap();
+    assert_eq!(state.sender_pause_seconds, i64::MAX);
+    assert_eq!(state.last_outcome.as_deref(), Some("uncertain"));
+    assert_eq!(state.pending_capped, 1);
+    assert!(!restart
+        .indexnow_release_sender(epoch, 30, Some(IndexNowResponse::Accepted))
+        .await
+        .unwrap());
+
+    // Privileged recovery is exercised by fresh/upgrade migration smoke.
+    // Reset only this disposable fixture to exercise a lost transport reply.
+    sqlx::query(
+        "UPDATE seo_indexnow_sender SET dispatch_pending=false,lease_until=NULL,
+         next_attempt_at=now(),manual_pause_until='-infinity' WHERE singleton",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE seo_indexnow_urls SET lease_until=NULL,next_attempt_at=now() WHERE path=$1")
+        .bind(path.as_str())
+        .execute(pool)
+        .await
+        .unwrap();
+    let lost = MockProvider {
+        response: IndexNowResponse::RetryAfter {
+            seconds: 60,
+            status: None,
+        },
+        calls: Default::default(),
+    };
+    assert!(dispatch_one(&restart, &lost, scope).await.is_err());
+    assert_eq!(lost.calls.lock().unwrap().len(), 1);
+    assert!(search.indexnow_acquire_sender().await.unwrap().is_none());
+    sqlx::query(
+        "UPDATE seo_indexnow_sender SET dispatch_pending=false,lease_until=NULL,
+         next_attempt_at=now() WHERE singleton",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    reopened.close().await;
+}
+
 async fn check_batched_dispatch(pool: &PgPool, search: &PgSearch) {
     let label: String = sqlx::query_scalar("SELECT 'seo-batch-'||gen_random_uuid()::text")
         .fetch_one(pool)
@@ -722,6 +820,7 @@ async fn check_batched_dispatch(pool: &PgPool, search: &PgSearch) {
         .execute(pool)
         .await
         .unwrap();
+    assert!(search.indexnow_begin_submission(epoch).await.unwrap());
     assert!(search
         .indexnow_release_sender(epoch, 30, Some(IndexNowResponse::Accepted))
         .await

@@ -33,11 +33,15 @@ impl PgSearch {
                  (SELECT floor(extract(epoch FROM now()-next_attempt_at))::bigint
                     FROM seo_indexnow_urls WHERE pending AND next_attempt_at<=now()
                     ORDER BY next_attempt_at,path LIMIT 1),
-                 CASE WHEN next_attempt_at='infinity'::timestamptz
+                 CASE WHEN (dispatch_pending AND (lease_until IS NULL OR lease_until<=now()))
+                           OR next_attempt_at='infinity'::timestamptz
                       THEN 9223372036854775807::bigint
                       WHEN next_attempt_at<=now() THEN 0::bigint
                       ELSE ceil(extract(epoch FROM next_attempt_at-now()))::bigint END,
-                 last_http_status,last_outcome
+                 CASE WHEN dispatch_pending AND (lease_until IS NULL OR lease_until<=now())
+                      THEN NULL ELSE last_http_status END,
+                 CASE WHEN dispatch_pending AND (lease_until IS NULL OR lease_until<=now())
+                      THEN 'uncertain' ELSE last_outcome END
              FROM seo_indexnow_sender WHERE singleton",
         )
         .fetch_one(&self.pool)
