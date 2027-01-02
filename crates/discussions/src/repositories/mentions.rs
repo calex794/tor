@@ -19,49 +19,55 @@ impl PgMentions {
         book_id: i64,
         keys: &[MentionKey],
     ) -> Result<Vec<(MentionKey, i64)>, sqlx::Error> {
-        let mut out = Vec::new();
+        // Keep the first 100 input tokens (including invalid ones), and
+        // preserve duplicates and input order, not database row order.
+        let mut selected = Vec::new();
+        let mut ids = Vec::new();
+        let mut handles = Vec::new();
         for key in keys.iter().take(100) {
-            let target = match key {
-                MentionKey::User(user_id) if *user_id > 0 => {
-                    sqlx::query_scalar::<_, i64>(
-                        "SELECT u.id FROM users u
-                         WHERE u.id=$1 AND EXISTS (
-                           SELECT 1 FROM discussion_comments c
-                           JOIN books b ON b.id=c.book_id
-                           WHERE c.book_id=$2 AND c.author_user_id=u.id
-                             AND c.visibility='visible' AND b.visibility='public'
-                             AND NOT b.admin_hold AND NOT b.is_deleted
-                         )",
-                    )
-                    .bind(user_id)
-                    .bind(book_id)
-                    .fetch_optional(&self.pool)
-                    .await?
-                }
-                MentionKey::Handle(handle) => {
-                    sqlx::query_scalar::<_, i64>(
-                        "SELECT u.id FROM account_settings h
-                         JOIN users u ON u.id=h.user_id
-                         WHERE h.handle=$1 AND EXISTS (
-                           SELECT 1 FROM discussion_comments c
-                           JOIN books b ON b.id=c.book_id
-                           WHERE c.book_id=$2 AND c.author_user_id=u.id
-                             AND c.visibility='visible' AND b.visibility='public'
-                             AND NOT b.admin_hold AND NOT b.is_deleted
-                         )",
-                    )
-                    .bind(handle)
-                    .bind(book_id)
-                    .fetch_optional(&self.pool)
-                    .await?
-                }
-                _ => None,
+            let (id, handle) = match key {
+                MentionKey::User(id) if *id > 0 => (*id, ""),
+                MentionKey::Handle(handle) => (0, handle.as_str()),
+                _ => continue,
             };
-            if let Some(id) = target {
-                out.push((key.clone(), id));
-            }
+            selected.push(key);
+            ids.push(id);
+            handles.push(handle);
         }
-        Ok(out)
+        if selected.is_empty() {
+            return Ok(Vec::new());
+        }
+        // Ordinality maps either namespace back to the original token.
+        let rows = sqlx::query_as::<_, (i64, i64)>(
+            "SELECT i.ordinal,u.id
+             FROM unnest($2::bigint[],$3::text[]) WITH ORDINALITY
+                  AS i(user_id,handle,ordinal)
+             LEFT JOIN account_settings h ON i.user_id=0 AND h.handle=i.handle
+             JOIN users u ON u.id=CASE WHEN i.user_id>0 THEN i.user_id ELSE h.user_id END
+             WHERE EXISTS (
+               SELECT 1 FROM discussion_comments c
+               JOIN books b ON b.id=c.book_id
+               WHERE c.book_id=$1 AND c.author_user_id=u.id
+                 AND c.visibility='visible' AND b.visibility='public'
+                 AND NOT b.admin_hold AND NOT b.is_deleted
+             )
+             ORDER BY i.ordinal",
+        )
+        .bind(book_id)
+        .bind(&ids)
+        .bind(&handles)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|(ordinal, id)| {
+                let key = ordinal
+                    .checked_sub(1)
+                    .and_then(|index| usize::try_from(index).ok())
+                    .and_then(|index| selected.get(index))
+                    .ok_or_else(|| sqlx::Error::Protocol("invalid mention ordinal".into()))?;
+                Ok(((**key).clone(), id))
+            })
+            .collect()
     }
 
     /// A separate, explicitly private discovery query. Never list arbitrary users.

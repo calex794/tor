@@ -25,6 +25,9 @@ BLOCKED = {
     ("GET", "/readyz"),
     ("GET", "/metrics"),
     ("GET", "/__bp_honeypot/{*trap_name}"),
+    # Private Unix listener only: never forward Panda service credentials.
+    ("POST", "/internal/panda/v1/inbox/claim"),
+    ("POST", "/internal/panda/v1/inbox/commit"),
 }
 RELAY = ("POST", "/internal/mail/postbox-feedback")
 BATCH = 16

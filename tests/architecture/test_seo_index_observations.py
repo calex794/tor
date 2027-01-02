@@ -23,7 +23,7 @@ class IndexObservations(unittest.TestCase):
             self.assertNotIn(banned, worker + client)
 
     def test_budget_and_public_gate(self):
-        schema = (ROOT / "migrations/202999221183_flow_seo_index_observations.sql").read_text()
+        schema = (ROOT / "migrations/202999221187_flow_seo_index_observations.sql").read_text()
         store = (ROOT / "crates/search/src/repositories/seo_analytics/index_observations.rs").read_text()
         sample = (ROOT / "crates/search/src/repositories/seo_analytics/index_sample.rs").read_text()
         for fragment in ('PRIMARY KEY(provider,day)', 'octet_length(observation::text)<=2048'):
