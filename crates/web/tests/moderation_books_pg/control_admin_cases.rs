@@ -66,7 +66,7 @@ pub(super) async fn registry(
     assert!(body.contains(&format!("Outsider (#{book_owner})")));
     assert!(body.contains("Статус регистрации меняется"));
     assert!(!body.contains(&format!("/moderation/books/{fresh}/visibility")));
-    assert!(!body.contains(&format!("href=\"/books/{fresh}\"")));
+    assert!(body.contains(&format!("href=\"/books/{fresh}\"")));
     assert!(!body.contains("private moderation title"));
 
     let prefix = format!("control-pagination-{nonce}");
