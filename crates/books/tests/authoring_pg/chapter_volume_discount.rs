@@ -316,7 +316,11 @@ async fn state02_pending_price_preferences_are_owner_bound_and_do_not_republish(
     .execute(&pool)
     .await
     .unwrap();
-    assert!(repo.owned_chapter_price_default(other, book).await.unwrap().is_none());
+    assert!(repo
+        .owned_chapter_price_default(other, book)
+        .await
+        .unwrap()
+        .is_none());
     assert_eq!(
         repo.update_book_price_and_volume(other, &other_digest, book, (0, 0), Some(200), Some(10))
             .await,
@@ -362,10 +366,21 @@ async fn state02_pending_price_preferences_are_owner_bound_and_do_not_republish(
             .await,
         Err(AuthorError::Conflict)
     );
-    let price = repo.owned_chapter_price_default(owner, book).await.unwrap().unwrap();
+    let price = repo
+        .owned_chapter_price_default(owner, book)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!((price.override_minor, price.revision), (Some(200), 1));
-    let volume = repo.owned_volume_discount(owner, book).await.unwrap().unwrap();
-    assert_eq!((volume.override_percent, volume.book_revision), (Some(10), 1));
+    let volume = repo
+        .owned_volume_discount(owner, book)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (volume.override_percent, volume.book_revision),
+        (Some(10), 1)
+    );
     for status in ["hidden", "blocked"] {
         sqlx::query("UPDATE books SET visibility_status=$2 WHERE id=$1")
             .bind(book)
@@ -374,11 +389,13 @@ async fn state02_pending_price_preferences_are_owner_bound_and_do_not_republish(
             .await
             .unwrap();
         assert_eq!(
-            repo.update_owned_chapter_price_default(owner, &digest, book, 1, Some(999)).await,
+            repo.update_owned_chapter_price_default(owner, &digest, book, 1, Some(999))
+                .await,
             Err(AuthorError::Missing)
         );
         assert_eq!(
-            repo.update_owned_volume_discount(owner, &digest, book, 1, Some(99)).await,
+            repo.update_owned_volume_discount(owner, &digest, book, 1, Some(99))
+                .await,
             Err(AuthorError::Missing)
         );
     }
@@ -394,7 +411,14 @@ async fn state02_pending_price_preferences_are_owner_bound_and_do_not_republish(
     .unwrap();
     assert_eq!(
         facts,
-        ("draft".into(), "pending_deletion".into(), "basic".into(), 1, 1, 100)
+        (
+            "draft".into(),
+            "pending_deletion".into(),
+            "basic".into(),
+            1,
+            1,
+            100
+        )
     );
     sqlx::query(
         "UPDATE books SET visibility_status='active',lifecycle_status='ordinary_deleted',

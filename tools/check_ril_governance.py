@@ -139,6 +139,29 @@ def _production(source: str) -> str:
     return source.split("#[cfg(test)]", 1)[0]
 
 
+def _chapter_price_owner_guard(repo: str) -> bool:
+    # STATE-02 permits prices only for a verified pending-removal request.
+    # The generic owner lock must still deny pending edits. Both delegate to
+    # the same row-locked ownership and active-member proof, not another ACL.
+    return all(token in repo for token in (
+        "lock_owner_for_preferences(tx, actor, book, false).await",
+        "lock_owner_for_preferences(tx, actor, book, true).await",
+        "lock_book_price_owner(&mut tx, actor, book).await?",
+        "b.id=$1 AND b.owner_user_id=$2",
+        "NOT b.is_deleted AND NOT b.admin_hold",
+        "b.visibility_status<>'blocked'",
+        "b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')",
+        "OR ($3 AND (b.lifecycle_status='pending_deletion' AND b.visibility_status='active'",
+        "tor_book_direct_current_eligible(",
+        "b.id,b.visibility,b.lifecycle_status,b.lifecycle_revision,b.owner_user_id",
+        ".bind(price_only)",
+        "FOR UPDATE OF b",
+        "locked.ok_or(AuthorError::Missing)?",
+        "role='owner' AND is_active FOR SHARE",
+        "member.ok_or(AuthorError::Missing)?",
+    ))
+
+
 def _route_calls(source: str, file: str) -> tuple[list[dict[str, str]], list[str]]:
     entries: list[dict[str, str]] = []
     issues = []
@@ -3707,9 +3730,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and re.search(r"\." + price_binding + r"\s*\(\s*actor\s*,\s*&digest\s*,", body)
                 and "session_token_digest(&token)" in body
                 and price_repo.count("lock_session(&mut tx, digest).await? != actor") == 2
-                and "lock_book_owner(&mut tx, actor, book).await?" in price_repo
-                and "owner_user_id=$2" in price_repo
-                and "role='owner' AND is_active FOR SHARE" in price_repo
+                and _chapter_price_owner_guard(_strip_comments(price_repo))
                 and "WHERE user_id=$1 AND revision=$2" in price_repo
                 and "chapter_price_revision=$3" in price_repo):
             errors.append(f"{label}: missing session-bound price preference CAS or owner guard")

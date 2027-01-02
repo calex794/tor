@@ -721,11 +721,15 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
     );
     let price_form = format!("csrf_token={csrf}&access_save=true&expected_revision=0&price_pc=2");
     assert_eq!(
-        call(&app, "POST", &price_path, &owner_cookie, &price_form).await.status(),
+        call(&app, "POST", &price_path, &owner_cookie, &price_form)
+            .await
+            .status(),
         StatusCode::SEE_OTHER
     );
     assert_eq!(
-        call(&app, "POST", &price_path, &owner_cookie, &price_form).await.status(),
+        call(&app, "POST", &price_path, &owner_cookie, &price_form)
+            .await
+            .status(),
         StatusCode::CONFLICT
     );
     assert_eq!(
@@ -736,7 +740,10 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
         "200"
     );
     assert_eq!(
-        pg(&url, &format!("SELECT price_amount FROM chapters WHERE id={chapter}")),
+        pg(
+            &url,
+            &format!("SELECT price_amount FROM chapters WHERE id={chapter}")
+        ),
         "100"
     );
     assert_eq!(
