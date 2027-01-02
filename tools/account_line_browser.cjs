@@ -93,8 +93,10 @@ async function inspectAccountNavigation(page,width) {
   const author=sidebar.locator('.account-nav-group').first();
   await author.locator('summary').focus();
   await page.keyboard.press('Enter');
-  assert(await author.getByRole('link',{name:'Финансы автора',exact:true}).isVisible(),
-    'author actions must remain accessible through the native menu');
+  assert(await author.getByRole('link',{name:'Мои книги',exact:true}).isVisible(),
+    'first book registration must remain accessible through the native menu');
+  assert.equal(await author.getByRole('link',{name:'Финансы автора',exact:true}).count(),0,
+    'an account without author earnings must not expose the finance section');
   await page.keyboard.press('Enter');
   assert.equal(await author.getAttribute('open'),null);
   await closeAccountNavigation(page);

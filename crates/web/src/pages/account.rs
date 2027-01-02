@@ -516,7 +516,8 @@ mod tests {
         assert!(!html.contains("Приватность"));
         assert!(!html.contains("персонального анализа"));
         assert!(!html.contains("href=\"/me/purchases\""));
-        assert!(html.contains("href=\"/me/finance\""));
+        assert!(!html.contains("href=\"/me/finance\""));
+        assert!(!html.contains("href=\"/me/stats/continuations\""));
     }
     #[test]
     fn authenticated_pages_show_profile_instead_of_login_links() {

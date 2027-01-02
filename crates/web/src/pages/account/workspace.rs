@@ -1,10 +1,20 @@
 //! Shared account workspace; feature pages supply only their own content.
+use crate::header_nav::AuthorSections;
+
 /// Shared, accessible account navigation for the overview and notification pages.
 pub fn account_navigation(active: &str, _csrf: &str) -> String {
-    account_navigation_for(active, crate::header_nav::can_manage_layers())
+    account_navigation_for(
+        active,
+        crate::header_nav::can_manage_layers(),
+        crate::header_nav::author_sections(),
+    )
 }
 
-fn account_navigation_for(active: &str, can_manage_layers: bool) -> String {
+fn account_navigation_for(
+    active: &str,
+    can_manage_layers: bool,
+    author: AuthorSections,
+) -> String {
     // Logout belongs to the signed-in global header, not section navigation.
     // Layer handlers independently authorize the route before rendering.
     let layer_page = active == "/me/layers" || active.starts_with("/me/layers/");
@@ -13,8 +23,20 @@ fn account_navigation_for(active: &str, can_manage_layers: bool) -> String {
     } else {
         ""
     };
+    let stats_link = if author.has_books {
+        r#"<a class="dashboard-nav__item" href="/me/stats/continuations">Статистика</a>"#
+    } else {
+        ""
+    };
+    let finance_link = if author.has_income_history {
+        r#"<a class="dashboard-nav__item" href="/me/finance">Финансы автора</a>"#
+    } else {
+        ""
+    };
     let mut navigation = include_str!("../../../templates/account_nav.html")
-        .replace("<!--LAYER_NAV_LINK-->", layer_link);
+        .replace("<!--LAYER_NAV_LINK-->", layer_link)
+        .replace("<!--AUTHOR_STATS_NAV_LINK-->", stats_link)
+        .replace("<!--AUTHOR_FINANCE_NAV_LINK-->", finance_link);
     let (target, current, title) = match active {
         "/me" => (active, "page", "Обзор"),
         "/me/library" => (active, "page", "Библиотека"),
@@ -90,19 +112,45 @@ mod tests {
     #[test]
     fn layer_navigation_has_own_destination_and_live_capability() {
         for active in ["/me", "/me/books", "/me/library"] {
-            assert!(!account_navigation_for(active, false).contains("href=\"/me/layers\""));
+            assert!(!account_navigation_for(active, false, AuthorSections::default()).contains("href=\"/me/layers\""));
             assert_eq!(
-                account_navigation_for(active, true)
+                account_navigation_for(active, true, AuthorSections::default())
                     .matches("href=\"/me/layers\"")
                     .count(),
                 1
             );
         }
-        let index = account_navigation_for("/me/layers", true);
+        let index = account_navigation_for("/me/layers", true, AuthorSections::default());
         assert!(index.contains(r#"href="/me/layers" aria-current="page""#));
         assert!(!index.contains(r#"href="/me/books" aria-current="#));
-        let child = account_navigation_for("/me/layers/5/books", true);
+        let child = account_navigation_for("/me/layers/5/books", true, AuthorSections::default());
         assert!(child.contains(r#"href="/me/layers" aria-current="location""#));
+    }
+
+    #[test]
+    fn author_links_depend_on_books_and_actual_earning_history_independently() {
+        for has_books in [false, true] {
+            for has_income_history in [false, true] {
+                let capabilities = AuthorSections {
+                    has_books,
+                    has_income_history,
+                };
+                let html = account_navigation_for("/me", false, capabilities);
+                assert_eq!(
+                    html.contains("href=\"/me/stats/continuations\""),
+                    has_books
+                );
+                assert_eq!(html.contains("href=\"/me/finance\""), has_income_history);
+                for always in ["/me/books", "/personal-books", "/me/library"] {
+                    assert!(html.contains(&format!("href=\"{always}\"")));
+                }
+                let finance = account_navigation_for("/me/finance", false, capabilities);
+                assert_eq!(
+                    finance.contains(r#"href="/me/finance" aria-current="page""#),
+                    has_income_history
+                );
+            }
+        }
     }
 
     #[test]

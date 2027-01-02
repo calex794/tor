@@ -59,6 +59,8 @@ async fn owner_card_income_is_recipient_scoped_and_excludes_platform_share() {
     let f = fixture("owner_card_income").await;
     publish_terms(&f, "ci-owner-card-v1", 2000).await;
     let finance = PgCreatorFinance::new(f.pool.clone());
+    assert!(!finance.has_book_earning_history(f.owner).await.unwrap());
+    assert!(!finance.has_book_earning_history(f.buyer).await.unwrap());
     let zero = finance.owner_card_income(f.owner, &[f.book]).await.unwrap();
     assert_eq!(zero[&f.book].today_minor, 0);
     assert_eq!(zero[&f.book].month_minor, 0);
@@ -67,6 +69,8 @@ async fn owner_card_income_is_recipient_scoped_and_excludes_platform_share() {
         .checkout_once(&buy_one(&f, f.offers[0], 'T'))
         .await
         .unwrap();
+    assert!(finance.has_book_earning_history(f.owner).await.unwrap());
+    assert!(!finance.has_book_earning_history(f.buyer).await.unwrap());
     let income = finance.owner_card_income(f.owner, &[f.book]).await.unwrap();
     // The buyer paid 250 minor units, but only 200 were posted to the owner.
     assert_eq!(income[&f.book].today_minor, 200);

@@ -78,6 +78,28 @@ macro_rules! chapter_facts {
 pub(super) use chapter_facts;
 
 impl PgAuthoring {
+    /// Account navigation only: a first draft or active collaborator counts,
+    /// even before the first chapter. Use the existing owner and member indexes.
+    pub async fn has_workspace_books(&self, actor: i64) -> Result<bool, AuthorError> {
+        if actor <= 0 {
+            return Err(AuthorError::Forbidden);
+        }
+        sqlx::query_scalar(concat!(
+            "SELECT EXISTS(SELECT 1 FROM books b WHERE ",
+            owner_scope!(),
+            ") OR EXISTS(
+                SELECT 1 FROM book_members m JOIN books b ON b.id=m.book_id
+                WHERE m.user_id=$1 AND m.is_active
+                  AND m.role IN ('translator','moderator')
+                  AND NOT b.is_deleted AND NOT b.admin_hold
+            )"
+        ))
+        .bind(actor)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)
+    }
+
     /// Live total of visible owned books, independent of filters or pagination.
     pub async fn count_owned_books(&self, actor: i64) -> Result<i64, AuthorError> {
         if actor <= 0 {

@@ -13,12 +13,16 @@ use tor_accounts::{repositories::PgAccounts, services::security::session_token_d
 
 use crate::auth_cookies::CookiePolicy;
 
+mod account_sections;
+pub(crate) use account_sections::AuthorSections;
+
 #[derive(Clone, Default)]
 struct Visitor {
     authenticated: bool,
     administrator: bool,
     can_create_books: bool,
     can_manage_layers: bool,
+    author_sections: AuthorSections,
     display_name: Option<String>,
     search_scope: Option<String>,
     search_enabled: bool,
@@ -272,6 +276,13 @@ async fn with_visitor(
     } else {
         false
     };
+    let author_sections = if account_navigation_route(request.uri().path(), request.headers())
+        && let Some((actor, _, _, _)) = profile.as_ref()
+    {
+        account_sections::load(&state.accounts, *actor).await
+    } else {
+        AuthorSections::default()
+    };
     // Only a verified session may receive a working logout form.
     let (csrf, csrf_cookies) = if authenticated {
         if may_issue_header_csrf(request.uri().path()) {
@@ -308,6 +319,7 @@ async fn with_visitor(
         administrator,
         can_create_books,
         can_manage_layers,
+        author_sections,
         display_name: header_profile.map(|(_, name, _, _)| name),
         search_scope,
         search_enabled,
@@ -406,6 +418,19 @@ pub(crate) fn can_manage_layers() -> bool {
     VISITOR
         .try_with(|visitor| visitor.authenticated && visitor.can_manage_layers)
         .unwrap_or(false)
+}
+
+/// Presentation only; failure to load a capability does not grant it.
+pub(crate) fn author_sections() -> AuthorSections {
+    VISITOR
+        .try_with(|visitor| {
+            if visitor.authenticated {
+                visitor.author_sections
+            } else {
+                AuthorSections::default()
+            }
+        })
+        .unwrap_or_default()
 }
 
 // The normal template has one occurrence of each marker. Preserve the

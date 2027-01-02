@@ -127,6 +127,22 @@ impl PgCreatorFinance {
         Self { pool }
     }
 
+    /// Historical author income, not wallet funding, balance or current shares.
+    /// The immutable posting survives refunds, settlement and Book transfer.
+    pub async fn has_book_earning_history(&self, user_id: i64) -> Result<bool, CreatorFinanceError> {
+        if user_id <= 0 {
+            return Err(CreatorFinanceError::Invalid);
+        }
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM finance_creator_earnings
+                 WHERE user_id=$1 AND origin_type='chapter_purchase')",
+        )
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|_| CreatorFinanceError::Unavailable)
+    }
+
     pub(crate) async fn totals_in(
         tx: &mut Transaction<'_, Postgres>,
         user_id: i64,

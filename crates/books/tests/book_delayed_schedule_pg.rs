@@ -155,6 +155,9 @@ async fn s058_book_schedule_owner_collaborator_cadence_acl_and_revision() {
         .unwrap();
     assert_eq!(workspace[0].role, BookRole::Translator);
     assert_eq!(workspace[0].book.id, book_id);
+    assert!(author.has_workspace_books(owner).await.unwrap());
+    assert!(author.has_workspace_books(translator).await.unwrap());
+    assert!(!author.has_workspace_books(i64::MAX).await.unwrap());
     assert!(author
         .workspace_bulk_ids(translator, &[book_id])
         .await
