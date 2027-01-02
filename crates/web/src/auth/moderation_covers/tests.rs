@@ -18,6 +18,7 @@ fn cover_queue_escapes_titles_and_never_leaks_s3_keys() {
         3,
         CoverQueueFilters {
             administrator: false,
+            infos: &ModerationCardInfos::new(),
             search: None,
             kind: None,
             level: None,
@@ -66,6 +67,7 @@ fn administrator_cover_card_uses_candidate_preview_and_separate_decisions() {
         3,
         CoverQueueFilters {
             administrator: true,
+            infos: &ModerationCardInfos::new(),
             search: None,
             kind: None,
             level: None,
