@@ -1,0 +1,13 @@
+/var/log/tor-crawler/claims.log {
+    hourly
+    maxsize 4M
+    rotate 7
+    maxage 1
+    nocompress
+    missingok
+    notifempty
+    create 0640 root tor-seo-crawler
+    postrotate
+        /usr/bin/systemctl kill --kill-whom=main --signal=USR1 nginx.service
+    endscript
+}

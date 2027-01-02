@@ -217,6 +217,21 @@ pub(super) async fn check(f: &Fixture, total: usize) {
         ));
     }
     assert_eq!(real_urls, samples);
+    let inspection = search.seo_inspection_sample(REAL, 42).await.unwrap();
+    assert!(!inspection.is_empty() && inspection.len() <= 12);
+    for chapter in inspection {
+        assert!(real_urls.contains(&chapter.id()));
+        assert!(search.seo_inspection_current(REAL, chapter).await.unwrap());
+    }
+    let inspected = tor_search::domain::seo_urls::ChapterUrl::from_id(last).unwrap();
+    assert!(search
+        .seo_inspection_current(REAL, inspected)
+        .await
+        .unwrap());
+    assert!(!search
+        .seo_inspection_current(REAL - 2, inspected)
+        .await
+        .unwrap());
 
     let mut extended_deliveries = 0;
     if total > 100_000 {
@@ -360,6 +375,10 @@ pub(super) async fn check(f: &Fixture, total: usize) {
         &f.url,
         &format!("UPDATE books SET admin_hold=TRUE WHERE id={}", f.book),
     );
+    assert!(!search
+        .seo_inspection_current(REAL, inspected)
+        .await
+        .unwrap());
     assert!(!real
         .prepare_index(&search, 1)
         .await
