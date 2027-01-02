@@ -438,9 +438,10 @@ pub(super) async fn owner_index_pagination(app: &Router, session: &str, book_id:
     .await;
     assert_eq!(
         first.matches(r#"class="author-workspace__book""#).count(),
-        30
+        25
     );
-    assert!(first.contains(r#"name="before""#));
+    assert!(first.contains(r#"name="snapshot""#));
+    assert!(first.contains(r#"name="page" value="2""#));
     println!("H_OWNER_BOOK_INDEX_105_KEYSET_SEARCH_SCOPE_OK");
 }
 

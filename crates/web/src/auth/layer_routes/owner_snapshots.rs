@@ -1,0 +1,174 @@
+//! Bounded private order cache. A token is not an entitlement.
+//! No titles, counts, paid text or session tokens are cached.
+use std::{
+    collections::{HashSet, VecDeque},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use tor_accounts::services::security::generate_session_token;
+use tor_books::services::{
+    authoring::AuthorError,
+    owned_book_list::{OwnedBookListSpec, MAX_OWNER_SNAPSHOT_IDS},
+};
+
+// Provisional pilot budget. R01 load evidence must confirm it before release.
+const TTL: Duration = Duration::from_secs(900);
+const MAX_ENTRIES: usize = 128;
+const MAX_ACTOR_ENTRIES: usize = 8;
+const MAX_TOTAL_IDS: usize = 131_072;
+
+#[derive(Clone)]
+pub(super) struct FrozenOrder {
+    pub(super) token: String,
+    pub(super) spec: OwnedBookListSpec,
+    pub(super) ids: Arc<[i64]>,
+}
+
+struct Entry {
+    actor: i64,
+    session_digest: [u8; 32],
+    created: Instant,
+    order: FrozenOrder,
+}
+
+#[derive(Clone, Default)]
+pub(in crate::auth) struct OwnerSnapshots(Arc<Mutex<VecDeque<Entry>>>);
+
+impl OwnerSnapshots {
+    pub(super) fn find(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        token: Option<&str>,
+        spec: Option<&OwnedBookListSpec>,
+        now: Instant,
+    ) -> Result<Option<FrozenOrder>, AuthorError> {
+        let mut entries = self.0.lock().map_err(|_| AuthorError::Unavailable)?;
+        entries.retain(|entry| now.saturating_duration_since(entry.created) < TTL);
+        Ok(entries
+            .iter()
+            .rev()
+            .find(|entry| {
+                entry.actor == actor
+                    && &entry.session_digest == digest
+                    && match (token, spec) {
+                        (Some(token), None) => entry.order.token == token,
+                        (None, Some(spec)) => &entry.order.spec == spec,
+                        _ => false,
+                    }
+            })
+            .map(|entry| entry.order.clone()))
+    }
+
+    pub(super) fn insert(
+        &self,
+        actor: i64,
+        digest: [u8; 32],
+        spec: OwnedBookListSpec,
+        ids: Vec<i64>,
+        now: Instant,
+        refresh: bool,
+    ) -> Result<FrozenOrder, AuthorError> {
+        if actor <= 0
+            || ids.len() > MAX_OWNER_SNAPSHOT_IDS
+            || ids.iter().any(|id| *id <= 0)
+            || ids.iter().copied().collect::<HashSet<_>>().len() != ids.len()
+        {
+            return Err(AuthorError::Invalid);
+        }
+        let mut entries = self.0.lock().map_err(|_| AuthorError::Unavailable)?;
+        entries.retain(|entry| now.saturating_duration_since(entry.created) < TTL);
+        // Concurrent first reads of an identical query share the same order.
+        if !refresh
+            && let Some(entry) = entries.iter().rev().find(|entry| {
+                entry.actor == actor && entry.session_digest == digest && entry.order.spec == spec
+            })
+        {
+            return Ok(entry.order.clone());
+        }
+        while entries.iter().filter(|entry| entry.actor == actor).count() >= MAX_ACTOR_ENTRIES {
+            if let Some(index) = entries.iter().position(|entry| entry.actor == actor) {
+                entries.remove(index);
+            }
+        }
+        while entries.len() >= MAX_ENTRIES
+            || entries.iter().map(|entry| entry.order.ids.len()).sum::<usize>() + ids.len()
+                > MAX_TOTAL_IDS
+        {
+            entries.pop_front();
+        }
+        let order = FrozenOrder {
+            token: generate_session_token(),
+            spec,
+            ids: ids.into(),
+        };
+        entries.push_back(Entry {
+            actor,
+            session_digest: digest,
+            created: now,
+            order: order.clone(),
+        });
+        Ok(order)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec() -> OwnedBookListSpec {
+        OwnedBookListSpec::new(None, None, None, None, None).unwrap()
+    }
+
+    #[test]
+    fn frozen_order_survives_refresh_but_is_not_shared_between_actors_or_sessions() {
+        let store = OwnerSnapshots::default();
+        let now = Instant::now();
+        let first = store
+            .insert(1, [1; 32], spec(), vec![3, 1, 2], now, false)
+            .unwrap();
+        let concurrent = store
+            .insert(1, [1; 32], spec(), vec![4, 2, 1, 3], now, false)
+            .unwrap();
+        assert_eq!(concurrent.token, first.token);
+        let refreshed = store
+            .insert(1, [1; 32], spec(), vec![4, 2, 1, 3], now, true)
+            .unwrap();
+        assert_ne!(refreshed.token, first.token);
+        let lookup = |actor, digest, at| {
+            store
+                .find(actor, &digest, Some(&first.token), None, at)
+                .unwrap()
+        };
+        assert_eq!(&*lookup(1, [1; 32], now).unwrap().ids, &[3, 1, 2]);
+        assert!(lookup(2, [1; 32], now).is_none());
+        assert!(lookup(1, [2; 32], now).is_none());
+        assert!(lookup(1, [1; 32], now + TTL).is_none());
+    }
+
+    #[test]
+    fn reject_invalid_orders_and_bound_actor_and_global_entries() {
+        let store = OwnerSnapshots::default();
+        let now = Instant::now();
+        for ids in [vec![0], vec![1, 1], vec![1; MAX_OWNER_SNAPSHOT_IDS + 1]] {
+            assert!(store.insert(1, [1; 32], spec(), ids, now, true).is_err());
+        }
+        let first = store
+            .insert(1, [1; 32], spec(), vec![1], now, true)
+            .unwrap();
+        for _ in 0..MAX_ACTOR_ENTRIES {
+            store.insert(1, [1; 32], spec(), vec![1], now, true).unwrap();
+        }
+        assert!(store.find(1, &[1; 32], Some(&first.token), None, now).unwrap().is_none());
+        for actor in 2..=(MAX_ENTRIES as i64 + 2) {
+            store.insert(actor, [1; 32], spec(), vec![actor], now, true).unwrap();
+        }
+        assert!(store.0.lock().unwrap().len() <= MAX_ENTRIES);
+        let ids: Vec<_> = (1..=MAX_OWNER_SNAPSHOT_IDS as i64).collect();
+        for actor in 1..=10 {
+            store.insert(actor, [1; 32], spec(), ids.clone(), now, true).unwrap();
+        }
+        let entries = store.0.lock().unwrap();
+        assert!(entries.iter().map(|entry| entry.order.ids.len()).sum::<usize>() <= MAX_TOTAL_IDS);
+    }
+}

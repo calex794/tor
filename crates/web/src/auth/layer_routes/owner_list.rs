@@ -1,0 +1,209 @@
+//! H-04: versioned page links for the private owner list.
+use super::{author_index, owner_snapshots::FrozenOrder};
+use crate::{
+    auth::{deny, session_user, AuthState},
+    auth_cookies::private_response,
+    author_pages::OwnedBookNavigation,
+    pages,
+};
+use axum::{
+    extract::{Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{Redirect, Response},
+};
+use serde::Deserialize;
+use std::time::Instant;
+use tor_accounts::services::security::session_token_digest;
+use tor_books::services::{
+    authoring::AuthorError,
+    owned_book_list::{OwnedBookListSpec, OwnedBooksPage, MAX_OWNER_SNAPSHOT_IDS},
+};
+
+#[derive(Deserialize, Default)]
+pub(in crate::auth) struct OwnerBooksQuery {
+    q: Option<String>,
+    status: Option<String>,
+    before: Option<i64>,
+    sort: Option<String>,
+    direction: Option<String>,
+    page_size: Option<u16>,
+    snapshot: Option<String>,
+    page: Option<usize>,
+    refresh: Option<u8>,
+}
+
+impl OwnerBooksQuery {
+    fn has_new_filters(&self) -> bool {
+        self.sort.is_some() || self.direction.is_some() || self.page_size.is_some()
+    }
+
+    fn spec(&self) -> Option<OwnedBookListSpec> {
+        OwnedBookListSpec::new(
+            self.q.as_deref(),
+            self.status.as_deref(),
+            self.sort.as_deref(),
+            self.direction.as_deref(),
+            self.page_size,
+        )
+    }
+}
+
+fn expired() -> Response {
+    private_response(
+        (
+            StatusCode::CONFLICT,
+            pages::layout(
+                "Список изменился",
+                "Обновите список книг.",
+                r#"<section class="section"><div class="container"><h1>Список изменился или устарел</h1><p>Обновите список. Старый порядок не будет заменён незаметно.</p><a class="ui-button" href="/me/books?refresh=1">Обновить список</a></div></section>"#,
+            ),
+        ),
+        &[],
+    )
+}
+
+fn too_large() -> Response {
+    private_response(
+        (
+            StatusCode::CONFLICT,
+            pages::layout(
+                "Список слишком велик для снимка",
+                "Уточните поиск или откройте список по курсору.",
+                r#"<section class="section"><div class="container"><h1>Список слишком велик для фиксированного порядка</h1><p>Уточните поиск. Для полного списка доступна прежняя постраничная выдача без фиксации порядка.</p><a class="ui-button" href="/me/books?before=9223372036854775807">Открыть все книги</a></div></section>"#,
+            ),
+        ),
+        &[],
+    )
+}
+
+fn error(err: AuthorError) -> Response {
+    match err {
+        AuthorError::Invalid => deny(StatusCode::BAD_REQUEST),
+        _ => deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
+pub(in crate::auth) async fn author_books(
+    State(state): State<AuthState>,
+    Query(query): Query<OwnerBooksQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let actor = match session_user(&state, &headers).await {
+        Ok(Some(actor)) => actor,
+        Ok(None) => return private_response(Redirect::to("/login"), &[]),
+        Err(status) => return deny(status),
+    };
+    // Preserve already issued cursor URLs, never reinterpret their ordering.
+    if query.before.is_some() {
+        if query.has_new_filters()
+            || query.snapshot.is_some()
+            || query.page.is_some()
+            || query.refresh.is_some()
+        {
+            return deny(StatusCode::BAD_REQUEST);
+        }
+        return match state
+            .authoring
+            .list_owned_books_page(actor, query.q.as_deref(), query.status.as_deref(), query.before)
+            .await
+        {
+            Ok(page) => author_index(&state, actor, &page, &headers, None).await,
+            Err(err) => error(err),
+        };
+    }
+    let Some(session) = state.cookies.session_token(&headers) else {
+        return deny(StatusCode::UNAUTHORIZED);
+    };
+    let digest = session_token_digest(&session);
+    let order = if let Some(token) = query.snapshot.as_deref() {
+        if query.q.is_some()
+            || query.status.is_some()
+            || query.has_new_filters()
+            || query.refresh.is_some()
+            || token.len() != 43
+            || !token.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            return deny(StatusCode::BAD_REQUEST);
+        }
+        match state.owner_snapshots.find(actor, &digest, Some(token), None, Instant::now()) {
+            Ok(Some(order)) => order,
+            Ok(None) => return expired(),
+            Err(err) => return error(err),
+        }
+    } else {
+        if query.page.is_some() || query.refresh.is_some_and(|value| value != 1) {
+            return deny(StatusCode::BAD_REQUEST);
+        }
+        let Some(spec) = query.spec() else {
+            return deny(StatusCode::BAD_REQUEST);
+        };
+        let refresh = query.refresh == Some(1);
+        let previous = if refresh {
+            None
+        } else {
+            match state.owner_snapshots.find(actor, &digest, None, Some(&spec), Instant::now()) {
+                Ok(order) => order,
+                Err(err) => return error(err),
+            }
+        };
+        let order = match previous {
+            Some(order) => order,
+            None => {
+                let ids = match state.authoring.list_owned_book_order(actor, &spec).await {
+                    Ok(ids) => ids,
+                    Err(err) => return error(err),
+                };
+                if ids.len() > MAX_OWNER_SNAPSHOT_IDS {
+                    return too_large();
+                }
+                match state.owner_snapshots.insert(actor, digest, spec, ids, Instant::now(), refresh) {
+                    Ok(order) => order,
+                    Err(err) => return error(err),
+                }
+            }
+        };
+        if refresh {
+            return private_response(
+                Redirect::to(&format!("/me/books?snapshot={}&page=1", order.token)),
+                &[],
+            );
+        }
+        order
+    };
+    render_order(&state, actor, &headers, order, query.page.unwrap_or(1)).await
+}
+
+async fn render_order(
+    state: &AuthState,
+    actor: i64,
+    headers: &HeaderMap,
+    order: FrozenOrder,
+    page: usize,
+) -> Response {
+    let size = usize::from(order.spec.page_size);
+    let total = order.ids.len();
+    let pages = total.div_ceil(size).max(1);
+    if page == 0 || page > pages {
+        return deny(StatusCode::BAD_REQUEST);
+    }
+    let offset = (page - 1) * size;
+    let books = match state.authoring.hydrate_owned_book_order(actor, &order.ids, offset, size).await {
+        Ok(Some(books)) => books,
+        Ok(None) => return expired(),
+        Err(err) => return error(err),
+    };
+    let list = OwnedBooksPage {
+        books,
+        search: order.spec.search.clone(),
+        filter: order.spec.filter.clone(),
+        before: None,
+        next: None,
+    };
+    let navigation = OwnedBookNavigation {
+        token: &order.token,
+        spec: &order.spec,
+        page,
+        total,
+    };
+    author_index(state, actor, &list, headers, Some(&navigation)).await
+}

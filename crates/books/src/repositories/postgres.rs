@@ -60,6 +60,7 @@ mod origin_metadata;
 pub use origin_metadata::{ManagedOriginMetadata, OriginFields};
 mod owned_book_hash;
 mod owned_book_pages;
+mod owned_book_snapshot;
 mod owner_book_page;
 pub use owner_book_page::OwnerBookView;
 mod owned_chapter_pages;

@@ -2,7 +2,7 @@
 use crate::pages::{escape_html, private_account_layout as layout};
 use axum::response::Html;
 use std::{collections::HashSet, fmt::Write};
-use tor_books::services::owned_book_list::OwnedBooksPage;
+use tor_books::services::owned_book_list::{OwnedBookListSpec, OwnedBookSort, OwnedBooksPage};
 use tor_commerce::domain::layers::OwnedLayerSummary;
 
 pub fn index(
@@ -11,7 +11,7 @@ pub fn index(
     csrf: &str,
     uploads_enabled: bool,
 ) -> Html<String> {
-    render_index(page, covers, None, csrf, uploads_enabled)
+    render_index(page, covers, None, csrf, uploads_enabled, None)
 }
 
 pub fn index_with_layers(
@@ -21,7 +21,25 @@ pub fn index_with_layers(
     csrf: &str,
     uploads_enabled: bool,
 ) -> Html<String> {
-    render_index(page, covers, Some(layers), csrf, uploads_enabled)
+    render_index(page, covers, Some(layers), csrf, uploads_enabled, None)
+}
+
+pub(crate) struct OwnedBookNavigation<'a> {
+    pub(crate) token: &'a str,
+    pub(crate) spec: &'a OwnedBookListSpec,
+    pub(crate) page: usize,
+    pub(crate) total: usize,
+}
+
+pub(crate) fn index_snapshot(
+    page: &OwnedBooksPage,
+    covers: &HashSet<u64>,
+    layers: Option<&[OwnedLayerSummary]>,
+    csrf: &str,
+    uploads_enabled: bool,
+    navigation: &OwnedBookNavigation<'_>,
+) -> Html<String> {
+    render_index(page, covers, layers, csrf, uploads_enabled, Some(navigation))
 }
 
 fn render_index(
@@ -30,6 +48,7 @@ fn render_index(
     layers: Option<&[OwnedLayerSummary]>,
     csrf: &str,
     uploads_enabled: bool,
+    snapshot: Option<&OwnedBookNavigation<'_>>,
 ) -> Html<String> {
     let mut list = String::new();
     if page.books.is_empty() {
@@ -120,8 +139,8 @@ fn render_index(
         }
         list.push_str("</ul>");
     }
-    let filters = owned_book_filters(page);
-    let navigation = owned_book_pagination(page);
+    let filters = snapshot.map_or_else(|| owned_book_filters(page), snapshot_filters);
+    let navigation = snapshot.map_or_else(|| owned_book_pagination(page), snapshot_pagination);
     let layer_section = layers.map_or_else(String::new, |owned| {
         let mut section = String::from(
             "<section class=\"author-workspace__layers\" aria-labelledby=\"my-layers-heading\">\
@@ -225,4 +244,79 @@ fn owned_book_pagination(page: &OwnedBooksPage) -> String {
         escape_html(&page.search),
         escape_html(&page.filter)
     )
+}
+
+fn option(value: &str, label: &str, selected: bool) -> String {
+    let selected = if selected { " selected" } else { "" };
+    format!(r#"<option value="{value}"{selected}>{label}</option>"#)
+}
+
+fn snapshot_filters(nav: &OwnedBookNavigation<'_>) -> String {
+    let spec = nav.spec;
+    let filters = [("all", "Все"), ("moderation", "На модерации"), ("unpublished", "Не опубликованы")]
+        .into_iter()
+        .map(|(value, label)| option(value, label, spec.filter == value))
+        .collect::<String>();
+    let sorts = [
+        (OwnedBookSort::Registered, "По регистрации"),
+        (OwnedBookSort::Title, "По названию"),
+        (OwnedBookSort::Chapters, "По числу глав"),
+        (OwnedBookSort::Release, "По последнему выпуску"),
+    ]
+    .into_iter()
+    .map(|(sort, label)| option(sort.as_str(), label, spec.sort == sort))
+    .collect::<String>();
+    let directions = option("desc", "По убыванию", spec.descending)
+        + &option("asc", "По возрастанию", !spec.descending);
+    let sizes = [25, 50, 100]
+        .into_iter()
+        .map(|size| option(&size.to_string(), &size.to_string(), spec.page_size == size))
+        .collect::<String>();
+    format!(
+        r#"<form class="owner-book-filters" method="get" action="/me/books" aria-label="Поиск и фильтры">
+<input type="hidden" name="refresh" value="1">
+<input type="search" name="q" value="{}" maxlength="160" placeholder="Название или ID" aria-label="Название или ID">
+<select name="status" aria-label="Состояние книги">{filters}</select>
+<select name="sort" aria-label="Сортировка книг">{sorts}</select>
+<select name="direction" aria-label="Направление сортировки">{directions}</select>
+<select name="page_size" aria-label="Книг на странице">{sizes}</select>
+<button class="ui-button ui-button--ghost" type="submit">Обновить список</button></form>
+<p class="owner-book-count">Найдено: {}</p>"#,
+        escape_html(&spec.search),
+        nav.total
+    )
+}
+
+fn snapshot_pagination(nav: &OwnedBookNavigation<'_>) -> String {
+    let pages = nav.total.div_ceil(usize::from(nav.spec.page_size)).max(1);
+    if pages == 1 {
+        return String::new();
+    }
+    let mut html = format!(
+        r#"<nav class="owner-book-pagination" aria-label="Страницы книг"><form method="get" action="/me/books"><input type="hidden" name="snapshot" value="{}">"#,
+        escape_html(nav.token)
+    );
+    let mut previous = 0;
+    for page in [1, pages]
+        .into_iter()
+        .chain(nav.page.saturating_sub(2).max(1)..=nav.page.saturating_add(2).min(pages))
+        .collect::<std::collections::BTreeSet<_>>()
+    {
+        if page > previous + 1 {
+            html.push_str("<span aria-hidden=\"true\">…</span>");
+        }
+        if page == nav.page {
+            write!(html, r#"<span class="ui-button" aria-current="page">{page}</span>"#)
+                .expect("String");
+        } else {
+            write!(
+                html,
+                r#"<button class="ui-button ui-button--ghost" type="submit" name="page" value="{page}" aria-label="Страница {page}">{page}</button>"#
+            )
+            .expect("String");
+        }
+        previous = page;
+    }
+    html.push_str("</form></nav>");
+    html
 }

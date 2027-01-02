@@ -8,6 +8,34 @@ use sqlx::Row;
 
 const PAGE_SIZE: usize = 30;
 
+// Shared owner-only state and chapter facts for legacy and frozen-order reads.
+// Do not expand visibility or count archived/held chapters on the new path.
+pub(super) const OWNER_STATE: &str = r#"CASE
+                     WHEN b.lifecycle_status='pending_deletion' THEN 'deletion'
+                     WHEN b.visibility_status='blocked' THEN 'blocked'
+                     WHEN b.visibility_status='pending_moderation' THEN 'moderation'
+                     WHEN b.visibility_status='hidden' AND b.registration_requires_review
+                          AND b.registration_approval_decision_id IS NULL
+                          AND EXISTS (SELECT 1 FROM book_registration_decisions d
+                            WHERE d.book_id=b.id AND d.outcome='rejected'
+                              AND d.resulting_visibility_revision=b.visibility_status_revision)
+                       THEN 'rejected'
+                     WHEN b.visibility_status='hidden' THEN 'hidden'
+                     WHEN b.visibility_status='active' AND b.visibility='public' THEN 'published'
+                     WHEN b.visibility_status='active' AND b.visibility='draft' THEN 'unpublished'
+                     ELSE 'unknown'
+                   END"#;
+pub(super) const OWNER_SCOPE: &str = "b.owner_user_id=$1 AND NOT b.is_deleted AND NOT b.admin_hold";
+pub(super) const CHAPTER_FACTS: &str = r#"SELECT count(*) AS chapter_count,
+                        count(*) FILTER (WHERE c.access_level='paid') AS paid_count,
+                        max(e.created_at) FILTER (WHERE c.visibility='public'
+                          AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+                          AND e.created_at<=now()) AS last_release
+                 FROM chapters c
+                 LEFT JOIN chapter_first_release_events e ON e.chapter_id=c.id
+                 WHERE c.book_id=b.id AND NOT c.is_deleted AND NOT c.admin_hold
+                   AND c.author_draft_archived_at IS NULL"#;
+
 impl PgAuthoring {
     /// Scope and filter before pagination; aggregate only the bounded page.
     /// First-release events, not metadata edits or scheduled releases, date a book.
@@ -30,27 +58,42 @@ impl PgAuthoring {
         {
             return Err(AuthorError::Invalid);
         }
-        let rows = sqlx::query(
+        let sql = format!(
             "WITH candidates AS (
                  SELECT b.id,b.title,
-                   CASE
-                     WHEN b.lifecycle_status='pending_deletion' THEN 'deletion'
-                     WHEN b.visibility_status='blocked' THEN 'blocked'
-                     WHEN b.visibility_status='pending_moderation' THEN 'moderation'
-                     WHEN b.visibility_status='hidden' AND b.registration_requires_review
-                          AND b.registration_approval_decision_id IS NULL
-                          AND EXISTS (SELECT 1 FROM book_registration_decisions d
-                            WHERE d.book_id=b.id AND d.outcome='rejected'
-                              AND d.resulting_visibility_revision=b.visibility_status_revision)
-                       THEN 'rejected'
-                     WHEN b.visibility_status='hidden' THEN 'hidden'
-                     WHEN b.visibility_status='active' AND b.visibility='public' THEN 'published'
-                     WHEN b.visibility_status='active' AND b.visibility='draft' THEN 'unpublished'
-                     ELSE 'unknown'
-                   END AS state
+                   {OWNER_STATE} AS state
                  FROM books b
-                 WHERE b.owner_user_id=$1 AND NOT b.is_deleted AND NOT b.admin_hold
-                   AND ($2::text='' OR CASE WHEN $2 ~ '^[0-9]+$' THEN b.id::text=$2
+                 WHERE {OWNER_SCOPE}
+                   AND ($2::text='' OR CASE WHEN $2 ~ '^[0-9]+
+        .bind(user_id)
+        .bind(search)
+        .bind(filter)
+        .bind(before)
+        .bind((PAGE_SIZE + 1) as i64)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        let more = rows.len() > PAGE_SIZE;
+        let books: Vec<OwnedBookListRow> = rows
+            .into_iter()
+            .take(PAGE_SIZE)
+            .map(decode_row)
+            .collect::<Result<_, AuthorError>>()?;
+        let next = if more {
+            books.last().map(|b| b.id)
+        } else {
+            None
+        };
+        Ok(OwnedBooksPage {
+            books,
+            search: search.to_owned(),
+            filter: filter.to_owned(),
+            before,
+            next,
+        })
+    }
+}
+ THEN b.id::text=$2
                         ELSE position(lower($2) in lower(b.title))>0 END)
                    AND ($4::bigint IS NULL OR b.id<$4)
              ), page AS MATERIALIZED (
@@ -62,18 +105,11 @@ impl PgAuthoring {
                     to_char(c.last_release AT TIME ZONE 'UTC','DD.MM.YYYY') AS last_release_date
              FROM page b
              CROSS JOIN LATERAL (
-                 SELECT count(*) AS chapter_count,
-                        count(*) FILTER (WHERE c.access_level='paid') AS paid_count,
-                        max(e.created_at) FILTER (WHERE c.visibility='public'
-                          AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-                          AND e.created_at<=now()) AS last_release
-                 FROM chapters c
-                 LEFT JOIN chapter_first_release_events e ON e.chapter_id=c.id
-                 WHERE c.book_id=b.id AND NOT c.is_deleted AND NOT c.admin_hold
-                   AND c.author_draft_archived_at IS NULL
+                 {CHAPTER_FACTS}
              ) c
              ORDER BY b.id DESC",
-        )
+        );
+        let rows = sqlx::query(&sql)
         .bind(user_id)
         .bind(search)
         .bind(filter)
@@ -116,4 +152,21 @@ impl PgAuthoring {
             next,
         })
     }
+}
+
+pub(super) fn decode_row(r: sqlx::postgres::PgRow) -> Result<OwnedBookListRow, AuthorError> {
+    Ok(OwnedBookListRow {
+        id: r.try_get("id").map_err(|_| AuthorError::Unavailable)?,
+        title: r.try_get("title").map_err(|_| AuthorError::Unavailable)?,
+        state: r.try_get("state").map_err(|_| AuthorError::Unavailable)?,
+        chapter_count: r
+            .try_get("chapter_count")
+            .map_err(|_| AuthorError::Unavailable)?,
+        paid_count: r
+            .try_get("paid_count")
+            .map_err(|_| AuthorError::Unavailable)?,
+        last_release_date: r
+            .try_get("last_release_date")
+            .map_err(|_| AuthorError::Unavailable)?,
+    })
 }

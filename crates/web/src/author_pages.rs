@@ -9,6 +9,7 @@ use crate::pages::{escape_html, private_account_layout as layout};
 
 mod owned_book_list;
 pub use owned_book_list::{index, index_with_layers};
+pub(crate) use owned_book_list::{index_snapshot, OwnedBookNavigation};
 
 #[cfg(test)]
 pub fn layers_index(layers: &[OwnedLayerSummary]) -> Html<String> {

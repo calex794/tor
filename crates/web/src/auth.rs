@@ -239,6 +239,7 @@ fn router_inner(
         paid_reader_available,
         paid_author_available,
         authoring,
+        owner_snapshots: layer_routes::owner_snapshots::OwnerSnapshots::default(),
         progress,
         sync,
         bookmarks,

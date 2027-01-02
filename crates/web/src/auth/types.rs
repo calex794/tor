@@ -41,6 +41,7 @@ pub(super) struct AuthState {
     pub(super) paid_reader_available: bool,
     pub(super) paid_author_available: bool,
     pub(super) authoring: PgAuthoring,
+    pub(super) owner_snapshots: super::layer_routes::owner_snapshots::OwnerSnapshots,
     pub(super) progress: PgReadingProgress,
     pub(super) sync: PgReadingSync,
     pub(super) bookmarks: PgLibrary,
