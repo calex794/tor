@@ -135,6 +135,56 @@ async fn e_08_admin_mail_html_requires_live_role_and_audits() {
         "3"
     };
     assert_eq!(pg(&url, &audit).await, expected_audit);
+
+    let account = format!("/odmen/users?user_id={}&tab=messages", users[1]);
+    let conversation = format!("{account}&conversation={id}");
+    let other = format!("/odmen/users?user_id={}&tab=messages&conversation={id}", users[0]);
+    for route in [&account, &conversation] {
+        assert_eq!(
+            call(&app, "GET", route, "", "", &[]).await.status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            call(&app, "GET", route, &cookies[1], "", &[]).await.status(),
+            StatusCode::FORBIDDEN
+        );
+    }
+    let response = call(&app, "GET", &account, &cookies[0], "", &[]).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = text(response).await;
+    assert!(html.contains("admin-user-tabs"));
+    assert!(html.contains(&format!(r#"data-conversation-id="{id}""#)));
+    assert!(html.contains("Admin mail reader 2"));
+    assert!(!html.contains("Strictly &lt;img"));
+    let response = call(&app, "GET", &conversation, &cookies[0], "", &[]).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let html = text(response).await;
+    assert!(html.contains("К диалогам пользователя"));
+    assert!(html.contains("Strictly &lt;img src=x onerror=alert(1)&gt;"));
+    assert!(!html.contains("<img src=x onerror=alert(1)>"));
+    assert!(!html.contains("example.invalid"));
+    let direct_audit = format!(
+        "SELECT count(*) FROM social_mail_admin_access_audit WHERE admin_user_id={}
+         AND action='read_direct_conversation' AND conversation_id={id}",
+        users[0]
+    );
+    let before_denied = pg(&url, &direct_audit).await;
+    assert_eq!(
+        call(&app, "GET", &other, &cookies[0], "", &[]).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(pg(&url, &direct_audit).await, before_denied);
+    let invalid = format!("{account}&message_before=1");
+    assert_eq!(
+        call(&app, "GET", &invalid, &cookies[0], "", &[]).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+
+    // Each admitted account-card request also records the bounded registry
+    // metadata read. Wrong-account history records no successful message read.
+    let expected_audit = (expected_audit.parse::<i64>().unwrap() + 5).to_string();
+    assert_eq!(pg(&url, &audit).await, expected_audit);
     pg(
         &url,
         &format!(
@@ -143,6 +193,10 @@ async fn e_08_admin_mail_html_requires_live_role_and_audits() {
         ),
     )
     .await;
+    assert_eq!(
+        call(&app, "GET", &conversation, &cookies[0], "", &[]).await.status(),
+        StatusCode::FORBIDDEN
+    );
     assert_eq!(
         call(&app, "GET", &detail, &cookies[0], "", &[])
             .await
