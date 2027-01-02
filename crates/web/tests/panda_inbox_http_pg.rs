@@ -393,6 +393,7 @@ async fn scoped_admin_delivery_http_checks_grant_and_exact_receipts() {
          DELETE FROM public.panda_identity_bindings WHERE id={binding};
          DELETE FROM public.panda_service_principals WHERE bot_id={bot};
          DELETE FROM public.panda_poll_streams WHERE bot_id={bot};
+         DELETE FROM public.account_roles WHERE user_id={user};
          DELETE FROM public.users WHERE id={user};"
     ));
 }
