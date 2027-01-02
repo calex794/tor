@@ -166,27 +166,51 @@ async fn admin_test_web_checks_owner_csrf_revision_and_queue_state() {
 
     let enable = form(binding, 0, &csrf, "enable");
     assert_eq!(
-        request(&app, Some(&other_token), &csrf, ORIGIN, Some(enable.clone()))
-            .await
-            .0,
+        request(
+            &app,
+            Some(&other_token),
+            &csrf,
+            ORIGIN,
+            Some(enable.clone())
+        )
+        .await
+        .0,
         StatusCode::CONFLICT
     );
     assert_eq!(
-        request(&app, Some(&token), &csrf, "https://foreign.invalid", Some(enable.clone()))
-            .await
-            .0,
+        request(
+            &app,
+            Some(&token),
+            &csrf,
+            "https://foreign.invalid",
+            Some(enable.clone())
+        )
+        .await
+        .0,
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        request(&app, Some(&token), &csrf, ORIGIN, Some(form(binding, 0, "wrong", "enable")))
-            .await
-            .0,
+        request(
+            &app,
+            Some(&token),
+            &csrf,
+            ORIGIN,
+            Some(form(binding, 0, "wrong", "enable"))
+        )
+        .await
+        .0,
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        request(&app, Some(&token), &csrf, ORIGIN, Some(form(binding, 0, &csrf, "enqueue")))
-            .await
-            .0,
+        request(
+            &app,
+            Some(&token),
+            &csrf,
+            ORIGIN,
+            Some(form(binding, 0, &csrf, "enqueue"))
+        )
+        .await
+        .0,
         StatusCode::CONFLICT
     );
     assert_eq!(
@@ -215,13 +239,22 @@ async fn admin_test_web_checks_owner_csrf_revision_and_queue_state() {
     let (_, html) = request(&app, Some(&token), &csrf, ORIGIN, None).await;
     assert!(html.contains("Ожидает отправки"));
     assert_eq!(
-        pg(&url, &format!("SELECT count(*) FROM panda_delivery_intents WHERE bot_id={BOT}")),
+        pg(
+            &url,
+            &format!("SELECT count(*) FROM panda_delivery_intents WHERE bot_id={BOT}")
+        ),
         "1"
     );
     assert_eq!(
-        request(&app, Some(&token), &csrf, ORIGIN, Some(form(binding, 1, &csrf, "pause")))
-            .await
-            .0,
+        request(
+            &app,
+            Some(&token),
+            &csrf,
+            ORIGIN,
+            Some(form(binding, 1, &csrf, "pause"))
+        )
+        .await
+        .0,
         StatusCode::SEE_OTHER
     );
     let (_, html) = request(&app, Some(&token), &csrf, ORIGIN, None).await;
@@ -242,9 +275,15 @@ async fn admin_test_web_checks_owner_csrf_revision_and_queue_state() {
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        request(&app, Some(&token), &csrf, ORIGIN, Some(form(binding, 2, &csrf, "enable")))
-            .await
-            .0,
+        request(
+            &app,
+            Some(&token),
+            &csrf,
+            ORIGIN,
+            Some(form(binding, 2, &csrf, "enable"))
+        )
+        .await
+        .0,
         StatusCode::FORBIDDEN
     );
     pg(

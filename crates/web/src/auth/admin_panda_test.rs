@@ -36,8 +36,14 @@ fn configured_target() -> Option<Target> {
         return None;
     }
     Target::new(
-        std::env::var("TOR_PANDA_ADMIN_TEST_WEB_BOT_ID").ok()?.parse().ok()?,
-        std::env::var("TOR_PANDA_ADMIN_TEST_WEB_CHAT_ID").ok()?.parse().ok()?,
+        std::env::var("TOR_PANDA_ADMIN_TEST_WEB_BOT_ID")
+            .ok()?
+            .parse()
+            .ok()?,
+        std::env::var("TOR_PANDA_ADMIN_TEST_WEB_CHAT_ID")
+            .ok()?
+            .parse()
+            .ok()?,
     )
     .ok()
 }
@@ -97,13 +103,21 @@ fn body(view: Option<&View>, csrf: &str) -> String {
 <p>Изолированное тестовое окружение. Рабочие боты здесь не включаются.</p>"#,
     );
     if let Some(view) = view {
-        let paused = if view.paused { "Приостановлено" } else { "Разрешено" };
+        let paused = if view.paused {
+            "Приостановлено"
+        } else {
+            "Разрешено"
+        };
         let mode = match view.mode {
             Mode::Off => "Выключено",
             Mode::Immediate => "Немедленно",
             Mode::Digest => "Дайджест (не поддерживается в тесте)",
         };
-        let contact = if view.ready { "Готов" } else { "Недоступен" };
+        let contact = if view.ready {
+            "Готов"
+        } else {
+            "Недоступен"
+        };
         html.push_str(&format!(
             r#"<dl><dt>Тестовый контакт</dt><dd>{contact}</dd>
 <dt>Канал</dt><dd>{paused}</dd><dt>Категория</dt><dd>{mode}</dd>
@@ -151,16 +165,14 @@ async fn page(State(state): State<AuthState>, headers: HeaderMap) -> Response {
     let Some(target) = configured_target() else {
         return deny(StatusCode::NOT_FOUND);
     };
-    let view = match tokio::time::timeout(
-        Duration::from_secs(4),
-        store(&state).view(&digest, target),
-    )
-    .await
-    {
-        Ok(Ok(view)) => view,
-        Ok(Err(error)) => return deny(status(error)),
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    };
+    let view =
+        match tokio::time::timeout(Duration::from_secs(4), store(&state).view(&digest, target))
+            .await
+        {
+            Ok(Ok(view)) => view,
+            Ok(Err(error)) => return deny(status(error)),
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let html = pages::admin_shell::render(PAGE, &body(view.as_ref(), &csrf));
     let mut response = private_response(
@@ -194,7 +206,8 @@ async fn submit(
         Ok(digest) => digest,
         Err(code) => return deny(code),
     };
-    if !state.cookies.same_origin(&headers) || !state.cookies.valid_csrf(&headers, &form.csrf_token) {
+    if !state.cookies.same_origin(&headers) || !state.cookies.valid_csrf(&headers, &form.csrf_token)
+    {
         return deny(StatusCode::FORBIDDEN);
     }
     let Some(target) = configured_target() else {

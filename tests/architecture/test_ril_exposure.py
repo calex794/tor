@@ -69,6 +69,20 @@ class RilExposureTests(unittest.TestCase):
         self.assertFalse(audit["nginx_config_reviewed"])
         self.assertFalse(audit["public_origin_reviewed"])
 
+    def test_panda_admin_web_exception_is_exact(self):
+        path = self.root / "docs/contracts/ril-route-guards-v1.json"
+        original = json.loads(path.read_text(encoding="utf-8"))
+        for field, value in (("policy", "public"), ("template", "/odmen/telegram/export"),
+                             ("handler", "export"), ("source", "crates/web/src/auth.rs")):
+            with self.subTest(field=field):
+                data = json.loads(json.dumps(original))
+                for row in data["routes"]:
+                    if row["policy"] == "admin_panda_test":
+                        row[field] = value
+                path.write_text(json.dumps(data), encoding="utf-8")
+                self.assertTrue(any("internal/admin route is not denied" in issue
+                                    for issue in check_repository(self.root)))
+
     def test_panda_private_listener_cannot_be_replaced_with_tcp(self):
         self.mutate("crates/web/src/flow_runtime/panda.rs",
                     "UnixListener::bind(&path)", "TcpListener::bind(&path)")

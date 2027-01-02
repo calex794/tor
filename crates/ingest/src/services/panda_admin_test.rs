@@ -36,6 +36,8 @@ impl PandaAdminTest {
         {
             return Err(InboxError::Invalid);
         }
-        self.repository.change(digest, target, expected, action).await
+        self.repository
+            .change(digest, target, expected, action)
+            .await
     }
 }
