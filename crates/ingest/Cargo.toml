@@ -22,5 +22,6 @@ aes-gcm = "0.10"
 getrandom = "0.2"
 zeroize = "1"
 sha2 = "0.10"
+hmac = "0.12"
 tokio = { workspace = true, features = ["io-util"] }
 aws-sdk-s3 = { version = "1", optional = true, default-features = false, features = ["default-https-client", "http-1x", "rt-tokio", "sigv4a"] }

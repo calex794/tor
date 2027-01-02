@@ -9,6 +9,7 @@ use zeroize::Zeroizing;
 
 mod consumer;
 mod crypto;
+mod delivery;
 pub use crypto::EnvelopeKey;
 
 #[derive(Clone)]
