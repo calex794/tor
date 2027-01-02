@@ -44,9 +44,80 @@
       ? saved.selection : null);
   }
 
+  function listPath(token, page) {
+    return typeof token === "string" && /^[A-Za-z0-9_-]{43}$/.test(token)
+      && Number.isSafeInteger(page) && page >= 1
+      ? "/me/books?snapshot=" + token + "&page=" + page : null;
+  }
+
+  function savedScroll(saved, token, page) {
+    return saved && saved.token === token && saved.page === page
+      && Number.isFinite(saved.y) && saved.y >= 0 ? saved.y : null;
+  }
+
   if (typeof module !== "undefined" && module.exports) {
-    module.exports = { selection, range, restore };
+    module.exports = { selection, range, restore, listPath, savedScroll };
     return;
+  }
+
+  function bindListNavigation(form) {
+    const token = form.dataset.snapshot;
+    const page = Number(form.dataset.page);
+    const path = listPath(token, page);
+    const search = form.elements.q;
+    if (!path || !search || location.pathname !== "/me/books") return;
+    const scrollKey = "tor.owner-list-scroll.v1";
+    const directReturn = !location.search;
+    // Canonicalize first-page/deep-link SSR without a second HTTP request.
+    // Back/forward now carries the exact frozen token, not a mutable query.
+    try {
+      if (location.pathname + location.search !== path) {
+        history.replaceState(history.state, "", path);
+      }
+    } catch (_) { /* Ordinary GET forms remain available. */ }
+
+    if (directReturn) {
+      let y = null;
+      try { y = savedScroll(JSON.parse(sessionStorage.getItem(scrollKey)), token, page); }
+      catch (_) { /* Native scrolling remains available. */ }
+      if (y !== null) {
+        const restorePosition = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+          window.scrollTo(0, y);
+        }));
+        if (document.readyState === "complete") restorePosition();
+        else window.addEventListener("load", restorePosition, { once: true });
+      }
+    }
+
+    let timer;
+    let composing = false;
+    let submitted = false;
+    const initial = search.value;
+    function cancel() { clearTimeout(timer); }
+    function queue() {
+      cancel();
+      if (composing || submitted || search.value.trim() === initial.trim()) return;
+      timer = setTimeout(() => {
+        if (!composing && !submitted) form.requestSubmit();
+      }, 600);
+    }
+    search.addEventListener("compositionstart", () => { composing = true; cancel(); });
+    search.addEventListener("compositionend", () => { composing = false; queue(); });
+    search.addEventListener("input", event => { if (!event.isComposing) queue(); });
+    form.addEventListener("submit", event => {
+      cancel();
+      if (submitted) event.preventDefault();
+      else submitted = true;
+    });
+    window.addEventListener("pagehide", () => {
+      cancel();
+      try {
+        sessionStorage.setItem(scrollKey, JSON.stringify({ token, page, y: Math.max(0, scrollY) }));
+      } catch (_) { /* Blocked storage must not block navigation. */ }
+    });
+    window.addEventListener("pageshow", event => {
+      if (event.persisted) { submitted = false; composing = false; cancel(); }
+    });
   }
   function bind(root) {
     const token = root.dataset.snapshot;
@@ -149,5 +220,6 @@
     controls.hidden = false;
     commit();
   }
+  document.querySelectorAll("[data-owner-list]").forEach(bindListNavigation);
   document.querySelectorAll("[data-owner-selection]").forEach(bind);
 })();

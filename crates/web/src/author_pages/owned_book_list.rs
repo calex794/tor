@@ -160,6 +160,9 @@ fn render_index(
     if let Some(nav) = snapshot.filter(|nav| nav.total > 0) {
         list = selection_list(&list, nav, csrf);
     }
+    if snapshot.is_some() {
+        list.push_str(r#"<script src="/assets/owner-book-selection.js" defer></script>"#);
+    }
     let filters = snapshot.map_or_else(|| owned_book_filters(page), snapshot_filters);
     let navigation = snapshot.map_or_else(|| owned_book_pagination(page), snapshot_pagination);
     let layer_section = layers.map_or_else(String::new, |owned| {
@@ -417,7 +420,7 @@ fn snapshot_filters(nav: &OwnedBookNavigation<'_>) -> String {
         .map(|size| option(&size.to_string(), &size.to_string(), spec.page_size == size))
         .collect::<String>();
     format!(
-        r#"<form class="owner-book-filters" method="get" action="/me/books" aria-label="Поиск и фильтры">
+        r#"<form class="owner-book-filters" method="get" action="/me/books" aria-label="Поиск и фильтры" data-owner-list data-snapshot="{token}" data-page="{page}">
 <input type="hidden" name="refresh" value="1">
 <input type="search" name="q" value="{}" maxlength="160" placeholder="Название или ID" aria-label="Название или ID">
 <select name="status" aria-label="Административное состояние книги">{filters}</select>
@@ -432,7 +435,9 @@ fn snapshot_filters(nav: &OwnedBookNavigation<'_>) -> String {
 <button class="ui-button ui-button--ghost" type="submit">Обновить список</button>{reset}</form>
 <p class="owner-book-count">Найдено: {}</p>"#,
         escape_html(&spec.search),
-        nav.total
+        nav.total,
+        token = escape_html(nav.token),
+        page = nav.page,
     )
 }
 
@@ -505,7 +510,7 @@ fn selection_list(list: &str, nav: &OwnedBookNavigation<'_>, csrf: &str) -> Stri
 <button class="ui-button ui-button--ghost" type="submit">Автооткрытие</button></form>
 <button type="button" class="ui-button ui-button--ghost" data-owner-clear>Снять выделение</button>
 </div>
-</div><script src="/assets/owner-book-selection.js" defer></script>"#,
+</div>"#,
         escape_html(nav.token),
         nav.total,
         escape_html(csrf),

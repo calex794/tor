@@ -20,6 +20,14 @@ async function cardGeometry(row) {
 }
 
 async function assertOwnerBookCards(page, width) {
+  const list = page.locator('[data-owner-list]');
+  if (await list.count()) {
+    const token = await list.getAttribute('data-snapshot');
+    const number = await list.getAttribute('data-page');
+    await page.waitForURL(url => url.searchParams.get('snapshot') === token
+      && url.searchParams.get('page') === number);
+    assert.equal(await list.locator('input[name="q"]').count(), 1);
+  }
   const selection=page.locator('[data-owner-selection]');
   if (await selection.count()) {
     const boxes=selection.locator('[data-owner-select-id]');

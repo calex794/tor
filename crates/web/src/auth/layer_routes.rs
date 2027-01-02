@@ -112,7 +112,7 @@ fn expired() -> Response {
             pages::layout(
                 "Список изменился",
                 "Обновите список книг.",
-                r#"<section class="section"><div class="container"><h1>Список изменился или устарел</h1><p>Обновите список. Старый порядок не будет заменён незаметно.</p><a class="ui-button" href="/me/books?refresh=1">Обновить список</a></div></section>"#,
+                r#"<section class="section"><div class="container"><h1>Список изменился или устарел</h1><p>Старый порядок не будет заменён незаметно. Обновление использует последние сохранённые фильтры, если они ещё доступны.</p><a class="ui-button" href="/me/books?refresh=1">Обновить последний список</a></div></section>"#,
             ),
         ),
         &[],
@@ -177,6 +177,17 @@ pub(super) async fn author_books(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&session);
+    let remembered = if query.snapshot.is_none()
+        && query.page.is_none()
+        && query.q.is_none()
+        && query.status.is_none()
+        && !query.has_new_filters()
+    {
+        state.owner_snapshots.remembered(actor, &digest, Instant::now())
+    } else {
+        None
+    };
+    let mut page = query.page.unwrap_or(1);
     let order = if let Some(token) = query.snapshot.as_deref() {
         if query.q.is_some()
             || query.status.is_some()
@@ -197,11 +208,26 @@ pub(super) async fn author_books(
             Ok(None) => return expired(),
             Err(err) => return error(err),
         }
+    } else if query.refresh.is_none()
+        && let Some(saved) = remembered.as_ref()
+    {
+        page = saved.page;
+        match state.owner_snapshots.find(
+            actor,
+            &digest,
+            Some(&saved.token),
+            None,
+            Instant::now(),
+        ) {
+            Ok(Some(order)) => order,
+            Ok(None) => return expired(),
+            Err(err) => return error(err),
+        }
     } else {
         if query.page.is_some() || query.refresh.is_some_and(|value| value != 1) {
             return deny(StatusCode::BAD_REQUEST);
         }
-        let Some(spec) = query.spec() else {
+        let Some(spec) = remembered.map(|saved| saved.spec).or_else(|| query.spec()) else {
             return deny(StatusCode::BAD_REQUEST);
         };
         let refresh = query.refresh == Some(1);
@@ -254,7 +280,13 @@ pub(super) async fn author_books(
         }
         order
     };
-    render_order(&state, actor, &headers, order, query.page.unwrap_or(1)).await
+    let response = render_order(&state, actor, &headers, order.clone(), page).await;
+    if response.status().is_success() {
+        state
+            .owner_snapshots
+            .remember(actor, digest, &order, page, Instant::now());
+    }
+    response
 }
 
 async fn render_order(
@@ -353,7 +385,7 @@ pub(super) async fn author_index(
         page, &covers, layers.as_deref(), &csrf, state.cover_upload_enabled, navigation, &metrics
     );
     let mut response = private_response(html, &cookies);
-    if navigation.is_some() && !books.is_empty() {
+    if navigation.is_some() {
         response.headers_mut().insert(
             "content-security-policy",
             axum::http::HeaderValue::from_static(

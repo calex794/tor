@@ -107,3 +107,14 @@ test('malformed or over-budget stored selection resets safely', () => {
   state.set('2', true);
   assert.equal(state.count(), 1);
 });
+
+test('canonical owner-list history validates tokens and exact pages', () => {
+  const token = 'a'.repeat(43);
+  assert.equal(ownerSelection.listPath(token, 2), '/me/books?snapshot='+token+'&page=2');
+  for (const page of [0, -1, 1.5, Infinity, NaN]) assert.equal(ownerSelection.listPath(token,page),null);
+  assert.equal(ownerSelection.listPath('bad&refresh=1',1),null);
+  assert.equal(ownerSelection.savedScroll({token,page:2,y:123},token,2),123);
+  assert.equal(ownerSelection.savedScroll({token,page:2,y:123},token,1),null);
+  assert.equal(ownerSelection.savedScroll({token,page:2,y:123},'b'.repeat(43),2),null);
+  for (const y of [-1, NaN, Infinity, '3']) assert.equal(ownerSelection.savedScroll({token,page:2,y},token,2),null);
+});

@@ -513,6 +513,11 @@ async fn frozen_owner_list(
     assert_eq!(displayed_ids(&second), expected[25..50]);
     assert!(second.contains(&format!("ZZZ moved fixture {book_id}")));
     assert!(!displayed_ids(&second).contains(&inserted));
+    let returned = send(app, request("GET", "/me/books", "", session, ORIGIN)).await;
+    assert_eq!(returned.status(), StatusCode::OK);
+    let returned = body_of(returned).await;
+    assert_eq!(displayed_ids(&returned), expected[25..50]);
+    assert!(returned.contains(&format!(r#"data-snapshot="{token}" data-page="2""#)));
     let back = format!("/me/books?snapshot={token}&page=1");
     assert_eq!(
         displayed_ids(&body_of(send(app, request("GET", &back, "", session, ORIGIN)).await).await),

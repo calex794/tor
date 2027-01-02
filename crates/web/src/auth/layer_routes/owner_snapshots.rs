@@ -16,6 +16,8 @@ const TTL: Duration = Duration::from_secs(900);
 const MAX_ENTRIES: usize = 128;
 const MAX_ACTOR_ENTRIES: usize = 8;
 const MAX_TOTAL_IDS: usize = 131_072;
+// Preferences are bounded independently of the shorter frozen-order lifetime.
+const PREFERENCE_TTL: Duration = Duration::from_secs(86_400);
 
 #[derive(Clone)]
 pub(super) struct FrozenOrder {
@@ -31,10 +33,71 @@ struct Entry {
     order: FrozenOrder,
 }
 
+#[derive(Clone)]
+pub(super) struct RememberedList {
+    pub(super) token: String,
+    pub(super) spec: OwnedBookListSpec,
+    pub(super) page: usize,
+}
+
+struct Preference {
+    actor: i64,
+    session_digest: [u8; 32],
+    viewed: Instant,
+    list: RememberedList,
+}
+
 #[derive(Clone, Default)]
-pub(in crate::auth) struct OwnerSnapshots(Arc<Mutex<VecDeque<Entry>>>);
+pub(in crate::auth) struct OwnerSnapshots(
+    Arc<Mutex<VecDeque<Entry>>>,
+    Arc<Mutex<VecDeque<Preference>>>,
+);
 
 impl OwnerSnapshots {
+    pub(super) fn remembered(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        now: Instant,
+    ) -> Option<RememberedList> {
+        let mut preferences = self.1.lock().ok()?;
+        preferences.retain(|entry| now.saturating_duration_since(entry.viewed) < PREFERENCE_TTL);
+        preferences
+            .iter()
+            .find(|entry| entry.actor == actor && &entry.session_digest == digest)
+            .map(|entry| entry.list.clone())
+    }
+
+    pub(super) fn remember(
+        &self,
+        actor: i64,
+        digest: [u8; 32],
+        order: &FrozenOrder,
+        page: usize,
+        now: Instant,
+    ) {
+        let Ok(mut preferences) = self.1.lock() else {
+            return;
+        };
+        preferences.retain(|entry| {
+            now.saturating_duration_since(entry.viewed) < PREFERENCE_TTL
+                && !(entry.actor == actor && entry.session_digest == digest)
+        });
+        while preferences.len() >= MAX_ENTRIES {
+            preferences.pop_front();
+        }
+        preferences.push_back(Preference {
+            actor,
+            session_digest: digest,
+            viewed: now,
+            list: RememberedList {
+                token: order.token.clone(),
+                spec: order.spec.clone(),
+                page,
+            },
+        });
+    }
+
     pub(super) fn find(
         &self,
         actor: i64,
@@ -148,6 +211,34 @@ mod tests {
         assert!(lookup(2, [1; 32], now).is_none());
         assert!(lookup(1, [2; 32], now).is_none());
         assert!(lookup(1, [1; 32], now + TTL).is_none());
+    }
+
+    #[test]
+    fn remembered_list_is_session_scoped_and_survives_order_expiration() {
+        let store = OwnerSnapshots::default();
+        let now = Instant::now();
+        let spec = OwnedBookListSpec::new(Some("test"), None, None, None, Some(50)).unwrap();
+        let order = store
+            .insert(1, [1; 32], spec.clone(), vec![1], now, false)
+            .unwrap();
+        store.remember(1, [1; 32], &order, 1, now);
+        let saved = store.remembered(1, &[1; 32], now + TTL).unwrap();
+        assert_eq!(saved.token, order.token);
+        assert_eq!(saved.spec, spec);
+        assert_eq!(saved.page, 1);
+        assert!(store.remembered(2, &[1; 32], now).is_none());
+        assert!(store.remembered(1, &[2; 32], now).is_none());
+        assert!(
+            store
+                .find(1, &[1; 32], Some(&order.token), None, now + TTL)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            store
+                .remembered(1, &[1; 32], now + PREFERENCE_TTL)
+                .is_none()
+        );
     }
 
     #[test]
