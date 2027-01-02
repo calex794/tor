@@ -112,26 +112,47 @@ fn tier_groups(ranks: &[BookRank]) -> Vec<(i64, Vec<i64>)> {
     groups
         .into_iter()
         .map(|(tier, mut ids)| {
-            ids.sort_by_key(ToString::to_string); // Match Python's string BookReference ordering.
+            // Match Python's string BookReference ordering; compute each key once.
+            ids.sort_by_cached_key(ToString::to_string);
             (tier, ids)
         })
         .collect()
 }
 
+// Count and place tiers without constructing or sorting their member IDs.
+fn distinct_tiers(ranks: &[BookRank]) -> Vec<i64> {
+    let mut tiers: Vec<_> = ranks.iter().map(|rank| rank.tier).collect();
+    tiers.sort_unstable();
+    tiers.dedup();
+    tiers
+}
+
+// Validated placement bounds are within the 500-book cap. Emit the old
+// (distance from midpoint, position) sort order without a Vec or sort.
+fn positions_near_midpoint(low: i32, high: i32) -> impl Iterator<Item = i32> {
+    let mid = i32::midpoint(low, high);
+    let span = (mid - low).max(high - mid);
+    std::iter::once(mid).chain(
+        (1..=span)
+            .flat_map(move |distance| [mid - distance, mid + distance])
+            .filter(move |position| (low..=high).contains(position)),
+    )
+}
+
 fn tier_for_insert(ranks: &mut [BookRank], position: usize) -> Result<i64, RankingError> {
-    let groups = tier_groups(ranks);
-    if ranks.len() > MAX_RANKED_BOOKS || position > groups.len() {
+    let tiers = distinct_tiers(ranks);
+    if ranks.len() > MAX_RANKED_BOOKS || position > tiers.len() {
         return Err(RankingError::Invalid);
     }
-    let tier = if groups.is_empty() {
+    let tier = if tiers.is_empty() {
         Some(0)
     } else if position == 0 {
-        groups[0].0.checked_sub(TIER_STEP)
-    } else if position == groups.len() {
-        groups[groups.len() - 1].0.checked_add(TIER_STEP)
+        tiers[0].checked_sub(TIER_STEP)
+    } else if position == tiers.len() {
+        tiers[tiers.len() - 1].checked_add(TIER_STEP)
     } else {
-        let lower = groups[position - 1].0;
-        let upper = groups[position].0;
+        let lower = tiers[position - 1];
+        let upper = tiers[position];
         let lower = i128::from(lower);
         let gap = i128::from(upper) - lower;
         if gap > 1 {
@@ -144,11 +165,11 @@ fn tier_for_insert(ranks: &mut [BookRank], position: usize) -> Result<i64, Ranki
         return Ok(tier);
     }
     // A rare full rebalance is preferable to precision loss or tier overflow.
-    let origin = -(i64::try_from(groups.len()).map_err(|_| RankingError::Invalid)? / 2) * TIER_STEP;
-    let new_tiers: BTreeMap<_, _> = groups
+    let origin = -(i64::try_from(tiers.len()).map_err(|_| RankingError::Invalid)? / 2) * TIER_STEP;
+    let new_tiers: BTreeMap<_, _> = tiers
         .iter()
         .enumerate()
-        .map(|(i, (old, _))| {
+        .map(|(i, old)| {
             let index = i64::try_from(i).map_err(|_| RankingError::Invalid)?;
             Ok((*old, origin + index * TIER_STEP))
         })
@@ -156,14 +177,14 @@ fn tier_for_insert(ranks: &mut [BookRank], position: usize) -> Result<i64, Ranki
     for rank in ranks.iter_mut() {
         rank.tier = *new_tiers.get(&rank.tier).ok_or(RankingError::Invalid)?;
     }
-    let repaired = tier_groups(ranks);
     if position == 0 {
-        return Ok(repaired[0].0 - TIER_STEP);
+        return Ok(origin - TIER_STEP);
     }
-    if position == repaired.len() {
-        return Ok(repaired.last().ok_or(RankingError::Invalid)?.0 + TIER_STEP);
+    let position_i64 = i64::try_from(position).map_err(|_| RankingError::Invalid)?;
+    if position == tiers.len() {
+        return Ok(origin + position_i64 * TIER_STEP);
     }
-    Ok(repaired[position - 1].0 + (repaired[position].0 - repaired[position - 1].0) / 2)
+    Ok(origin + (position_i64 - 1) * TIER_STEP + TIER_STEP / 2)
 }
 
 impl RankingSnapshot {
@@ -192,14 +213,14 @@ impl RankingSnapshot {
             }
         }
         if let Some(s) = &self.placement {
-            let groups = tier_groups(&self.ranks);
+            let tiers = distinct_tiers(&self.ranks);
             if s.placing_book_id <= 0
                 || ids.contains(&s.placing_book_id)
                 || s.state_version == 0
                 || s.placement_epoch == 0
                 || s.low_position < 0
                 || s.high_position < s.low_position
-                || usize::try_from(s.high_position).map_or(true, |index| index >= groups.len())
+                || usize::try_from(s.high_position).map_or(true, |index| index >= tiers.len())
             {
                 return Err(RankingError::Invalid);
             }
@@ -211,11 +232,7 @@ impl RankingSnapshot {
 
     pub fn sorted_ranks(&self) -> Vec<BookRank> {
         let mut result = self.ranks.clone();
-        result.sort_by(|a, b| {
-            a.tier
-                .cmp(&b.tier)
-                .then_with(|| a.book_id.to_string().cmp(&b.book_id.to_string()))
-        });
+        result.sort_by_cached_key(|rank| (rank.tier, rank.book_id.to_string()));
         result
     }
 
@@ -224,25 +241,36 @@ impl RankingSnapshot {
         let Some(s) = &self.placement else {
             return Ok(None);
         };
+        Ok(self
+            .next_question_validated(s)?
+            .map(|(question, _)| question))
+    }
+
+    /// The caller has validated the snapshot and placement bounds. Keep
+    /// the chosen tier position so answer() need not rebuild the groups.
+    fn next_question_validated(
+        &self,
+        s: &PlacementState,
+    ) -> Result<Option<(Question, i32)>, RankingError> {
         let groups = tier_groups(&self.ranks);
-        let mid = i32::midpoint(s.low_position, s.high_position);
-        let mut positions = (s.low_position..=s.high_position).collect::<Vec<_>>();
-        positions.sort_by_key(|n| ((i64::from(*n) - i64::from(mid)).abs(), *n));
-        for position in positions {
+        for position in positions_near_midpoint(s.low_position, s.high_position) {
             let index = usize::try_from(position).map_err(|_| RankingError::Invalid)?;
             for target_id in &groups[index].1 {
                 let (a, b) = canonical_pair(s.placing_book_id, *target_id)?;
                 if self.skipped_pairs.contains(&(a, b)) {
                     continue;
                 }
-                return Ok(Some(Question {
-                    comparison_id: comparison_id(self.user_id, a, b, s.state_version),
-                    book_a_id: a,
-                    book_b_id: b,
-                    placing_book_id: s.placing_book_id,
-                    target_book_id: *target_id,
-                    state_version: s.state_version,
-                }));
+                return Ok(Some((
+                    Question {
+                        comparison_id: comparison_id(self.user_id, a, b, s.state_version),
+                        book_a_id: a,
+                        book_b_id: b,
+                        placing_book_id: s.placing_book_id,
+                        target_book_id: *target_id,
+                        state_version: s.state_version,
+                    },
+                    position,
+                )));
             }
         }
         Ok(None)
@@ -283,7 +311,7 @@ impl RankingSnapshot {
         next.placement = Some(PlacementState {
             placing_book_id: book_id,
             low_position: 0,
-            high_position: i32::try_from(tier_groups(&next.ranks).len())
+            high_position: i32::try_from(distinct_tiers(&next.ranks).len())
                 .map_err(|_| RankingError::Invalid)?
                 - 1,
             state_version: 1,
@@ -338,14 +366,15 @@ impl RankingSnapshot {
         if state.state_version != expected_state_version {
             return Err(RankingError::Stale);
         }
-        let q = self.next_question()?.ok_or(RankingError::Exhausted)?;
+        let (q, group_position) = self
+            .next_question_validated(state)?
+            .ok_or(RankingError::Exhausted)?;
         if q.comparison_id != supplied_id {
             return Err(RankingError::Stale);
         }
         let mut next = self.clone();
         if outcome == Outcome::Skip {
-            next.skipped_pairs
-                .insert(canonical_pair(q.book_a_id, q.book_b_id)?);
+            next.skipped_pairs.insert((q.book_a_id, q.book_b_id));
             next.revision = next.revision.checked_add(1).ok_or(RankingError::Invalid)?;
             return Ok((next, AnswerStatus::Skipped));
         }
@@ -383,11 +412,6 @@ impl RankingSnapshot {
             next.skipped_pairs.clear();
             return Ok((next, AnswerStatus::Ranked));
         }
-        let group_position = tier_groups(&self.ranks)
-            .iter()
-            .position(|(_, ids)| ids.contains(&q.target_book_id))
-            .ok_or(RankingError::Invalid)?;
-        let group_position = i32::try_from(group_position).map_err(|_| RankingError::Invalid)?;
         let winner_id = if outcome == Outcome::AWins {
             q.book_a_id
         } else {
