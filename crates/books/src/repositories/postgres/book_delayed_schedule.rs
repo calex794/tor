@@ -55,6 +55,8 @@ macro_rules! retained_ready {
 }
 
 mod announcement;
+mod owner_bulk;
+pub use owner_bulk::{OwnerScheduleRow, MAX_OWNER_SCHEDULE_BATCH};
 mod frontier;
 mod gap;
 mod legacy;

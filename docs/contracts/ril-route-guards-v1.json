@@ -3669,6 +3669,13 @@
       "source": "crates/web/src/auth.rs",
       "handler": "layer_routes::selection_script",
       "policy": "public"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/bulk-schedule",
+      "source": "crates/web/src/auth/layer_routes/owner_bulk_schedule.rs",
+      "handler": "submit",
+      "policy": "owner"
     }
   ]
 }

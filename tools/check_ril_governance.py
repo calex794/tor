@@ -2631,6 +2631,10 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             "book_rooms::leave": {"leave"},
         }
         proof = mail_calls.get(entry["handler"], proof)
+        if (entry["source"] == "crates/web/src/auth/layer_routes/owner_bulk_schedule.rs"
+                and entry["template"] == "/me/books/bulk-schedule"
+                and entry["handler"] == "submit" and policy == "owner"):
+            proof = {"preview_owner_schedule_toggle", "apply_owner_schedule_toggle"}
         if entry["source"] == "crates/web/src/auth/author_price_defaults.rs":
             proof = {"update_owned_chapter_price_default"} if (
                 policy == "owner" and entry["method"] == "POST"
@@ -3702,6 +3706,27 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             scoped = retired_ok
         else:
             scoped = _contains_scoped_call(evidence, proof)
+        if (entry["source"] == "crates/web/src/auth/layer_routes/owner_bulk_schedule.rs"
+                and entry["template"] == "/me/books/bulk-schedule"):
+            repo = _strip_comments(_production(
+                (root / "crates/books/src/repositories/postgres/book_delayed_schedule/owner_bulk.rs")
+                .read_text(encoding="utf-8")))
+            scoped = scoped and all(_contains_scoped_call(body, {name}) for name in proof)
+            scoped = scoped and all(marker in body for marker in (
+                "session_user(&state, &headers).await",
+                "state.cookies.same_origin(&headers)",
+                "state.cookies.valid_csrf(&headers, &form.csrf_token)",
+                ".take(actor, &digest, key, now)",
+                ".find(actor, &digest, Some(snapshot), None, now)",
+                "resolve_owned_book_selection(&order.ids, mode, &ids)",
+            )) and all(marker in repo for marker in (
+                "WHERE b.owner_user_id=$1 AND NOT b.admin_hold AND NOT b.is_deleted",
+                "WHERE id=$1 AND owner_user_id=$2",
+                "lock_session(&mut tx, digest).await? != actor",
+                "require_manager(&mut tx, actor, book, true).await?",
+                "current.schedule_revision != expected_revision",
+                "replace_with_expected_revision(",
+            ))
         if not scoped:
             errors.append(f"{label}: missing actor-bound {policy} repository call")
     if (entry["source"] == "crates/web/src/auth/author_price_defaults.rs"

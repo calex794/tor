@@ -154,7 +154,7 @@ fn render_index(
         list.push_str("</ul>");
     }
     if let Some(nav) = snapshot.filter(|nav| nav.total > 0) {
-        list = selection_list(&list, nav);
+        list = selection_list(&list, nav, csrf);
     }
     let filters = snapshot.map_or_else(|| owned_book_filters(page), snapshot_filters);
     let navigation = snapshot.map_or_else(|| owned_book_pagination(page), snapshot_pagination);
@@ -347,7 +347,7 @@ fn snapshot_pagination(nav: &OwnedBookNavigation<'_>) -> String {
 
 /// Only a frozen list has meaningful "all results" selection semantics.
 /// Without JS all ordinary links and forms stay available.
-fn selection_list(list: &str, nav: &OwnedBookNavigation<'_>) -> String {
+fn selection_list(list: &str, nav: &OwnedBookNavigation<'_>, csrf: &str) -> String {
     format!(
         r#"<div data-owner-selection data-snapshot="{}" data-total="{}">
 <div class="owner-selection-controls" data-owner-selection-controls hidden>
@@ -357,10 +357,17 @@ fn selection_list(list: &str, nav: &OwnedBookNavigation<'_>) -> String {
 {list}
 <div class="owner-selection-bar" data-owner-selection-bar hidden>
 <span data-owner-selected-count role="status" aria-live="polite"></span>
+<form class="owner-schedule-bulk" method="post" action="/me/books/bulk-schedule" data-owner-bulk>
+<input type="hidden" name="csrf_token" value="{}"><input type="hidden" name="action" value="preview">
+<input type="hidden" name="snapshot" value="{}"><input type="hidden" name="mode"><input type="hidden" name="ids">
+<label>Расписание <select name="enabled"><option value="1">Включить</option><option value="0">Выключить</option></select></label>
+<button class="ui-button" type="submit">Предпросмотр</button></form>
 <button type="button" class="ui-button ui-button--ghost" data-owner-clear>Снять выделение</button>
 </div>
 </div><script src="/assets/owner-book-selection.js" defer></script>"#,
         escape_html(nav.token),
         nav.total,
+        escape_html(csrf),
+        escape_html(nav.token),
     )
 }

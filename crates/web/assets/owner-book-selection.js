@@ -63,6 +63,7 @@
     const counter = root.querySelector("[data-owner-selected-count]");
     const allButton = root.querySelector("[data-owner-select-all]");
     const clearButton = root.querySelector("[data-owner-clear]");
+    const bulk = root.querySelector("[data-owner-bulk]");
     if (!controls || !page || !bar || !counter || !allButton || !clearButton) return;
 
     function read() {
@@ -80,6 +81,12 @@
       counter.textContent = "Выбрано: " + count + " из " + total;
       bar.hidden = count === 0;
       allButton.disabled = count === total;
+      if (bulk) {
+        const saved = state.save();
+        bulk.elements.mode.value = saved.all ? "all_except" : "explicit";
+        bulk.elements.ids.value = saved.ids.join(",");
+        bulk.querySelector('button[type="submit"]').disabled = count === 0;
+      }
     }
     function commit() {
       try {

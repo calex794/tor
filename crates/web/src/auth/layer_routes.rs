@@ -25,6 +25,7 @@ mod layer_cover_choice;
 mod layer_create;
 mod layer_offer_manage;
 mod layer_paid_sales;
+pub(super) mod owner_bulk_schedule;
 pub(super) mod owner_snapshots;
 use owner_snapshots::FrozenOrder;
 
@@ -35,6 +36,7 @@ pub(super) fn routes() -> Router<AuthState> {
         .merge(layer_create::routes())
         .merge(layer_offer_manage::routes())
         .merge(layer_paid_sales::routes())
+        .merge(owner_bulk_schedule::routes())
 }
 
 pub(super) async fn selection_script() -> Response {
@@ -310,5 +312,14 @@ pub(super) async fn author_index(
     } else {
         author_pages::index(page, &covers, &csrf, state.cover_upload_enabled)
     };
-    private_response(html, &cookies)
+    let mut response = private_response(html, &cookies);
+    if navigation.is_some() && !books.is_empty() {
+        response.headers_mut().insert(
+            "content-security-policy",
+            axum::http::HeaderValue::from_static(
+                "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+            ),
+        );
+    }
+    response
 }

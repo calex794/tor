@@ -240,6 +240,7 @@ fn router_inner(
         paid_author_available,
         authoring,
         owner_snapshots: layer_routes::owner_snapshots::OwnerSnapshots::default(),
+        owner_bulk_plans: layer_routes::owner_bulk_schedule::OwnerBulkPlans::default(),
         progress,
         sync,
         bookmarks,
