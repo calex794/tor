@@ -115,14 +115,20 @@ mod tests {
         ] {
             let html = render("<h2>Fixture</h2>", Some(decision), "<&");
             assert_eq!(
-                html.matches(&format!(r#"method="post" action="{route}""#)).count(),
+                html.matches(&format!(r#"method="post" action="{route}""#))
+                    .count(),
                 2
             );
             assert_eq!(
-                html.matches(&format!(r#"name="{revision}" value="3""#)).count(),
+                html.matches(&format!(r#"name="{revision}" value="3""#))
+                    .count(),
                 2
             );
-            assert_eq!(html.matches(r#"name="csrf_token" value="&lt;&amp;""#).count(), 2);
+            assert_eq!(
+                html.matches(r#"name="csrf_token" value="&lt;&amp;""#)
+                    .count(),
+                2
+            );
             assert_eq!(html.matches(r#"name="confirmed" value="yes""#).count(), 2);
             assert!(html.contains(r#"name="action" value="approve""#));
             assert!(html.contains(r#"name="action" value="reject""#));
@@ -146,7 +152,11 @@ mod tests {
                 .count(),
             2
         );
-        assert_eq!(html.matches(r#"name="request_revision" value="7""#).count(), 2);
+        assert_eq!(
+            html.matches(r#"name="request_revision" value="7""#)
+                .count(),
+            2
+        );
         assert!(html.contains(r#"name="decision" value="approve""#));
         assert!(html.contains(r#"name="decision" value="reject""#));
         assert!(html.contains("Книга будет удалена из публичного каталога"));
