@@ -21,6 +21,8 @@ pub async fn script(Query(query): Query<AssetQuery>) -> Response {
                 "\n",
                 include_str!("../assets/chapter-import-resume-store.js"),
                 "\n",
+                include_str!("../assets/chapter-import-resume-ui.js"),
+                "\n",
                 include_str!("../assets/chapter-import-upload.js"),
                 "\n",
                 include_str!("../assets/chapter-import-submit-ui.js"),

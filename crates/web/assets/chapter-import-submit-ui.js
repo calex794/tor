@@ -1,11 +1,10 @@
 'use strict';
 
-// Keep the selection frozen after the first network attempt until the same
-// command is acknowledged or cancelled. No second command on an ambiguous
-// reply, no legacy fallback, and no success before the job's terminal status.
+// Freeze the reviewed selection and persist the exact command before any
+// upload. A reload probes that command, never substitutes another job.
 class LocalImportSubmission {
-  constructor({ root, call, message, lock, progress, confirm, cancel, restart, delayed }) {
-    Object.assign(this,{call,message,lock,progress,confirm,cancel,restart,delayed});
+  constructor({ root, call, message, lock, progress, confirm, cancel, restart, delayed, resume }) {
+    Object.assign(this,{call,message,lock,progress,confirm,cancel,restart,delayed,resume});
     this.book = root.dataset.bookId;
     this.abort = new AbortController();
     this.client = new ImportUploadClient(this.book,
@@ -19,7 +18,9 @@ class LocalImportSubmission {
     this.stopping = false;
     this.terminal = false;
     this.manifest = null;
+    this.resumeApproval = null;
     this.networkStarted = false;
+    this.expired = false;
     this.job = null;
     this.restart.href = window.location.pathname + '?view=local';
     this.confirm.addEventListener('click', () => this.submit());
@@ -28,21 +29,14 @@ class LocalImportSubmission {
 
   sync() {
     this.confirm.disabled = this.editing || this.running || this.stopping || this.terminal || Boolean(this.job)
-      || (!this.ready && !this.manifest);
-    this.cancel.hidden = this.terminal || !this.locked;
-    this.cancel.disabled = this.stopping;
+      || (!this.ready && !this.manifest) || this.expired || this.resume.corrupt;
+    this.cancel.hidden = this.terminal || (!this.locked && !this.resumeApproval);
+    this.cancel.disabled = this.stopping || this.editing;
     this.restart.hidden = !this.terminal;
   }
 
-  setReady(value) {
-    this.ready = Boolean(value);
-    this.sync();
-  }
-
-  setEditing(value) {
-    this.editing = value;
-    this.sync();
-  }
+  setReady(value) { this.ready = Boolean(value); this.sync(); }
+  setEditing(value) { this.editing = Boolean(value); this.sync(); }
 
   freeze() {
     this.locked = true;
@@ -51,23 +45,30 @@ class LocalImportSubmission {
   }
 
   async submit() {
-    if (this.running || this.editing || this.stopping || this.terminal || this.job || (!this.ready && !this.manifest)) return;
+    if (this.confirm.disabled) return;
     this.running = true;
     this.stopping = false;
     this.freeze();
     this.progress.hidden = false;
     this.progress.value = 0;
+    let preparedForNetwork = false;
     try {
       if (!this.manifest) {
         this.message('Подготавливаем выбранные главы…');
         this.manifest = await this.call('prepare-confirmation', {
-          book:this.book, publishNow:Boolean(this.delayed && !this.delayed.checked),
+          book:this.book,
+          publishNow:this.resumeApproval?.manifest.publish_now ?? Boolean(this.delayed && !this.delayed.checked),
         }, update => { this.progress.value = update.written / update.total; });
       }
       if (!this.stopping) {
+        // Commit the recovery identity before any POST. Recheck it even
+        // on retry so a stale tab cannot replace another tab's journal.
+        await this.resume.approve(this.client.command,this.manifest);
+        this.resumeApproval = this.resume.record.approval;
+        preparedForNetwork = true;
+        this.networkStarted = true;
         this.message('Передаём только выбранные главы…');
         this.progress.value = 0;
-        this.networkStarted = true;
         const outcome = await this.client.transfer(this.manifest, this.call,
           () => this.stopping || this.abort.signal.aborted,
           (saved,total) => {
@@ -83,13 +84,14 @@ class LocalImportSubmission {
       else if (this.stopping && this.job) await this.cancelQueued();
     } catch (error) {
       if (this.abort.signal.aborted) return;
-      if (!this.networkStarted) {
-        // Preparation never reached the network. Editing remains possible.
+      if (!preparedForNetwork) {
+        // Invalid preparation or failed journal save is not permission
+        // to transmit. Keep any earlier durable approval intact.
         this.manifest = null;
         await this.call('export-cancel').catch(() => {});
         this.locked = false;
         this.lock(false);
-        this.message('Не удалось подготовить импорт: ' + error.message);
+        this.message('Не удалось подготовить или продолжить импорт: ' + error.message);
       } else {
         this.message(error.message + ' Повторите подтверждение с тем же ключом или отмените загрузку.');
       }
@@ -108,19 +110,26 @@ class LocalImportSubmission {
     window.history.replaceState(null,'',window.location.pathname + '?' + query);
   }
 
-  finish(text) {
+  async finish(text) {
     this.terminal = true;
     this.job = null;
     this.ready = false;
     this.manifest = null;
     this.freeze();
+    // Latest unrelated active jobs do not own an unsubmitted local record.
+    if (this.resumeApproval && this.resume.record?.approval?.command === this.client.command) {
+      try {
+        await this.resume.clear();
+        this.resumeApproval = null;
+      } catch (error) {
+        text += ' Локальный журнал не очищен: ' + error.message;
+      }
+    }
     this.message(text);
   }
 
   async discard() {
     if (!this.networkStarted) {
-      // The stop button can be pressed while local hashing is in progress.
-      // No begin call was attempted; do not create a session to cancel it.
       await this.call('export-cancel').catch(() => {});
       this.manifest = null;
       this.locked = false;
@@ -131,21 +140,28 @@ class LocalImportSubmission {
     try {
       const response = await this.client.cancelUpload();
       if (response.cancelled !== true) throw new Error('Отмена загрузки не подтверждена.');
-      this.finish('Загрузка отменена. Главы не сохранены.');
+      await this.finish('Загрузка отменена. Главы не сохранены.');
     } catch (error) {
-      // Finish may have committed even if its response was lost. Recover
-      // the same command, not the latest unrelated job or a new import.
-      const prior = await this.client.begin(this.manifest);
-      if (prior.status === 'uploading') {
-        // If begin had never reached the server, replay may have admitted
-        // the same empty session. Close it immediately; never send a part.
-        if (error.status !== 404) throw error;
-        const retry = await this.client.cancelUpload();
-        if (retry.cancelled !== true) throw error;
-        this.finish('Загрузка отменена. Главы не сохранены.');
+      const prior = await this.client.probe();
+      if (prior.status === 'discarded') {
+        await this.finish('Загрузка отменена. Главы не сохранены.');
         return;
       }
-      this.job = importJobId(prior);
+      if (['uploading','expired','discarding'].includes(prior.status)) throw error;
+      if (prior.status === 'missing') {
+        // Lost begin may still be in flight. Admit only the original
+        // metadata and cancel that exact command, never send a part.
+        const reopened = await this.client.begin(this.resumeApproval?.manifest || this.manifest);
+        if (reopened.status === 'uploading') {
+          const retry = await this.client.cancelUpload();
+          if (retry.cancelled !== true) throw error;
+          await this.finish('Загрузка отменена. Главы не сохранены.');
+          return;
+        }
+        this.job = importJobId(reopened);
+      } else {
+        this.job = importJobId(prior);
+      }
       this.rememberJob();
       await this.cancelQueued();
     }
@@ -155,12 +171,12 @@ class LocalImportSubmission {
     const id = this.job;
     if (!id) return;
     const response = await this.client.cancelJob(id);
-    if (this.job === id && response.cancelled === true) this.finish('Импорт отменён. Главы не сохранены.');
+    if (this.job === id && response.cancelled === true) await this.finish('Импорт отменён. Главы не сохранены.');
     else if (this.job === id) this.message('Проверяем итоговое состояние задания…');
   }
 
   async cancelRequest() {
-    if (this.terminal || this.stopping || !this.locked) return;
+    if (this.terminal || this.stopping || this.editing || (!this.locked && !this.resumeApproval)) return;
     this.stopping = true;
     this.sync();
     if (this.running) {
@@ -180,15 +196,32 @@ class LocalImportSubmission {
   }
 
   async restore() {
-    // A completed queue handoff can be recovered after reload without the
-    // TXT. Unfinished local edits/part uploads need their own resume feature.
     this.setEditing(true);
     this.lock(true);
     try {
       const query = new URLSearchParams(window.location.search);
       const requested = query.get('job');
-      const data = requested && /^[1-9]\d{0,15}$/.test(requested)
-        ? await this.client.status(requested) : await this.client.latest();
+      let data;
+      if (this.resume.record?.approval) {
+        this.resumeApproval = this.resume.record.approval;
+        this.client.command = this.resumeApproval.command;
+        this.networkStarted = true;
+        const prior = await this.client.probe();
+        if (prior.status === 'discarded') {
+          await this.finish('Прежняя загрузка отменена. Начните новый импорт.');
+          return;
+        }
+        if (['uploading','missing','expired','discarding'].includes(prior.status)) {
+          this.expired = ['expired','discarding'].includes(prior.status);
+          this.message(this.expired ? 'Срок загрузки истёк. Отмените её перед новым импортом.'
+            : 'Выберите прежний TXT, проверьте главы и подтвердите продолжение загрузки.');
+          return;
+        }
+        data = prior;
+      } else {
+        data = requested && /^[1-9]\d{0,15}$/.test(requested)
+          ? await this.client.status(requested) : await this.client.latest();
+      }
       if (data) {
         this.job = importJobId(data);
         this.rememberJob();
@@ -214,12 +247,12 @@ class LocalImportSubmission {
           if (importJobId(data) !== watched) throw new Error('Ответ другого задания.');
           if (data.status === 'succeeded') {
             if (!Number.isSafeInteger(data.saved_count) || data.saved_count < 1) throw new Error('Нет подтверждения записи.');
-            this.finish('Импорт завершён. Создано глав: ' + data.saved_count + '.');
+            await this.finish('Импорт завершён. Создано глав: ' + data.saved_count + '.');
             window.location.assign('/books/' + this.book);
             return;
           }
           if (data.status === 'failed' || data.status === 'cancelled') {
-            this.finish(data.status === 'cancelled' ? 'Импорт отменён. Главы не сохранены.'
+            await this.finish(data.status === 'cancelled' ? 'Импорт отменён. Главы не сохранены.'
               : 'Импорт не выполнен. Главы не сохранены. Проверьте оглавление и начните новый импорт.');
             return;
           }

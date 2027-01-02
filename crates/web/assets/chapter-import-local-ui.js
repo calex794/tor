@@ -41,6 +41,7 @@
   let lineNext = null;
   let splitStart = null;
   let submission;
+  let resume;
 
   function message(text) { status.textContent = text; }
 
@@ -112,7 +113,27 @@
   function syncRegex(locked = false) {
     const custom = pattern.value === 'custom';
     regexOptions.hidden = !custom;
-    regexOptions.disabled = locked || !custom;
+    regexOptions.disabled = locked || !custom || Boolean(resume?.protectedSettings());
+  }
+
+  function restoreSettings(context,publishNow) {
+    encoding.value = context.encoding;
+    if (typeof context.pattern === 'string') pattern.value = context.pattern;
+    else {
+      pattern.value = 'custom';
+      expression.value = context.pattern.expression;
+      ignoreCase.checked = context.pattern.ignoreCase;
+      sequence.checked = context.pattern.sequence;
+      example.value = '';
+    }
+    const delayed = byId('chapter-import-delayed');
+    if (delayed) delayed.checked = !publishNow;
+    syncRegex();
+  }
+
+  function publishNow() {
+    const delayed = byId('chapter-import-delayed');
+    return Boolean(delayed && !delayed.checked);
   }
 
   function selectedPattern() {
@@ -135,19 +156,22 @@
     if (submission?.locked) return;
     syncRegex();
     cancelWorker();
+    if (resume) resume.attached = false;
     submission?.setEditing(false);
     selectedFile = null;
     showFileError();
     preview.disabled = true;
     const file = fileInput.files?.[0];
     fileInput.toggleAttribute('data-file-selected', Boolean(file));
-    if (!file) return message('Выберите TXT-файл.');
+    if (!file) return message(resume?.record
+      ? 'Выберите прежний TXT для восстановления разметки.' : 'Выберите TXT-файл.');
     if (!/\.txt$/i.test(file.name)) return showFileError('В локальном предпросмотре поддерживается TXT.');
     if (file.size === 0) return showFileError('Файл пуст.');
     if (file.size > 30_000_000) return showFileError('TXT больше 30 МБ.');
     selectedFile = file;
     preview.disabled = false;
-    message('Файл выбран. Проверьте главы.');
+    message(resume?.record ? 'Файл выбран. Проверьте совпадение исходника и разметки.'
+      : 'Файл выбран. Проверьте главы.');
   }
 
   async function loadExisting(serial) {
@@ -294,7 +318,7 @@
   }
 
   async function operate(action) {
-    if (busy || !worker || submission.locked) return;
+    if (busy || !worker || submission.locked || resume.record?.approval) return;
     const serial = generation;
     busy = true;
     submission.setEditing(true);
@@ -316,7 +340,8 @@
     return operate(async () => {
       closeChapter();
       try {
-        await call(action, payload);
+        const result = await call(action, payload);
+        await resume.append(result.operation,publishNow());
       } finally {
         await render();
       }
@@ -390,6 +415,10 @@
       showPatternStats(scanned);
       await loadExisting(serial);
       if (serial !== generation) return;
+      const context = await call('resume-context',{book:root.dataset.bookId});
+      if (serial !== generation) return;
+      await resume.attach(context,call,publishNow(),()=>serial===generation);
+      if (serial !== generation) return;
       offset = 0;
       view.value = scanned.headings ? 'combined' : 'source';
       filter.value = 'all';
@@ -397,6 +426,7 @@
       await render();
       if (serial !== generation) return;
       editor.hidden = false;
+      editor.disabled = Boolean(resume.record?.approval);
       message(scanned.headings
         ? 'Предварительный просмотр готов. Текст остался на вашем устройстве.'
         : 'Заголовки не найдены. Проверьте шаблон или отредактируйте границы вручную.');
@@ -465,18 +495,50 @@
     });
   });
   const delayed = byId('chapter-import-delayed');
+  resume = new LocalImportResume({
+    root,notice:local('resume-notice'),reset:local('resume-reset'),settings:restoreSettings,
+    resetPreview:selectFile,message,
+  });
   submission = new LocalImportSubmission({
-    root,call,message,progress,confirm,delayed,
+    root,call,message,progress,confirm,delayed,resume,
     cancel:byId('chapter-import-cancel'),restart:byId('chapter-import-restart'),
     lock(locked) {
-      for (const control of [fileInput,encoding,pattern,delayed]) if (control) control.disabled = locked;
+      fileInput.disabled = locked;
+      encoding.disabled = locked || resume.protectedSettings();
+      pattern.disabled = encoding.disabled;
+      if (delayed) delayed.disabled = locked || Boolean(resume.record?.approval);
       syncRegex(locked);
       scanCancel.hidden = true;
       preview.disabled = locked || !selectedFile;
-      editor.disabled = locked;
+      editor.disabled = locked || Boolean(resume.record?.approval);
     },
   });
+  resume.onChange = () => {
+    encoding.disabled = submission.locked || resume.protectedSettings();
+    pattern.disabled = encoding.disabled;
+    if (delayed) delayed.disabled = submission.locked || Boolean(resume.record?.approval);
+    syncRegex(submission.locked);
+    submission.sync();
+  };
+  if (delayed) delayed.addEventListener('change',()=>operate(()=>resume.changePublication(publishNow())));
+  local('resume-reset').addEventListener('click',async () => {
+    if (submission.locked || submission.editing || busy) return;
+    if (resume.record?.edits.length && !window.confirm('Удалить сохранённые локальные правки?')) return;
+    submission.setEditing(true);
+    try { await resume.resetLocal(); }
+    catch (error) { message(error.message); }
+    finally { submission.setEditing(false); }
+  });
   window.addEventListener('pagehide', () => { submission.stop(); cancelWorker(); });
-  selectFile();
-  submission.restore();
+  // Load durable metadata before allowing file changes or probing the queue.
+  submission.setEditing(true);
+  fileInput.disabled = true;
+  resume.load().then(() => submission.restore()).finally(() => {
+    if (!submission.locked) {
+      fileInput.disabled = false;
+      submission.lock(false);
+      selectFile();
+    }
+    submission.setEditing(false);
+  });
 })();
