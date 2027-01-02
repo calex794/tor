@@ -177,12 +177,12 @@ impl PresignMetadataCache {
         // lock across a remote call. Cancellation releases the entry lock.
         let mut evidence = entry.lock().await;
         let started = Instant::now();
-        if let Some(previous) = *evidence {
-            if started < previous.expires {
-                self.cache_hits.fetch_add(1, Ordering::Relaxed);
-                cache_event(self.scope, CacheEvent::Hit);
-                return previous.result;
-            }
+        if let Some(previous) = *evidence
+            && started < previous.expires
+        {
+            self.cache_hits.fetch_add(1, Ordering::Relaxed);
+            cache_event(self.scope, CacheEvent::Hit);
+            return previous.result;
         }
         // Never preserve expired success through a failure or cancellation.
         *evidence = None;
