@@ -21,7 +21,8 @@ fi
 
 # The fixture harness must never execute a real psql client.
 PANDA_SQL_FIXTURES = ("panda-delivery.sql", "panda-admin-test-delivery.sql",
-                      "panda-identity.sql", "panda-admin-test-link.sql")
+                      "panda-identity.sql", "panda-admin-test-link.sql",
+                      "panda-admin-test-consent.sql")
 FAKE_PSQL = """#!/bin/bash
 printf '%s\\n' "$*" >> "$SQL_TRACE"
 if [[ -n "$FAIL_MATCH" && "$*" == *"$FAIL_MATCH"* ]]; then exit 17; fi
