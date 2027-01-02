@@ -42,7 +42,6 @@ pub(super) const GROUPS: &[NavGroup] = &[
         links: &[
             ("/odmen/users", "Все пользователи"),
             ("/odmen/support", "Поддержка"),
-            ("/odmen/mail", "Личные сообщения"),
         ],
     },
     NavGroup {
@@ -107,7 +106,7 @@ fn active_tab(active: &str) -> &str {
         "/odmen/book-comment-appeals"
         | "/odmen/free-comment-appeals"
         | "/odmen/paid-comment-appeals" => "/odmen/book-reports?tab=appeals",
-        "/odmen/security/sessions" => "/odmen/users",
+        "/odmen/security/sessions" | "/odmen/mail" => "/odmen/users",
         _ => active,
     }
 }
@@ -278,8 +277,9 @@ mod tests {
                 );
             }
         }
-        assert_eq!(routes.len(), 27);
+        assert_eq!(routes.len(), 26);
         assert_eq!(section_title("/odmen/security/sessions"), "Пользователи");
+        assert_eq!(section_title("/odmen/mail"), "Пользователи");
         assert!(
             !tabs("/odmen/users", &AttentionCounts::default())
                 .contains(r#"href="/odmen/security/sessions""#)

@@ -1555,7 +1555,16 @@ img.home-spotlight-card__cover {
 .admin-shell .admin-review-card:has(.admin-review-card__actions:empty) { grid-template-columns:minmax(0,1fr); }
 .admin-shell .admin-review-card__actions:empty { display:none; }
 .admin-shell .admin-users-workspace,
-.admin-shell .admin-user-detail { min-width:0; max-width:100%; }
+.admin-shell .admin-user-detail,
+.admin-shell .admin-mail-workspace,
+.admin-shell .admin-user-mail { min-width:0; max-width:100%; }
+.admin-shell .admin-users-chat-links { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 12px; }
+.admin-shell .admin-user-mail .mail-message-body {
+  white-space:pre-wrap; overflow-wrap:anywhere; margin:8px 0 0;
+}
+.admin-shell .admin-mail-workspace .mail-message-body {
+  white-space:pre-wrap; overflow-wrap:anywhere;
+}
 .admin-shell .admin-users-workspace h1,
 .admin-shell .admin-user-detail h1 { margin:0 0 12px; overflow-wrap:anywhere; }
 .admin-shell .admin-users-filters {

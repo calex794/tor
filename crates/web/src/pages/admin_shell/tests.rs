@@ -185,7 +185,7 @@ fn current_section_is_unique_and_routes_are_preserved() {
     let html = render("/odmen/mail", "<h1>Fixture</h1>");
     assert_eq!(html.matches("aria-current=").count(), 2);
     assert!(html.contains(r#"href="/odmen/users" aria-current="location""#));
-    assert!(html.contains(r#"href="/odmen/mail" aria-current="page""#));
+    assert!(html.contains(r#"href="/odmen/users" aria-current="page""#));
     assert!(html.contains(r#"href="/odmen""#));
     assert!(html.contains("<h1>Fixture</h1>"));
     assert!(html.contains(r#"aria-controls="admin-workspace-nav""#));

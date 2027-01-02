@@ -44,7 +44,7 @@ async fn actor(state: &AuthState, headers: &HeaderMap) -> Result<[u8; 32], Statu
 fn shell(active: &str, title: &str, body: &str) -> Html<String> {
     let mut tabs = String::new();
     for (route, label) in [
-        ("/odmen/mail", "Личная почта"),
+        ("/odmen/users", "Все пользователи"),
         ("/odmen/mail/groups", "Группы"),
         ("/odmen/mail/book-rooms", "Книжные чаты"),
     ] {
@@ -65,7 +65,7 @@ fn shell(active: &str, title: &str, body: &str) -> Html<String> {
         &admin_shell::render(
             "/odmen/mail",
             &format!(
-                r#"<section class="me-page mail-page"><div class="container"><nav class="admin-subnav admin-mail-tabs" aria-label="Виды сообщений">{tabs}</nav>{body}</div></section>"#
+                r#"<section class="admin-mail-workspace"><nav class="admin-subnav admin-mail-tabs" aria-label="Виды сообщений">{tabs}</nav>{body}</section>"#
             ),
         ),
     )

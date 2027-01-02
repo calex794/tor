@@ -108,7 +108,7 @@ async function submit(page, button) {
       } else {
         assert.equal(await tabs.count(), 1);
         assert.equal(await tabs.locator('[aria-current="page"]').count(), 1);
-        assert.equal(await tabs.locator('[aria-current="page"]').getAttribute('href'), route);
+        assert.equal(await tabs.locator('[aria-current="page"]').getAttribute('href'), name === 'sessions' ? '/odmen/users' : route);
       }
       if (name === 'landing') {
         assert.equal(await nav.getByRole('link', {name:'Обзор', exact:true, includeHidden:true}).count(), 1);

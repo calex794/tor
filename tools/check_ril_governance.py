@@ -1792,6 +1792,28 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 "requester.expires_at>now()", "administrator.account_state='active'",
                 "role.role='administrator' AND role.is_active", "LIMIT 50",
             ))
+            mail_view = _production((root / "crates/web/src/auth/admin_entry/users/messages.rs")
+                                    .read_text(encoding="utf-8"))
+            mail_repo = _production((root / "crates/social/src/repositories/admin_mail.rs")
+                                    .read_text(encoding="utf-8"))
+            account_mail = _production((root / "crates/social/src/repositories/admin_mail/account.rs")
+                                       .read_text(encoding="utf-8"))
+            store_guard = store_guard and all(marker in body for marker in (
+                "messages::render(&state, &digest, &query, target).await",
+            )) and all(marker in mail_view for marker in (
+                "PgAdminMail::new", ".mailbox(digest, target, mail_before, 50)",
+                ".account_messages(digest, target, id, message_before, 50)",
+                "escape_html(&row.body)",
+            )) and all(marker in mail_repo for marker in (
+                "FOR SHARE OF s,u,r", "r.role='administrator' AND r.is_active",
+                "s.revoked_at IS NULL", "s.expires_at>now()",
+                "INSERT INTO social_mail_admin_access_audit", "list_user_mailbox",
+            )) and all(marker in account_mail for marker in (
+                "authorize(&mut tx, digest).await?",
+                "WHERE id=$1 AND $2 IN (user_low,user_high) FOR SHARE",
+                ".bind(user_id)", "WHERE m.conversation_id=$1",
+                '"read_direct_conversation"', "tx.commit().await",
+            ))
         if not (creation_permission_route and guarded and write_guard and store_guard
                 and operation in body
                 and body.index("administrator(&state, &headers).await") < body.index(operation)):
