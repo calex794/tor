@@ -1,7 +1,7 @@
 //! S049: complaint about a published Book, separate from shared recommendations.
 use super::{deny, page, session_user, status, ShareState};
 use axum::{
-    extract::{Form, Path, Query, State},
+    extract::{Form, OriginalUri, Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{Redirect, Response},
 };
@@ -245,6 +245,7 @@ pub(super) async fn queue(
 pub(super) async fn decide(
     State(s): State<ShareState>,
     Path(report_id): Path<i64>,
+    OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
     Form(form): Form<DecisionForm>,
 ) -> Response {
@@ -259,7 +260,10 @@ pub(super) async fn decide(
         .decide(&digest, report_id, &form.decision, &form.note)
         .await
     {
-        Ok(()) => super::private_response(Redirect::to("/odmen/book-reports"), &[]),
+        Ok(()) => super::private_response(
+            Redirect::to(super::review_inbox::decision_destination(&uri, "/odmen/book-reports", false)),
+            &[],
+        ),
         Err(error) => deny(status(error)),
     }
 }
