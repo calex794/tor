@@ -27,11 +27,13 @@ async fn admin_test_link_consumes_fresh_password_proof_exactly_once() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    sqlx::query("INSERT INTO account_roles(user_id,role,is_active) VALUES($1,'administrator',true)")
-        .bind(actor)
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO account_roles(user_id,role,is_active) VALUES($1,'administrator',true)",
+    )
+    .bind(actor)
+    .execute(&pool)
+    .await
+    .unwrap();
     sqlx::query(
         "INSERT INTO sessions(user_id,token_hash,expires_at)
          VALUES($1,$2,now()+interval '1 hour'),($1,$3,now()+interval '1 hour')",
@@ -49,55 +51,68 @@ async fn admin_test_link_consumes_fresh_password_proof_exactly_once() {
     .execute(&pool)
     .await
     .unwrap();
-    let challenge: String = sqlx::query_scalar(
-        "SELECT public.panda_admin_test_issue_link($1,$2,$3)::text",
-    )
-    .bind(bot)
-    .bind(challenge_digest.as_slice())
-    .bind(session.as_slice())
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    let attached: String = sqlx::query_scalar(
-        "SELECT public.panda_admin_test_attach_link($1,$2,$3,$3)::text",
-    )
-    .bind(bot)
-    .bind(challenge_digest.as_slice())
-    .bind(telegram)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let challenge: String =
+        sqlx::query_scalar("SELECT public.panda_admin_test_issue_link($1,$2,$3)::text")
+            .bind(bot)
+            .bind(challenge_digest.as_slice())
+            .bind(session.as_slice())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let attached: String =
+        sqlx::query_scalar("SELECT public.panda_admin_test_attach_link($1,$2,$3,$3)::text")
+            .bind(bot)
+            .bind(challenge_digest.as_slice())
+            .bind(telegram)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(challenge, attached);
-    let confirmed: bool = sqlx::query_scalar(
-        "SELECT public.panda_admin_test_confirm_bot($1::text::uuid,$2,$3,$3)",
-    )
-    .bind(&challenge)
-    .bind(bot)
-    .bind(telegram)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let confirmed: bool =
+        sqlx::query_scalar("SELECT public.panda_admin_test_confirm_bot($1::text::uuid,$2,$3,$3)")
+            .bind(&challenge)
+            .bind(bot)
+            .bind(telegram)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert!(confirmed);
 
     assert!(verify_password_for_step_up("incorrect", &hash).is_none());
     let foreign = verify_password_for_step_up("OtherFixturePassword2027", &wrong_hash).unwrap();
     assert_eq!(
-        accounts.issue_panda_admin_test_link_step_up(
-            actor, &session, &foreign, bot, &challenge, telegram,
-        ).await,
+        accounts
+            .issue_panda_admin_test_link_step_up(
+                actor, &session, &foreign, bot, &challenge, telegram,
+            )
+            .await,
         Err(StepUpIssueError::StepUpRequired)
     );
     let verified = verify_password_for_step_up(password, &hash).unwrap();
     assert_eq!(
-        accounts.issue_panda_admin_test_link_step_up(
-            actor, &other_session, &verified, bot, &challenge, telegram,
-        ).await,
+        accounts
+            .issue_panda_admin_test_link_step_up(
+                actor,
+                &other_session,
+                &verified,
+                bot,
+                &challenge,
+                telegram,
+            )
+            .await,
         Err(StepUpIssueError::StepUpRequired)
     );
     assert_eq!(
-        accounts.issue_panda_admin_test_link_step_up(
-            actor, &session, &verified, bot, &challenge, telegram + 1,
-        ).await,
+        accounts
+            .issue_panda_admin_test_link_step_up(
+                actor,
+                &session,
+                &verified,
+                bot,
+                &challenge,
+                telegram + 1,
+            )
+            .await,
         Err(StepUpIssueError::Forbidden)
     );
     let proof = accounts
@@ -117,7 +132,8 @@ async fn admin_test_link_consumes_fresh_password_proof_exactly_once() {
     assert_ne!(a.is_some(), b.is_some());
     let binding = a.or(b).unwrap();
     assert_eq!(
-        accounts.confirm_panda_admin_test_link(&session, &proof, bot, &challenge, telegram)
+        accounts
+            .confirm_panda_admin_test_link(&session, &proof, bot, &challenge, telegram)
             .await
             .unwrap(),
         None
@@ -141,7 +157,11 @@ async fn admin_test_link_consumes_fresh_password_proof_exactly_once() {
         ("DELETE FROM account_roles WHERE user_id=$1", actor),
         ("DELETE FROM users WHERE id=$1", actor),
     ] {
-        sqlx::query(query).bind(value).execute(&mut *tx).await.unwrap();
+        sqlx::query(query)
+            .bind(value)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
     }
     tx.commit().await.unwrap();
 }

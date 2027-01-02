@@ -98,10 +98,17 @@ async fn handle(state: InboxState, request: Request, route: Route) -> Response {
             .map_err(|_| InboxError::Invalid)?;
         let body = serde_json::from_slice(&bytes).map_err(|_| InboxError::Invalid)?;
         let value = match route {
-            Route::Commit => state.service.commit(&digest, principal, &body).await?.json(),
+            Route::Commit => state
+                .service
+                .commit(&digest, principal, &body)
+                .await?
+                .json(),
             Route::Claim => state.service.claim(&digest, principal, &body).await?.json(),
             Route::Delivery(operation) => {
-                state.service.delivery(&digest, principal, operation, &body).await?
+                state
+                    .service
+                    .delivery(&digest, principal, operation, &body)
+                    .await?
             }
         };
         Ok::<_, InboxError>(value)

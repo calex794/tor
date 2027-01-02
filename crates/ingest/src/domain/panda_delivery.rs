@@ -140,7 +140,9 @@ mod tests {
         assert!(Lease::parse(&json!({"intent": 0, "epoch": 2, "binding_revision": 3})).is_err());
         assert!(Receipt::parse(&json!({"kind": "moved", "destination": -42})).is_ok());
         assert!(Receipt::parse(&json!({"kind": "moved", "destination": 0})).is_err());
-        assert!(Receipt::parse(&json!({"kind": "sent", "message_id": 1, "text": "extra"})).is_err());
+        assert!(
+            Receipt::parse(&json!({"kind": "sent", "message_id": 1, "text": "extra"})).is_err()
+        );
         let request = json!({"bot_id": 1, "profile": "admin", "stage": "test", "lease": lease});
         assert!(validate_request(scope, Operation::Begin, &request).is_ok());
         assert!(validate_request(scope, Operation::Claim, &request).is_err());

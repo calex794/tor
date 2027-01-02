@@ -52,7 +52,9 @@ impl PgAccounts {
         if owner != actor || telegram != expected_telegram {
             return Err(StepUpIssueError::Forbidden);
         }
-        let digest: [u8; 32] = digest.try_into().map_err(|_| StepUpIssueError::Unavailable)?;
+        let digest: [u8; 32] = digest
+            .try_into()
+            .map_err(|_| StepUpIssueError::Unavailable)?;
         self.issue_administrator_step_up(
             SCOPE,
             actor,
@@ -79,21 +81,21 @@ impl PgAccounts {
     ) -> Result<Option<i64>, StepUpIssueError> {
         if !valid_pair(bot, expected_telegram, challenge)
             || proof.len() != 43
-            || !proof.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            || !proof
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
         {
             return Err(StepUpIssueError::InvalidIntent);
         }
         let proof_digest = session_token_digest(proof);
-        sqlx::query_scalar(
-            "SELECT public.panda_admin_test_confirm_web($1::text::uuid,$2,$3,$4,$5)",
-        )
-        .bind(challenge)
-        .bind(bot)
-        .bind(session_digest.as_slice())
-        .bind(proof_digest.as_slice())
-        .bind(expected_telegram)
-        .fetch_one(self.pool())
-        .await
-        .map_err(|_| StepUpIssueError::Unavailable)
+        sqlx::query_scalar("SELECT public.panda_admin_test_confirm_web($1::text::uuid,$2,$3,$4,$5)")
+            .bind(challenge)
+            .bind(bot)
+            .bind(session_digest.as_slice())
+            .bind(proof_digest.as_slice())
+            .bind(expected_telegram)
+            .fetch_one(self.pool())
+            .await
+            .map_err(|_| StepUpIssueError::Unavailable)
     }
 }

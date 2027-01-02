@@ -1,6 +1,9 @@
 //! AES-GCM primitives copied from tor-storage services/crypto.rs.
 //! Separate key and AAD namespace; never use the paid-content KEK here.
-use crate::domain::{panda_delivery::Lease, panda_inbox::{InboxError, Scope}};
+use crate::domain::{
+    panda_delivery::Lease,
+    panda_inbox::{InboxError, Scope},
+};
 use aes_gcm::{
     aead::{Aead, Payload},
     Aes256Gcm, KeyInit, Nonce,
@@ -47,7 +50,13 @@ impl EnvelopeKey {
         mac.update(scope.profile.as_bytes());
         mac.update(b"\0");
         mac.update(scope.stage.as_bytes());
-        for value in [lease.intent, lease.epoch, lease.binding_revision, attempt, target] {
+        for value in [
+            lease.intent,
+            lease.epoch,
+            lease.binding_revision,
+            attempt,
+            target,
+        ] {
             mac.update(&value.to_be_bytes());
         }
         Ok(mac.finalize().into_bytes().into())

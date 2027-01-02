@@ -235,9 +235,16 @@ async fn exercise_inbox(bot: i64, profile: &str) {
     );
 }
 
-async fn delivery_post(client: &Client, method: &str, key: &str, body: Value) -> (StatusCode, Value) {
+async fn delivery_post(
+    client: &Client,
+    method: &str,
+    key: &str,
+    body: Value,
+) -> (StatusCode, Value) {
     let response = client
-        .post(format!("http://localhost/internal/panda/v1/delivery/{method}"))
+        .post(format!(
+            "http://localhost/internal/panda/v1/delivery/{method}"
+        ))
         .bearer_auth(key)
         .json(&body)
         .send()
@@ -259,15 +266,21 @@ async fn scoped_admin_delivery_http_checks_grant_and_exact_receipts() {
     let url = std::env::var("TEST_DATABASE_URL").unwrap();
     let key = "c".repeat(43);
     let digest = hex::encode(credential_digest(&key).unwrap());
-    pg(&url, &format!(
-        "INSERT INTO public.panda_poll_streams(bot_id,profile,stage,enabled)
+    pg(
+        &url,
+        &format!(
+            "INSERT INTO public.panda_poll_streams(bot_id,profile,stage,enabled)
          VALUES({bot},'admin','test',true);
          INSERT INTO public.panda_service_principals(bot_id,credential_sha256,enabled)
          VALUES({bot},decode('{digest}','hex'),true);"
-    ));
-    let user = pg(&url, "INSERT INTO public.users(email_normalized,display_name,password_hash)
+        ),
+    );
+    let user = pg(
+        &url,
+        "INSERT INTO public.users(email_normalized,display_name,password_hash)
         VALUES('panda-http-delivery@example.invalid','Delivery fixture','$argon2id$fixture')
-        RETURNING id");
+        RETURNING id",
+    );
     let binding = pg(&url, &format!(
         "INSERT INTO public.account_roles(user_id,role,is_active) VALUES({user},'administrator',true);
          INSERT INTO public.panda_identity_bindings(stage,user_id,telegram_user_id)
@@ -308,7 +321,9 @@ async fn scoped_admin_delivery_http_checks_grant_and_exact_receipts() {
         .unwrap();
     let scope = json!({"bot_id": bot, "profile": "admin", "stage": "test"});
     assert_eq!(
-        delivery_post(&client, "claim", &"d".repeat(43), scope.clone()).await.0,
+        delivery_post(&client, "claim", &"d".repeat(43), scope.clone())
+            .await
+            .0,
         StatusCode::UNAUTHORIZED
     );
     let mut foreign = scope.clone();
@@ -325,7 +340,12 @@ async fn scoped_admin_delivery_http_checks_grant_and_exact_receipts() {
         delivery_post(&client, "begin", &key, begin.clone()).await.0,
         StatusCode::CONFLICT
     );
-    pg(&url, &format!("UPDATE public.panda_notification_channels SET paused=false WHERE binding_id={binding}"));
+    pg(
+        &url,
+        &format!(
+            "UPDATE public.panda_notification_channels SET paused=false WHERE binding_id={binding}"
+        ),
+    );
     let mut injected = begin.clone();
     injected["text"] = json!("not authorized");
     assert_eq!(
@@ -335,13 +355,20 @@ async fn scoped_admin_delivery_http_checks_grant_and_exact_receipts() {
     let (status, grant) = delivery_post(&client, "begin", &key, begin.clone()).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(grant["destination"], 4102);
-    assert!(grant["text"].as_str().is_some_and(|s| s.contains("Panda Admin")));
+    assert!(grant["text"]
+        .as_str()
+        .is_some_and(|s| s.contains("Panda Admin")));
     assert_eq!(
         delivery_post(&client, "begin", &key, begin.clone()).await.0,
         StatusCode::CONFLICT
     );
     // Evidence remains recordable after opt-out. It cannot grant another send.
-    pg(&url, &format!("UPDATE public.panda_notification_channels SET paused=true WHERE binding_id={binding}"));
+    pg(
+        &url,
+        &format!(
+            "UPDATE public.panda_notification_channels SET paused=true WHERE binding_id={binding}"
+        ),
+    );
     let mut record = begin;
     record["attempt"] = grant["attempt"].clone();
     record["outcome"] = json!({"kind": "moved", "destination": -4201});
@@ -350,7 +377,9 @@ async fn scoped_admin_delivery_http_checks_grant_and_exact_receipts() {
     assert_eq!(receipt["outcome"], record["outcome"]);
     assert_eq!(receipt["recorded"], true);
     assert_eq!(
-        delivery_post(&client, "record", &key, record.clone()).await.0,
+        delivery_post(&client, "record", &key, record.clone())
+            .await
+            .0,
         StatusCode::OK
     );
     let mut wrong = record.clone();
@@ -365,9 +394,14 @@ async fn scoped_admin_delivery_http_checks_grant_and_exact_receipts() {
         StatusCode::CONFLICT
     );
     assert_eq!(
-        pg(&url, &format!("SELECT count(*) FROM public.panda_delivery_attempts a
+        pg(
+            &url,
+            &format!(
+                "SELECT count(*) FROM public.panda_delivery_attempts a
             JOIN public.panda_delivery_intents i ON i.id=a.intent_id
-            WHERE i.bot_id={bot} AND i.status='moved' AND octet_length(a.moved_target_tag)=32")),
+            WHERE i.bot_id={bot} AND i.status='moved' AND octet_length(a.moved_target_tag)=32"
+            )
+        ),
         "1"
     );
     assert_eq!(
@@ -377,7 +411,10 @@ async fn scoped_admin_delivery_http_checks_grant_and_exact_receipts() {
     let (status, empty) = delivery_post(&client, "claim", &key, scope.clone()).await;
     assert_eq!(status, StatusCode::OK);
     assert!(empty["lease"].is_null());
-    pg(&url, &format!("UPDATE public.panda_service_principals SET enabled=false WHERE bot_id={bot}"));
+    pg(
+        &url,
+        &format!("UPDATE public.panda_service_principals SET enabled=false WHERE bot_id={bot}"),
+    );
     assert_eq!(
         delivery_post(&client, "claim", &key, scope).await.0,
         StatusCode::UNAUTHORIZED
@@ -385,8 +422,10 @@ async fn scoped_admin_delivery_http_checks_grant_and_exact_receipts() {
     server.abort();
     let _ = server.await;
     std::fs::remove_file(path).unwrap();
-    pg(&url, &format!(
-        "DELETE FROM public.panda_delivery_attempts a USING public.panda_delivery_intents i
+    pg(
+        &url,
+        &format!(
+            "DELETE FROM public.panda_delivery_attempts a USING public.panda_delivery_intents i
          WHERE a.intent_id=i.id AND i.bot_id={bot};
          DELETE FROM public.panda_delivery_intents WHERE bot_id={bot};
          DELETE FROM public.outbox_events WHERE id='{event}';
@@ -395,5 +434,6 @@ async fn scoped_admin_delivery_http_checks_grant_and_exact_receipts() {
          DELETE FROM public.panda_poll_streams WHERE bot_id={bot};
          DELETE FROM public.account_roles WHERE user_id={user};
          DELETE FROM public.users WHERE id={user};"
-    ));
+        ),
+    );
 }
