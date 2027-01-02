@@ -2,6 +2,7 @@
 //! A rejection records the terminal request state without moving money.
 mod approval;
 mod prepare;
+mod queue;
 mod rejection;
 use super::{deny, session_user, AuthState};
 use crate::{auth_cookies::private_response, pages};
@@ -18,13 +19,14 @@ use tor_accounts::services::security::session_token_digest;
 use tor_commerce::repositories::admin_support_refunds::{
     PgSupportRefunds, RefundPurchase, RefundUserDetail, SupportRefundError,
 };
-use tor_commerce::repositories::refund_admin_review::{PgRefundAdminReview, RefundAdminViewError};
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Cursor {
     before: Option<i64>,
     q: Option<String>,
+    status: Option<String>,
+    purchase_id: Option<String>,
 }
 
 pub(super) fn router() -> Router<AuthState> {
@@ -144,17 +146,15 @@ pub(super) async fn page(
             Err(error) => return response_error(error),
         }
     } else {
-        // Even the empty admin page must revalidate live authority.
-        match PgRefundAdminReview::new(state.accounts.pool().clone())
-            .recent(&digest, query.before)
-            .await
-        {
-            Ok(_) => {}
-            Err(RefundAdminViewError::NotFound) => return deny(StatusCode::FORBIDDEN),
-            Err(RefundAdminViewError::InvalidCursor) => return deny(StatusCode::BAD_REQUEST),
-            Err(RefundAdminViewError::Unavailable) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        match queue::render(&state, &headers, &digest, &query).await {
+            Ok((queue, cookies)) => {
+                body.push_str(&queue);
+                return page_shell(&body, &cookies);
+            }
+            Err(status) => return deny(status),
         }
     }
+    body.push_str(r#"<p><a href="/odmen/finance/refunds">К очереди возвратов</a></p>"#);
     page_shell(&body, &[])
 }
 

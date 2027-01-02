@@ -492,6 +492,47 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
             "SELECT request_id FROM finance_support_refund_intents WHERE purchase_id={purchase}"
         ),
     );
+    let queue_path = format!("/odmen/finance/refunds?purchase_id={purchase}");
+    let queue_audit = format!(
+        "SELECT count(*) FROM finance_direct_refund_admin_access_audit
+         WHERE admin_user_id={outsider} AND action='list_refunds'"
+    );
+    let prior_queue_audit: i64 = pg(&url, &queue_audit).parse().unwrap();
+    let queue = request(&site, "GET", &queue_path, &admin_cookie, ORIGIN, "").await;
+    assert_eq!(queue.status(), StatusCode::OK);
+    assert_eq!(queue.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(queue.headers()["x-robots-tag"], "noindex, nofollow");
+    let queue = html(queue).await;
+    assert!(queue.contains(&format!("id=\"refund-{request_id}\"")));
+    assert!(queue.contains(&format!("Покупка №{purchase}")));
+    assert!(queue.contains(&format!("/odmen/support/{chat}")));
+    assert!(queue.contains("&lt;script&gt;"));
+    assert!(!queue.contains("<script>x</script>"));
+    assert!(queue.contains("action=\"/odmen/finance/refunds/approve\""));
+    assert!(queue.contains("name=\"current_password\""));
+    assert_eq!(pg(&url, &queue_audit), (prior_queue_audit + 1).to_string());
+    let approved_path = format!("{queue_path}&status=approved");
+    let filtered = html(request(&site, "GET", &approved_path, &admin_cookie, ORIGIN, "").await).await;
+    assert!(!filtered.contains(&format!("id=\"refund-{request_id}\"")));
+    for (cookie, expected) in [
+        ("", StatusCode::UNAUTHORIZED),
+        (buyer_cookie.as_str(), StatusCode::FORBIDDEN),
+    ] {
+        assert_eq!(
+            request(&site, "GET", &queue_path, cookie, ORIGIN, "").await.status(),
+            expected
+        );
+    }
+    for path in [
+        "/odmen/finance/refunds?status=invalid",
+        "/odmen/finance/refunds?purchase_id=0",
+        "/odmen/finance/refunds?before=0",
+    ] {
+        assert_eq!(
+            request(&site, "GET", path, &admin_cookie, ORIGIN, "").await.status(),
+            StatusCode::BAD_REQUEST
+        );
+    }
     let ready = html(request(&site, "GET", &detail_path, &admin_cookie, ORIGIN, "").await).await;
     let embedded = html(request(&site, "GET", &embedded_path, &admin_cookie, ORIGIN, "").await).await;
     assert!(embedded.contains("action=\"/odmen/finance/refunds/approve\""));
@@ -604,6 +645,13 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
         let after =
             html(request(&site, "GET", &detail_path, &admin_cookie, ORIGIN, "").await).await;
         assert!(!after.contains("action=\"/odmen/finance/refunds/reject\""));
+        let rejected_path = format!("{queue_path}&status=rejected");
+        let rejected =
+            html(request(&site, "GET", &rejected_path, &admin_cookie, ORIGIN, "").await).await;
+        assert!(rejected.contains(&format!("id=\"refund-{request_id}\"")));
+        assert!(rejected.contains("Denied support request"));
+        assert!(!rejected.contains("action=\"/odmen/finance/refunds/approve\""));
+        assert!(!rejected.contains("action=\"/odmen/finance/refunds/reject\""));
         let approval = rejection.replace("Denied+support+request", "Approved+support+goodwill");
         assert_eq!(
             request(
@@ -687,6 +735,11 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
     .await;
     assert_eq!(accepted.status(), StatusCode::OK);
     assert!(html(accepted).await.contains("Внутренний возврат"));
+    let approved =
+        html(request(&site, "GET", &approved_path, &admin_cookie, ORIGIN, "").await).await;
+    assert!(approved.contains(&format!("id=\"refund-{request_id}\"")));
+    assert!(approved.contains("Approved support goodwill"));
+    assert!(!approved.contains("action=\"/odmen/finance/refunds/approve\""));
     assert_eq!(
         pg(
             &url,
@@ -740,6 +793,12 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
     );
     assert_eq!(
         request(&site, "GET", &embedded_path, &admin_cookie, ORIGIN, "")
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        request(&site, "GET", &queue_path, &admin_cookie, ORIGIN, "")
             .await
             .status(),
         StatusCode::FORBIDDEN
