@@ -99,3 +99,24 @@ fn flow_author_and_commerce_reports_are_expensive_get_only() {
         assert!(!classify(Some(path), "POST").route_known);
     }
 }
+
+#[test]
+fn panda_delivery_is_exact_internal_write_only() {
+    for path in [
+        "/internal/panda/v1/delivery/claim",
+        "/internal/panda/v1/delivery/begin",
+        "/internal/panda/v1/delivery/record",
+    ] {
+        let route = classify(Some(path), "POST");
+        assert!(route.route_known);
+        assert_eq!(route.route_family, "/internal/panda/");
+        assert_eq!(route.route_match_kind, RouteMatchKind::Exact);
+        assert_eq!(route.traffic_surface, TrafficSurface::Internal);
+        assert_eq!(route.product_area, ProductArea::System);
+        assert_eq!(route.cost_class, CostClass::Write);
+        for method in ["GET", "HEAD", "PUT", "DELETE"] {
+            assert!(!classify(Some(path), method).route_known);
+        }
+    }
+    assert!(!classify(Some("/internal/panda/v1/delivery/send"), "POST").route_known);
+}

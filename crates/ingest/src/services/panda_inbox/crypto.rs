@@ -1,10 +1,15 @@
 //! AES-GCM primitives copied from tor-storage services/crypto.rs.
 //! Separate key and AAD namespace; never use the paid-content KEK here.
-use crate::domain::panda_inbox::{InboxError, Scope};
+use crate::domain::{
+    panda_delivery::Lease,
+    panda_inbox::{InboxError, Scope},
+};
 use aes_gcm::{
     aead::{Aead, Payload},
     Aes256Gcm, KeyInit, Nonce,
 };
+use hmac::{Hmac, Mac};
+use sha2::Sha256;
 use zeroize::Zeroizing;
 
 const MAGIC: &[u8; 4] = b"PDI1";
@@ -28,6 +33,33 @@ impl EnvelopeKey {
         envelope.extend_from_slice(&nonce);
         envelope.extend_from_slice(&ciphertext);
         Ok(envelope)
+    }
+
+    /// Domain-separated HMAC for exact moved-receipt comparison.
+    pub(super) fn moved_tag(
+        &self,
+        scope: Scope,
+        lease: Lease,
+        attempt: i64,
+        target: i64,
+    ) -> Result<[u8; 32], InboxError> {
+        let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&self.0[..])
+            .map_err(|_| InboxError::Unavailable)?;
+        mac.update(b"tor/panda/delivery/moved/v1");
+        mac.update(&scope.bot_id.to_be_bytes());
+        mac.update(scope.profile.as_bytes());
+        mac.update(b"\0");
+        mac.update(scope.stage.as_bytes());
+        for value in [
+            lease.intent,
+            lease.epoch,
+            lease.binding_revision,
+            attempt,
+            target,
+        ] {
+            mac.update(&value.to_be_bytes());
+        }
+        Ok(mac.finalize().into_bytes().into())
     }
 
     /// Server-side consumer only. The caller must take scope and ID from

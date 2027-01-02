@@ -9,6 +9,8 @@ use tor_contracts::auth::{
     S3_FREE_ACTIVATION_STEP_UP_SCOPE, S3_GENERATION_SELECTION_STEP_UP_SCOPE,
 };
 
+mod panda;
+
 const REFUND_SCOPE: &str = "finance.refund.approve.v1";
 const REFUND_REJECT_SCOPE: &str = "finance.refund.reject.v1";
 const PAYOUT_SCOPE: &str = "finance.payout.post.v1";

@@ -528,8 +528,11 @@ POSTBOX_RELAY = (
 
 # Panda is a separate, default-off service listener, not a browser session.
 PANDA_INBOX_ROUTES = {
-    ("POST", "/internal/panda/v1/inbox/claim", "crates/web/src/panda_inbox_http.rs", "claim"): "false",
-    ("POST", "/internal/panda/v1/inbox/commit", "crates/web/src/panda_inbox_http.rs", "commit"): "true",
+    ("POST", "/internal/panda/v1/inbox/claim", "crates/web/src/panda_inbox_http.rs", "claim"): "Route::Claim",
+    ("POST", "/internal/panda/v1/inbox/commit", "crates/web/src/panda_inbox_http.rs", "commit"): "Route::Commit",
+    ("POST", "/internal/panda/v1/delivery/claim", "crates/web/src/panda_inbox_http.rs", "delivery_claim"): "Route::Delivery(Operation::Claim)",
+    ("POST", "/internal/panda/v1/delivery/begin", "crates/web/src/panda_inbox_http.rs", "delivery_begin"): "Route::Delivery(Operation::Begin)",
+    ("POST", "/internal/panda/v1/delivery/record", "crates/web/src/panda_inbox_http.rs", "delivery_record"): "Route::Delivery(Operation::Record)",
 }
 
 
@@ -577,8 +580,9 @@ def _panda_inbox_policy(entry: dict[str, str], body: str,
             ".ok_or(InboxError::Unauthorized)?", "credential_digest(key)?",
             "state.service.authenticate(&digest).await?", "to_bytes(request.into_body(), limit)",
             "serde_json::from_slice(&bytes)", "state.service.commit(&digest, principal, &body).await?",
-            "state.service.claim(&digest, principal, &body).await?")
-        and "ifcommit{MAX_HTTP_BODY}else{1024}" in http
+            "state.service.claim(&digest, principal, &body).await?",
+            "state.service.delivery(&digest, principal, operation, &body).await?")
+        and "Route::Commit=>MAX_HTTP_BODY,Route::Claim=>1024,Route::Delivery(_)=>4096," in http
         and "Ok(Err(InboxError::Unauthorized))=>StatusCode::UNAUTHORIZED.into_response()" in http
         and ordered(service, "pub async fn claim(", "if Scope::parse(body)? != principal",
             "return Err(InboxError::Unauthorized)", "self.repository.claim(digest, principal).await")
@@ -599,6 +603,24 @@ def _panda_inbox_policy(entry: dict[str, str], body: str,
             "crate::panda_inbox_http::private_router(service)", "axum::serve(listener, app)")
         and "panda_inbox_http::private_router" not in site
     )
+    if mode.startswith("Route::Delivery"):
+        delivery = read("crates/ingest/src/services/panda_inbox/delivery.rs")
+        delivery_repo = read("crates/ingest/src/repositories/panda_inbox/delivery.rs")
+        domain = read("crates/ingest/src/domain/panda_delivery.rs")
+        guarded = guarded and (
+            ordered(delivery, "validate_request(principal, operation, body)?",
+                "self.repository.claim_delivery(digest, principal).await?",
+                "Lease::parse", ".begin_delivery(digest, principal, lease)",
+                "Receipt::parse", ".record_delivery(digest, principal, lease, attempt, receipt, moved_tag)")
+            and ordered(domain, "pub fn validate_request", "Scope::parse(body)? != scope",
+                'scope.profile != "admin"', 'scope.stage != "test"', "return Err(InboxError::Unauthorized)")
+            and all(ordered(delivery_repo, f"pub async fn {name}_delivery(",
+                "Self::fenced_principal(&mut tx, digest, scope).await?",
+                sql, "tx.commit().await")
+                for name, sql in (("claim", "public.panda_claim_admin_test_delivery"),
+                                  ("begin", "public.panda_begin_admin_test_delivery"),
+                                  ("record", "public.panda_record_admin_test_delivery")))
+        )
     return [] if guarded else [f"{label}: Panda inbox missing private listener, bounded bearer guard or transactional scope fence"]
 
 

@@ -28,6 +28,9 @@ BLOCKED = {
     # Private Unix listener only: never forward Panda service credentials.
     ("POST", "/internal/panda/v1/inbox/claim"),
     ("POST", "/internal/panda/v1/inbox/commit"),
+    ("POST", "/internal/panda/v1/delivery/claim"),
+    ("POST", "/internal/panda/v1/delivery/begin"),
+    ("POST", "/internal/panda/v1/delivery/record"),
 }
 RELAY = ("POST", "/internal/mail/postbox-feedback")
 BATCH = 16

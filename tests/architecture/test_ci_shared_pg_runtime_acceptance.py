@@ -20,7 +20,9 @@ fi
 """
 
 # The fixture harness must never execute a real psql client.
-PANDA_SQL_FIXTURES = ("panda-delivery.sql", "panda-identity.sql")
+PANDA_SQL_FIXTURES = ("panda-delivery.sql", "panda-admin-test-delivery.sql",
+                      "panda-identity.sql", "panda-admin-test-link.sql",
+                      "panda-admin-test-consent.sql")
 FAKE_PSQL = """#!/bin/bash
 printf '%s\\n' "$*" >> "$SQL_TRACE"
 if [[ -n "$FAIL_MATCH" && "$*" == *"$FAIL_MATCH"* ]]; then exit 17; fi
@@ -154,7 +156,7 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
 
     def test_all_three_shards_keep_counts_order_timing_and_feature_flags(self):
         cases = (
-            ("foundation", 64, 64, "ril_rollups_pg", "paid_assets_pg",
+            ("foundation", 65, 65, "ril_rollups_pg", "paid_assets_pg",
              ("traffic_storage_catalog", "books_import_authoring")),
             ("reading", 57, 57, "postgres_reading", "book_comments_http_pg",
              ("reading_library", "referrals_recommendations_social")),
@@ -197,6 +199,7 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                     self.assertEqual(
                         sum("--test admin_s3_step_up_pg " in row[0] for row in rows), 1
                     )
+                    self.assertEqual(sum("--test panda_admin_link_pg " in row[0] for row in rows), 1)
                 activation = "test -p tor-web --features test-mail-loopback --lib managed_mail_activation_http_pg -- --ignored --test-threads=1 --show-output"
                 self.assertEqual(
                     [row[6:] for row in rows if row[0] == activation],
@@ -250,7 +253,7 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                     self.assertEqual(tuple(actual[-len(commands):]), commands)
                     self.assertIn("test -p tor-discussions --test text_issues_pg", actual[-len(commands) - 1])
         self.assertEqual(sum(len(self.invoke(shard)[1])
-                             for shard in ("foundation", "reading", "commerce")), 180)
+                             for shard in ("foundation", "reading", "commerce")), 181)
 
     def test_failed_command_stops_each_path_and_invalid_shard_runs_nothing(self):
         for shard, match in (("foundation", "ril_rollups_pg"),

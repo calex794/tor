@@ -3,6 +3,7 @@ use crate::domain::panda_inbox::{Cursor, InboxError, Scope};
 use sqlx::{PgPool, Postgres, Transaction};
 
 mod consumer;
+mod delivery;
 
 #[derive(Clone)]
 pub struct PgPandaInbox {
