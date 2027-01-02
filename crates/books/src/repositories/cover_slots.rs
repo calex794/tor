@@ -3,7 +3,7 @@
 use sqlx::{PgPool, Row};
 
 mod private_preview;
-pub use private_preview::PrivateBookCover;
+pub use private_preview::{ModerationCurrentCover, PrivateBookCover};
 
 #[derive(Clone)]
 pub struct PgCoverSlots {
