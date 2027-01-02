@@ -63,6 +63,12 @@ async function login(browser,mail,secret) {
 
 async function inspectAccountNavigation(page,width) {
   await assertAccountOverview(page);
+  const menu=page.locator('.account-sidebar .dashboard-nav');
+  assert.equal(await menu.locator('a.dashboard-nav__item svg.account-nav-icon[aria-hidden="true"][focusable="false"]').count(),
+    await menu.locator('a.dashboard-nav__item').count(),'one monochrome icon per account link');
+  for(const badge of await menu.locator('.account-nav-unread').all()) {
+    assert.match((await badge.textContent()).trim(),/^(?:[1-9]\d?|99\+)$/);
+  }
   const reading=await page.locator('#me-resume-title').boundingBox();
   const achievements=await page.locator('#me-achievements-title').boundingBox();
   assert(reading&&achievements&&reading.y<achievements.y,'resume must precede the collapsed achievement summary');

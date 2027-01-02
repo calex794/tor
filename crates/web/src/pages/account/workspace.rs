@@ -1,6 +1,8 @@
 //! Shared account workspace; feature pages supply only their own content.
 use crate::header_nav::AccountSections;
 
+mod navigation_icons;
+
 /// Shared, accessible account navigation for the overview and notification pages.
 pub fn account_navigation(active: &str, _csrf: &str) -> String {
     account_navigation_for(
@@ -37,6 +39,9 @@ fn account_navigation_for(
         .replace("<!--LAYER_NAV_LINK-->", layer_link)
         .replace("<!--AUTHOR_STATS_NAV_LINK-->", stats_link)
         .replace("<!--AUTHOR_FINANCE_NAV_LINK-->", finance_link);
+    navigation_icons::decorate(&mut navigation);
+    decorate_unread(&mut navigation, "Уведомления", author.unread_notifications);
+    decorate_unread(&mut navigation, "Обсуждения", author.unread_discussions);
     let (target, current, title) = match active {
         "/me" => (active, "page", "Обзор"),
         "/me/library" => (active, "page", "Библиотека"),
@@ -81,9 +86,14 @@ fn account_navigation_for(
     );
     navigation = navigation.replacen(&needle, &selected, 1);
     // A flat navigation has no disclosure state to change on selection.
-    decorate_unread(&mut navigation, "Уведомления", author.unread_notifications);
-    decorate_unread(&mut navigation, "Обсуждения", author.unread_discussions);
     navigation
+}
+
+/// Swap/refund links are inserted by the overview after the main menu render.
+pub(super) fn optional_navigation_link(markup: &str) -> String {
+    let mut link = markup.to_owned();
+    navigation_icons::decorate(&mut link);
+    link
 }
 
 fn decorate_unread(navigation: &mut String, label: &str, unread: Option<u16>) {
@@ -219,6 +229,14 @@ mod tests {
         }
         assert!(!account_navigation("/mail/groups", "").contains("href=\"/mail/groups\""));
         let flat = account_navigation("/me/rankings", "");
+        assert_eq!(
+            flat.matches("class=\"account-nav-icon\"").count(),
+            flat.matches("<a class=\"dashboard-nav__item").count()
+        );
+        assert_eq!(
+            flat.matches("aria-hidden=\"true\" focusable=\"false\"").count(),
+            flat.matches("class=\"account-nav-icon\"").count()
+        );
         assert!(!flat.contains("<details"));
         assert!(!flat.contains("<summary"));
         assert_eq!(flat.matches("class=\"dashboard-nav__group-label\"").count(), 2);

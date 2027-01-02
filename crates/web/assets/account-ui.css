@@ -25,7 +25,9 @@
 .account-sidebar .dashboard-nav { display:grid; gap:3px; min-height:0; margin:0; padding:0; overflow:visible; }
 .account-nav-primary, .account-nav-groups { display:grid; min-width:0; gap:3px; }
 .account-sidebar .dashboard-nav__group-label { padding:8px 12px 5px; color:var(--text-muted); font-size:11px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; }
-.account-sidebar .dashboard-nav__item { display:flex; align-items:center; justify-content:flex-start; flex:initial; min-width:0; min-height:41px; height:auto; padding:9px 12px; border:0; border-radius:9px; background:transparent; color:var(--text-secondary); font-size:13px; font-weight:var(--tor-workspace-nav-weight); line-height:1.35; white-space:nowrap; overflow-wrap:normal; overflow-x:auto; overflow-y:hidden; scrollbar-width:thin; }
+.account-sidebar .dashboard-nav__item { display:flex; align-items:center; justify-content:flex-start; gap:7px; flex:initial; min-width:0; min-height:41px; height:auto; padding:9px 12px; border:0; border-radius:9px; background:transparent; color:var(--text-secondary); font-size:13px; font-weight:var(--tor-workspace-nav-weight); line-height:1.35; white-space:nowrap; overflow-wrap:normal; overflow-x:auto; overflow-y:hidden; scrollbar-width:thin; }
+.account-sidebar .account-nav-icon { width:16px; height:16px; flex:0 0 16px; }
+.account-nav-unread { margin-left:auto; flex:none; min-width:20px; padding:2px 5px; border-radius:10px; background:var(--bg-secondary); color:var(--text-main); text-align:center; font-size:11px; font-variant-numeric:tabular-nums; }
 .account-sidebar .dashboard-nav__item:hover { background:var(--bg-secondary); color:var(--text-main); }
 .account-sidebar .dashboard-nav__item.is-active { background:var(--tor-workspace-nav-current); color:var(--text-main); }
 .account-nav-group { margin-top:8px; padding-top:7px; border-top:1px solid var(--border-color); }

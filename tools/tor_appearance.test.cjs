@@ -283,6 +283,8 @@ test("UI-MOB-01: one mobile account navigation keeps native groups, links and sa
   assert.equal((nav.match(/class="dashboard-nav__group-label"/g) || []).length, 2);
   assert(css.includes("max-height:calc(100dvh - 40px)"));
   assert(css.includes("scrollbar-gutter:stable"));
+  assert(css.includes(".account-sidebar .account-nav-icon"));
+  assert(css.includes(".account-nav-unread"));
   assert(css.includes(".workspace-nav-toggle__input:not(:checked) ~ :is(.admin-shell__nav,.dashboard-nav) { display:none; }"));
   assert(!css.includes(".account-sidebar__logout"));
   assert(nav.includes('aria-label="Меню личного кабинета"'));

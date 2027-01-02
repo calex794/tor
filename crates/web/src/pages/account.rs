@@ -204,8 +204,8 @@ pub fn my_account_with_achievements_refunds_and_swap(
     };
     Html(
         html.0
-            .replace("<!--SWAP_NAV_LINK-->", swap_link)
-            .replace("<!--REFUND_NAV_LINK-->", refund_link),
+            .replace("<!--SWAP_NAV_LINK-->", &workspace::optional_navigation_link(swap_link))
+            .replace("<!--REFUND_NAV_LINK-->", &workspace::optional_navigation_link(refund_link)),
     )
 }
 
