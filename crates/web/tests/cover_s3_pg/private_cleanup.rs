@@ -12,6 +12,8 @@ use tor_web::cover_private_cleanup::PrivateCoverVariantCleanup;
 
 use super::{digest, pg_sql, BOOK_ID, BUCKET, SOURCE_KEY};
 
+mod admin_previews;
+
 // Execute the actual operator SQL inside the already disposable PG18 fixture.
 // It is read-only and never invokes an S3 API or a cleanup worker.
 async fn preview_on_disposable_postgres(url: &str) -> String {
@@ -250,14 +252,25 @@ pub(super) async fn verify_private_variant_retention(case: PrivateRetentionCase<
         .await;
         superseded_keys.push(key);
     }
-    pg_sql(
+    let request_id: i64 = pg_sql(
         &url,
         &format!(
             "INSERT INTO book_cover_review_requests
              (book_id,job_id,submitted_by_user_id,expected_slot_revision,
               state,submitted_at)
-             VALUES({BOOK_ID},{superseded_job},{BOOK_ID},1,'superseded',
-                    now()-interval '20 days')"
+             VALUES({BOOK_ID},{superseded_job},{BOOK_ID},1,'pending',
+                    now()-interval '20 days') RETURNING id"
+        ),
+    )
+    .await
+    .parse()
+    .unwrap();
+    admin_previews::verify(&url, catalog, store.clone(), request_id).await;
+    pg_sql(
+        &url,
+        &format!(
+            "UPDATE book_cover_review_requests SET state='superseded'
+             WHERE id={request_id}"
         ),
     )
     .await;
