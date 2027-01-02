@@ -89,6 +89,7 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         }
         let mode = mode_for_fingerprint(claim.book_id, chapters, &claim.approved_fingerprint)
             .ok_or(AuthorError::Conflict)?;
+        crate::chapter_import_worker::activity::progress();
         let editions = self
             .prepare_import(
                 claim.actor_id,
@@ -98,6 +99,7 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
                 mode,
             )
             .await?;
+        crate::chapter_import_worker::activity::progress();
         self.repository
             .finish_import_job(
                 (claim.job_id, claim.epoch),
@@ -123,6 +125,7 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
             .repository
             .prepare_import_mode(actor, book, key, chapters, mode)
             .await?;
+        crate::chapter_import_worker::activity::progress();
         let destinations = chapters
             .iter()
             .zip(pending)
@@ -142,6 +145,7 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
             .collect();
         let keys: Vec<_> = keys.iter().map(String::as_str).collect();
         self.reserve_s3_keys(&keys).await?;
+        crate::chapter_import_worker::activity::progress();
         let mut editions = Vec::with_capacity(chapters.len());
         for (chapter, pending, object) in destinations {
             if pending.verified {
@@ -166,6 +170,9 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
                 .mark_import_verified(actor, key, &self.bucket, &edition)
                 .await?;
             editions.push(edition);
+            // The immutable verified receipt is a real progress checkpoint.
+            // Retried attempts still re-GET and verify previous objects.
+            crate::chapter_import_worker::activity::progress();
         }
         Ok(editions)
     }

@@ -2,6 +2,7 @@
 use crate::worker_runtime::{self, Outcome, Worker};
 use std::{sync::Arc, time::Duration};
 
+pub(crate) mod activity;
 mod attempt_trace;
 mod structured;
 use attempt_trace::AttemptTrace;
@@ -64,17 +65,21 @@ impl ChapterImportWorker {
         // one bounded, fenced namespace per cycle, independent of job state.
         crate::chapter_import_queue_http::reap_expired_upload(&self.uploads, self.storage.as_ref())
             .await;
-        let Some(claim) = self
-            .jobs
-            .claim_next()
+        let Some(claim) = tokio::time::timeout(Duration::from_secs(10), self.jobs.claim_next())
             .await
+            .map_err(|_| "claim_timeout")?
             .map_err(|_| "claim_unavailable")?
         else {
             return Ok(ChapterImportWorkerResult::Idle);
         };
         let mut trace = AttemptTrace::new(&claim);
         let mut manifest = None;
-        let result = self.run_claim(&claim, &mut trace, &mut manifest).await;
+        let result = activity::run(
+            &self.jobs,
+            &claim,
+            self.run_claim(&claim, &mut trace, &mut manifest),
+        )
+        .await;
         // Only a terminal state written by the current lease may clean up.
         // Retried, stale and uncertain outcomes leave the source intact.
         if matches!(
@@ -82,10 +87,13 @@ impl ChapterImportWorker {
             Ok(ChapterImportWorkerResult::Completed | ChapterImportWorkerResult::Failed)
         ) {
             trace.enter(4);
-            cleanup_terminal_source(
-                self.storage.as_ref(),
-                &TerminalImportSource::from(&claim),
-                manifest.as_ref(),
+            let _ = tokio::time::timeout(
+                Duration::from_secs(30),
+                cleanup_terminal_source(
+                    self.storage.as_ref(),
+                    &TerminalImportSource::from(&claim),
+                    manifest.as_ref(),
+                ),
             )
             .await;
         }
@@ -132,6 +140,7 @@ impl ChapterImportWorker {
         };
         // Keep parsing and fingerprinting off Tokio. Structured jobs decode
         // only selected records, one bounded part at a time, never headings.
+        activity::progress();
         trace.enter(2);
         let parsed = if is_structured {
             match SourceManifest::decode(&bytes) {
@@ -159,6 +168,7 @@ impl ChapterImportWorker {
             }
         };
 
+        activity::progress();
         trace.enter(3); // PostgreSQL commit / fenced final state.
         let committed = if let Some(writer) = self.free_author.as_ref() {
             writer.import_job(claim, &chapters).await
@@ -166,7 +176,12 @@ impl ChapterImportWorker {
             Err(AuthorError::Unavailable)
         } else {
             self.authoring
-                .complete_chapter_import_job(claim.job_id, claim.epoch, &chapters)
+                .complete_chapter_import_job_with_progress(
+                    claim.job_id,
+                    claim.epoch,
+                    &chapters,
+                    &activity::progress,
+                )
                 .await
         };
         match committed {
@@ -326,19 +341,20 @@ fn start_worker(worker: ChapterImportWorker) -> JoinHandle<()> {
         ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             ticker.tick().await;
-            // A timed-out task releases its database lease by expiry. Stop this
-            // local runner rather than immediately claiming more work.
+            // The attempt is bounded by verified progress, not the total
+            // number of chapters or the original 90-second cycle deadline.
             let cycle = worker_runtime::cycle(Worker::Import);
-            let outcome =
-                match tokio::time::timeout(Duration::from_secs(90), worker.run_one()).await {
-                    Ok(Ok(ChapterImportWorkerResult::Idle | ChapterImportWorkerResult::Stale)) => {
-                        Outcome::Idle
-                    }
-                    Ok(Ok(ChapterImportWorkerResult::Completed)) => Outcome::Progress,
-                    Ok(Ok(ChapterImportWorkerResult::Retried)) => Outcome::Retry,
-                    Ok(Ok(ChapterImportWorkerResult::Failed)) | Ok(Err(_)) => Outcome::Failure,
-                    Err(_) => Outcome::Timeout,
-                };
+            let outcome = match worker.run_one().await {
+                Ok(ChapterImportWorkerResult::Idle | ChapterImportWorkerResult::Stale) => {
+                    Outcome::Idle
+                }
+                Ok(ChapterImportWorkerResult::Completed) => Outcome::Progress,
+                Ok(ChapterImportWorkerResult::Retried) => Outcome::Retry,
+                Err("claim_timeout" | "import_progress_timeout" | "lease_renewal_unavailable") => {
+                    Outcome::Timeout
+                }
+                Ok(ChapterImportWorkerResult::Failed) | Err(_) => Outcome::Failure,
+            };
             cycle.finish(outcome);
             if outcome == Outcome::Timeout {
                 // Preserve the existing lease-based recovery delay.

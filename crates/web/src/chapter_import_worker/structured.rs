@@ -87,6 +87,7 @@ pub(super) async fn read_parts(
         .await
         .map_err(|_| LoadError::Unavailable("source_parse_unavailable"))??;
         chapters.extend(decoded);
+        super::activity::progress();
     }
     let count = claim.expected_chapter_count;
     let fingerprint = claim.approved_fingerprint.clone();

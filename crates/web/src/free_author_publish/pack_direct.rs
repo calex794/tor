@@ -50,6 +50,7 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         let receipt = self
             .stage_direct_pack_only(claim, chapters, &S3FreePackWriter::new(client.clone()))
             .await?;
+        crate::chapter_import_worker::activity::progress();
         self.finalize_direct_pack_after_reproof(
             claim,
             chapters,
@@ -111,6 +112,7 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
             // Never mix a partially uploaded SINGLE import with direct PACK.
             return Err(AuthorError::Conflict);
         }
+        crate::chapter_import_worker::activity::progress();
         let mut sources = Vec::with_capacity(chapters.len());
         for (chapter, prepared) in chapters.iter().zip(pending) {
             let edition = FreeChapterObject::for_markdown(
@@ -139,10 +141,12 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
                 .map_err(map_storage)?;
         self.reserve_s3_keys(&[&packed.target().pack_key, &packed.target().manifest_key])
             .await?;
+        crate::chapter_import_worker::activity::progress();
         let proof = writer
             .upload_and_verify(&packed)
             .await
             .map_err(map_storage)?;
+        crate::chapter_import_worker::activity::progress();
         let receipt = proof.placement_receipt();
         if receipt != *packed.receipt() {
             return Err(AuthorError::Conflict);
@@ -215,6 +219,7 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         if proven.placement_receipt() != *receipt {
             return Err(AuthorError::Conflict);
         }
+        crate::chapter_import_worker::activity::progress();
         // All physical bytes are proven again. The only authority to
         // materialize reader metadata is B's fenced PostgreSQL transaction.
         self.repository

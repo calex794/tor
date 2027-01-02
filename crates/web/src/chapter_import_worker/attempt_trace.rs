@@ -52,6 +52,7 @@ impl AttemptTrace {
             Ok(ChapterImportWorkerResult::Retried) => Outcome::Retried,
             Ok(ChapterImportWorkerResult::Failed) => Outcome::Failed,
             Ok(ChapterImportWorkerResult::Stale) => Outcome::Stale,
+            Err("import_progress_timeout" | "lease_renewal_unavailable") => Outcome::Interrupted,
             Ok(ChapterImportWorkerResult::Idle) | Err(_) => Outcome::Unavailable,
         };
     }
