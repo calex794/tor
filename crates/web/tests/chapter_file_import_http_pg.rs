@@ -386,7 +386,7 @@ async fn owner_preview_confirm_and_registration() {
     let sql_digest: Vec<u8> = sqlx::query_scalar("SELECT tor_import_toc_digest($1,$2)")
         .bind(id)
         .bind(owner)
-        .fetch_one(pool)
+        .fetch_one(&pool)
         .await
         .unwrap();
     let expected: [u8; 32] = reviewed.finalize().into();
