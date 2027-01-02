@@ -113,6 +113,8 @@ pub(super) async fn grant_and_verify(
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     let table = body_of(response).await;
     assert!(table.contains("admin-users-table"));
+    assert!(table.contains(r#"href="/odmen/mail/groups""#));
+    assert!(table.contains(r#"href="/odmen/mail/book-rooms""#));
     assert!(table.contains(&format!(r#"data-user-id="{admin}""#)));
     assert!(table.contains("Последний вход (МСК)"));
     assert!(!table.contains("name=\"enabled\""));

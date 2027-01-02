@@ -22,8 +22,11 @@ pub(super) async fn render(
             .await
             .map_err(crate::auth::mail::status)?;
         let back = escape_html(&query.mail_path(target, None, mail_before, None));
-        write!(body, r#"<p><a href="{back}">К диалогам пользователя</a></p><h3>Диалог #{id}</h3>"#)
-            .expect("String");
+        write!(
+            body,
+            r#"<p><a href="{back}">К диалогам пользователя</a></p><h3>Диалог #{id}</h3>"#
+        )
+        .expect("String");
         if rows.is_empty() {
             body.push_str("<p>Сообщений нет.</p>");
         }
@@ -38,7 +41,9 @@ pub(super) async fn render(
             )
             .expect("String");
         }
-        if rows.len() == 50 && let Some(first) = rows.first() {
+        if rows.len() == 50
+            && let Some(first) = rows.first()
+        {
             let older = escape_html(&query.mail_path(target, Some(id), mail_before, Some(first.id)));
             write!(body, r#"<a class="ui-button ui-button--ghost" href="{older}">Предыдущие сообщения</a>"#)
                 .expect("String");
@@ -53,10 +58,15 @@ pub(super) async fn render(
         } else {
             body.push_str(r#"<div class="admin-users-table-wrap" tabindex="0" role="region" aria-label="Личные диалоги"><table class="admin-users-table"><thead><tr><th>Собеседник</th><th>Сообщений</th><th>Диалог</th></tr></thead><tbody>"#);
             for row in &rows {
-                let peer = if row.user_low == target { row.user_high } else { row.user_low };
+                let peer = if row.user_low == target {
+                    row.user_high
+                } else {
+                    row.user_low
+                };
                 let name = escape_html(row.peer_name.as_deref().unwrap_or("Пользователь"));
                 let peer_path = escape_html(&query.path(Some((peer, "main"))));
-                let dialog_path = escape_html(&query.mail_path(target, Some(row.id), mail_before, None));
+                let dialog_path =
+                    escape_html(&query.mail_path(target, Some(row.id), mail_before, None));
                 write!(
                     body,
                     r#"<tr data-conversation-id="{}"><td><a href="{peer_path}">{name} (#{peer})</a></td><td>{}</td><td><a href="{dialog_path}">Открыть диалог #{}</a></td></tr>"#,
@@ -66,7 +76,9 @@ pub(super) async fn render(
             }
             body.push_str("</tbody></table></div>");
         }
-        if rows.len() == 50 && let Some(last) = rows.last() {
+        if rows.len() == 50
+            && let Some(last) = rows.last()
+        {
             let older = escape_html(&query.mail_path(target, None, Some(last.id), None));
             write!(body, r#"<a class="ui-button ui-button--ghost" href="{older}">Предыдущие диалоги</a>"#)
                 .expect("String");
