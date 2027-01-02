@@ -535,6 +535,8 @@ pub fn classify(matched_template: Option<&str>, method: &str) -> RoutePassport {
         (Some("/internal/panda/v1/delivery/claim"), "POST") => Some(520),
         (Some("/internal/panda/v1/delivery/begin"), "POST") => Some(521),
         (Some("/internal/panda/v1/delivery/record"), "POST") => Some(522),
+        (Some("/odmen/telegram/admin-test"), "GET") => Some(523),
+        (Some("/odmen/telegram/admin-test"), "POST") => Some(524),
         _ => None,
     };
     index.map_or_else(RoutePassport::unknown, |i| {

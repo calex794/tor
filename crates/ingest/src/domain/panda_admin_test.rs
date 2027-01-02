@@ -1,6 +1,8 @@
 //! Test-only administrative settings and staging; no transport or SQL.
 use super::panda_inbox::InboxError;
 
+pub const TEST_TEXT: &str = "Panda Admin: тестовое уведомление TOR.";
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Target {
     bot: i64,

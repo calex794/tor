@@ -525,3 +525,5 @@ POST	/internal/panda/v1/inbox/commit	crates/web/src/panda_inbox_http.rs	commit	s
 POST	/internal/panda/v1/delivery/claim	crates/web/src/panda_inbox_http.rs	delivery_claim	service	
 POST	/internal/panda/v1/delivery/begin	crates/web/src/panda_inbox_http.rs	delivery_begin	service	
 POST	/internal/panda/v1/delivery/record	crates/web/src/panda_inbox_http.rs	delivery_record	service	
+GET	/odmen/telegram/admin-test	crates/web/src/auth/admin_panda_test.rs	page	screen	GET /odmen/telegram/admin-test
+POST	/odmen/telegram/admin-test	crates/web/src/auth/admin_panda_test.rs	submit	action_review	

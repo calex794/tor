@@ -167,3 +167,4 @@ GET /odmen/users	Пользователи: право создания книг	
 GET /teams/{slug}	Витрина команды	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				TEAM-02B: canonical address; full design pending
 GET /moderation/teams/media	Изображения команд	moderation	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				TEAM-04C3B: independent team image queue
 GET /teams	Каталог команд переводчиков	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				TEAM-08: directory, both modes; visual acceptance pending
+GET /odmen/telegram/admin-test	Тестовая доставка Panda Admin	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				Изолированный тестовый экран; визуальная приёмка предстоит.

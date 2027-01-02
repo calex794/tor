@@ -6,7 +6,7 @@ use crate::domain::{
 };
 use serde_json::{json, Value};
 
-const TEST_TEXT: &str = "Panda Admin: тестовое уведомление TOR.";
+use crate::domain::panda_admin_test::TEST_TEXT;
 
 impl PandaInbox {
     pub async fn delivery(

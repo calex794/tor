@@ -167,3 +167,4 @@ GET /odmen/users	admin	/odmen	Authorized account permission administration; sepa
 GET /teams/{slug}	public	-	Public Team storefront, optional verified membership preview; general site shell.
 GET /moderation/teams/media	moderation	-	Restricted moderator queue; administrators may use admin shell.
 GET /teams	public	-	Public age-scoped Team directory; general site shell.
+GET /odmen/telegram/admin-test	admin	/odmen	Authorized administrative test workspace; no independent admin shell.

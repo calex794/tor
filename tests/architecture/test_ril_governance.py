@@ -77,6 +77,20 @@ class RilGovernanceTests(unittest.TestCase):
                     "admin_reader::authorized_view(", "admin_reader::unverified_view(")
         self.assert_detected("canonical admin mode lacks live A/D reader delegation")
 
+    def test_panda_admin_web_requires_role(self):
+        self.mutate("crates/web/src/auth/admin_panda_test.rs", "!actor.administrator", "false")
+        self.assert_detected("Panda Admin test requires live role")
+
+    def test_panda_admin_web_requires_csrf(self):
+        self.mutate("crates/web/src/auth/admin_panda_test.rs",
+                    "state.cookies.valid_csrf(&headers, &form.csrf_token)", "true")
+        self.assert_detected("Panda Admin test requires live role")
+
+    def test_panda_admin_web_requires_exact_configured_recipient(self):
+        self.mutate("crates/ingest/src/repositories/panda_admin_test.rs",
+                    "c.chat_id=$3 AND c.telegram_user_id=$3", "TRUE")
+        self.assert_detected("Panda Admin test requires live role")
+
     def test_seo_rollout_requires_a_live_admin(self):
         self.mutate("crates/web/src/auth/admin_seo.rs", "!actor.administrator", "false")
         self.assert_detected("S060 requires administrator")
