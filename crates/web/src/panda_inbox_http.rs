@@ -11,29 +11,11 @@ use std::{sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
 use tor_ingest::{
     domain::{
-        panda_admin_test::Target,
         panda_delivery::Operation,
         panda_inbox::{credential_digest, InboxError, MAX_HTTP_BODY},
     },
     services::panda_inbox::PandaInbox,
 };
-
-pub(crate) fn configured_target() -> Option<Target> {
-    if std::env::var("TOR_PANDA_ADMIN_TEST_WEB_ENABLED").as_deref() != Ok("1") {
-        return None;
-    }
-    Target::new(
-        std::env::var("TOR_PANDA_ADMIN_TEST_WEB_BOT_ID")
-            .ok()?
-            .parse()
-            .ok()?,
-        std::env::var("TOR_PANDA_ADMIN_TEST_WEB_CHAT_ID")
-            .ok()?
-            .parse()
-            .ok()?,
-    )
-    .ok()
-}
 
 #[derive(Clone)]
 struct InboxState {

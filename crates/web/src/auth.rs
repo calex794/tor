@@ -35,7 +35,7 @@ mod admin_entry;
 mod admin_jobs;
 mod admin_mail;
 mod admin_mail_routes;
-mod admin_panda_test;
+pub(crate) mod admin_panda_test;
 mod admin_refund_review;
 #[cfg(feature = "s3-free")]
 mod admin_s3;

@@ -3,7 +3,6 @@ use super::AuthState;
 use crate::{
     auth_cookies::{deny, private_response},
     pages,
-    panda_inbox_http::configured_target,
 };
 use axum::{
     extract::{DefaultBodyLimit, Form, State},
@@ -17,7 +16,7 @@ use std::time::Duration;
 use tor_accounts::services::security::session_token_digest;
 use tor_ingest::{
     domain::{
-        panda_admin_test::{Action, Mode, Revisions, View, TEST_TEXT},
+        panda_admin_test::{Action, Mode, Revisions, Target, View, TEST_TEXT},
         panda_inbox::InboxError,
     },
     repositories::panda_admin_test::PgPandaAdminTest,
@@ -30,6 +29,23 @@ pub(super) fn router() -> Router<AuthState> {
     Router::new()
         .route("/odmen/telegram/admin-test", get(page).post(submit))
         .layer(DefaultBodyLimit::max(4096))
+}
+
+pub(crate) fn configured_target() -> Option<Target> {
+    if std::env::var("TOR_PANDA_ADMIN_TEST_WEB_ENABLED").as_deref() != Ok("1") {
+        return None;
+    }
+    Target::new(
+        std::env::var("TOR_PANDA_ADMIN_TEST_WEB_BOT_ID")
+            .ok()?
+            .parse()
+            .ok()?,
+        std::env::var("TOR_PANDA_ADMIN_TEST_WEB_CHAT_ID")
+            .ok()?
+            .parse()
+            .ok()?,
+    )
+    .ok()
 }
 
 async fn administrator(state: &AuthState, headers: &HeaderMap) -> Result<[u8; 32], StatusCode> {

@@ -92,8 +92,8 @@ fn prepare(accounts: Option<&PgAccounts>) -> Result<Option<JoinHandle<()>>, &'st
     std::fs::set_permissions(&guard.path, std::fs::Permissions::from_mode(0o660))
         .map_err(|_| "private socket permissions failed")?;
     let service = PandaInbox::new(PgPandaInbox::new(accounts.pool().clone()), key);
-    let app = crate::panda_inbox_http::private_router(service.clone());
-    let target = link_target();
+    let consumer = link_target().map(|target| (service.clone(), target));
+    let app = crate::panda_inbox_http::private_router(service);
     Ok(Some(tokio::spawn(async move {
         let _guard = guard;
         let serve = async move {
@@ -101,7 +101,7 @@ fn prepare(accounts: Option<&PgAccounts>) -> Result<Option<JoinHandle<()>>, &'st
                 tracing::warn!("Panda private inbox listener stopped");
             }
         };
-        if let Some(target) = target {
+        if let Some((service, target)) = consumer {
             tokio::select! {
                 () = serve => {}
                 () = consume_links(service, target) => {}
@@ -116,7 +116,7 @@ fn link_target() -> Option<Target> {
     if std::env::var("TOR_PANDA_ADMIN_TEST_CONSUMER_ENABLED").as_deref() != Ok("1") {
         return None;
     }
-    let target = crate::panda_inbox_http::configured_target();
+    let target = crate::auth::admin_panda_test::configured_target();
     if target.is_none() {
         tracing::warn!("Panda Admin test consumer disabled: missing web target");
     }
