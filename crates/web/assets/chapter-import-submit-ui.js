@@ -17,6 +17,7 @@ class LocalImportSubmission {
     this.running = false;
     this.stopping = false;
     this.terminal = false;
+    this.settling = false;
     this.manifest = null;
     this.resumeApproval = null;
     this.networkStarted = false;
@@ -32,7 +33,7 @@ class LocalImportSubmission {
       || (!this.ready && !this.manifest) || this.expired || this.resume.corrupt;
     this.cancel.hidden = this.terminal || (!this.locked && !this.resumeApproval);
     this.cancel.disabled = this.stopping || this.editing;
-    this.restart.hidden = !this.terminal;
+    this.restart.hidden = !this.terminal || this.settling;
   }
 
   setReady(value) { this.ready = Boolean(value); this.sync(); }
@@ -111,6 +112,7 @@ class LocalImportSubmission {
   }
 
   async finish(text) {
+    this.settling = true;
     this.terminal = true;
     this.job = null;
     this.ready = false;
@@ -126,6 +128,8 @@ class LocalImportSubmission {
       }
     }
     this.message(text);
+    this.settling = false;
+    this.sync();
   }
 
   async discard() {
@@ -183,12 +187,18 @@ class LocalImportSubmission {
       this.message('Останавливаем отправку после текущей операции…');
       return;
     }
+    const wasLocked = this.locked;
+    this.freeze();
     try {
       if (this.job) await this.cancelQueued();
       else await this.discard();
     } catch (error) {
       this.message('Отмена не подтверждена: ' + error.message + ' Повторите запрос.');
     } finally {
+      if (!wasLocked && !this.job && !this.terminal) {
+        this.locked = false;
+        this.lock(false);
+      }
       this.stopping = false;
       this.sync();
     }

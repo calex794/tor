@@ -18,13 +18,14 @@ async function inspectLocalPreview(page, base, id, name) {
     const file = page.locator('#chapter-import-file');
     await page.waitForFunction(() => !document.getElementById('chapter-import-file').disabled);
     await require('./chapter_import_regex_browser.cjs').inspectRegex(page, file);
-    await file.setInputFiles({
+    const fixture = {
       name: 'local-preview.txt', mimeType: 'text/plain',
       buffer: Buffer.from('Глава 1: Уже есть\n' + 'x'.repeat(720001)
         + '\nГлава 2: Уже есть\nСохранённая глава'
         + '\nГлава 3: <img src=x onerror=window.importX=1>\nПервая строка\nВторая строка'
         + '\nГлава 99: Ложная граница\nПродолжение\nГлава 4: Далее\nКонец', 'utf8'),
-    });
+    };
+    await file.setInputFiles(fixture);
     await page.locator('#chapter-import-preview').click();
     await page.locator('#import-local-editor').waitFor({ state: 'visible' });
     const summary = page.locator('#import-local-summary');
@@ -72,6 +73,8 @@ async function inspectLocalPreview(page, base, id, name) {
     assert.deepEqual(await page.locator('#import-local-rows tr').evaluateAll(rows => rows.map(row => row.dataset.number)),
       ['1', '2', '3', '4']);
     assert.equal(await summary.isVisible(), true);
+    await require('./chapter_import_resume_browser.cjs').inspectResume(page,fixture);
+    await waitSummary(2, 4);
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 844 });
       for (const colorScheme of ['light', 'dark']) {
@@ -86,7 +89,7 @@ async function inspectLocalPreview(page, base, id, name) {
     // this fixture's existing chapters intact for the legacy-path tests.
     assert(network.every(entry => entry.method === 'GET' && entry.data === null),
       'preview transferred source data to the server');
-    await require('./chapter_import_confirmation_browser.cjs').inspectConfirmation(page,base,id);
+    await require('./chapter_import_confirmation_browser.cjs').inspectConfirmation(page,base,id,fixture);
     await page.goto(root + '?view=local');
     await page.waitForFunction(() => !document.getElementById('chapter-import-file').disabled);
     await file.setInputFiles([]);

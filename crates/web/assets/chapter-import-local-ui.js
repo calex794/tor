@@ -322,7 +322,7 @@
     const serial = generation;
     busy = true;
     submission.setEditing(true);
-    editor.disabled = true;
+    submission.lock(true);
     try {
       await action();
     } catch (error) {
@@ -330,7 +330,7 @@
     } finally {
       if (serial === generation) {
         busy = false;
-        editor.disabled = false;
+        submission.lock(false);
         submission.setEditing(false);
       }
     }
@@ -391,7 +391,7 @@
   }
 
   async function scan() {
-    if (!selectedFile || submission.locked) return;
+    if (!selectedFile || submission.locked || submission.stopping || submission.editing) return;
     cancelWorker();
     showFileError();
     const serial = generation;
@@ -417,7 +417,13 @@
       if (serial !== generation) return;
       const context = await call('resume-context',{book:root.dataset.bookId});
       if (serial !== generation) return;
-      await resume.attach(context,call,publishNow(),()=>serial===generation);
+      // Serialize the short metadata transaction with file/reset controls.
+      submission.lock(true);
+      try {
+        await resume.attach(context,call,publishNow(),()=>serial===generation);
+      } finally {
+        if (serial===generation) submission.lock(false);
+      }
       if (serial !== generation) return;
       offset = 0;
       view.value = scanned.headings ? 'combined' : 'source';
@@ -525,9 +531,10 @@
     if (submission.locked || submission.editing || busy) return;
     if (resume.record?.edits.length && !window.confirm('Удалить сохранённые локальные правки?')) return;
     submission.setEditing(true);
+    submission.lock(true);
     try { await resume.resetLocal(); }
     catch (error) { message(error.message); }
-    finally { submission.setEditing(false); }
+    finally { submission.lock(false); submission.setEditing(false); }
   });
   window.addEventListener('pagehide', () => { submission.stop(); cancelWorker(); });
   // Load durable metadata before allowing file changes or probing the queue.

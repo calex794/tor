@@ -24,11 +24,11 @@ function rows(bytes) {
   return output;
 }
 
-async function inspectConfirmation(page,base,id){
+async function inspectConfirmation(page,base,id,fixture){
   const prefix=base+'/me/books/'+id+'/chapters/';
   const queue=prefix+'import-queue?**';
   const status=prefix+'import-jobs/910003';
-  let manifest=null,key=null,mask=0,partCalls=0,beginCalls=0,finishCalls=0;
+  let manifest=null,key=null,mask=0,partCalls=0,beginCalls=0,finishCalls=0,probes=0;
   let received=[];
   const onQueue=async route=>{
     const request=route.request();
@@ -39,6 +39,12 @@ async function inspectConfirmation(page,base,id){
     assert.match(headers['x-csrf-token'],/^[A-Za-z0-9_-]{43}$/);
     key??=headers['x-import-command'];
     assert.equal(headers['x-import-command'],key);
+    if(action==='probe'){
+      probes++;
+      assert.equal(request.postDataBuffer()?.length || 0,0);
+      assert(manifest);
+      return route.fulfill({json:{status:'uploading',parts:manifest.parts.length,verified_mask:mask}});
+    }
     if(action==='begin'){
       beginCalls++;
       const data=request.postDataJSON();
@@ -76,11 +82,28 @@ async function inspectConfirmation(page,base,id){
     assert.equal(await confirm.isEnabled(),true);
     assert.equal(await page.locator('#chapter-import-file').isDisabled(),true);
     assert.equal(await page.locator('#import-local-editor').isDisabled(),true);
+    // Close the in-memory worker and page state. Only the durable journal
+    // and exact accepted part receipt survive.
+    await page.reload();
+    await page.waitForFunction(()=>!document.getElementById('chapter-import-file').disabled);
+    assert.equal(probes,1);
+    assert.equal(await confirm.isDisabled(),true);
+    assert.equal(await page.locator('#chapter-import-cancel').isVisible(),true);
+    await page.locator('#chapter-import-file').setInputFiles(fixture);
+    await page.locator('#chapter-import-preview').click();
+    await page.locator('#import-local-editor').waitFor({state:'visible'});
+    assert.equal(await page.locator('#import-local-editor').isDisabled(),true);
     await confirm.click();
     await page.locator('#chapter-import-restart').waitFor({state:'visible'});
     assert.equal(beginCalls,2);
     assert.equal(partCalls,1);
     assert.equal(finishCalls,1);
+    assert.equal(probes,1);
+    const saved=await page.evaluate(async()=>{
+      const root=document.getElementById('chapter-import');
+      return new ImportResumeStore(root.dataset.importOwner,root.dataset.bookId,indexedDB).read();
+    });
+    assert.equal(saved,null,'terminal job left local approval metadata');
     assert.deepEqual(received.map(r=>r.number),[3,4]);
     assert(received[0].body.includes('Глава 99: Ложная граница'));
     assert(!received.some(r=>r.body.includes('Сохранённая глава')));
