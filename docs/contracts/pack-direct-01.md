@@ -76,8 +76,19 @@ The test emits only fixed case names, statuses, and the final pass marker.
 Save exact SHA, provider/region, timestamp, endpoint addressing style, policy
 review and sanitized evidence. Any failed probe, including unsupported
 conditional behavior or missing exact header signing, blocks direct PACK.
-Production virtual-host style and its effective private policy/CORS need
-separate matching acceptance; path-style proof alone is not sufficient.
+The manual test now signs both path-style and virtual-host-style HTTPS GETs
+against the **same** independently verified synthetic object. It runs the
+entire positive/negative/expiry matrix for each form. Require both
+`PACK_DIRECT_PATH_RANGE_PASS` and `PACK_DIRECT_VIRTUAL_HOST_RANGE_PASS`
+before the final Yandex marker. The second client only signs GET and
+does not upload another PACK. Both expected destinations are derived from
+the trusted fixture bucket and exact key; redirects, unexpected hosts,
+ports, TLS downgrade, and non-probe buckets are rejected. The pure
+destination scope self-test runs in CI without network or credentials.
+See the documented URL forms at
+https://yandex.cloud/en/docs/storage/s3/. Actual browser CORS and effective
+production policy remain separate acceptance gates. Path-style proof
+alone is not sufficient.
 The GitHub test does not use external Yandex credentials. The disposable
 probe policy must allow the isolated encrypted PACK prefix
 `private/encrypted-packs/` with conditional PUT and independent GET; do not

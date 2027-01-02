@@ -41,7 +41,13 @@ struct Witness<'a> {
     total: usize,
 }
 
-async fn exercise(signed: PresignedRequest, endpoint: &str, witness: &Witness<'_>, mode: &str) {
+async fn exercise(
+    signed: PresignedRequest,
+    endpoint: &str,
+    witness: &Witness<'_>,
+    mode: &str,
+    virtual_host: bool,
+) {
     // No URL in process arguments, logs, assertion diffs, or artifacts.
     // The subprocess receives no AWS credentials or proxy configuration.
     let wire = serde_json::json!({
@@ -49,11 +55,9 @@ async fn exercise(signed: PresignedRequest, endpoint: &str, witness: &Witness<'_
         "url": signed.uri(),
         "headers": signed.headers().collect::<Vec<_>>(),
         "endpoint": endpoint,
-        "path": format!(
-            "/{}/{}",
-            witness.frame.target().bucket(),
-            witness.frame.target().key()
-        ),
+        "bucket": witness.frame.target().bucket(),
+        "key": witness.frame.target().key(),
+        "addressing": if virtual_host { "virtual-host" } else { "path" },
         "start": witness.start,
         "end": witness.end,
         "total": witness.total,
@@ -94,7 +98,12 @@ async fn exercise(signed: PresignedRequest, endpoint: &str, witness: &Witness<'_
     assert!(passed, "signed Range provider acceptance failed");
 }
 
-pub(super) async fn verify(client: &Client, endpoint: &str, bucket: &str) {
+pub(super) async fn verify(
+    client: &Client,
+    endpoint: &str,
+    bucket: &str,
+    virtual_host_client: Option<&Client>,
+) {
     // All three independently encrypted chapters are synthetic, in a new
     // disposable private bucket. Never use a production object or key.
     let kek = ContentKek::from_bytes([61; 32]);
@@ -142,14 +151,40 @@ pub(super) async fn verify(client: &Client, endpoint: &str, bucket: &str) {
         end,
         total,
     };
-    exercise(sign(client, frame, 90).await, endpoint, &witness, "full").await;
-    exercise(sign(client, frame, 10).await, endpoint, &witness, "expiry").await;
-    // A fresh grant after expiry rules out an endpoint outage.
-    exercise(
-        sign(client, frame, 90).await,
-        endpoint,
-        &witness,
-        "positive",
-    )
-    .await;
+    // Both address forms refer to the same independently verified object.
+    // The second client only signs GET; it never uploads another fixture.
+    for (reader, virtual_host) in std::iter::once((client, false))
+        .chain(virtual_host_client.map(|reader| (reader, true)))
+    {
+        exercise(
+            sign(reader, frame, 90).await,
+            endpoint,
+            &witness,
+            "full",
+            virtual_host,
+        )
+        .await;
+        exercise(
+            sign(reader, frame, 10).await,
+            endpoint,
+            &witness,
+            "expiry",
+            virtual_host,
+        )
+        .await;
+        // A fresh grant after expiry rules out an endpoint outage.
+        exercise(
+            sign(reader, frame, 90).await,
+            endpoint,
+            &witness,
+            "positive",
+            virtual_host,
+        )
+        .await;
+        if virtual_host {
+            println!("PACK_DIRECT_VIRTUAL_HOST_RANGE_PASS");
+        } else {
+            println!("PACK_DIRECT_PATH_RANGE_PASS");
+        }
+    }
 }

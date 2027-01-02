@@ -64,6 +64,18 @@ fn disposable_bucket() -> String {
 #[test]
 fn fnd02_yandex_scope_rejects_ci_and_unsafe_targets() {
     overwrite::check_denial_classification();
+    let destination = Command::new("python3")
+        .args([
+            "-I",
+            "-c",
+            include_str!("fixtures/pack_direct_signed_range_http.py"),
+            "--self-test-destination",
+        ])
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .status()
+        .expect("python3 is required for the pure destination scope test");
+    assert!(destination.success(), "signed Range destination scope");
     const BUCKET: &str = "tor-fnd02-probe-01abc234";
     assert!(valid_probe_scope("READ_WRITE", false, BUCKET));
     assert!(!valid_probe_scope("READ_WRITE", true, BUCKET));
@@ -83,6 +95,10 @@ fn fnd02_yandex_scope_rejects_ci_and_unsafe_targets() {
 }
 
 fn probe_client() -> Client {
+    probe_client_with_addressing(true)
+}
+
+fn probe_client_with_addressing(force_path_style: bool) -> Client {
     let access = env::var("TOR_FND02_YANDEX_ACCESS_KEY").expect("dedicated access key required");
     let secret = env::var("TOR_FND02_YANDEX_SECRET_KEY").expect("dedicated secret key required");
     Client::from_conf(
@@ -97,7 +113,7 @@ fn probe_client() -> Client {
                 "fnd02-isolated",
             ))
             .endpoint_url(ENDPOINT)
-            .force_path_style(true)
+            .force_path_style(force_path_style)
             .retry_config(RetryConfig::standard().with_max_attempts(1))
             .timeout_config(
                 TimeoutConfig::builder()
@@ -209,7 +225,8 @@ async fn pack_direct_01_yandex_signed_range_is_exact() {
         .await
         .unwrap_or_else(|_| panic!("read-only empty-bucket inspection failed"));
     assert!(listing.contents().is_empty(), "probe bucket must be empty");
-    signed_range::verify(&client, ENDPOINT, &bucket).await;
+    let virtual_host = probe_client_with_addressing(false);
+    signed_range::verify(&client, ENDPOINT, &bucket, Some(&virtual_host)).await;
     println!("PACK_DIRECT_YANDEX_RANGE_PASS");
 }
 
