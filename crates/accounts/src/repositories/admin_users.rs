@@ -92,7 +92,7 @@ pub struct AdminUsersPage {
     pub has_next: bool,
 }
 
-async fn lock_administrator(
+pub(super) async fn lock_administrator(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     digest: &[u8; 32],
 ) -> Result<i64, AdminUsersError> {
