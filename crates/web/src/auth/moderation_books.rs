@@ -14,6 +14,7 @@ use std::fmt::Write as _;
 #[path = "moderation_decision_errors.rs"]
 mod decision_errors;
 pub(super) use decision_errors::decision_error;
+mod card_metadata;
 #[path = "moderation_deletion_queue_render.rs"]
 mod deletion_queue_render;
 #[path = "moderation_book_history.rs"]
