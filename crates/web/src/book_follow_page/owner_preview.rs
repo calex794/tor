@@ -263,12 +263,10 @@ fn render(
         preview,
     );
     let (metadata, description, owner_actions, chapters) = if view.can_manage() {
-        let metadata = format!(
-            "<p>{}</p><p>Автор: {} · Язык: {} · Жанры: {}</p>",
-            escape_html(&view.original_title),
-            escape_html(&view.author_name),
-            escape_html(&view.language),
-            escape_html(&view.genres.join(", "))
+        let metadata = pages::book_detail_presentation::basic_credits(
+            Some(&view.original_title),
+            Some(&view.author_name),
+            &view.genres,
         );
         let description = escape_html(&view.description).replace('\n', "<br>");
         let actions = format!(
@@ -300,7 +298,6 @@ fn render(
         .replace("<!--BOOK_TITLE-->", &title)
         .replace("<!--BOOK_COVER-->", &cover)
         .replace("<!--BOOK_AGE_BADGE-->", age)
-        .replace("<!--BOOK_LANGUAGE-->", &escape_html(&view.language))
         .replace("<!--BOOK_CREDITS-->", &metadata)
         .replace("<!--BOOK_DESCRIPTION-->", &description)
         .replace("<!--BOOK_OWNER_ACTIONS-->", &owner_actions)
@@ -436,6 +433,21 @@ mod tests {
         assert!(!html.contains("<!--PRIMARY_ACTION-->"));
         assert!(!html.contains("<!--BOOK_DETAIL_RECOMMENDATIONS-->"));
         assert!(!html.contains("<!--DELAYED_CHAPTERS-->"));
+    }
+
+    #[test]
+    fn owner_preview_hides_empty_metadata_and_technical_target_language() {
+        let mut view = rejected_book();
+        view.author_name.clear();
+        view.original_title.clear();
+        view.genres.clear();
+        let html = render(42, &view, "", false, true, Some(7), "csrf");
+        assert!(!html.contains("Язык перевода"));
+        assert!(!html.contains("Язык: ru"));
+        assert!(!html.contains("book-hero-card__credit-label"));
+        assert!(!html.contains("book-detail-v14__original"));
+        assert!(!html.contains("book-detail-v14__taxonomy"));
+        assert!(html.contains("Регистрация отклонена"));
     }
 
     #[test]

@@ -271,15 +271,6 @@ fn book_detail_body(
     batch_enabled: bool,
 ) -> Html<String> {
     let title = escape_html(&book.title);
-    let language = escape_html(match book.language.as_str() {
-        "ru" => "Русский",
-        "en" => "Английский",
-        "zh" => "Китайский",
-        "ko" => "Корейский",
-        "ja" => "Японский",
-        "vi" => "Вьетнамский",
-        other => other,
-    });
     let (description_html, meta_description) = match published_description {
         Some(raw) if !raw.trim().is_empty() => {
             let clean = raw.trim();
@@ -322,28 +313,8 @@ fn book_detail_body(
     } else {
         String::new()
     };
-    let mut credits = String::new();
-    if let Some(author) = &book.author_name {
-        write!(
-            credits,
-            "<span class=\"book-hero-card__credit\"><span class=\"book-hero-card__credit-label\">Автор</span>{}</span>",
-            escape_html(author)
-        )
-        .expect("write author");
-    }
-    if !book.genres.is_empty() {
-        write!(
-            credits,
-            "<span class=\"book-hero-card__credit\"><span class=\"book-hero-card__credit-label\">Жанры</span>{}</span>",
-            escape_html(&book.genres.join(", "))
-        )
-        .expect("write genres");
-    }
-    let credits = if credits.is_empty() {
-        String::new()
-    } else {
-        format!("<div class=\"book-hero-card__credits\">{credits}</div>")
-    };
+    let credits =
+        book_detail_presentation::basic_credits(None, book.author_name.as_deref(), &book.genres);
     let cover = if has_cover {
         format!(
             r#"<img class="book-cover-xl" src="/covers/{}/main.webp" alt="Обложка книги «{title}»" decoding="async" draggable="false">"#,
@@ -364,7 +335,6 @@ fn book_detail_body(
     let content = include_str!("../templates/book_detail.html")
         .replace("<!--BOOK_COVER-->", &cover)
         .replace("<!--BOOK_TITLE-->", &title)
-        .replace("<!--BOOK_LANGUAGE-->", &language)
         .replace("<!--BOOK_DESCRIPTION-->", &description_html)
         .replace("<!--BOOK_CREDITS-->", &credits)
         .replace("<!--PRIMARY_ACTION-->", &action)
