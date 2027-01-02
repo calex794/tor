@@ -105,7 +105,10 @@ async fn page(
         return deny(StatusCode::NOT_FOUND);
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    shell(&registry::render_account(row, &query, tab, &csrf), &cookies)
+    shell(
+        &registry::render_account(row, result.actor, &query, tab, &csrf),
+        &cookies,
+    )
 }
 
 async fn save(

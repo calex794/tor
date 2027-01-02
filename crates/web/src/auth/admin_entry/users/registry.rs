@@ -376,7 +376,13 @@ fn permission_form(row: &AdminUserRow, query: &Lookup, csrf: &str) -> String {
     )
 }
 
-pub(super) fn render_account(row: &AdminUserRow, query: &Lookup, tab: &str, csrf: &str) -> String {
+pub(super) fn render_account(
+    row: &AdminUserRow,
+    actor: i64,
+    query: &Lookup,
+    tab: &str,
+    csrf: &str,
+) -> String {
     let name = pages::escape_html(&row.name);
     let back = pages::escape_html(&query.path(None));
     let main = pages::escape_html(&query.path(Some((row.id, "main"))));
@@ -384,10 +390,15 @@ pub(super) fn render_account(row: &AdminUserRow, query: &Lookup, tab: &str, csrf
     let main_current = if tab == "main" { r#" aria-current="page""# } else { "" };
     let rights_current = if tab == "rights" { r#" aria-current="page""# } else { "" };
     let id = row.id;
+    let sessions = if id == actor {
+        "/me/security/sessions".to_owned()
+    } else {
+        format!("/odmen/security/sessions?user_id={id}")
+    };
     let mut body = format!(
         r#"<section class="admin-user-detail"><a href="{back}">К списку пользователей</a><h1>{name} (#{id})</h1>
         <nav class="admin-shell__tabs admin-user-tabs" aria-label="Карточка пользователя"><a href="{main}"{main_current}>Основное</a><a href="{rights}"{rights_current}>Права</a>
-        <a href="/odmen/mail/users/{id}">Сообщения</a><a href="/odmen/security/sessions?user_id={id}">Сеансы</a><a href="/odmen/finance/refunds/user/{id}">Финансы</a></nav>"#
+        <a href="/odmen/mail/users/{id}">Сообщения</a><a href="{sessions}">Сеансы</a><a href="/odmen/finance/refunds/user/{id}">Финансы</a></nav>"#
     );
     if tab == "rights" {
         write!(

@@ -38,7 +38,9 @@ pub struct UserFilters<'a> {
 impl UserFilters<'_> {
     pub fn validate(&self) -> Result<(), AdminUsersError> {
         if self.target.is_some_and(|id| id <= 0)
-            || self.search.is_some_and(|q| q.chars().count() > 80 || q.contains('\0'))
+            || self
+                .search
+                .is_some_and(|q| q.chars().count() > 80 || q.contains('\0'))
             || self.role.is_some_and(|r| {
                 !matches!(r, "user" | "author" | "moderator" | "administrator")
             })
@@ -166,8 +168,16 @@ impl PgAccounts {
         Ok(AdminUsersPage {
             actor,
             rows,
-            has_previous: if backwards { extra } else { filters.cursor.is_some() },
-            has_next: if backwards { filters.cursor.is_some() } else { extra },
+            has_previous: if backwards {
+                extra
+            } else {
+                filters.cursor.is_some()
+            },
+            has_next: if backwards {
+                filters.cursor.is_some()
+            } else {
+                extra
+            },
         })
     }
 }
