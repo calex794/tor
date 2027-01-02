@@ -285,8 +285,14 @@ fn card(row: &ReviewItem, actor: i64, csrf: &str, tab: ReviewTab) -> String {
     if row.kind >= 6 {
         let reviewer = queue_card::identity_link(row.original_reviewer_id,
             Some((row.original_reviewer_exists, row.original_reviewer_name.as_deref())));
-        write!(body, "<p>Исходная жалоба #{} · решение о скрытии #{}</p><p>Первоначальный проверяющий: {reviewer}</p>",
-            row.original_report_id.unwrap_or_default(), row.hide_event_id.unwrap_or_default()).expect("String");
+        if let (Some(report), Some(event)) = (row.original_report_id, row.hide_event_id) {
+            let kind = row.kind - 4;
+            write!(
+                body,
+                r#"<p><a href="{PATH}?tab=history&amp;kind={kind}&amp;q={report}#review-{kind}-{report}">Исходная жалоба #{report}</a> · решение о скрытии #{event}</p>"#
+            ).expect("String");
+        }
+        write!(body, "<p>Первоначальный проверяющий: {reviewer}</p>").expect("String");
         if let Some(note) = &row.original_note {
             write!(body, "<p>Причина скрытия: {}</p>", pages::escape_html(note)).expect("String");
         }
@@ -354,4 +360,24 @@ mod tests {
         let bad = ReviewQuery { tab: Some("bad".into()), ..Default::default() };
         assert!(bad.filters().is_err());
     }
+
+    #[test]
+    fn unified_return_never_accepts_an_external_url() {
+        let uri: axum::http::Uri = "/odmen/book-reports/1/decision?inbox=yes".parse().unwrap();
+        assert_eq!(
+            decision_destination(&uri, "/odmen/book-reports", false),
+            "/odmen/book-reports?tab=reports"
+        );
+        assert_eq!(
+            decision_destination(&uri, "/odmen/book-comment-appeals", true),
+            "/odmen/book-reports?tab=appeals"
+        );
+        let invalid: axum::http::Uri =
+            "/odmen/book-reports/1/decision?inbox=https://evil.invalid".parse().unwrap();
+        assert_eq!(
+            decision_destination(&invalid, "/odmen/book-reports", false),
+            "/odmen/book-reports"
+        );
+    }
+
 }
