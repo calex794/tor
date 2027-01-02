@@ -82,6 +82,24 @@ module.exports = async (browser, base, out) => {
     try {
       const page = await guest.newPage();
       assert.equal((await guest.request.get(base + '/odmen/security/traffic')).status(), 401);
+      // Both standalone auth forms keep their native submissions and now
+      // expose the same presentation controls as the rest of the site.
+      for (const route of ['/login','/register']) {
+        assert.equal((await page.goto(base + route)).status(), 200);
+        const picker = page.locator('[data-tor-appearance]');
+        await picker.locator('summary').waitFor({state:'visible'});
+        const supportButton = page.locator('[data-support-open]');
+        await supportButton.waitFor({state:'visible'});
+        assert.equal(await supportButton.count(), 1);
+        assert.equal(await page.locator('[data-support-panel]').isVisible(), false);
+        await picker.locator('summary').click();
+        const value = route === '/login' ? 'dark' : 'light';
+        await picker.locator('button[data-tor-setting="theme"][data-tor-value="' + value + '"]').click();
+        assert.equal(await page.locator('html').getAttribute('data-tor-theme'), value);
+        await page.keyboard.press('Escape');
+        assert.equal(new URL(page.url()).pathname, route);
+        assert.equal(await page.locator('main form[method="post"][action="' + route + '"]').count(), 1);
+      }
       await page.goto(base + '/');
       const trigger = page.getByRole('button',{name:'Поддержка',exact:true});
       await trigger.waitFor({state:'visible'});
@@ -132,7 +150,20 @@ module.exports = async (browser, base, out) => {
       const guestCookie = (await guest.cookies()).find(c => c.name === 'tor-dev-support');
       assert(guestCookie && guestCookie.httpOnly && guestCookie.sameSite === 'Strict');
       await register(page,base,`support.${name}.reader@example.test`,'Поддержка читатель ' + name);
+      // The same authenticated thread must be reachable and writable from the
+      // private library, not just from the public homepage.
+      assert.equal((await page.goto(base + '/me/library')).status(), 200);
+      const libraryTrigger = page.locator('[data-support-open]');
+      await libraryTrigger.click();
+      await page.locator('[data-support-messages]').getByText(widgetBody,{exact:true}).waitFor();
+      const libraryBody = 'Библиотека ' + name + ' — дополнительное подробное сообщение из личного кабинета.';
+      await page.locator('[data-support-input]').fill(libraryBody);
+      await page.locator('[data-support-submit]').click();
+      await page.locator('[data-support-messages]').getByText(libraryBody,{exact:true}).waitFor();
+      await page.locator('[data-support-close]').click();
+      assert.equal(new URL(page.url()).pathname, '/me/library');
       await page.goto(base + '/support');
+      assert((await page.locator('#support-messages').innerText()).includes(libraryBody));
       assert((await page.locator('#support-messages').innerText()).includes(marker),'guest transcript survives login');
       assert(!(await page.locator('main').innerText()).includes('30 дней'));
       assert(!(await guest.cookies()).some(c => c.name === 'tor-dev-support'),'consumed capability cleared');

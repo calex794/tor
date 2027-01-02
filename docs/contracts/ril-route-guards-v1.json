@@ -3655,6 +3655,20 @@
       "source": "crates/web/src/auth/teams.rs",
       "handler": "settings::save",
       "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/internal/panda/v1/inbox/claim",
+      "source": "crates/web/src/panda_inbox_http.rs",
+      "handler": "claim",
+      "policy": "panda_inbox"
+    },
+    {
+      "method": "POST",
+      "template": "/internal/panda/v1/inbox/commit",
+      "source": "crates/web/src/panda_inbox_http.rs",
+      "handler": "commit",
+      "policy": "panda_inbox"
     }
   ]
 }

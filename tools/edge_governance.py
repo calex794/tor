@@ -175,9 +175,10 @@ def snapshot(text, root=ROOT):
             or [e.words for e in entries[2].children] != [("return", "404")]
             or [e.words[0] for e in entries[3:]] != [
                 "limit_req_status", "limit_req_dry_run", "limit_req_log_level",
-                "limit_req", "limit_req", "access_log", "access_log", "access_log", "include"]
+                "limit_req", "limit_req", "access_log", "access_log", "access_log", "include", "include"]
             or directives(entries, "include") != [
-                ("/etc/nginx/tor-error-track-enabled/collect.con[f]",)]
+                ("/etc/nginx/tor-error-track-enabled/collect.con[f]",),
+                ("/etc/nginx/tor-crawler-enabled/collect.con[f]",)]
             or directives(entries, "limit_req_dry_run") != [("on",)]
             or directives(entries, "limit_req_status") != [("429",)]
             or directives(entries, "limit_req") != [

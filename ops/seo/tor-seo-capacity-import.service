@@ -1,0 +1,26 @@
+[Unit]
+Description=TOR read-only SEO capacity artifact import
+ConditionPathExists=/etc/tor-seo/github.token
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=tor-seo-evidence
+Group=tor-seo-evidence
+SupplementaryGroups=tor-seo-read
+LoadCredential=github.token:/etc/tor-seo/github.token
+ExecStart=/usr/bin/python3 -E -s -B /usr/local/libexec/tor-seo/seo_capacity_import.py
+ReadWritePaths=/var/lib/tor-seo/public/capacity-auto
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+Nice=10
+MemoryMax=128M
+LimitFSIZE=16777216
+TimeoutStartSec=10min

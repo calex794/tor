@@ -390,7 +390,12 @@ body:has(.book-detail-v14) .site-header__auth {
   gap: 8px; position: relative; flex-wrap: nowrap;
 }
 body:has(.book-detail-v14) .site-header__auth > a.button { width: 96px; padding: 6px 10px; }
-body:has(.book-detail-v14) .site-appearance { display: none; }
+/* Real ordinary shells get the common picker; keep native theme links as the
+   no-JavaScript and demo fallback, never show two controls at once. */
+body:has(.book-detail-v14):not([data-tor-global-ui]) .site-appearance { display: none; }
+body[data-tor-global-ui]:has(.book-detail-v14) .site-header__auth:has(.site-appearance:not([hidden])) .book-v14-theme { display: none; }
+body[data-tor-global-ui]:has(.book-detail-v14) .site-appearance__trigger { width: 32px; min-height: 35px; height: 35px; justify-content: center; padding: 0; }
+body[data-tor-global-ui]:has(.book-detail-v14) .site-appearance__trigger span { display: none; }
 .book-v14-header-search { min-width: 0; display: flex; align-items: center; gap: 7px; padding: 0 9px; height: 35px; border: 1px solid var(--border-color); border-radius: 7px; background: var(--bg-surface); }
 .book-v14-header-search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text-main); font: inherit; font-size: 12px; }
 .book-v14-header-search button { border: 0; padding: 0; background: transparent; color: var(--text-muted); cursor: pointer; display: grid; place-items: center; }

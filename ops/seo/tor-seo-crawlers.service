@@ -1,0 +1,26 @@
+[Unit]
+Description=TOR bounded crawler DNS verification (diagnostics only)
+ConditionPathExists=/etc/nginx/tor-crawler-enabled/collect.conf
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=tor-seo-crawler
+Group=tor-seo-crawler
+SupplementaryGroups=tor-seo-read
+ExecStart=/usr/bin/python3 -I -B /usr/local/libexec/tor-seo/crawler_verify.py
+ReadOnlyPaths=/var/log/tor-crawler
+ReadWritePaths=/var/lib/tor-seo/crawler-private /var/lib/tor-seo/public/crawlers
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+Nice=10
+MemoryMax=128M
+LimitFSIZE=2097152
+TimeoutStartSec=4min
