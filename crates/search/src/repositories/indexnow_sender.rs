@@ -40,7 +40,7 @@ impl PgSearch {
                  lease_until=CASE WHEN dispatch_pending THEN NULL
                                   ELSE clock_timestamp()+interval '60 seconds' END,
                  next_attempt_at=CASE WHEN dispatch_pending THEN GREATEST(
-                   next_attempt_at,manual_pause_until,clock_timestamp()+
+                   next_attempt_at,manual_pause_until,COALESCE(lease_until,clock_timestamp())+
                    (CASE uncertain_streak WHEN 0 THEN 3600 WHEN 1 THEN 21600
                     ELSE 86400 END)*interval '1 second') ELSE next_attempt_at END,
                  uncertain_streak=CASE WHEN dispatch_pending THEN LEAST(uncertain_streak+1,3)
@@ -88,7 +88,7 @@ impl PgSearch {
         let result = sqlx::query(
             "UPDATE seo_indexnow_sender SET dispatch_pending=true
              WHERE singleton AND lease_epoch=$1 AND NOT dispatch_pending
-               AND lease_until>clock_timestamp()+interval '16 seconds'",
+               AND lease_until>clock_timestamp()+interval '28 seconds'",
         )
         .bind(epoch)
         .execute(&self.pool)

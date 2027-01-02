@@ -89,6 +89,9 @@ async fn dispatch_leased(
     scope: IndexNowScope,
     epoch: i64,
 ) -> Result<IndexNowDispatchReport, SearchError> {
+    // Reserve enough of the 45-second cycle for POST and bounded receipt
+    // persistence. Do not start a provider request after slow preparation.
+    let preparation_deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     let claims = search.indexnow_claim(scope, epoch, CYCLE_BATCH).await?;
     let mut report = IndexNowDispatchReport {
         claimed: claims.len(),
@@ -132,7 +135,11 @@ async fn dispatch_leased(
         report.stale += current.len() - report.settled;
         return Ok(report);
     }
-    if !search.indexnow_begin_submission(epoch).await? {
+    if tokio::time::Instant::now() >= preparation_deadline
+        || !tokio::time::timeout_at(preparation_deadline, search.indexnow_begin_submission(epoch))
+            .await
+            .map_err(|_| SearchError::Unavailable)??
+    {
         return Err(SearchError::Unavailable);
     }
     let paths: Vec<_> = current.iter().map(|claim| claim.path.clone()).collect();

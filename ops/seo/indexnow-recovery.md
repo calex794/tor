@@ -12,7 +12,8 @@ retries the same fenced write within the existing cycle deadline.
 A lost outcome cannot reconstruct an unknown Retry-After. After the lease
 expires, the next worker cycle atomically invalidates the old lease,
 retains every queued URL and schedules one conservative probe after
-1, 6, 24 hours, then daily. Known finite restrictions and manual pauses
+1, 6, 24 hours, then daily, measured from the expired lease so downtime
+counts toward the quiet period. Known finite restrictions and manual pauses
 are never shortened. HTTP 200 resets the accumulated unknown streak.
 Both streaks, deadlines and failure age survive process/DB restarts.
 The UI exposes the persistent retry state; no per-error notification
