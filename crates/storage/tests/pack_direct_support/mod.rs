@@ -229,16 +229,25 @@ pub(super) async fn exercise(client: &Client, bucket: &str, endpoint: &str) {
     }
 
     let exact = frame.gateway_range();
-    for pair in [[exact.as_str(), first.as_str()], [first.as_str(), exact.as_str()]] {
+    for pair in [
+        [exact.as_str(), first.as_str()],
+        [first.as_str(), exact.as_str()],
+    ] {
         let mut duplicate = ordinary.clone();
         duplicate.push(("Range", pair[0]));
         duplicate.push(("Range", pair[1]));
-        assert_denied(curl_get(grant.uri(), &duplicate), "conflicting duplicate Range");
+        assert_denied(
+            curl_get(grant.uri(), &duplicate),
+            "conflicting duplicate Range",
+        );
     }
     let injected = format!("{}&range=bytes%3D0-{last}", grant.uri());
     assert_denied(curl_get(&injected, &headers), "injected range query");
     let anonymous = format!("{endpoint}/{bucket}/{}", frame.target().key());
-    assert_denied(curl_get(&anonymous, &[("Range", &exact)]), "anonymous Range");
+    assert_denied(
+        curl_get(&anonymous, &[("Range", &exact)]),
+        "anonymous Range",
+    );
 
     let expired = signed(
         client,
@@ -251,7 +260,10 @@ pub(super) async fn exercise(client: &Client, bucket: &str, endpoint: &str) {
     )
     .await;
     let expired_headers: Vec<_> = expired.headers().collect();
-    assert_denied(curl_get(expired.uri(), &expired_headers), "expired signature");
+    assert_denied(
+        curl_get(expired.uri(), &expired_headers),
+        "expired signature",
+    );
 
     // Fresh positive control after all negative cases, not a provider outage.
     let fresh = signed(
