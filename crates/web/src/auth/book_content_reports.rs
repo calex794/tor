@@ -138,13 +138,13 @@ pub(super) async fn queue(
     Query(query): Query<super::review_inbox::ReviewQuery>,
     headers: HeaderMap,
 ) -> Response {
-    if query.has_unified_fields() {
-        return super::review_inbox::queue(&s, &headers, query).await;
-    }
     let digest = match session_user(&s, &headers).await {
         Ok(digest) => digest,
         Err(error) => return deny(error),
     };
+    if query.has_unified_fields() {
+        return super::review_inbox::queue(&s, &headers, &digest, query).await;
+    }
     let reports = match store(&s).pending(&digest, 50).await {
         Ok(reports) => reports,
         Err(error) => return deny(status(error)),
