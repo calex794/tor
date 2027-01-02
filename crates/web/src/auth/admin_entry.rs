@@ -26,9 +26,23 @@ pub(super) fn routes() -> Router<AuthState> {
 }
 
 fn body(counts: pages::admin_shell::AttentionCounts, security: Option<&str>) -> Html<String> {
-    let mut content = match security {
-        Some(security) => pages::admin_shell::landing_with_security(counts, security),
-        None => pages::admin_shell::landing(counts),
+    body_with_support(counts, security, None)
+}
+
+fn body_with_support(
+    counts: pages::admin_shell::AttentionCounts,
+    security: Option<&str>,
+    support: Option<i64>,
+) -> Html<String> {
+    let mut content = match (security, support) {
+        (Some(security), Some(count)) => {
+            pages::admin_shell::landing_with_security_and_support(counts, security, Some(count))
+        }
+        (None, Some(count)) => pages::admin_shell::landing_with_security_and_support(
+            counts, "<p>Нет доступной сводки безопасности VPS.</p>", Some(count),
+        ),
+        (Some(security), None) => pages::admin_shell::landing_with_security(counts, security),
+        (None, None) => pages::admin_shell::landing(counts),
     };
     content.push_str("<script>");
     content.push_str(BUILD_AGE_SCRIPT);
@@ -83,7 +97,10 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
     let covers =
         tor_books::repositories::cover_review::PgCoverReview::new(state.accounts.pool().clone());
     let budget = std::time::Duration::from_millis(250);
-    let (covers, registrations, deletions, security) = tokio::join!(
+    let support = tor_support::repositories::postgres::PgSupport::new(
+        state.accounts.pool().clone(),
+    );
+    let (covers, registrations, deletions, security, support) = tokio::join!(
         tokio::time::timeout(budget, covers.pending_count(&digest)),
         tokio::time::timeout(
             budget,
@@ -95,7 +112,8 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
             budget,
             state.accounts.moderation_pending_deletion_count(&digest)
         ),
-        tokio::time::timeout(budget, super::admin_traffic::overview())
+        tokio::time::timeout(budget, super::admin_traffic::overview()),
+        tokio::time::timeout(budget, support.admin_attention(&digest))
     );
     let counts = pages::admin_shell::AttentionCounts {
         covers: covers.ok().and_then(Result::ok),
@@ -109,7 +127,14 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
         Ok(_) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let mut response = private_response(body(counts, security.ok().as_deref()), &[]);
+    let mut response = private_response(
+        body_with_support(
+            counts,
+            security.ok().as_deref(),
+            support.ok().and_then(Result::ok),
+        ),
+        &[],
+    );
     allow_build_age_script(&mut response);
     response.headers_mut().insert(
         "x-robots-tag",
@@ -130,7 +155,7 @@ mod tests {
         assert!(html.contains("Администрирование TOR"));
         assert!(html.contains(r#"class="admin-shell admin-shell--landing""#));
         assert!(html.contains(r#"href="/odmen/audience""#));
-        assert!(html.contains(r#"href="/odmen/support""#));
+        assert!(html.contains(r#"href="/odmen/support?state=waiting""#));
         assert!(html.contains(r#"href="/me""#));
         assert_eq!(
             html.contains(r#"href="/odmen/storage/s3""#),

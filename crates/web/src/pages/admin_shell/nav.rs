@@ -128,6 +128,15 @@ pub(super) fn section_title(active: &str) -> &'static str {
     group_for(active).map_or("Администрирование", |group| group.title)
 }
 
+fn support_badge(count: Option<i64>) -> String {
+    let count = count.filter(|value| *value > 0);
+    format!(
+        r#"<span class="admin-shell__nav-count admin-support-count" data-support-count aria-label="Обращения ожидают ответа"{}>{}</span>"#,
+        if count.is_some() { "" } else { " hidden" },
+        count.map_or_else(String::new, |value| value.to_string()),
+    )
+}
+
 fn section_link(
     html: &mut String,
     route: &str,
@@ -136,13 +145,15 @@ fn section_link(
     current: &str,
     count: Option<i64>,
 ) {
-    let badge = count
-        .filter(|value| *value > 0)
-        .map_or_else(String::new, |count| {
+    let badge = if route == "/odmen/users" {
+        support_badge(count)
+    } else {
+        count.filter(|value| *value > 0).map_or_else(String::new, |count| {
             format!(
                 r#"<span class="admin-shell__nav-count" data-queue-count="{count}">{count}</span>"#
             )
-        });
+        })
+    };
     write!(
         html,
         r#"<a class="admin-shell__section-link" href="{route}"{current}>{}<span>{title}</span>{badge}</a>"#,
@@ -156,6 +167,14 @@ pub(super) fn navigation(active: &str) -> String {
 }
 
 pub(super) fn navigation_with_review_count(active: &str, review_count: Option<i64>) -> String {
+    navigation_with_counts(active, review_count, None)
+}
+
+pub(super) fn navigation_with_counts(
+    active: &str,
+    review_count: Option<i64>,
+    support_count: Option<i64>,
+) -> String {
     let mut html = String::from(
         r#"<nav id="admin-workspace-nav" class="admin-shell__nav" aria-label="Разделы администрирования">"#,
     );
@@ -179,10 +198,10 @@ pub(super) fn navigation_with_review_count(active: &str, review_count: Option<i6
         } else {
             ""
         };
-        let count = if group.entry == "/odmen/book-reports?tab=reports" {
-            review_count
-        } else {
-            None
+        let count = match group.entry {
+            "/odmen/book-reports?tab=reports" => review_count,
+            "/odmen/users" => support_count,
+            _ => None,
         };
         section_link(
             &mut html,
@@ -209,6 +228,15 @@ pub(super) fn tabs_with_review_counts(
     active: &str,
     counts: &AttentionCounts,
     review_counts: Option<(i64, i64)>,
+) -> String {
+    tabs_with_counts(active, counts, review_counts, None)
+}
+
+pub(super) fn tabs_with_counts(
+    active: &str,
+    counts: &AttentionCounts,
+    review_counts: Option<(i64, i64)>,
+    support_count: Option<i64>,
 ) -> String {
     let active = active_tab(active);
     let Some(group) = group_for(active) else {
@@ -237,7 +265,9 @@ pub(super) fn tabs_with_review_counts(
         };
         write!(html, r#"<a href="{route}"{current}><span>{title}</span>"#)
             .expect("static admin tab");
-        if let Some(count) = count.filter(|value| *value > 0) {
+        if route == "/odmen/support" {
+            html.push_str(&support_badge(support_count));
+        } else if let Some(count) = count.filter(|value| *value > 0) {
             write!(
                 html,
                 r#"<span class="admin-shell__nav-count" data-queue-count="{count}">{count}</span>"#

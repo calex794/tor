@@ -55,6 +55,14 @@ pub(crate) fn landing(counts: AttentionCounts) -> String {
 
 /// Security is fixed server-rendered markup from the authorized handler.
 pub(crate) fn landing_with_security(counts: AttentionCounts, security: &str) -> String {
+    landing_with_security_and_support(counts, security, None)
+}
+
+pub(crate) fn landing_with_security_and_support(
+    counts: AttentionCounts,
+    security: &str,
+    support: Option<i64>,
+) -> String {
     let version = version_markup(crate::release_version::git_sha());
     let build_time = build_time_markup(
         crate::release_version::build_started_at(),
@@ -63,6 +71,7 @@ pub(crate) fn landing_with_security(counts: AttentionCounts, security: &str) -> 
     let covers = count_markup(counts.covers);
     let registrations = count_markup(counts.registrations);
     let deletions = count_markup(counts.deletions);
+    let support_markup = count_markup(support);
     let content = format!(
         r#"<header class="ui-page-header admin-dashboard-header"><div class="ui-page-header__content">
         <h1 class="admin-dashboard-heading">Обзор</h1>
@@ -74,7 +83,7 @@ pub(crate) fn landing_with_security(counts: AttentionCounts, security: &str) -> 
         <a class="ui-button" href="/moderation/covers">Открыть очередь обложек</a></article>
         <article class="book-section-card" data-testid="admin-attention-registrations"><h3>Новые книги</h3>{registrations}<a class="ui-button" href="/moderation/books/registrations">Рассмотреть заявки</a></article>
         <article class="book-section-card" data-testid="admin-attention-deletions"><h3>Удаление книг</h3>{deletions}<a class="ui-button" href="/moderation/books/deletions">Проверить заявки на удаление</a></article>
-        <article class="book-section-card"><h3>Обращения</h3><p>Статусы в списке поддержки</p><a class="ui-button" href="/odmen/support">Перейти к обращениям</a></article>
+        <article class="book-section-card" data-testid="admin-attention-support"><h3>Обращения ожидают ответа</h3>{support_markup}<a class="ui-button" href="/odmen/support?state=waiting">Перейти к обращениям</a></article>
         </div></section>
         <section class="admin-dashboard-attention" aria-label="Диагностика">
         <h2>Диагностика и безопасность</h2>
@@ -85,7 +94,12 @@ pub(crate) fn landing_with_security(counts: AttentionCounts, security: &str) -> 
         <a href="/odmen/users">Пользователи <span>Сеансы в карточке аккаунта</span></a>
         </div></section>"#
     );
-    render_shell("/odmen", &content, true, &counts)
+    if support.is_none() {
+        render_shell("/odmen", &content, true, &counts)
+    } else {
+        let nav = nav::navigation_with_counts("/odmen", None, support);
+        render_shell_parts("/odmen", &content, true, &nav, "")
+    }
 }
 
 /// `active` is a trusted section route selected by the authorized handler.
@@ -113,6 +127,17 @@ pub(crate) fn render_review_workspace(
         &AttentionCounts::default(),
         Some((reports, appeals)),
     );
+    render_shell_parts(active, content, false, &nav, &tabs)
+}
+
+/// An optional authorized count is never converted to a fabricated zero.
+pub(crate) fn render_support_workspace(
+    active: &str,
+    content: &str,
+    support: Option<i64>,
+) -> String {
+    let nav = nav::navigation_with_counts(active, None, support);
+    let tabs = nav::tabs_with_counts(active, &AttentionCounts::default(), None, support);
     render_shell_parts(active, content, false, &nav, &tabs)
 }
 
