@@ -67,12 +67,7 @@ pub(super) async fn read_parts(
         let key = part_key(&claim.source_key, index)
             .ok_or(LoadError::Invalid("source_manifest_invalid"))?;
         let bytes = storage
-            .get_verified(
-                &key,
-                i64::from(part.bytes),
-                &part.sha256,
-                MAX_PART_BYTES,
-            )
+            .get_verified(&key, i64::from(part.bytes), &part.sha256, MAX_PART_BYTES)
             .await
             .map_err(|error| match error {
                 ChapterImportStoreError::Unavailable => {

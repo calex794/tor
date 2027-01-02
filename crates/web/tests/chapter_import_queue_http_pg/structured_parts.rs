@@ -3,10 +3,10 @@
 //! exact immutable bytes directly through the existing private-store capability.
 use super::*;
 use sqlx::PgPool;
-use tor_books::services::chapter_file_import::{
-    structured::write_structured, ImportedChapter,
+use tor_books::services::chapter_file_import::{structured::write_structured, ImportedChapter};
+use tor_imports::domain::structured_source::{
+    part_key, SourceManifest, SourcePart, SOURCE_FILENAME,
 };
-use tor_imports::domain::structured_source::{part_key, SourceManifest, SourcePart, SOURCE_FILENAME};
 
 async fn stage(
     store: &MemoryStore,
@@ -78,14 +78,22 @@ pub(super) async fn round_trip(
         .unwrap();
     assert!(created);
     assert_eq!(
-        authoring.list_owned_chapters(owner, book).await.unwrap().len(),
+        authoring
+            .list_owned_chapters(owner, book)
+            .await
+            .unwrap()
+            .len(),
         4
     );
     assert_eq!(
         worker.run_one().await.unwrap(),
         ChapterImportWorkerResult::Completed
     );
-    let saved = jobs.status_for_owner(owner, book, job).await.unwrap().unwrap();
+    let saved = jobs
+        .status_for_owner(owner, book, job)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(saved.status, "succeeded");
     assert_eq!(saved.saved_count, 1001);
     let exact: Vec<(i32, String, String)> = sqlx::query_as(
@@ -105,7 +113,10 @@ pub(super) async fn round_trip(
             .map(|c| (c.number, c.title.clone(), c.body.clone()))
             .collect::<Vec<_>>()
     );
-    assert!(store.0.lock().await.is_empty(), "terminal cleanup includes all parts");
+    assert!(
+        store.0.lock().await.is_empty(),
+        "terminal cleanup includes all parts"
+    );
     assert_eq!(
         jobs.existing_for_command(
             owner,
@@ -156,16 +167,19 @@ pub(super) async fn round_trip(
         worker.run_one().await.unwrap(),
         ChapterImportWorkerResult::Failed
     );
-    let failed = jobs.status_for_owner(owner, book, job).await.unwrap().unwrap();
+    let failed = jobs
+        .status_for_owner(owner, book, job)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(failed.status, "failed");
     assert_eq!(failed.saved_count, 0);
-    let unwanted: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM chapters WHERE book_id=$1 AND chapter_no>=1006",
-    )
-    .bind(book)
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    let unwanted: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM chapters WHERE book_id=$1 AND chapter_no>=1006")
+            .bind(book)
+            .fetch_one(pool)
+            .await
+            .unwrap();
     assert_eq!(unwanted, 0);
     assert!(store.0.lock().await.is_empty());
 }

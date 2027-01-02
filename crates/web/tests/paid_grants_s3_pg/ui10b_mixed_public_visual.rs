@@ -16,9 +16,6 @@ pub(super) async fn verify(
     let uri = format!("/books/{book}");
     let response = private_get(app, &uri, None).await;
     assert_eq!(response.status(), StatusCode::OK);
-    let csp = response.headers()["content-security-policy"]
-        .to_str()
-        .unwrap();
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     use sha2::{Digest, Sha256};
     let integrity = format!(
@@ -27,9 +24,7 @@ pub(super) async fn verify(
             "../../assets/tor-auth-dialog.js"
         )))
     );
-    assert!(csp.contains(&format!("script-src '{integrity}';")));
-    assert!(csp.contains("connect-src 'self';"));
-    assert!(!csp.contains("unsafe-inline") && !csp.contains("script-src 'self'"));
+    crate::global_ui_csp::assert_shell(&response, &[integrity.as_str()]);
     let html = html_body(response).await;
     assert!(html.contains(&format!("integrity=\"{integrity}\"")));
     assert!(html.contains("data-tor-style=\"showcase\""));
@@ -61,10 +56,7 @@ pub(super) async fn verify(
     }
     let buyer = private_get(app, &uri, Some(buyer_cookie)).await;
     assert_eq!(buyer.status(), StatusCode::OK);
-    assert!(buyer.headers()["content-security-policy"]
-        .to_str()
-        .unwrap()
-        .contains("script-src 'none'"));
+    crate::global_ui_csp::assert_private_shell(&buyer);
     let buyer_html = html_body(buyer).await;
     for secret in [MARKDOWN, "dek_b64u", "X-Amz-Signature"] {
         assert!(

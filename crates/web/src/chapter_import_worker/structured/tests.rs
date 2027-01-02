@@ -7,7 +7,9 @@ use tor_books::services::chapter_file_import::{
     structured::{write_structured, MAX_STRUCTURED_BYTES},
     ChapterImportMode,
 };
-use tor_imports::domain::structured_source::{SourcePart, MAX_PARTS, MAX_PARTS_BYTES, SOURCE_FILENAME};
+use tor_imports::domain::structured_source::{
+    SourcePart, MAX_PARTS, MAX_PARTS_BYTES, SOURCE_FILENAME,
+};
 
 #[derive(Default)]
 struct Store(HashMap<String, Vec<u8>>);
@@ -30,7 +32,10 @@ impl ChapterImportObjectStore for Store {
         sha256: &[u8; 32],
         max_bytes: usize,
     ) -> Result<Vec<u8>, ChapterImportStoreError> {
-        let data = self.0.get(key).ok_or(ChapterImportStoreError::Unavailable)?;
+        let data = self
+            .0
+            .get(key)
+            .ok_or(ChapterImportStoreError::Unavailable)?;
         let hash: [u8; 32] = Sha256::digest(data).into();
         if data.len() as i64 != expected_size || data.len() > max_bytes || &hash != sha256 {
             return Err(ChapterImportStoreError::Corrupt);
@@ -94,14 +99,8 @@ fn fixture(parts: &[&[ImportedChapter]]) -> (ChapterImportClaim, Store, SourceMa
 async fn selected_parts_preserve_1501_exact_chapters_and_their_approved_order() {
     let source = selected(1501);
     let (claim, store, manifest) = fixture(&[&source[..501], &source[501..1000], &source[1000..]]);
-    assert_eq!(
-        read_parts(&store, &claim, &manifest).await.unwrap(),
-        source
-    );
-    assert_eq!(
-        MAX_PARTS_BYTES,
-        MAX_STRUCTURED_BYTES + (MAX_PARTS - 1) * 12
-    );
+    assert_eq!(read_parts(&store, &claim, &manifest).await.unwrap(), source);
+    assert_eq!(MAX_PARTS_BYTES, MAX_STRUCTURED_BYTES + (MAX_PARTS - 1) * 12);
 }
 
 #[tokio::test]

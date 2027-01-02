@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
+const { verifyBrand } = require("./error_brand_browser.cjs");
 
 const origin = process.env.TOR_FALLBACK_TEST_ORIGIN;
 const configPath = process.env.TOR_FALLBACK_TEST_CONFIG;
@@ -14,7 +15,7 @@ assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
 async function main() {
   const browser = await chromium.launch({headless:true});
   try {
-    const context = await browser.newContext({viewport:{width:1280,height:800}});
+    const context = await browser.newContext({viewport:{width:1280,height:800},colorScheme:"light"});
     const errors = [];
     const requests = [];
     const page = await context.newPage();
@@ -35,6 +36,7 @@ async function main() {
       await page.waitForLoadState("networkidle");
       assert.equal(await page.locator("#telegram").isVisible(), false);
       assert.equal(await page.locator("#board").isVisible(), true);
+      await verifyBrand(page, "light");
       await page.locator("#start").click();
       await page.waitForFunction(() => Number(document.getElementById("score").textContent) >= 1);
       await page.locator("#board").press("ArrowUp");
@@ -82,12 +84,13 @@ async function main() {
         assert.equal(await card.locator(".eyebrow").textContent(), "502");
         assert.ok(await card.locator('a[href="/catalog"]').isVisible());
         assert.equal(await view.locator("#board, form, script").count(), 0);
+        await verifyBrand(view, theme);
         assert.ok(await view.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       }
       await mobile.close();
     }
     assert.deepEqual(errors, []);
-    assert.ok(requests.every(url => url.startsWith(origin + "/")), "third-party request: " + requests.join(", "));
+    assert.ok(requests.every(url => url.startsWith(origin + "/") || url.startsWith("data:image/png;base64,")), "third-party request: " + requests.join(", "));
     await context.close();
     console.log("Chromium " + mode + " acceptance passed");
   } finally { await browser.close(); }

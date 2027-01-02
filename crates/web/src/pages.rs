@@ -79,25 +79,14 @@ pub fn escape_html(value: &str) -> String {
 pub fn layout(title: &str, description: &str, content: &str) -> Html<String> {
     layout_with_seo(title, description, content, seo_head::default_head())
 }
-/// Public homepage widget; all private page CSP rules remain unchanged.
-pub(super) fn layout_with_support_widget(
-    title: &str,
-    description: &str,
-    content: &str,
-) -> Html<String> {
-    let html = layout_with_seo(title, description, content, &seo_head::home_head());
-    Html(html.0.replace(
-        "</body>",
-        "<script src=\"/assets/support-widget.js\" defer></script>\n</body>",
-    ))
-}
 pub(crate) fn layout_with_seo(
     title: &str,
     description: &str,
     content: &str,
     seo_markup: &str,
 ) -> Html<String> {
-    let html = reader_shell::site_template()
+    let template = reader_shell::site_template().to_owned();
+    let html = crate::header_nav::global_ui::decorate(template, content)
         .replace("<!--PAGE_TITLE-->", &escape_html(title))
         .replace("<!--PAGE_DESCRIPTION-->", &escape_html(description))
         .replace("<!--PAGE_SEO_HEAD-->", seo_markup)

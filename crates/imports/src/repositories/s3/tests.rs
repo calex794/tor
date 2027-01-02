@@ -118,7 +118,10 @@ fn staging_read_size_is_checked_before_network_or_allocation() {
             Err(ChapterImportStoreError::Invalid)
         );
     }
-    assert_eq!(S3ChapterImportStore::validated_read_size("staging/chapters/legacy", 1, 1), Ok(1));
+    assert_eq!(
+        S3ChapterImportStore::validated_read_size("staging/chapters/legacy", 1, 1),
+        Ok(1)
+    );
     assert_eq!(
         S3ChapterImportStore::validated_read_size("staging/chapters/legacy", 700_000, 700_000),
         Ok(700_000)

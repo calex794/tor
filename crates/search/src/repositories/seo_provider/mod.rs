@@ -1,4 +1,5 @@
 //! Read-only official provider clients. Fixed origins, no redirects and no raw error logging.
+mod indexing;
 mod parse;
 #[cfg(test)]
 mod tests;

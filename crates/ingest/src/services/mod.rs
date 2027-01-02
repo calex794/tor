@@ -5,3 +5,4 @@ pub mod cover_jobs;
 pub mod cover_worker;
 
 pub mod book_metadata;
+pub mod panda_inbox;
