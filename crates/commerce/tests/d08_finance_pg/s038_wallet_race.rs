@@ -72,6 +72,9 @@ async fn owner_card_income_is_recipient_scoped_and_excludes_platform_share() {
     // The buyer paid 250 minor units, but only 200 were posted to the owner.
     assert_eq!(income[&f.book].today_minor, 200);
     assert_eq!(income[&f.book].month_minor, 200);
+    let ranked = finance.owner_order_income(f.owner, &[f.book]).await.unwrap();
+    assert_eq!(ranked.get(&f.book), Some(&income[&f.book].month_minor));
+    assert!(finance.owner_order_income(f.buyer, &[f.book]).await.unwrap().is_empty());
     assert!(finance
         .owner_card_income(f.buyer, &[f.book])
         .await

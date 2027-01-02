@@ -173,6 +173,9 @@ async fn b_stats_pg_book_uniqueness_repeat_visibility_and_purchases() {
     assert_eq!(card.work, report.work_rating);
     assert_eq!(card.translation, report.translation_rating);
     assert!(repo.owner_card_summaries(second_user, &[book]).await.unwrap().is_empty());
+    let ranked = repo.owner_order_opens(owner, &[book]).await.unwrap();
+    assert_eq!(ranked.get(&book), Some(&card.opens_today));
+    assert!(repo.owner_order_opens(second_user, &[book]).await.unwrap().is_empty());
     assert_eq!(report.chapters[0].thanks, 2);
     assert_eq!(report.chapters[1].thanks, 1);
     assert_eq!(report.top_by_thanks.first().map(|row| row.count), Some(2));

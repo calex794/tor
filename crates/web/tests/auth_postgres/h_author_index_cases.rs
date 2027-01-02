@@ -443,6 +443,7 @@ pub(super) async fn owner_index_pagination(app: &Router, session: &str, book_id:
     assert!(first.contains(r#"name="snapshot""#));
     assert!(first.contains(r#"name="page" value="2""#));
     frozen_owner_list(app, session, &repo, owner, book_id, &ids).await;
+    frozen_metric_order(app, session, owner, book_id, &ids).await;
     bulk_schedule_toggle(app, session, &repo, owner, book_id).await;
     println!("H_OWNER_BOOK_INDEX_105_KEYSET_SEARCH_SCOPE_OK");
 }
@@ -581,6 +582,86 @@ async fn frozen_owner_list(
         );
     }
     println!("H_OWNER_BOOK_FROZEN_ORDER_LIVE_SCOPE_OK");
+}
+
+async fn frozen_metric_order(
+    app: &Router,
+    session: &str,
+    owner: i64,
+    book_id: i64,
+    fixture_ids: &[i64],
+) {
+    use super::b06_cases::fixture_sql;
+    let prefix = format!("ci:owner-list:{book_id}:");
+    // All directly inserted fixture books have the same live owner role.
+    fixture_sql(&format!(
+        "INSERT INTO book_members(book_id,user_id,role,is_active)
+         SELECT id,{owner},'owner',true FROM books
+         WHERE owner_user_id={owner} AND source_identity LIKE '{prefix}%'
+         ON CONFLICT DO NOTHING"
+    ));
+    let high = fixture_ids[0];
+    let rising = fixture_ids[1];
+    // Populate daily counter fixtures, not a synthetic sort key in the UI.
+    let chapter = |id| {
+        fixture_sql(&format!(
+            "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
+             VALUES({id},1,'Metric fixture','draft','free',0) RETURNING id"
+        )).parse::<i64>().unwrap()
+    };
+    let high_chapter = chapter(high);
+    let rising_chapter = chapter(rising);
+    fixture_sql(&format!(
+        "INSERT INTO book_chapter_open_daily(day,chapter_id,book_id,opens,anonymous_opens)
+         VALUES((now() AT TIME ZONE 'UTC')::date,{high_chapter},{high},10,10),
+               ((now() AT TIME ZONE 'UTC')::date,{rising_chapter},{rising},1,1)"
+    ));
+    fn ids(html: &str) -> Vec<i64> {
+        html.split("class=\"author-book-link\" href=\"/books/")
+            .skip(1)
+            .filter_map(|s| s.split('"').next()?.parse().ok())
+            .collect()
+    }
+    let path = format!("/me/books?q=Owner+list+fixture+{book_id}%3A&sort=views&direction=desc");
+    let response = send(app, request("GET", &path, "", session, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_of(response).await;
+    let first = ids(&html);
+    assert_eq!(first.len(), 25);
+    assert_eq!(first[0], high);
+    assert_eq!(first[1], rising);
+    let token = html.split("name=\"snapshot\" value=\"").nth(1).unwrap()
+        .split('"').next().unwrap();
+    fixture_sql(&format!(
+        "UPDATE book_chapter_open_daily SET opens=100,anonymous_opens=100
+         WHERE chapter_id={rising_chapter}"
+    ));
+    let old = format!("/me/books?snapshot={token}&page=1");
+    assert_eq!(ids(&body_of(send(app, request("GET", &old, "", session, ORIGIN)).await).await), first);
+    let refresh = send(app, request("GET", &format!("{path}&refresh=1"), "", session, ORIGIN)).await;
+    assert_eq!(refresh.status(), StatusCode::SEE_OTHER);
+    let new_path = refresh.headers()[header::LOCATION].to_str().unwrap();
+    let response = send(app, request("GET", new_path, "", session, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(ids(&body_of(response).await)[0], rising);
+
+    // Every selected fixture is pending moderation, so no comparable queue
+    // reserve exists; both thresholds must exclude it even if no chapters exist.
+    for reserve in ["lt3", "lt7"] {
+        let path = format!("/me/books?q={high}&reserve={reserve}&sort=reserve");
+        let response = send(app, request("GET", &path, "", session, ORIGIN)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(ids(&body_of(response).await).is_empty());
+    }
+    for sort in ["income", "reserve"] {
+        let path = format!("/me/books?q={high}&sort={sort}");
+        let response = send(app, request("GET", &path, "", session, ORIGIN)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(ids(&body_of(response).await), vec![high]);
+    }
+    let bad = send(app, request("GET", "/me/books?reserve=bad", "", session, ORIGIN)).await;
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    println!("H_OWNER_METRIC_ORDER_FROZEN_REFRESH_OK");
 }
 
 async fn bulk_schedule_toggle(

@@ -20,6 +20,15 @@ async fn assert_owner_card_matches_queue(author: &PgAuthoring, owner: i64, book:
     assert_eq!(card.reserve_days, queue.reserve_days);
     assert_eq!(card.next_moscow, queue.next_moscow);
     assert_eq!(card.last_moscow, queue.last_moscow);
+    let ranked = author.owner_queue_order_keys(owner, &[book]).await.unwrap();
+    let expected = if card.enabled && !card.blocked && card.waiting == 0
+        && card.project_status != "completed"
+    {
+        Some(0)
+    } else {
+        card.reserve_days
+    };
+    assert_eq!(ranked.get(&book), Some(&expected));
 }
 
 #[tokio::test]
