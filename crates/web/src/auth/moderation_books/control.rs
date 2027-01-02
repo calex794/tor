@@ -50,7 +50,7 @@ impl ControlQuery {
             Some("oldest") => true,
             _ => return Err(ModerationBooksError::Invalid),
         };
-        Ok(ControlFilters {
+        let filters = ControlFilters {
             before: self.before,
             after: self.after,
             search: present(&self.q),
@@ -59,7 +59,45 @@ impl ControlQuery {
             level: present(&self.level),
             oldest_first,
             size: self.size.unwrap_or(20),
-        })
+        };
+        filters.validate()?;
+        Ok(filters)
+    }
+
+    /// Serialize only known filter fields, not a client-provided redirect URL.
+    fn query_string(&self, default_size: bool) -> String {
+        let mut fields = Vec::new();
+        for (name, value) in [
+            ("q", self.q.as_deref()),
+            ("status", self.status.as_deref()),
+            ("hold", self.hold.as_deref()),
+            ("level", self.level.as_deref()),
+            ("sort", self.sort.as_deref()),
+        ] {
+            if let Some(value) = value.filter(|value| !value.is_empty()) {
+                fields.push(format!("{name}={}", encode_query_value(value)));
+            }
+        }
+        for (name, value) in [
+            ("before", self.before),
+            ("after", self.after),
+            ("size", self.size.or(default_size.then_some(20))),
+        ] {
+            if let Some(value) = value {
+                fields.push(format!("{name}={value}"));
+            }
+        }
+        fields.join("&")
+    }
+
+    pub(super) fn return_path(&self, book: i64) -> Result<String, ModerationBooksError> {
+        self.filters()?;
+        let query = self.query_string(false);
+        if query.is_empty() {
+            Ok(PATH.to_owned())
+        } else {
+            Ok(format!("{PATH}?{query}#control-book-{book}"))
+        }
     }
 
     fn retained_fields(&self) -> String {
@@ -88,6 +126,18 @@ impl ControlQuery {
         .expect("String");
         html
     }
+}
+
+fn encode_query_value(value: &str) -> String {
+    let mut encoded = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(char::from(byte));
+        } else {
+            write!(encoded, "%{byte:02X}").expect("String");
+        }
+    }
+    encoded
 }
 
 fn status_label(status: &str) -> &str {
@@ -165,7 +215,7 @@ fn filters_markup(query: &ControlQuery) -> String {
     )
 }
 
-fn visibility_form(row: &ControlBook, token: &str) -> String {
+fn visibility_form(row: &ControlBook, token: &str, action_query: &str) -> String {
     let id = row.id;
     if row.visibility_status == "pending_moderation" && row.registration_requires_review {
         return r#"<p class="admin-control-card__registration">Статус регистрации меняется в <a href="/moderation/books/registrations">очереди регистрации</a>.</p>"#.to_owned();
@@ -184,7 +234,7 @@ fn visibility_form(row: &ControlBook, token: &str) -> String {
     let revision = row.visibility_status_revision;
     format!(
         r#"<details class="admin-control-card__decision"><summary class="ui-button">Изменить видимость</summary>
-        <form class="admin-form" method="post" action="/moderation/books/{id}/visibility">
+        <form class="admin-form" method="post" action="/moderation/books/{id}/visibility?{action_query}">
         <input type="hidden" name="csrf_token" value="{token}">
         <input type="hidden" name="expected_status" value="{status}">
         <input type="hidden" name="expected_revision" value="{revision}">
@@ -196,7 +246,7 @@ fn visibility_form(row: &ControlBook, token: &str) -> String {
     )
 }
 
-fn hold_form(row: &ControlBook, token: &str) -> String {
+fn hold_form(row: &ControlBook, token: &str, action_query: &str) -> String {
     let id = row.id;
     let held = row.admin_hold;
     let next = !held;
@@ -208,7 +258,7 @@ fn hold_form(row: &ControlBook, token: &str) -> String {
     };
     format!(
         r#"<details class="admin-control-card__decision"><summary class="ui-button ui-button--ghost">{action}</summary>
-        <form class="admin-form" method="post" action="/moderation/books/{id}/hold">
+        <form class="admin-form" method="post" action="/moderation/books/{id}/hold?{action_query}">
         <input type="hidden" name="csrf_token" value="{token}">
         <input type="hidden" name="expected_hold" value="{held}">
         <input type="hidden" name="new_hold" value="{next}">
@@ -217,7 +267,12 @@ fn hold_form(row: &ControlBook, token: &str) -> String {
     )
 }
 
-fn card(row: &ControlBook, token: &str, preview_available: bool) -> String {
+fn card(
+    row: &ControlBook,
+    token: &str,
+    preview_available: bool,
+    action_query: &str,
+) -> String {
     let id = row.id;
     let title = pages::escape_html(&row.title);
     let public = row.visibility == "public"
@@ -264,10 +319,10 @@ fn card(row: &ControlBook, token: &str, preview_available: bool) -> String {
             )
         });
     let cover = queue_card::cover_preview(src.as_deref(), "Обложка книги");
-    let visibility_form = visibility_form(row, token);
-    let hold_form = hold_form(row, token);
+    let visibility_form = visibility_form(row, token, action_query);
+    let hold_form = hold_form(row, token, action_query);
     format!(
-        r#"<article class="admin-record admin-control-card">
+        r#"<article class="admin-record admin-control-card" id="control-book-{id}">
         <div class="admin-queue-card__body"><div class="admin-queue-card__media">{cover}<div>
         <h2>{title}</h2><p>Книга #{id} · {age}</p><p>Владелец: {owner}</p>
         <p>{publication} · Видимость: {status} · {hold}</p><p>{reviewer}</p>
@@ -311,12 +366,13 @@ pub(super) fn render(
 ) -> String {
     let token = pages::escape_html(csrf);
     let filters = filters_markup(query);
+    let action_query = pages::escape_html(&query.query_string(true));
     let list = if page.rows.is_empty() {
         r#"<p class="admin-report-empty">Книги не найдены.</p>"#.to_owned()
     } else {
         page.rows
             .iter()
-            .map(|row| card(row, &token, preview_available))
+            .map(|row| card(row, &token, preview_available, &action_query))
             .collect::<String>()
     };
     let pagination = pagination(page, query);
@@ -324,4 +380,49 @@ pub(super) fn render(
         r#"<section class="me-page moderation-workspace moderation-control"><div class="container">
         <h1>Контроль книг</h1>{filters}{list}{pagination}</div></section>"#
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn return_path_is_local_and_preserves_filters_and_cursor() {
+        let query = ControlQuery {
+            q: Some("а&b/#".to_owned()),
+            status: Some("hidden".to_owned()),
+            hold: Some("yes".to_owned()),
+            before: Some(81),
+            size: Some(50),
+            ..ControlQuery::default()
+        };
+        assert_eq!(
+            query.return_path(42).unwrap(),
+            "/moderation/books/control?q=%D0%B0%26b%2F%23&status=hidden&hold=yes&before=81&size=50#control-book-42"
+        );
+        assert_eq!(ControlQuery::default().return_path(42).unwrap(), PATH);
+        let invalid = ControlQuery {
+            size: Some(101),
+            ..ControlQuery::default()
+        };
+        assert!(invalid.return_path(42).is_err());
+    }
+
+    #[test]
+    fn search_cannot_inject_redirect_or_new_query_fields() {
+        let query = ControlQuery {
+            q: Some("//evil.invalid\r\n&size=999".to_owned()),
+            ..ControlQuery::default()
+        };
+        assert_eq!(
+            query.return_path(12).unwrap(),
+            "/moderation/books/control?q=%2F%2Fevil.invalid%0D%0A%26size%3D999#control-book-12"
+        );
+        let invalid = ControlQuery {
+            before: Some(1),
+            after: Some(2),
+            ..ControlQuery::default()
+        };
+        assert!(invalid.return_path(12).is_err());
+    }
 }
