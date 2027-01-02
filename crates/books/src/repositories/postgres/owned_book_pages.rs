@@ -64,36 +64,7 @@ impl PgAuthoring {
                    {OWNER_STATE} AS state
                  FROM books b
                  WHERE {OWNER_SCOPE}
-                   AND ($2::text='' OR CASE WHEN $2 ~ '^[0-9]+
-        .bind(user_id)
-        .bind(search)
-        .bind(filter)
-        .bind(before)
-        .bind((PAGE_SIZE + 1) as i64)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
-        let more = rows.len() > PAGE_SIZE;
-        let books: Vec<OwnedBookListRow> = rows
-            .into_iter()
-            .take(PAGE_SIZE)
-            .map(decode_row)
-            .collect::<Result<_, AuthorError>>()?;
-        let next = if more {
-            books.last().map(|b| b.id)
-        } else {
-            None
-        };
-        Ok(OwnedBooksPage {
-            books,
-            search: search.to_owned(),
-            filter: filter.to_owned(),
-            before,
-            next,
-        })
-    }
-}
- THEN b.id::text=$2
+                   AND ($2::text='' OR CASE WHEN $2 ~ '^[0-9]+$' THEN b.id::text=$2
                         ELSE position(lower($2) in lower(b.title))>0 END)
                    AND ($4::bigint IS NULL OR b.id<$4)
              ), page AS MATERIALIZED (
@@ -122,22 +93,7 @@ impl PgAuthoring {
         let books: Vec<OwnedBookListRow> = rows
             .into_iter()
             .take(PAGE_SIZE)
-            .map(|r| {
-                Ok(OwnedBookListRow {
-                    id: r.try_get("id").map_err(|_| AuthorError::Unavailable)?,
-                    title: r.try_get("title").map_err(|_| AuthorError::Unavailable)?,
-                    state: r.try_get("state").map_err(|_| AuthorError::Unavailable)?,
-                    chapter_count: r
-                        .try_get("chapter_count")
-                        .map_err(|_| AuthorError::Unavailable)?,
-                    paid_count: r
-                        .try_get("paid_count")
-                        .map_err(|_| AuthorError::Unavailable)?,
-                    last_release_date: r
-                        .try_get("last_release_date")
-                        .map_err(|_| AuthorError::Unavailable)?,
-                })
-            })
+            .map(decode_row)
             .collect::<Result<_, AuthorError>>()?;
         let next = if more {
             books.last().map(|b| b.id)
