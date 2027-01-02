@@ -1,7 +1,7 @@
 //! S049: administrator queue for reports about free-chapter edition comments.
 use super::{deny, session_user, status, ShareState};
 use axum::{
-    extract::{Form, Path, Query, State},
+    extract::{Form, OriginalUri, Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{Redirect, Response},
 };
@@ -124,6 +124,7 @@ pub(super) async fn queue(
 pub(super) async fn decide(
     State(s): State<ShareState>,
     Path(report_id): Path<i64>,
+    OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
     Form(form): Form<DecisionForm>,
 ) -> Response {
@@ -138,7 +139,10 @@ pub(super) async fn decide(
         .decide(&digest, report_id, &form.decision, &form.note)
         .await
     {
-        Ok(()) => super::private_response(Redirect::to("/odmen/free-comment-reports"), &[]),
+        Ok(()) => super::private_response(
+            Redirect::to(super::review_inbox::decision_destination(&uri, "/odmen/free-comment-reports", false)),
+            &[],
+        ),
         Err(error) => deny(status(error)),
     }
 }
