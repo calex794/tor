@@ -31,7 +31,7 @@ pub(super) async fn page(
         (&csrf, owned.revision),
     )
     .await;
-    Ok(Some(private_response(html, &cookies)))
+    Ok(Some(super::editor_client::response(html, &cookies, actor)))
 }
 
 pub(super) async fn update(

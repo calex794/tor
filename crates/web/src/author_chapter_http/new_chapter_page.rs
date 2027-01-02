@@ -1,7 +1,6 @@
 //! Owner-only NEwBOO-style new chapter form.
 //! The suggested number is a read-only hint, not an allocation or permission.
 use super::{deny, AuthorChapterState};
-use crate::auth_cookies::private_response;
 use axum::{
     http::{HeaderMap, StatusCode},
     response::Response,
@@ -51,7 +50,7 @@ pub(super) async fn render_authenticated(
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let key = generate_session_token();
-    private_response(
+    super::editor_client::response(
         crate::author_chapter_pages::new_chapter_with_price(
             id,
             &csrf,
@@ -62,5 +61,6 @@ pub(super) async fn render_authenticated(
             default_price,
         ),
         &cookies,
+        actor,
     )
 }

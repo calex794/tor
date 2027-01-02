@@ -133,11 +133,11 @@ pub fn new_chapter(
     let access_fields = if paid_enabled {
         r#"<div class="author-editor__paid-controls is-wide">
           <label class="author-editor__check"><input id="chapter-paid" type="checkbox" name="access" value="paid" data-chapter-paid-toggle><strong>Платная глава</strong></label>
-          <div class="author-editor__field author-editor__price-active">
+          <div class="author-editor__field author-editor__inset author-editor__price-active">
             <label for="chapter-price">Цена (PC)</label>
             <input class="ui-input" id="chapter-price" name="paid_price_pc" type="text" inputmode="decimal" maxlength="20" data-chapter-price value="0">
           </div>
-          <div class="author-editor__field author-editor__price-inactive">
+          <div class="author-editor__field author-editor__inset author-editor__price-inactive">
             <label for="chapter-price-inactive">Цена (PC)</label>
             <input class="ui-input" id="chapter-price-inactive" type="text" placeholder="—" disabled>
           </div>
@@ -146,12 +146,12 @@ pub fn new_chapter(
         let reason = if is_public {
             "Платная публикация временно недоступна."
         } else {
-            "Платные главы доступны после одобрения регистрации книги."
+            "Сохранение платных глав для этой книги сейчас недоступно."
         };
         format!(
             r#"<div class="author-editor__paid-controls is-wide">
               <label class="author-editor__check"><input id="chapter-paid" type="checkbox" disabled aria-describedby="chapter-paid-unavailable"><strong>Платная глава</strong></label>
-              <div class="author-editor__field">
+              <div class="author-editor__field author-editor__inset">
                 <label for="chapter-price-inactive">Цена (PC)</label>
                 <input class="ui-input" id="chapter-price-inactive" type="text" placeholder="—" disabled>
               </div>
@@ -382,7 +382,7 @@ fn edit_chapter_mode(
     layout("Редактировать главу", "Закрытый редактор черновика.", &html)
 }
 
-/// Identical, read-only navigation above and below the chapter editor.
+/// Read-only navigation above the chapter editor; do not duplicate it below.
 pub(crate) fn with_editor_navigation(
     html: Html<String>,
     book: i64,
@@ -422,12 +422,7 @@ mod editor_navigation_tests {
 
     #[test]
     fn editor_navigation_distinguishes_last_from_unavailable_neighbor() {
-        let shell = || {
-            Html(
-                "<!--AUTHOR_EDITOR_BOOK--><!--AUTHOR_EDITOR_NAV--><!--AUTHOR_EDITOR_NAV-->"
-                    .to_owned(),
-            )
-        };
+        let shell = || Html("<!--AUTHOR_EDITOR_BOOK--><!--AUTHOR_EDITOR_NAV-->".to_owned());
         let next = with_editor_navigation(
             shell(),
             7,
@@ -437,19 +432,19 @@ mod editor_navigation_tests {
         assert_eq!(
             next.matches("href=\"/me/books/7/chapters/42/edit\"")
                 .count(),
-            2
+            1
         );
         assert_eq!(
             next.matches("href=\"/me/books/7/chapters/11/edit\"")
                 .count(),
-            2
+            1
         );
         assert!(next.contains("&lt;book&gt;"));
         assert!(!next.contains("<book>"));
         assert!(!next.contains("/chapters/new"));
-        assert_eq!(next.matches("#author-book-chapters").count(), 2);
+        assert_eq!(next.matches("#author-book-chapters").count(), 1);
         let last = with_editor_navigation(shell(), 7, Some(("Book".into(), None, None, false))).0;
-        assert_eq!(last.matches("/me/books/7/chapters/new").count(), 2);
+        assert_eq!(last.matches("/me/books/7/chapters/new").count(), 1);
         assert!(!last.contains("rel=\"prev\""));
         let unavailable =
             with_editor_navigation(shell(), 7, Some(("Book".into(), None, None, true))).0;

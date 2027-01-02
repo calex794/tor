@@ -17,6 +17,7 @@ use tor_books::{
     services::authoring::{save_chapter, AuthorError, ChapterAccess, SaveChapterRequest},
 };
 mod chapter_import;
+pub(crate) mod editor_client;
 mod editor_navigation;
 mod free_editor;
 mod new_chapter_page;
@@ -226,6 +227,16 @@ async fn create_chapter(
                 &[],
             );
         };
+        // The writer rechecks the locked book; this read only selects the return page.
+        let is_public = match state
+            .authoring
+            .owned_book_is_public(actor, request.book_id)
+            .await
+        {
+            Ok(value) => value,
+            Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        };
         let paid_result = if delayed_publication {
             publisher.stage_new(actor, &request).await
         } else {
@@ -233,7 +244,7 @@ async fn create_chapter(
         };
         return match paid_result {
             Ok(()) => {
-                let target = if delayed_publication {
+                let target = if delayed_publication || !is_public {
                     format!("/me/books/{id}")
                 } else {
                     format!("/books/{id}")
@@ -414,7 +425,7 @@ async fn edit_chapter(
         (&csrf, chapter.revision),
     )
     .await;
-    private_response(page, &cookies)
+    editor_client::response(page, &cookies, actor)
 }
 /// Two tabs can open the same revision, but only one may save it.
 async fn update_chapter(

@@ -10,6 +10,7 @@ const { performance } = require('node:perf_hooks');
 const { reviewWithSupport } = require('./enot_registration_review.cjs');
 
 const { inspectChapterRelease } = require('./author_release_visual.cjs');
+const { inspectChapterSpellcheck } = require('./chapter_spellcheck_browser.cjs');
 const openingSettings = require('./author_opening_settings_visual.cjs');
 const { assertPinnedPublicCsp } = require('./flow_csp_fixture.cjs');
 const { reviewPrivateMatrix } = require('./ui_private_matrix.cjs');
@@ -351,6 +352,23 @@ async function inspectAuthorEditor(page, viewport, width, height, kind) {
           'native chapter character limit missing');
         assert((await form.locator('.author-editor__body-hint').innerText()).includes('50 000'),
           'chapter character limit hint missing');
+        for (const name of ['number', 'title', 'body']) {
+          const field = form.locator('[name="' + name + '"]');
+          const contained = await field.evaluate(node => {
+            const frame = node.closest('.author-editor__inset, .author-editor__body-frame');
+            const label = node.labels?.[0];
+            if (!frame || !label || !frame.contains(label)) return false;
+            const bounds = frame.getBoundingClientRect();
+            const title = label.getBoundingClientRect();
+            return title.top >= bounds.top && title.bottom <= bounds.bottom &&
+              title.left >= bounds.left && title.right <= bounds.right;
+          });
+          assert(contained, name + ': label is outside its field');
+        }
+        for (const link of await page.locator('.author-chapter-view-link, .author-editor__book a').all()) {
+          assert(await link.evaluate(node => getComputedStyle(node).textDecorationLine) === 'none',
+            'editor header link has a permanent underline');
+        }
         const nav = page.locator('.author-editor-nav').first();
         if (await nav.count()) {
           const navBox = await nav.boundingBox();
@@ -365,6 +383,22 @@ async function inspectAuthorEditor(page, viewport, width, height, kind) {
       }
       await inspect(page, viewport + '-' + size + '-' + colorScheme, 'author-form-' + kind);
     }
+  }
+  if (!creation && await page.locator('.author-chapter-editor').count()) {
+    const body = form.locator('textarea[name="body"]');
+    const count = form.locator('[data-chapter-char-count]');
+    const initial = await body.inputValue();
+    const format = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+    assert(await count.innerText() === format(initial.length) + ' / 50 000',
+      'counter must reflect the actual initial text');
+    await body.fill('Ж🙂');
+    assert(await count.innerText() === '3 / 50 000', 'counter must match native UTF-16 maxlength');
+    await body.fill('я'.repeat(50000));
+    assert(await count.innerText() === '50 000 / 50 000' &&
+      await count.getAttribute('data-at-limit') === 'true', 'counter limit is not visible');
+    await body.fill(initial);
+    assert(await count.innerText() === format(initial.length) + ' / 50 000',
+      'counter did not restore after edit');
   }
   assert(await form.evaluate(node => JSON.stringify([...new FormData(node)])) === values,
     'viewport/theme change lost author input');
@@ -1006,9 +1040,11 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.waitForURL('**/chapters/new');
       const chapterNumber = page.getByLabel('Номер главы');
       assert(await page.getByRole('checkbox', { name: 'Платная глава' }).isDisabled(),
-        viewport + ': paid publication must be visibly unavailable for a draft book');
-      assert(await page.getByText('Платные главы доступны после одобрения регистрации книги.').isVisible(),
+        viewport + ': paid publication must remain unavailable without the protected author writer');
+      assert(await page.getByText('Сохранение платных глав для этой книги сейчас недоступно.', {exact:true}).isVisible(),
         viewport + ': unavailable paid publication reason missing');
+      assert(await page.getByText('Платные главы доступны после одобрения регистрации книги.', {exact:true}).count() === 0,
+        viewport + ': registration review must not be presented as the cause of the disabled writer');
       assert(await chapterNumber.inputValue() === '1',
         viewport + ': first auto-number preview must be 1');
       assert(await chapterNumber.getAttribute('readonly') !== null,
@@ -1016,6 +1052,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.getByLabel('Название главы').fill('Глава для проверки');
       await page.getByLabel('Текст главы').fill('Проверочный текст: **важная строка**.');
       await inspectAuthorEditor(page, viewport, width, height, 'new-chapter');
+      await inspectChapterSpellcheck(page, viewport);
       await inspect(page, viewport, 'editor');
       await page.getByRole('button', { name: 'Сохранить главу' }).click();
       await page.waitForURL(base + '/books/' + bookId);
@@ -1122,7 +1159,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       // only opens a blank creation form and does not create/publish anything.
       await page.goto(base + firstEditHref);
       const editorNav = page.locator('.author-editor-nav');
-      assert(await editorNav.count() === 2, viewport + ': editor navigation missing');
+      assert(await editorNav.count() === 1, viewport + ': editor navigation must appear once');
       const nextEditor = editorNav.first().getByRole('link', { name: 'Следующая глава', exact: true });
       const secondEditorHref = await nextEditor.getAttribute('href');
       assert(secondEditorHref === href.replace('/reader/', '/me/books/' + bookId + '/chapters/') + '/edit',

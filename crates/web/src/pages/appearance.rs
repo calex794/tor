@@ -43,6 +43,8 @@ pub async fn newboo_stylesheet() -> impl IntoResponse {
         css.push_str(include_str!("../../assets/team-storefront.css"));
         css.push('\n');
         css.push_str(include_str!("../../assets/admin-seo.css"));
+        css.push('\n');
+        css.push_str(include_str!("../../assets/chapter-spellcheck.css"));
         css
     });
     (
@@ -56,6 +58,10 @@ pub async fn newboo_stylesheet() -> impl IntoResponse {
 
 /// Public preferences script runs before CSS to apply the saved appearance without flash.
 pub async fn appearance_script(query: axum::extract::RawQuery) -> impl IntoResponse {
+    use crate::author_chapter_http::editor_client::spellcheck_worker;
+    if spellcheck_worker::matches_query(query.0.as_deref()) {
+        return spellcheck_worker::response();
+    }
     (
         [
             (
@@ -64,8 +70,11 @@ pub async fn appearance_script(query: axum::extract::RawQuery) -> impl IntoRespo
             ),
             (header::CACHE_CONTROL, "public, max-age=3600"),
         ],
+        // Only the exact versioned editor asset may run on private editor pages.
+        if crate::author_chapter_http::editor_client::matches_query(query.0.as_deref()) {
+            crate::author_chapter_http::editor_client::SCRIPT
         // The reader variant is presentation-only, including on guest previews.
-        if query.0.as_deref().is_some_and(|q| {
+        } else if query.0.as_deref().is_some_and(|q| {
             q == "reader=1"
                 || q.strip_prefix("reader=1&v=")
                     .is_some_and(|v| v.len() == 40 && v.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -81,6 +90,7 @@ pub async fn appearance_script(query: axum::extract::RawQuery) -> impl IntoRespo
             include_str!("../../assets/tor-appearance.js")
         },
     )
+        .into_response()
 }
 
 /// UI-05 public-only home layout order. No account or analytics data is exposed.

@@ -93,6 +93,10 @@
         {
           "file": "admin-seo.css",
           "owner": "S060 administrator search promotion reports and indexing funnel"
+        },
+        {
+          "file": "chapter-spellcheck.css",
+          "owner": "H-04 authorized chapter editor spelling diagnostics"
         }
       ]
     },
