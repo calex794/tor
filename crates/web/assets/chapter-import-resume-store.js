@@ -56,8 +56,12 @@ class ImportResumeStore {
   read() {
     return this.transact('readonly',(_,prior)=>{
       if (prior === undefined) return null;
-      if (!prior || !Number.isSafeInteger(prior.revision) || prior.revision < 1) throw resumeError();
-      return {revision:prior.revision,record:normalizeImportResume(prior.record)};
+      if (!prior || typeof prior.revision !== 'string' || !/^[a-f0-9]{32}$/.test(prior.revision)) throw resumeError();
+      try {
+        return {revision:prior.revision,record:normalizeImportResume(prior.record)};
+      } catch (_) {
+        return {revision:prior.revision,record:null,corrupt:true};
+      }
     });
   }
 
@@ -66,8 +70,9 @@ class ImportResumeStore {
     return this.transact('readwrite',(store,prior)=>{
       const current = prior?.revision ?? null;
       if (current !== expectedRevision) throw new Error('Разметка изменилась в другой вкладке. Обновите страницу.');
-      const revision = (current ?? 0) + 1;
-      if (!Number.isSafeInteger(revision)) throw resumeError();
+      // Never reuse a generation after deletion/recreation (ABA).
+      const revision = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+        byte => byte.toString(16).padStart(2,'0')).join('');
       store.put({revision,record:clean},this.key);
       return {revision,record:clean};
     });

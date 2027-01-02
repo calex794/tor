@@ -8,7 +8,9 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Transaction};
 
 mod finish;
+mod inspection;
 pub use finish::{DiscardLease, FinishLease};
+pub use inspection::UploadInspection;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ReviewedToc {

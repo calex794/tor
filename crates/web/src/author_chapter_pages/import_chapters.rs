@@ -12,18 +12,19 @@ pub fn import_chapters_for_book(
     command_key: &str,
     published: bool,
 ) -> Html<String> {
-    render_import_chapters(book_id, csrf, command_key, published, false)
+    render_import_chapters(book_id, csrf, command_key, published, None)
 }
 
 /// Explicit local importer entry point while structured confirmation is
 /// being accepted in this draft PR. Never fall back to the legacy writer.
 pub(crate) fn import_chapters_local_preview(
     book_id: i64,
+    actor: i64,
     csrf: &str,
     command_key: &str,
     published: bool,
 ) -> Html<String> {
-    render_import_chapters(book_id, csrf, command_key, published, true)
+    render_import_chapters(book_id, csrf, command_key, published, Some(actor))
 }
 
 fn render_import_chapters(
@@ -31,8 +32,9 @@ fn render_import_chapters(
     csrf: &str,
     command_key: &str,
     published: bool,
-    local_preview: bool,
+    local_owner: Option<i64>,
 ) -> Html<String> {
+    let local_preview = local_owner.is_some();
     let nav_path = format!("/me/books/{book_id}/chapters/import");
     let navigation = crate::pages::account_navigation(&nav_path, csrf);
     let hint = if published {
@@ -67,11 +69,9 @@ fn render_import_chapters(
         .replace("<!--CONFIRMATION_HINT-->", confirmation_hint)
         .replace(
             "<!--LOCAL_PREVIEW_ATTR-->",
-            if local_preview {
-                " data-local-preview=\"true\""
-            } else {
-                ""
-            },
+            &local_owner.map_or_else(String::new, |actor| {
+                format!(" data-local-preview=\"true\" data-import-owner=\"{actor}\"")
+            }),
         )
         .replace(
             "<!--LEGACY_EDITOR_ATTR-->",

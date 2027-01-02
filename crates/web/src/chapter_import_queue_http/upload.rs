@@ -162,6 +162,12 @@ pub(super) async fn handle(
                 }
                 receive_part(&state, actor_id, book, command, index, request).await
             }
+            (Some("probe"), None) => {
+                if let Err(response) = body(request, 0).await {
+                    return response;
+                }
+                probe(&state, actor_id, book, command).await
+            }
             (Some("finish"), None) => {
                 if let Err(response) = body(request, 0).await {
                     return response;
@@ -322,6 +328,24 @@ async fn receive_part(
         Json(serde_json::json!({"received":true,"index":index})),
         &[],
     )
+}
+
+async fn probe(state: &QueueState, actor: i64, book: i64, command: &str) -> Response {
+    use tor_imports::repositories::uploads::UploadInspection;
+    let data = match state.uploads.inspect(actor, book, command).await {
+        Ok(UploadInspection::Queued(id)) => return queued_response(state, actor, book, id).await,
+        Ok(UploadInspection::Uploading(progress)) => serde_json::json!({
+            "status":"uploading",
+            "verified_mask":progress.verified_mask,
+            "parts":progress.parts,
+        }),
+        Ok(UploadInspection::Missing) => serde_json::json!({"status":"missing"}),
+        Ok(UploadInspection::Expired) => serde_json::json!({"status":"expired"}),
+        Ok(UploadInspection::Discarding) => serde_json::json!({"status":"discarding"}),
+        Ok(UploadInspection::Discarded) => serde_json::json!({"status":"discarded"}),
+        Err(error) => return job_error(error),
+    };
+    private_response(Json(data), &[])
 }
 
 async fn queued_response(state: &QueueState, actor: i64, book: i64, id: i64) -> Response {

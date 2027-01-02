@@ -151,6 +151,12 @@ pub(super) async fn exercise(
     assert_eq!(foreign.part(0, &parts[0]).await.0, StatusCode::NOT_FOUND);
     assert!(store.0.lock().await.is_empty());
 
+    assert_eq!(
+        request.post("probe", Vec::new(), false).await.1["status"],
+        "missing"
+    );
+    assert_eq!(foreign.post("probe", Vec::new(), false).await.0, StatusCode::NOT_FOUND);
+    assert!(store.0.lock().await.is_empty());
     let (status, started) = request.begin(&spec).await;
     assert_eq!(status, StatusCode::OK, "{started}");
     assert_eq!(started["verified_mask"], 0);
@@ -188,6 +194,9 @@ pub(super) async fn exercise(
         StatusCode::UNPROCESSABLE_ENTITY
     );
     assert_eq!(request.begin(&spec).await.1["verified_mask"], 1);
+    let (_, probe) = request.post("probe", Vec::new(), false).await;
+    assert_eq!(probe["status"], "uploading");
+    assert_eq!(probe["verified_mask"], 1);
     assert_eq!(store.0.lock().await.len(), 1);
     assert_eq!(request.finish().await.0, StatusCode::CONFLICT);
 
@@ -216,6 +225,7 @@ pub(super) async fn exercise(
     assert_eq!(status, StatusCode::OK, "{queued}");
     let job = queued["job_id"].as_i64().unwrap();
     assert_eq!(request.finish().await.1["job_id"], job);
+    assert_eq!(request.post("probe", Vec::new(), false).await.1["job_id"], job);
     assert_eq!(store.0.lock().await.len(), 3);
     let before: i64 =
         sqlx::query_scalar("SELECT count(*) FROM chapters WHERE book_id=$1 AND chapter_no>=1006")
@@ -246,6 +256,7 @@ pub(super) async fn exercise(
     .unwrap();
     assert_eq!(last, chapters.last().unwrap().body);
     assert_eq!(request.finish().await.1["status"], "succeeded");
+    assert_eq!(request.post("probe", Vec::new(), false).await.1["status"], "succeeded");
     assert_eq!(request.begin(&spec).await.1["job_id"], job);
     assert!(
         store.0.lock().await.is_empty(),

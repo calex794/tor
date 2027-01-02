@@ -49,6 +49,7 @@ class ImportUploadClient {
   }
 
   begin(manifest) { return this.post('begin', JSON.stringify(manifest)); }
+  probe() { return this.post('probe', ''); }
   finish() { return this.post('finish', ''); }
   cancelUpload() { return this.post('cancel', ''); }
   latest() { return this.request('import-jobs/latest', {}, true); }

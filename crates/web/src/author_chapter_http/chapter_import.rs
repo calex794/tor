@@ -256,7 +256,7 @@ pub(super) async fn page(
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let key = generate_session_token();
     let page = if local_preview {
-        author_chapter_pages::import_chapters_local_preview(id, &csrf, &key, published)
+        author_chapter_pages::import_chapters_local_preview(id, actor, &csrf, &key, published)
     } else if published {
         author_chapter_pages::import_chapters_for_book(id, &csrf, &key, true)
     } else {
