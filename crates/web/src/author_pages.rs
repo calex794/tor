@@ -9,7 +9,7 @@ use crate::pages::{escape_html, private_account_layout as layout};
 
 mod owned_book_list;
 pub use owned_book_list::{index, index_with_layers};
-pub(crate) use owned_book_list::{index_snapshot, OwnedBookNavigation};
+pub(crate) use owned_book_list::{index_with_card_facts, OwnedBookNavigation};
 
 #[cfg(test)]
 pub fn layers_index(layers: &[OwnedLayerSummary]) -> Html<String> {
@@ -443,7 +443,10 @@ mod tests {
         let disabled = index(&page, &HashSet::new(), "csrf", false).0;
         assert!(!disabled.contains("owner-cover-action"));
         assert!(!disabled.contains("/settings#bp-cover"));
-        assert!(html.contains("/me/books/3/settings/delete"));
+        assert!(!html.contains("/me/books/3/settings/delete"));
+        assert!(!html.contains("class=\"author-workspace__more\""));
+        assert!(html.contains("/me/books/3/settings/delayed-publication"));
+        assert!(html.contains("Свойства книги"));
         assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
         assert!(!html.contains("<script>alert(1)</script>"));
     }

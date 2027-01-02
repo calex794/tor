@@ -64,6 +64,8 @@ mod manual;
 pub use manual::QueueHead;
 mod occurrences;
 mod preview;
+mod owner_cards;
+pub use owner_cards::OwnerBookCardFacts;
 mod release;
 mod republication;
 use super::{author_delayed_template, book_guest_reading::lock_session, PgAuthoring};

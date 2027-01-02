@@ -303,20 +303,12 @@ pub(super) async fn author_index(
     } else {
         None
     };
-    let html = if let Some(navigation) = navigation {
-        author_pages::index_snapshot(
-            page,
-            &covers,
-            layers.as_deref(),
-            &csrf,
-            state.cover_upload_enabled,
-            navigation,
-        )
-    } else if let Some(layers) = layers.as_deref() {
-        author_pages::index_with_layers(page, &covers, layers, &csrf, state.cover_upload_enabled)
-    } else {
-        author_pages::index(page, &covers, &csrf, state.cover_upload_enabled)
-    };
+    let ids: Vec<_> = books.iter().map(|book| book.id).collect();
+    let facts = state.authoring.owned_book_card_facts(actor, &ids)
+        .await.unwrap_or_default();
+    let html = author_pages::index_with_card_facts(
+        page, &covers, layers.as_deref(), &csrf, state.cover_upload_enabled, navigation, &facts
+    );
     let mut response = private_response(html, &cookies);
     if navigation.is_some() && !books.is_empty() {
         response.headers_mut().insert(

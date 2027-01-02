@@ -823,3 +823,53 @@
 .author-books-page [data-owner-cadence] input[type="number"] { width:7rem; }
 .author-books-page [data-owner-cadence] input[type="text"] { max-width:100%; }
 .author-books-page [data-owner-cadence][hidden] { display:none; }
+
+/* UI-CONSISTENCY-01/R04: one compact horizontal owner card, one column. */
+.author-books-page {
+  --owner-queue-ok: #21623e;
+  --owner-queue-warn: #83550a;
+  --owner-queue-low: var(--tor-danger-ink);
+  --owner-queue-done: #315e9d;
+}
+:root[data-theme="dark"] .author-books-page {
+  --owner-queue-ok: #86d4a0; --owner-queue-warn: #f0c46e; --owner-queue-done: #93c5fd;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .author-books-page {
+    --owner-queue-ok: #86d4a0; --owner-queue-warn: #f0c46e; --owner-queue-done: #93c5fd;
+  }
+}
+.author-books-page .author-workspace__books { grid-template-columns:minmax(0,1fr); gap:8px; }
+.author-books-page .author-workspace__book { padding:9px; gap:0; }
+.author-books-page .author-workspace__book-summary { grid-template-columns:94px minmax(0,1fr); gap:10px; align-items:start; }
+.author-books-page .author-workspace__book-summary .book-mini-card__cover { width:100%; aspect-ratio:2/3; height:auto; }
+.author-books-page .owner-book-copy { display:grid; min-width:0; align-content:start; gap:4px; }
+.author-books-page .owner-book-heading { display:flex; align-items:flex-start; gap:8px; min-width:0; }
+.author-books-page .owner-book-titles { flex:1; min-width:0; }
+.author-books-page .author-workspace__book h3 { font-size:17px; line-height:1.35; }
+.author-books-page .owner-book-badges { display:grid; justify-items:end; gap:4px; max-width:50%; }
+.author-books-page .owner-book-badge-line { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:4px; }
+.author-books-page .owner-book-chip, .author-books-page .author-book-state { font-size:12px; line-height:1.25; padding:3px 6px; border-radius:5px; background:var(--bg-secondary); margin:0; text-align:right; }
+.author-books-page .owner-book-secondary-title, .author-books-page .owner-book-taxonomy { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:var(--text-muted); min-width:0; }
+.author-books-page .owner-book-meta, .author-books-page .owner-book-bottom { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; font-size:12px; color:var(--text-muted); min-width:0; }
+.author-books-page .owner-book-queue { display:inline-flex; align-items:center; gap:4px; min-height:28px; color:var(--text-secondary); font-variant-numeric:tabular-nums; text-decoration:none; }
+.author-books-page .owner-book-queue svg, .author-books-page .owner-book-gear svg { width:16px; height:16px; flex:none; }
+.author-books-page .is-ok { color:var(--owner-queue-ok); }
+.author-books-page .is-warn { color:var(--owner-queue-warn); }
+.author-books-page .is-low { color:var(--owner-queue-low); }
+.author-books-page .is-done { color:var(--owner-queue-done); }
+.author-books-page .owner-translation-state { font-weight:650; font-size:13px; margin-inline-end:auto; }
+.author-books-page .owner-book-quick-actions { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; min-width:0; }
+.author-books-page .owner-book-quick-actions a, .author-books-page .owner-book-statistics { display:inline-flex; align-items:center; min-height:32px; font-size:13px; }
+.author-books-page .owner-book-gear { min-width:32px; justify-content:center; }
+.author-books-page .owner-book-gear svg { width:20px; height:20px; }
+.author-books-page .owner-book-statistics { margin-inline-start:auto; }
+@media (max-width:620px) {
+  .author-books-page .author-workspace__book-summary { grid-template-columns:64px minmax(0,1fr); gap:8px; }
+  .author-books-page .owner-book-heading { flex-wrap:wrap; gap:4px; }
+  .author-books-page .owner-book-titles { flex-basis:100%; }
+  .author-books-page .owner-book-badges { max-width:100%; justify-items:start; }
+  .author-books-page .owner-book-badge-line { justify-content:flex-start; }
+  .author-books-page .owner-book-quick-actions a, .author-books-page .owner-book-statistics, .author-books-page .owner-book-queue { min-height:44px; }
+  .author-books-page .owner-book-gear { min-width:44px; }
+}
