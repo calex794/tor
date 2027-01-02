@@ -233,9 +233,22 @@ pub(super) struct ShareForm {
     no_team_author_pct: Option<String>,
     no_team_other_authors_pct: Option<String>,
     target_revision: Option<i64>,
+    editorial_limit: Option<String>,
 }
 
 impl ShareForm {
+    fn editorial_limit(&self) -> Result<Option<i32>, FeedbackError> {
+        match self.action {
+            ShareAction::Defaults => Ok(Some(1)),
+            ShareAction::Restore => Err(FeedbackError::Invalid),
+            ShareAction::Save => self.editorial_limit.as_deref().map(|value| {
+                value.parse::<i32>().ok()
+                    .filter(|limit| (0..=4).contains(limit))
+                    .ok_or(FeedbackError::Invalid)
+            }).transpose(),
+        }
+    }
+
     fn shares(&self) -> Result<([i32; 3], [i32; 2]), FeedbackError> {
         fn parse(value: Option<&str>) -> Result<i32, FeedbackError> {
             value
@@ -325,7 +338,7 @@ pub(super) async fn shares_submit(
             }
         })?;
         csrf(&state, &headers, &form.csrf_token)?;
-        let (with_team, without_team) = match form.action {
+        let (with_team, without_team, editorial_limit) = match form.action {
             ShareAction::Restore => {
                 let revision = form
                     .target_revision
@@ -340,9 +353,12 @@ pub(super) async fn shares_submit(
                 (
                     selected.with_team().map(i32::from),
                     selected.without_team().map(i32::from),
+                    Some(i32::from(selected.editorial_limit())),
                 )
             }
-            ShareAction::Save | ShareAction::Defaults => match form.shares() {
+            ShareAction::Save | ShareAction::Defaults => match form.shares().and_then(|values| {
+                Ok((values.0, values.1, form.editorial_limit()?))
+            }) {
                 Ok(values) => values,
                 Err(FeedbackError::Invalid) => {
                     return Ok((
@@ -361,7 +377,9 @@ pub(super) async fn shares_submit(
         let digest = session_token_digest(&token);
         state
             .store
-            .set_shelf_share_policy(&digest, form.expected_revision, with_team, without_team)
+            .set_shelf_share_policy_with_limit(
+                &digest, form.expected_revision, with_team, without_team, editorial_limit,
+            )
             .await
             .map_err(share_status)?;
         Ok::<_, StatusCode>(axum::response::Redirect::to("/odmen/recommendations").into_response())
@@ -397,6 +415,7 @@ mod share_panel_tests {
             .contains(r#"name="no_team_author_pct" type="number" min="0" max="100" value="60""#));
         assert!(html.contains("csrf&amp;&lt;test&gt;"));
         assert!(html.contains("rec-policy-off"));
+        assert!(html.contains(r#"name="editorial_limit" type="number" min="0" max="4" value="1""#));
         assert!(html.contains("value=\"defaults\" formnovalidate"));
         assert_eq!(html.matches("<script").count(), 1);
         assert!(html.contains(r#"<script src="/assets/recommendations.js" defer></script>"#));
@@ -415,6 +434,7 @@ mod share_panel_tests {
             revision: 11,
             with_team: [50, 40, 10],
             without_team: [70, 30],
+            editorial_limit: 4,
             actor_user_id: Some(123),
             action: "set".into(),
             changed_at: "2026-11-13T16:00:00Z".into(),
@@ -425,6 +445,7 @@ mod share_panel_tests {
         assert!(markup.contains("name=\"expected_revision\" value=\"12\""));
         assert!(markup.contains("value=\"restore\""));
         assert!(markup.contains("50/40/10"));
+        assert!(markup.contains("Редакционных мест: 4"));
         assert_eq!(markup.matches("<script").count(), 1);
         assert!(markup.contains(r#"<script src="/assets/recommendations.js" defer></script>"#));
     }
@@ -441,11 +462,20 @@ mod share_panel_tests {
             no_team_author_pct: Some("70".into()),
             no_team_other_authors_pct: Some("30".into()),
             target_revision: None,
+            editorial_limit: None,
         };
         assert_eq!(form.shares(), Err(FeedbackError::Invalid));
         form.other_authors_pct = Some("10".into());
         assert_eq!(form.shares(), Ok(([50, 40, 10], [70, 30])));
+        assert_eq!(form.editorial_limit(), Ok(None));
+        form.editorial_limit = Some("0".into());
+        assert_eq!(form.editorial_limit(), Ok(Some(0)));
+        form.editorial_limit = Some("4".into());
+        assert_eq!(form.editorial_limit(), Ok(Some(4)));
+        form.editorial_limit = Some("5".into());
+        assert_eq!(form.editorial_limit(), Err(FeedbackError::Invalid));
         form.action = ShareAction::Defaults;
+        assert_eq!(form.editorial_limit(), Ok(Some(1)));
         form.author_pct = Some("broken".into());
         assert_eq!(form.shares(), Ok(([50, 40, 10], [70, 30])));
         form.action = ShareAction::Save;

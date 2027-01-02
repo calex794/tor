@@ -41,11 +41,11 @@ function sql(query) {
 }
 function snapshot() {
   const parts = sql("SELECT revision||'|'||author_pct||'|'||teammate_pct||'|'||" +
-    "other_authors_pct||'|'||no_team_author_pct||'|'||no_team_other_authors_pct" +
+    "other_authors_pct||'|'||no_team_author_pct||'|'||no_team_other_authors_pct||'|'||editorial_limit" +
     " FROM rec_shelf_share_policy WHERE singleton").split('|').map(Number);
-  assert.equal(parts.length, 6);
+  assert.equal(parts.length, 7);
   assert.ok(parts.every(Number.isSafeInteger));
-  return {revision: parts[0], shares: parts.slice(1)};
+  return {revision: parts[0], shares: parts.slice(1,6), editorialLimit:parts[6]};
 }
 async function submit(page, button) {
   const [response] = await Promise.all([
@@ -459,8 +459,13 @@ async function submit(page, button) {
     for (let i = 0; i < names.length; i++) {
       await form.locator('input[name="' + names[i] + '"]').fill(String(alt[i]));
     }
+    const cap = form.locator('input[name="editorial_limit"]');
+    assert.equal(Number(await cap.inputValue()),initial.editorialLimit);
+    const nextCap=initial.editorialLimit===0?4:0;
+    await cap.fill(String(nextCap));
     await submit(page, form.getByRole('button', {name: 'Сохранить доли'}));
     const changed = snapshot();
+    assert.equal(changed.editorialLimit,nextCap);
     assert.equal(changed.revision, initial.revision + 1);
     assert.deepEqual(changed.shares, alt);
     assert.equal(await page.locator('[data-flow-proof]').count(), 0);
@@ -469,12 +474,14 @@ async function submit(page, button) {
     await form.getByText('Восстановить исходные доли',{exact:true}).click();
     await submit(page,form.getByRole('button',{name:'Восстановить 50/40/10 и 70/30'}));
     assert.deepEqual(snapshot().shares,[50,40,10,70,30]);
+    assert.equal(snapshot().editorialLimit,1);
     const rollback = page.getByRole('button', {name: 'Вернуть ревизию ' + initial.revision, exact: true});
     assert.equal(await rollback.count(), 1);
     await submit(page, rollback);
     const restored = snapshot();
     assert.equal(restored.revision, initial.revision + 3);
     assert.deepEqual(restored.shares, initial.shares);
+    assert.equal(restored.editorialLimit,initial.editorialLimit);
     assert.equal(sql('SELECT count(*) FROM rec_shelf_share_policy_audit WHERE revision IN (' +
       (initial.revision + 1) + ',' + (initial.revision + 2) + ',' + (initial.revision + 3) + ')'), '3');
 

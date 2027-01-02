@@ -4177,7 +4177,9 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 "csrf(&state, &headers, &form.csrf_token)",
                 "form.shares()",
                 "session_token_digest(&token)",
-                ".set_shelf_share_policy(",
+                ".set_shelf_share_policy_with_limit(",
+                "form.editorial_limit()",
+                "selected.editorial_limit()",
                 "form.expected_revision",
                 "share_status",
             )

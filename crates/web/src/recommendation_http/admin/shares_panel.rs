@@ -83,8 +83,13 @@ pub(super) fn share_markup(
         WITHOUT_TEAM,
         policy.policy.without_team(),
     );
-    out.push_str(r#"<p>Суммы каждой группы должны равняться 100%. Без JavaScript здесь показаны суммы сохранённых долей до изменения полей; сервер проверяет ввод при сохранении. Ноль запрещает категорию, отсутствующие книги не заменяются фиктивными.</p><div class="rec-share-actions"><button class="ui-button ui-button--primary" type="submit" name="action" value="save">Сохранить доли</button></div><details class="rec-restore"><summary>Восстановить исходные доли</summary><p>Будет сохранена новая ревизия: с командой 50/40/10, без команды 70/30.</p><button class="ui-button ui-button--ghost" type="submit" name="action" value="defaults" formnovalidate>Восстановить 50/40/10 и 70/30</button></details></form></section>"#);
-    out.push_str(r#"<div class="rec-admin-grid"><section class="book-section-card"><h2>Предпросмотр</h2><p>Проверьте полку после бесплатной главы. Предпросмотр не создаёт показов и не меняет доли.</p><a class="ui-button" href="/odmen/recommendations/shelf-preview">Предпросмотр органической полки</a></section><section class="book-section-card"><h2>Модель и версии</h2><p>Жанры, теги и ручные связи книг. Сборка и включение версии выполняются отдельно.</p><a class="ui-button" href="/odmen/recommendations/contextual">Контекстная модель и версии</a><p><a href="/odmen/recommendations/manage">Ручные связи книг</a></p></section><section class="book-section-card"><h2>Редакционное продвижение</h2><p>До четырёх из пяти мест, отдельно от процентов органики.</p><a class="ui-button" href="/odmen/promotion/editorial">Управление редакционными кампаниями</a><p><a href="/odmen/audience/exposure">Показы и переходы</a></p></section></div>"#);
+    write!(
+        out,
+        r#"<fieldset class="rec-share-group"><legend>Редакционные места после бесплатной главы</legend><label>Максимум из пяти карточек<input name="editorial_limit" type="number" min="0" max="4" value="{}" required class="ui-input" inputmode="numeric"></label><p>0 — редакционные назначения здесь выключены. Незанятые места остаются органическими, если есть подходящие книги. Проценты выше относятся только к органическим местам.</p></fieldset>"#,
+        policy.policy.editorial_limit(),
+    ).expect("editorial limit field");
+    out.push_str(r#"<p>Суммы каждой группы должны равняться 100%. Без JavaScript здесь показаны суммы сохранённых долей до изменения полей; сервер проверяет ввод при сохранении. Ноль запрещает категорию, отсутствующие книги не заменяются фиктивными.</p><div class="rec-share-actions"><button class="ui-button ui-button--primary" type="submit" name="action" value="save">Сохранить доли</button></div><details class="rec-restore"><summary>Восстановить исходные доли</summary><p>Будет сохранена новая ревизия: с командой 50/40/10, без команды 70/30, максимум 1 редакционная карточка.</p><button class="ui-button ui-button--ghost" type="submit" name="action" value="defaults" formnovalidate>Восстановить 50/40/10 и 70/30</button></details></form></section>"#);
+    out.push_str(r#"<div class="rec-admin-grid"><section class="book-section-card"><h2>Предпросмотр</h2><p>Проверьте полку после бесплатной главы. Предпросмотр не создаёт показов и не меняет доли.</p><a class="ui-button" href="/odmen/recommendations/shelf-preview">Предпросмотр органической полки</a></section><section class="book-section-card"><h2>Модель и версии</h2><p>Жанры, теги и ручные связи книг. Сборка и включение версии выполняются отдельно.</p><a class="ui-button" href="/odmen/recommendations/contextual">Контекстная модель и версии</a><p><a href="/odmen/recommendations/manage">Ручные связи книг</a></p></section><section class="book-section-card"><h2>Редакционное продвижение</h2><p>Ограничение мест задаётся общей политикой выше; кампании и их расписание управляются отдельно.</p><a class="ui-button" href="/odmen/promotion/editorial">Управление редакционными кампаниями</a><p><a href="/odmen/audience/exposure">Показы и переходы</a></p></section></div>"#);
     history_markup(&mut out, &policy, history, csrf);
     out.push_str(r#"</div></section><script src="/assets/recommendations.js" defer></script>"#);
     out
@@ -112,10 +117,11 @@ fn history_markup(
         };
         write!(
             out,
-            r#"<li data-revision="{}"><div><h3>Ревизия {} · {action}</h3><time>{}</time><p>С командой: <strong>{author}/{team}/{other}</strong> · Без команды: <strong>{alone_author}/{alone_other}</strong></p><details><summary>Служебные сведения</summary><p>Идентификатор администратора: {}. Операция: {}.</p></details></div>"#,
+            r#"<li data-revision="{}"><div><h3>Ревизия {} · {action}</h3><time>{}</time><p>С командой: <strong>{author}/{team}/{other}</strong> · Без команды: <strong>{alone_author}/{alone_other}</strong></p><p>Редакционных мест: {}</p><details><summary>Служебные сведения</summary><p>Идентификатор администратора: {}. Операция: {}.</p></details></div>"#,
             entry.revision,
             entry.revision,
             html::escape_html(&entry.changed_at),
+            entry.editorial_limit,
             entry
                 .actor_user_id
                 .map_or_else(|| "система".to_owned(), |id| id.to_string()),
@@ -146,7 +152,7 @@ pub(super) fn invalid_shares() -> Html<String> {
         "Проверьте введённые проценты.",
         &html::admin_shell::render(
             "/odmen/recommendations",
-            r#"<section class="section"><div class="container"><h1>Не удалось сохранить доли</h1><p role="alert" data-testid="rec-share-invalid">В каждой группе сумма должна равняться 100%, каждое значение — целое число от 0 до 100. Настройки не изменены.</p><p><a class="ui-button" href="/odmen/recommendations">Вернуться к сохранённым долям</a></p></div></section>"#,
+            r#"<section class="section"><div class="container"><h1>Не удалось сохранить доли</h1><p role="alert" data-testid="rec-share-invalid">В каждой группе сумма должна равняться 100%, каждое значение доли — целое число от 0 до 100, число редакционных мест — от 0 до 4. Настройки не изменены.</p><p><a class="ui-button" href="/odmen/recommendations">Вернуться к сохранённым долям</a></p></div></section>"#,
         ),
     )
 }

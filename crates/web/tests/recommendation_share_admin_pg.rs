@@ -212,6 +212,7 @@ async fn admin_shares_http_requires_live_role_csrf_and_atomic_revision() {
     );
 
     let (initial_revision, previous) = policy(&url);
+    let prior_limit = pg(&url, "SELECT editorial_limit FROM rec_shelf_share_policy WHERE singleton");
     let before_flow = pg(&url, "SELECT count(*) FROM flow_observation_proofs");
 
     for (cookie, code) in [
@@ -231,9 +232,10 @@ async fn admin_shares_http_requires_live_role_csrf_and_atomic_revision() {
     assert!(html.contains(r#"data-testid="rec-shares-form""#));
     assert!(html.contains(&format!(r#"data-revision="{initial_revision}""#)));
     assert!(!html.contains("data-flow-proof"));
+    assert!(html.contains(&format!(r#"name="editorial_limit" type="number" min="0" max="4" value="{prior_limit}""#)));
 
     let new_shares = [40, 30, 30, 60, 40];
-    let good = form(&csrf, initial_revision, new_shares, "save");
+    let good = format!("{}&editorial_limit=0", form(&csrf, initial_revision, new_shares, "save"));
     let bad_csrf = form("wrong", initial_revision, new_shares, "save");
     for (origin, data) in [
         (ORIGIN, bad_csrf.as_str()),
@@ -258,18 +260,37 @@ async fn admin_shares_http_requires_live_role_csrf_and_atomic_revision() {
         StatusCode::UNPROCESSABLE_ENTITY
     );
 
+    for invalid in ["-1", "5", "1.5"] {
+        let bad = good.replace("editorial_limit=0", &format!("editorial_limit={invalid}"));
+        assert_eq!(
+            call(&app, "POST", &admin_cookie, ORIGIN, &bad).await.status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
     let response = call(&app, "POST", &admin_cookie, ORIGIN, &good).await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
     assert_private(&response);
     assert_eq!(response.headers()[header::LOCATION], PAGE);
     let (next_revision, next_policy) = policy(&url);
-    // Restore before assertions to avoid contaminating other singleton fixtures.
-    let restore = form(&csrf, next_revision, previous, "save");
+    let saved_limit = pg(&url, "SELECT editorial_limit FROM rec_shelf_share_policy WHERE singleton");
+    let next = format!("{}&editorial_limit=4", form(&csrf, next_revision, new_shares, "save"));
+    assert_eq!(call(&app, "POST", &admin_cookie, ORIGIN, &next).await.status(), StatusCode::SEE_OTHER);
+    let max_limit = pg(&url, "SELECT editorial_limit FROM rec_shelf_share_policy WHERE singleton");
+    let current_revision = policy(&url).0;
+    // Restore the exact previous snapshot, not only the organic percentages.
+    let restore = format!("csrf_token={csrf}&action=restore&expected_revision={current_revision}&target_revision={initial_revision}");
     let restored = call(&app, "POST", &admin_cookie, ORIGIN, &restore).await;
     assert_eq!(restored.status(), StatusCode::SEE_OTHER);
     assert_eq!(next_revision, initial_revision + 1);
     assert_eq!(next_policy, new_shares);
     assert_eq!(policy(&url).1, previous);
+    assert_eq!(saved_limit, "0");
+    assert_eq!(max_limit, "4");
+    assert_eq!(pg(&url, "SELECT editorial_limit FROM rec_shelf_share_policy WHERE singleton"), prior_limit);
+    assert_eq!(
+        pg(&url, &format!("SELECT editorial_limit FROM rec_shelf_share_policy_audit WHERE revision={next_revision}")),
+        "0"
+    );
     assert_eq!(
         call(&app, "POST", &admin_cookie, ORIGIN, &good)
             .await

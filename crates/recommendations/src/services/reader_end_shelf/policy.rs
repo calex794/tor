@@ -13,6 +13,8 @@ pub struct ShelfSharePolicy {
     with_team: [u8; 3],
     /// [owner, other authors] if there are no eligible team candidates.
     without_team: [u8; 2],
+    /// Maximum editorial cards in the same five-card shelf (not a quota).
+    editorial_limit: u8,
 }
 
 impl Default for ShelfSharePolicy {
@@ -20,6 +22,7 @@ impl Default for ShelfSharePolicy {
         Self {
             with_team: [50, 40, 10],
             without_team: [70, 30],
+            editorial_limit: 1,
         }
     }
 }
@@ -38,7 +41,20 @@ impl ShelfSharePolicy {
         Ok(Self {
             with_team: with_team.map(|v| v as u8),
             without_team: without_team.map(|v| v as u8),
+            editorial_limit: 1,
         })
+    }
+
+    pub fn with_editorial_limit(mut self, limit: i32) -> Result<Self, ShelfShareError> {
+        if !(0..=4).contains(&limit) {
+            return Err(ShelfShareError::Invalid);
+        }
+        self.editorial_limit = limit as u8;
+        Ok(self)
+    }
+
+    pub const fn editorial_limit(self) -> u8 {
+        self.editorial_limit
     }
 
     pub const fn with_team(self) -> [u8; 3] {
@@ -119,6 +135,21 @@ mod tests {
             policy.weights_for_availability([false, false, false]),
             [0, 0, 0]
         );
+    }
+
+    #[test]
+    fn editorial_limit_is_independent_of_organic_shares_and_bounded() {
+        let baseline = ShelfSharePolicy::default();
+        assert_eq!(baseline.editorial_limit(), 1);
+        for limit in 0..=4 {
+            let selected = baseline.with_editorial_limit(limit).unwrap();
+            assert_eq!(selected.editorial_limit(), limit as u8);
+            assert_eq!(selected.with_team(), baseline.with_team());
+            assert_eq!(selected.without_team(), baseline.without_team());
+        }
+        for limit in [-1, 5, i32::MAX] {
+            assert_eq!(baseline.with_editorial_limit(limit), Err(ShelfShareError::Invalid));
+        }
     }
 
     #[test]
