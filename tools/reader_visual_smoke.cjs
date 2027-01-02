@@ -574,8 +574,15 @@ async function inspect(page, name, where) {
       assert(await page.getByRole('heading', { name: 'Регистрация' }).isVisible(), name + ': registration form hidden');
       assert(await page.locator('.auth-card--newboo .auth-panda__svg').isVisible(),
         name + ': original NEwBOO panda missing on registration');
-      assert(await page.locator('.auth-card__kicker').getByText('Пандаолейт').isVisible(),
-        name + ': original auth header missing');
+      const authHeading = page.locator('.auth-card--newboo h1.auth-card__title');
+      assert(await authHeading.count() === 1 && await authHeading.isVisible(),
+        name + ': exactly one visible auth heading required');
+      assert((await authHeading.textContent()).trim() === 'Пандаолейт',
+        name + ': auth brand heading missing');
+      assert(await authHeading.getAttribute('aria-label') === 'Регистрация — Пандаолейт',
+        name + ': accessible registration heading missing');
+      assert(await page.locator('.auth-card--newboo .auth-card__kicker').count() === 0,
+        name + ': duplicate auth kicker returned');
       assert(await page.locator('form[action="/register"][novalidate]').count() === 1,
         name + ': browser-native English validation must be disabled');
       await inspect(page, name, 'register');
