@@ -146,7 +146,7 @@ pub fn new_chapter(
         let reason = if is_public {
             "Платная публикация временно недоступна."
         } else {
-            "Платные главы доступны после одобрения регистрации книги."
+            "Сохранение платных глав для этой книги сейчас недоступно."
         };
         format!(
             r#"<div class="author-editor__paid-controls is-wide">

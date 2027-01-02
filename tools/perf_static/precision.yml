@@ -1,0 +1,19 @@
+# PERF-STATIC-20 evidence only; not new independent findings.
+# Exact constructor and receiver spans are joined by precision_report.py.
+id: tor-precision-sqlx-constructor
+language: Rust
+severity: warning
+message: Explicit SQLx query constructor; syntax evidence, not resolved type.
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: '(?s)^(?:::)?sqlx\s*::\s*(?:query|query_as|query_scalar)(?:\s*::\s*<.*>)?$'
+---
+id: tor-precision-bind-call
+language: Rust
+severity: warning
+message: Bind call with captured immediate receiver.
+rule:
+  kind: call_expression
+  pattern: '$RECEIVER.bind($$$ARGS)'

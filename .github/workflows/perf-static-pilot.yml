@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/perf-static-pilot.yml'
       - 'tools/perf_static/**'
+      - 'tests/architecture/test_perf_static_precision.py'
       - 'crates/**/src/**/*.rs'
   workflow_dispatch:
 
@@ -72,18 +73,9 @@ jobs:
             printf 'event_base=%s\nactual_merge_base=%s\npr_head=%s\n' "$EVENT_BASE_SHA" "$BASE_SHA" "$PR_HEAD_SHA" | tee "$root/report/merge-parent-evidence.txt"
           fi
           printf 'commit=%s\nfiles=%s\nrelease=%s\nversion=%s\n' "$SCAN_SHA" "$(wc -l < "$root/report/input.sha256")" "$TOOL_RELEASE" "$TOOL_VERSION" | tee "$root/report/input.txt"
-          # Synthetic positive controls are analyzed separately from TOR.
-          cat > "$root/canary/positive.rs" <<'RS'
-          async fn blocking() {
-              std::thread::sleep(std::time::Duration::from_secs(1));
-          }
-          async fn n_plus_one(pool: &PgPool, ids: Vec<i32>) {
-              for id in ids {
-                  let _ = sqlx::query("SELECT id FROM books WHERE id = $1")
-                      .bind(id).fetch_one(pool).await;
-              }
-          }
-          RS
+          # Same immutable control for Cargo-perf and AST precision evidence.
+          git show "$SCAN_SHA:tools/perf_static/precision.rs" > "$root/canary/precision.rs"
+          sha256sum "$root/canary/precision.rs" > "$root/report/precision-control.sha256"
       - name: Verify and install pinned analyzer
         shell: bash
         run: |
@@ -234,6 +226,8 @@ jobs:
           git show "$SCAN_SHA:tools/perf_static/resource.yml" > "$root/ast-rules/resource.yml"
           git show "$SCAN_SHA:tools/perf_static/resource.rs" > "$root/ast-resource-control/resource.rs"
           sha256sum "$root/ast-rules/resource.yml" "$root/ast-resource-control/resource.rs" >> "$root/report/ast-input.sha256"
+          git show "$SCAN_SHA:tools/perf_static/precision.yml" > "$root/ast-rules/precision.yml"
+          sha256sum "$root/ast-rules/precision.yml" >> "$root/report/ast-input.sha256"
       - name: Run structural scans offline
         shell: bash
         run: |
@@ -274,6 +268,9 @@ jobs:
           ast_scan ast-context "$root/src" scan --rule /rules/context.yml --json=compact --inspect summary --threads 2 /src
           ast_scan ast-resource-control "$root/ast-resource-control" scan --rule /rules/resource.yml --json=compact --inspect summary --threads 2 /src
           ast_scan ast-resource "$root/src" scan --rule /rules/resource.yml --json=compact --inspect summary --threads 2 /src
+          ast_scan ast-precision-control "$root/canary" scan --rule /rules/precision.yml --json=compact --inspect summary --threads 2 /src
+          ast_scan ast-precision-std-control "$root/canary" scan --rule /rules/rules.yml --json=compact --inspect summary --threads 2 /src
+          ast_scan ast-precision "$root/src" scan --rule /rules/precision.yml --json=compact --inspect summary --threads 2 /src
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             ast_scan ast-base "$root/base-src" scan --rule /rules/rules.yml --json=compact --inspect summary --threads 2 /src
             ast_scan ast-context-base "$root/base-src" scan --rule /rules/context.yml --json=compact --inspect summary --threads 2 /src
@@ -282,10 +279,15 @@ jobs:
           fi
           (cd "$root/src"; sha256sum -c "$root/report/input.sha256" >/dev/null)
           sha256sum -c "$root/report/ast-input.sha256" >/dev/null
+          sha256sum -c "$root/report/precision-control.sha256" >/dev/null
       - name: Validate structural controls and coverage
         run: python3 tools/perf_static/validate_ast.py "$RUNNER_TEMP/perf-static/report"
       - name: Validate context inventory and name joins
         run: python3 tools/perf_static/context_report.py "$RUNNER_TEMP/perf-static/report"
+      - name: Validate raw diagnostic precision and accounting
+        run: |
+          python3 -m unittest discover -s tests/architecture -p test_perf_static_precision.py -v
+          python3 tools/perf_static/precision_report.py "$RUNNER_TEMP/perf-static"
       - name: Validate lexical resource lifetime candidates
         run: python3 tools/perf_static/resource_report.py "$RUNNER_TEMP/perf-static"
       - name: Compare structural findings with exact PR base

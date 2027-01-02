@@ -138,7 +138,8 @@ fn b12_owner_pages_keep_navigation_for_long_books() {
 fn paid_controls_explain_unavailability_and_require_enabled_author() {
     let disabled = new_chapter(42, "csrf", "command", false, false, 1).0;
     assert!(disabled.contains("name=\"is_delayed_publication\""));
-    assert!(disabled.contains("Платные главы доступны после одобрения регистрации книги."));
+    assert!(disabled.contains("Сохранение платных глав для этой книги сейчас недоступно."));
+    assert!(!disabled.contains("Платные главы доступны после одобрения регистрации книги."));
     assert!(disabled.contains("id=\"chapter-paid\" type=\"checkbox\" disabled"));
     assert!(disabled.contains("name=\"access\" value=\"free\""));
     assert!(disabled.contains("value=\"1\" readonly required"));
@@ -168,6 +169,10 @@ fn paid_controls_explain_unavailability_and_require_enabled_author() {
     assert!(pending.contains("type=\"checkbox\" name=\"access\" value=\"paid\""));
     assert!(pending.contains("name=\"is_delayed_publication\""));
     assert!(!pending.contains("/me/books/42/chapters/illustrated"));
+    assert!(!pending.contains("chapter-paid-unavailable"));
+    assert!(pending.contains("Обычная глава станет доступна после одобрения регистрации книги."));
+    let pending_priced = new_chapter_with_price(42, "csrf", "command", true, false, 1, 175).0;
+    assert!(pending_priced.contains(r#"data-chapter-price value="1,75""#));
     let illustrated = illustrated_chapter(42, "csrf", "command").0;
     assert!(illustrated.contains("ui-page-header--stackable"));
     assert!(illustrated.contains("до 49 500 символов"));
