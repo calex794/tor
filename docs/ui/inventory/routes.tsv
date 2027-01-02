@@ -522,3 +522,4 @@ GET	/teams	crates/web/src/auth/teams.rs	directory::show	screen	GET /teams
 POST	/me/teams/{id}/settings	crates/web/src/auth/teams.rs	settings::save	action_review	
 POST	/internal/panda/v1/inbox/claim	crates/web/src/panda_inbox_http.rs	claim	service	
 POST	/internal/panda/v1/inbox/commit	crates/web/src/panda_inbox_http.rs	commit	service	
+GET	/assets/owner-book-selection.js	crates/web/src/auth.rs	layer_routes::selection_script	asset	
