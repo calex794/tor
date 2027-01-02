@@ -1,12 +1,69 @@
 //! S023: real queue row -> verified selected parts -> atomic chapter writer.
-//! HTTP upload admission is tested separately once wired; this test stages
-//! exact immutable bytes directly through the existing private-store capability.
+//! Test stages exact bytes through the private-store capability and obtains
+//! the same fenced admission receipt as the HTTP upload route.
 use super::*;
 use sqlx::PgPool;
 use tor_books::services::chapter_file_import::{structured::write_structured, ImportedChapter};
-use tor_imports::domain::structured_source::{
-    part_key, SourceManifest, SourcePart, SOURCE_FILENAME,
+use tor_imports::{
+    domain::structured_source::{part_key, SourceManifest, SourcePart, SOURCE_FILENAME},
+    repositories::uploads::{BeginUpload, PartClaim, PgImportUploads, ReviewedToc, UploadSpec},
 };
+
+async fn queue_verified(
+    pool: &PgPool,
+    owner: i64,
+    book: i64,
+    command: &str,
+    bytes: &[u8],
+    fingerprint: [u8; 32],
+) -> i64 {
+    let (revision, highest, public_book, reader_visible_book, digest): (
+        i64,
+        i32,
+        bool,
+        bool,
+        Vec<u8>,
+    ) = sqlx::query_as(
+        "SELECT b.chapter_display_order_revision,
+                COALESCE((SELECT MAX(c.chapter_no) FROM chapters c WHERE c.book_id=b.id),0),
+                b.visibility='public', b.visibility='public' AND b.visibility_status='active',
+                tor_import_toc_digest(b.id,b.owner_user_id)
+         FROM books b WHERE id=$1 AND owner_user_id=$2",
+    )
+    .bind(book)
+    .bind(owner)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let spec = UploadSpec {
+        manifest: SourceManifest::decode(bytes).unwrap(),
+        fingerprint,
+        reviewed_digest: digest.try_into().unwrap(),
+        reviewed: ReviewedToc {
+            revision,
+            highest,
+            public_book,
+            reader_visible_book,
+        },
+        publish_now: false,
+    };
+    let uploads = PgImportUploads::new(pool.clone());
+    assert!(matches!(
+        uploads.begin(owner, book, command, &spec).await.unwrap(),
+        BeginUpload::Uploading(_)
+    ));
+    for index in 0..spec.manifest.parts().len() {
+        let PartClaim::Acquired(lease) =
+            uploads.claim_part(owner, book, command, index).await.unwrap()
+        else {
+            panic!("new fixture part must acquire a lease");
+        };
+        // The fixture already verified and stored the exact immutable bytes.
+        assert!(uploads.complete_part(&lease).await.unwrap());
+    }
+    let lease = uploads.claim_finish(owner, book, command).await.unwrap();
+    uploads.commit_finish(&lease, None).await.unwrap()
+}
 
 async fn stage(
     store: &MemoryStore,
@@ -56,27 +113,11 @@ pub(super) async fn round_trip(
         .collect();
     let jobs = PgImportJobs::new(pool.clone());
     let command = generate_session_token();
-    let (root, bytes, hash) = stage(store, owner, book, &command, &chapters).await;
+    let (_, bytes, hash) = stage(store, owner, book, &command, &chapters).await;
     let fingerprint = fingerprint_for_mode(ChapterImportMode::PublishedAppend, book, &chapters);
     let count = i32::try_from(chapters.len()).unwrap();
     let size = i64::try_from(bytes.len()).unwrap();
-    let (job, created) = jobs
-        .enqueue_verified_traced_mode(
-            owner,
-            book,
-            &command,
-            &root,
-            SOURCE_FILENAME,
-            &hash,
-            size,
-            &fingerprint,
-            count,
-            None,
-            true,
-        )
-        .await
-        .unwrap();
-    assert!(created);
+    let job = queue_verified(pool, owner, book, &command, &bytes, fingerprint).await;
     assert_eq!(
         authoring
             .list_owned_chapters(owner, book)
@@ -143,24 +184,9 @@ pub(super) async fn round_trip(
         })
         .collect();
     let command = generate_session_token();
-    let (root, bytes, hash) = stage(store, owner, book, &command, &bad).await;
+    let (root, bytes, _) = stage(store, owner, book, &command, &bad).await;
     let digest = fingerprint_for_mode(ChapterImportMode::PublishedAppend, book, &bad);
-    let (job, _) = jobs
-        .enqueue_verified_traced_mode(
-            owner,
-            book,
-            &command,
-            &root,
-            SOURCE_FILENAME,
-            &hash,
-            bytes.len().try_into().unwrap(),
-            &digest,
-            bad.len().try_into().unwrap(),
-            None,
-            true,
-        )
-        .await
-        .unwrap();
+    let job = queue_verified(pool, owner, book, &command, &bytes, digest).await;
     let key = part_key(&root, 1).unwrap();
     store.0.lock().await.get_mut(&key).unwrap()[12] ^= 1;
     assert_eq!(
@@ -208,24 +234,9 @@ pub(super) async fn cancelled_parts(
         .collect();
     for damaged_manifest in [false, true] {
         let command = generate_session_token();
-        let (root, bytes, hash) = stage(store, owner, book, &command, &chapters).await;
+        let (root, bytes, _) = stage(store, owner, book, &command, &chapters).await;
         let digest = fingerprint_for_mode(ChapterImportMode::PublishedAppend, book, &chapters);
-        let (job, _) = jobs
-            .enqueue_verified_traced_mode(
-                owner,
-                book,
-                &command,
-                &root,
-                SOURCE_FILENAME,
-                &hash,
-                bytes.len().try_into().unwrap(),
-                &digest,
-                chapters.len().try_into().unwrap(),
-                None,
-                true,
-            )
-            .await
-            .unwrap();
+        let job = queue_verified(pool, owner, book, &command, &bytes, digest).await;
         let claim = jobs.claim_next().await.unwrap().unwrap();
         assert_eq!(claim.job_id, job);
         let unrelated = format!(

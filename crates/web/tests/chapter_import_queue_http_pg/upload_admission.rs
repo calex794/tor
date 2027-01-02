@@ -60,10 +60,12 @@ impl UploadRequest<'_> {
 }
 
 async fn build(pool: &PgPool, book: i64, groups: &[&[ImportedChapter]]) -> (Value, Vec<Vec<u8>>) {
-    let (revision, highest, public, visible): (i64, i32, bool, bool) = sqlx::query_as(
+    let (revision, highest, public, visible, reviewed_digest): (i64, i32, bool, bool, Vec<u8>) =
+        sqlx::query_as(
         "SELECT b.chapter_display_order_revision,
                 COALESCE((SELECT MAX(c.chapter_no) FROM chapters c WHERE c.book_id=b.id),0),
-                b.visibility='public', b.visibility='public' AND b.visibility_status='active'
+                b.visibility='public', b.visibility='public' AND b.visibility_status='active',
+                tor_import_toc_digest(b.id,b.owner_user_id)
          FROM books b WHERE id=$1",
     )
     .bind(book)
@@ -89,6 +91,7 @@ async fn build(pool: &PgPool, book: i64, groups: &[&[ImportedChapter]]) -> (Valu
     (
         json!({
             "fingerprint":fingerprint_hex(&fingerprint),
+            "reviewed_digest":fingerprint_hex(&reviewed_digest.try_into().unwrap()),
             "reviewed_revision":revision.to_string(),
             "reviewed_highest":highest,
             "public_book":public,
@@ -257,6 +260,88 @@ pub(super) async fn exercise(
         body: "body".into(),
     }];
     let (spec, parts) = build(pool, book, &[&next]).await;
+    // A changed title must invalidate the reviewed state even with the
+    // same highest occupied number and the same display-order revision.
+    let original_title: String = sqlx::query_scalar(
+        "SELECT title FROM chapters WHERE book_id=$1 AND chapter_no=1",
+    )
+    .bind(book)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let renamed = format!("{original_title}!");
+    let command = generate_session_token();
+    let request = UploadRequest { app, book, cookies: owner_cookie, csrf, command: &command };
+    sqlx::query("UPDATE chapters SET title=$2 WHERE book_id=$1 AND chapter_no=1")
+        .bind(book)
+        .bind(&renamed)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(request.begin(&spec).await.0, StatusCode::CONFLICT);
+    sqlx::query("UPDATE chapters SET title=$2 WHERE book_id=$1 AND chapter_no=1")
+        .bind(book)
+        .bind(&original_title)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(request.begin(&spec).await.0, StatusCode::OK);
+    assert_eq!(request.part(0, &parts[0]).await.0, StatusCode::OK);
+    let (status, queued) = request.finish().await;
+    assert_eq!(status, StatusCode::OK, "{queued}");
+    let job = queued["job_id"].as_i64().unwrap();
+    sqlx::query("UPDATE chapters SET title=$2 WHERE book_id=$1 AND chapter_no=1")
+        .bind(book)
+        .bind(&renamed)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(worker.run_one().await.unwrap(), ChapterImportWorkerResult::Failed);
+    let failed = PgImportJobs::new(pool.clone())
+        .status_for_owner(owner, book, job)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(failed.status, "failed");
+    assert_eq!(failed.saved_count, 0);
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM chapters WHERE book_id=$1 AND chapter_no=1507)",
+    )
+    .bind(book)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert!(!exists);
+    assert!(store.0.lock().await.is_empty());
+    sqlx::query("UPDATE chapters SET title=$2 WHERE book_id=$1 AND chapter_no=1")
+        .bind(book)
+        .bind(&original_title)
+        .execute(pool)
+        .await
+        .unwrap();
+
+    // A valid immediate-publication fingerprint cannot override the
+    // explicit delayed-publication choice retained by the admission.
+    let mut mismatched = spec.clone();
+    mismatched["fingerprint"] = json!(fingerprint_hex(&fingerprint_for_mode(
+        ChapterImportMode::ImmediateAppend, book, &next,
+    )));
+    let command = generate_session_token();
+    let request = UploadRequest { app, book, cookies: owner_cookie, csrf, command: &command };
+    assert_eq!(request.begin(&mismatched).await.0, StatusCode::OK);
+    assert_eq!(request.part(0, &parts[0]).await.0, StatusCode::OK);
+    let (status, queued) = request.finish().await;
+    assert_eq!(status, StatusCode::OK, "{queued}");
+    let job = queued["job_id"].as_i64().unwrap();
+    assert_eq!(worker.run_one().await.unwrap(), ChapterImportWorkerResult::Failed);
+    let failed = PgImportJobs::new(pool.clone())
+        .status_for_owner(owner, book, job)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(failed.saved_count, 0);
+    assert!(store.0.lock().await.is_empty());
+
     for expired in [false, true] {
         let command = generate_session_token();
         let request = UploadRequest {

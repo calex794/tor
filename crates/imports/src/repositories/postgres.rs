@@ -1,7 +1,5 @@
 //! G-owned PostgreSQL queue. No chapter writes or S3 I/O occur in this repository.
-use crate::domain::{
-    ChapterImportClaim, ChapterImportStatus, ImportJobsError, TerminalImportSource,
-};
+use crate::domain::{ChapterImportClaim, ChapterImportStatus, ImportJobsError, TerminalImportSource};
 use sqlx::{PgPool, Row};
 
 #[derive(Clone)]

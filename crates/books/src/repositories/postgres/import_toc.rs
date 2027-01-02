@@ -1,12 +1,12 @@
 //! S023: metadata-only owner projection for local chapter import.
 //! Paging and the complete reviewed-state seal use the same SQL projection.
 use super::PgAuthoring;
-use crate::services::chapter_file_import::ChapterImportMode;
-use sqlx::{Postgres, Transaction};
 use crate::services::{
     author_toc::{ImportTocCursor, ImportTocEntry, ImportTocPage, ImportTocState},
     authoring::AuthorError,
+    chapter_file_import::ChapterImportMode,
 };
+use sqlx::{Postgres, Transaction};
 
 #[derive(sqlx::FromRow)]
 struct StoredEntry {
