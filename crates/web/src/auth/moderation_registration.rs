@@ -13,7 +13,9 @@ use serde::Deserialize;
 use std::{collections::HashMap, fmt::Write as _};
 use tor_accounts::{
     repositories::{
-        moderation_books::ModerationBooksError, moderation_queue_age::ModerationQueueAgeSummary,
+        moderation_books::ModerationBooksError,
+        moderation_card_info::{ModerationCardInfos, ModerationCardKind},
+        moderation_queue_age::ModerationQueueAgeSummary,
         moderation_registration::RegistrationCandidate,
     },
     services::security::session_token_digest,
@@ -57,6 +59,7 @@ fn error_code(e: ModerationBooksError) -> StatusCode {
 
 struct RegistrationQueueFilters<'a> {
     administrator: bool,
+    infos: &'a ModerationCardInfos,
     search: Option<&'a str>,
     level: Option<&'a str>,
     wait: Option<&'a str>,
@@ -151,9 +154,14 @@ fn render(
             } else {
                 "<p>Заявку должен рассмотреть другой модератор.</p>"
             };
+            let meta = queue_card::metadata(
+                filters.infos.get(&(item.book_id, item.revision)),
+                item.owner_user_id,
+                "Владелец",
+            );
             let body = format!(
                 r#"<div class="registration-card-head">{cover}<div class="registration-card-copy">
-                <h2>{title}</h2><p>Книга #{book} · Владелец #{owner} · Ревизия {rev}</p>
+                <h2>{title}</h2><p>Книга #{book} · Ревизия {rev}</p>{meta}
                 <p><a href="/moderation/books/{book}/history">История решений</a></p>{note}</div></div>"#,
                 book = item.book_id,
                 rev = item.revision,
@@ -328,6 +336,19 @@ pub(super) async fn queue(
         Ok(rows) => rows,
         Err(e) => return deny(error_code(e)),
     };
+    let infos = if administrator {
+        let keys: Vec<_> = rows.iter().map(|row| (row.book_id, row.revision)).collect();
+        match state
+            .accounts
+            .admin_moderation_card_infos(&digest, ModerationCardKind::Registration, &keys)
+            .await
+        {
+            Ok(infos) => infos,
+            Err(error) => return deny(error_code(error)),
+        }
+    } else {
+        ModerationCardInfos::new()
+    };
     let covers = if state.cover_preview_storage.is_some() {
         let ids: Vec<_> = rows.iter().map(|row| row.book_id).collect();
         tor_books::repositories::cover_slots::PgCoverSlots::new(state.accounts.pool().clone())
@@ -346,6 +367,7 @@ pub(super) async fn queue(
         deletions_count,
         RegistrationQueueFilters {
             administrator,
+            infos: &infos,
             search: query.q.as_deref(),
             level: query.level.as_deref(),
             wait: query.wait.as_deref(),
@@ -492,6 +514,7 @@ mod tests {
             3,
             RegistrationQueueFilters {
                 administrator: false,
+                infos: &ModerationCardInfos::new(),
                 search: None,
                 level: None,
                 wait: None,
