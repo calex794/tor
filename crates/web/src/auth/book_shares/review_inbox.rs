@@ -1,7 +1,10 @@
 //! Unified administrative S049 workspace. Existing POST handlers own all decisions.
 use super::{deny, status, ShareState};
 use crate::pages::{self, admin_shell::queue_card};
-use axum::{http::{HeaderMap, StatusCode}, response::Response};
+use axum::{
+    http::{HeaderMap, StatusCode},
+    response::Response,
+};
 use serde::Deserialize;
 use std::fmt::Write as _;
 use tor_social::repositories::admin_review_inbox::{
@@ -55,7 +58,11 @@ pub(super) fn decision_destination(
     appeal: bool,
 ) -> &'static str {
     if uri.query() == Some("inbox=yes") {
-        tab_path(if appeal { ReviewTab::Appeals } else { ReviewTab::Reports })
+        tab_path(if appeal {
+            ReviewTab::Appeals
+        } else {
+            ReviewTab::Reports
+        })
     } else {
         legacy
     }
@@ -110,8 +117,12 @@ impl ReviewQuery {
     }
 
     pub(super) fn has_unified_fields(&self) -> bool {
-        self.tab.is_some() || self.kind.is_some() || self.q.is_some()
-            || self.sort.is_some() || self.size.is_some() || self.after.is_some()
+        self.tab.is_some()
+            || self.kind.is_some()
+            || self.q.is_some()
+            || self.sort.is_some()
+            || self.size.is_some()
+            || self.after.is_some()
     }
 }
 
@@ -136,9 +147,15 @@ pub(super) async fn queue(
     let (csrf, cookies) = s.cookies.csrf_for_page(headers);
     let body = render(&page, &query, tab, &csrf);
     let content = pages::admin_shell::render_review_workspace(
-        tab_path(tab), &body, page.counts.reports, page.counts.appeals,
+        tab_path(tab),
+        &body,
+        page.counts.reports,
+        page.counts.appeals,
     );
-    super::private_page(pages::layout("Жалобы и апелляции", "Администрирование", &content), &cookies)
+    super::private_page(
+        pages::layout("Жалобы и апелляции", "Администрирование", &content),
+        &cookies,
+    )
 }
 
 fn option(value: &str, label: &str, selected: bool) -> String {
@@ -157,11 +174,18 @@ fn allowed_kind(tab: ReviewTab, kind: i16) -> bool {
 }
 
 fn filter_form(query: &ReviewQuery, tab: ReviewTab) -> String {
-    let selected_kind = query.kind.as_deref().and_then(|value| value.parse::<i16>().ok());
+    let selected_kind = query
+        .kind
+        .as_deref()
+        .and_then(|value| value.parse::<i16>().ok());
     let mut kinds = option("", "Все объекты", selected_kind.is_none());
     for (kind, label, _) in KINDS {
         if allowed_kind(tab, kind) {
-            kinds.push_str(&option(&kind.to_string(), label, selected_kind == Some(kind)));
+            kinds.push_str(&option(
+                &kind.to_string(),
+                label,
+                selected_kind == Some(kind),
+            ));
         }
     }
     let search = pages::escape_html(query.q.as_deref().unwrap_or(""));
@@ -170,12 +194,18 @@ fn filter_form(query: &ReviewQuery, tab: ReviewTab) -> String {
         .as_deref()
         .filter(|value| !value.is_empty())
         .map_or(tab == ReviewTab::History, |value| value == "newest");
-    let sort = format!("{}{}", option("oldest", "Сначала старые", !newest),
-        option("newest", "Сначала новые", newest));
-    let sizes = [20, 50, 100].iter().map(|size| {
-        let label = size.to_string();
-        option(&label, &label, *size == query.size.unwrap_or(20))
-    }).collect::<String>();
+    let sort = format!(
+        "{}{}",
+        option("oldest", "Сначала старые", !newest),
+        option("newest", "Сначала новые", newest)
+    );
+    let sizes = [20, 50, 100]
+        .iter()
+        .map(|size| {
+            let label = size.to_string();
+            option(&label, &label, *size == query.size.unwrap_or(20))
+        })
+        .collect::<String>();
     let tab = tab_code(tab);
     format!(
         r#"<form class="admin-review-filters admin-report-filters" method="get" action="{PATH}">
@@ -224,19 +254,28 @@ fn decision_form(route: &str, row: &ReviewItem, csrf: &str, action: &str, label:
 
 fn actions(row: &ReviewItem, actor: i64, route: &str, csrf: &str) -> String {
     if row.kind >= 6 {
-        if row.reporter_id == actor || row.original_reviewer_id == Some(actor)
+        if row.reporter_id == actor
+            || row.original_reviewer_id == Some(actor)
             || row.subject_id != Some(row.reporter_id)
         {
             return "<p>Апелляцию должен рассмотреть другой администратор.</p>".to_owned();
         }
-        return format!("{}{}",
+        return format!(
+            "{}{}",
             decision_form(route, row, csrf, "restored", "Восстановить комментарий"),
-            decision_form(route, row, csrf, "denied", "Оставить скрытым"));
+            decision_form(route, row, csrf, "denied", "Оставить скрытым")
+        );
     }
     let mut html = decision_form(route, row, csrf, "reviewed", "Обоснована");
     html.push_str(&decision_form(route, row, csrf, "dismissed", "Отклонить"));
     if matches!(row.kind, 2..=4) && row.comment_id.is_some() {
-        html.push_str(&decision_form(route, row, csrf, "hide_comment", "Скрыть комментарий"));
+        html.push_str(&decision_form(
+            route,
+            row,
+            csrf,
+            "hide_comment",
+            "Скрыть комментарий",
+        ));
     }
     html
 }
@@ -249,42 +288,86 @@ fn card(row: &ReviewItem, actor: i64, csrf: &str, tab: ReviewTab) -> String {
     let book = row.book_id;
     let title = row.book_title.as_deref().map_or_else(
         || format!("Книга #{book}"),
-        |title| format!(r#"<a href="/books/{book}">{}</a>"#, pages::escape_html(title)),
+        |title| {
+            format!(
+                r#"<a href="/books/{book}">{}</a>"#,
+                pages::escape_html(title)
+            )
+        },
     );
     let reporter = queue_card::identity_link(
-        Some(row.reporter_id), Some((row.reporter_exists, row.reporter_name.as_deref())),
+        Some(row.reporter_id),
+        Some((row.reporter_exists, row.reporter_name.as_deref())),
     );
     let mut body = format!(
         r#"<h2>{label} · #{id}</h2><p>{title}</p><p>{} · МСК{}</p><p>{}: {reporter}</p>"#,
         pages::escape_html(&row.time_msk),
-        if tab == ReviewTab::History { String::new() } else {
-            format!(" · Ожидание: {}", queue_card::waiting_text(row.wait_seconds))
+        if tab == ReviewTab::History {
+            String::new()
+        } else {
+            format!(
+                " · Ожидание: {}",
+                queue_card::waiting_text(row.wait_seconds)
+            )
         },
-        if row.kind >= 6 { "Автор апелляции" } else { "Заявитель" }
+        if row.kind >= 6 {
+            "Автор апелляции"
+        } else {
+            "Заявитель"
+        }
     );
     if let Some(chapter) = row.chapter_id {
-        let chapter_title = row.chapter_title.as_deref().map(pages::escape_html).unwrap_or_default();
-        write!(body, "<p>Глава #{chapter} {chapter_title} · редакция #{}</p>",
-            row.version_id.unwrap_or_default()).expect("String");
+        let chapter_title = row
+            .chapter_title
+            .as_deref()
+            .map(pages::escape_html)
+            .unwrap_or_default();
+        write!(
+            body,
+            "<p>Глава #{chapter} {chapter_title} · редакция #{}</p>",
+            row.version_id.unwrap_or_default()
+        )
+        .expect("String");
     }
     if let Some(comment) = row.comment_id {
         write!(body, "<p>Комментарий #{comment}</p>").expect("String");
     }
     if row.subject_id.is_some() && row.kind < 6 {
-        let subject = queue_card::identity_link(row.subject_id, Some((row.subject_exists, row.subject_name.as_deref())));
-        write!(body, "<p>{}: {subject}</p>",
-            if row.kind == 5 { "Отправитель" } else { "Автор комментария" }).expect("String");
+        let subject = queue_card::identity_link(
+            row.subject_id,
+            Some((row.subject_exists, row.subject_name.as_deref())),
+        );
+        write!(
+            body,
+            "<p>{}: {subject}</p>",
+            if row.kind == 5 {
+                "Отправитель"
+            } else {
+                "Автор комментария"
+            }
+        )
+        .expect("String");
     }
     write!(body, "<p>Причина: {}</p>", reason_label(&row.reason)).expect("String");
     if !row.details.is_empty() {
         write!(body, "<p>{}</p>", pages::escape_html(&row.details)).expect("String");
     }
     if let Some(content) = &row.content {
-        write!(body, "<blockquote>{}</blockquote>", pages::escape_html(content)).expect("String");
+        write!(
+            body,
+            "<blockquote>{}</blockquote>",
+            pages::escape_html(content)
+        )
+        .expect("String");
     }
     if row.kind >= 6 {
-        let reviewer = queue_card::identity_link(row.original_reviewer_id,
-            Some((row.original_reviewer_exists, row.original_reviewer_name.as_deref())));
+        let reviewer = queue_card::identity_link(
+            row.original_reviewer_id,
+            Some((
+                row.original_reviewer_exists,
+                row.original_reviewer_name.as_deref(),
+            )),
+        );
         if let (Some(report), Some(event)) = (row.original_report_id, row.hide_event_id) {
             let kind = row.kind - 4;
             write!(
@@ -298,14 +381,28 @@ fn card(row: &ReviewItem, actor: i64, csrf: &str, tab: ReviewTab) -> String {
         }
     }
     let actions = if tab == ReviewTab::History {
-        let reviewer = queue_card::identity_link(row.reviewer_id,
-            Some((row.reviewer_exists, row.reviewer_name.as_deref())));
+        let reviewer = queue_card::identity_link(
+            row.reviewer_id,
+            Some((row.reviewer_exists, row.reviewer_name.as_deref())),
+        );
         let label = decision_label(row.decision.as_deref().unwrap_or(""));
         let note = pages::escape_html(row.decision_note.as_deref().unwrap_or(""));
-        let hidden = if row.kind < 6 && row.action.as_deref().is_some_and(|action| {
-            matches!(action, "hide_book_comment" | "hide_free_comment" | "hide_paid_comment")
-        }) { " · Комментарий скрыт" } else { "" };
-        write!(body, "<p><strong>{label}{hidden}</strong> · {reviewer}</p><p>Мотивировка: {note}</p>").expect("String");
+        let hidden = if row.kind < 6
+            && row.action.as_deref().is_some_and(|action| {
+                matches!(
+                    action,
+                    "hide_book_comment" | "hide_free_comment" | "hide_paid_comment"
+                )
+            }) {
+            " · Комментарий скрыт"
+        } else {
+            ""
+        };
+        write!(
+            body,
+            "<p><strong>{label}{hidden}</strong> · {reviewer}</p><p>Мотивировка: {note}</p>"
+        )
+        .expect("String");
         String::new()
     } else {
         actions(row, actor, route, csrf)
@@ -317,7 +414,9 @@ fn card(row: &ReviewItem, actor: i64, csrf: &str, tab: ReviewTab) -> String {
 }
 
 fn next_page(page: &ReviewPage, query: &ReviewQuery, tab: ReviewTab) -> String {
-    let Some(cursor) = page.next else { return String::new() };
+    let Some(cursor) = page.next else {
+        return String::new();
+    };
     let search = pages::escape_html(query.q.as_deref().unwrap_or(""));
     let kind = pages::escape_html(query.kind.as_deref().unwrap_or(""));
     let sort = pages::escape_html(query.sort.as_deref().unwrap_or(""));
@@ -355,9 +454,15 @@ mod tests {
         for invalid in ["", "100.2.0", "100.2.9.extra", "-1.2.9", "x.2.9"] {
             assert!(parse_cursor(invalid).is_none());
         }
-        let query = ReviewQuery { tab: Some("appeals".into()), ..Default::default() };
+        let query = ReviewQuery {
+            tab: Some("appeals".into()),
+            ..Default::default()
+        };
         assert_eq!(tab_code(query.filters().unwrap().tab), "appeals");
-        let bad = ReviewQuery { tab: Some("bad".into()), ..Default::default() };
+        let bad = ReviewQuery {
+            tab: Some("bad".into()),
+            ..Default::default()
+        };
         assert!(bad.filters().is_err());
     }
 
@@ -372,12 +477,12 @@ mod tests {
             decision_destination(&uri, "/odmen/book-comment-appeals", true),
             "/odmen/book-reports?tab=appeals"
         );
-        let invalid: axum::http::Uri =
-            "/odmen/book-reports/1/decision?inbox=https://evil.invalid".parse().unwrap();
+        let invalid: axum::http::Uri = "/odmen/book-reports/1/decision?inbox=https://evil.invalid"
+            .parse()
+            .unwrap();
         assert_eq!(
             decision_destination(&invalid, "/odmen/book-reports", false),
             "/odmen/book-reports"
         );
     }
-
 }

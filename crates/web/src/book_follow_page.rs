@@ -20,7 +20,8 @@ pub(super) async fn private_book_response(
     uri: &axum::http::Uri,
     query: &crate::TocQuery,
 ) -> Option<axum::response::Response> {
-    if let Some(response) = owner_preview::private_book_response(state, headers, id, uri, query).await
+    if let Some(response) =
+        owner_preview::private_book_response(state, headers, id, uri, query).await
     {
         return Some(response);
     }

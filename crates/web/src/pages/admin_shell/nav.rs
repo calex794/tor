@@ -101,11 +101,13 @@ pub(super) fn visible_route(route: &str) -> bool {
 
 fn active_tab(active: &str) -> &str {
     match active {
-        "/odmen/book-reports" | "/odmen/free-comment-reports" |
-        "/odmen/paid-comment-reports" | "/odmen/recommendation-reports" =>
-            "/odmen/book-reports?tab=reports",
-        "/odmen/book-comment-appeals" | "/odmen/free-comment-appeals" |
-        "/odmen/paid-comment-appeals" => "/odmen/book-reports?tab=appeals",
+        "/odmen/book-reports"
+        | "/odmen/free-comment-reports"
+        | "/odmen/paid-comment-reports"
+        | "/odmen/recommendation-reports" => "/odmen/book-reports?tab=reports",
+        "/odmen/book-comment-appeals"
+        | "/odmen/free-comment-appeals"
+        | "/odmen/paid-comment-appeals" => "/odmen/book-reports?tab=appeals",
         _ => active,
     }
 }
@@ -135,9 +137,13 @@ fn section_link(
     current: &str,
     count: Option<i64>,
 ) {
-    let badge = count.filter(|value| *value > 0).map_or_else(String::new, |count| {
-        format!(r#"<span class="admin-shell__nav-count" data-queue-count="{count}">{count}</span>"#)
-    });
+    let badge = count
+        .filter(|value| *value > 0)
+        .map_or_else(String::new, |count| {
+            format!(
+                r#"<span class="admin-shell__nav-count" data-queue-count="{count}">{count}</span>"#
+            )
+        });
     write!(
         html,
         r#"<a class="admin-shell__section-link" href="{route}"{current}>{}<span>{title}</span>{badge}</a>"#,
@@ -180,7 +186,12 @@ pub(super) fn navigation_with_review_count(active: &str, review_count: Option<i6
             None
         };
         section_link(
-            &mut html, group.entry, group.title, group.icon, current, count,
+            &mut html,
+            group.entry,
+            group.title,
+            group.icon,
+            current,
+            count,
         );
     }
     html.push_str(

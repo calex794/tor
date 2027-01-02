@@ -175,22 +175,32 @@ fn filters_markup(query: &ControlQuery) -> String {
         "status",
         &[
             ("", "Все состояния"),
-            STATUSES[0], STATUSES[1], STATUSES[2], STATUSES[3],
+            STATUSES[0],
+            STATUSES[1],
+            STATUSES[2],
+            STATUSES[3],
         ],
         query.status.as_deref().unwrap_or(""),
     );
     let hold = filter_select(
         "Удержание",
         "hold",
-        &[("", "Все"), ("yes", "Удерживается"), ("no", "Без удержания")],
+        &[
+            ("", "Все"),
+            ("yes", "Удерживается"),
+            ("no", "Без удержания"),
+        ],
         query.hold.as_deref().unwrap_or(""),
     );
     let level = filter_select(
         "Возраст",
         "level",
         &[
-            ("", "Все категории"), ("basic", "Без ограничений"),
-            ("adult", "18+"), ("pro_adult", "21+"), ("legacy", "Не указан"),
+            ("", "Все категории"),
+            ("basic", "Без ограничений"),
+            ("adult", "18+"),
+            ("pro_adult", "21+"),
+            ("legacy", "Не указан"),
         ],
         query.level.as_deref().unwrap_or(""),
     );
@@ -198,7 +208,11 @@ fn filters_markup(query: &ControlQuery) -> String {
         "Порядок",
         "sort",
         &[("newest", "Сначала новые"), ("oldest", "Сначала старые")],
-        query.sort.as_deref().filter(|s| !s.is_empty()).unwrap_or("newest"),
+        query
+            .sort
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("newest"),
     );
     let size = filter_select(
         "На странице",
@@ -252,7 +266,11 @@ fn hold_form(row: &ControlBook, token: &str, action_query: &str) -> String {
     let id = row.id;
     let held = row.admin_hold;
     let next = !held;
-    let action = if held { "Снять удержание" } else { "Удержать" };
+    let action = if held {
+        "Снять удержание"
+    } else {
+        "Удержать"
+    };
     let consequence = if held {
         "Другие ограничения книги останутся действовать."
     } else {
@@ -277,12 +295,7 @@ fn hold_form(row: &ControlBook, token: &str, action_query: &str) -> String {
     )
 }
 
-fn card(
-    row: &ControlBook,
-    token: &str,
-    preview_available: bool,
-    action_query: &str,
-) -> String {
+fn card(row: &ControlBook, token: &str, preview_available: bool, action_query: &str) -> String {
     let id = row.id;
     let title = pages::escape_html(&row.title);
     let title = if row.lifecycle_status != "ordinary_deleted" {
@@ -296,7 +309,11 @@ fn card(
         _ => "Неизвестно",
     };
     let status = status_label(&row.visibility_status);
-    let hold = if row.admin_hold { "Удерживается" } else { "Без удержания" };
+    let hold = if row.admin_hold {
+        "Удерживается"
+    } else {
+        "Без удержания"
+    };
     let age = queue_card::age_label(row.access_level.as_deref());
     let owner = queue_card::identity_link(
         row.owner_user_id,
@@ -313,7 +330,8 @@ fn card(
     } else {
         "Решение о регистрации не установлено".to_owned()
     };
-    let src = row.approved_cover_revision
+    let src = row
+        .approved_cover_revision
         .filter(|_| preview_available)
         .map(|slot| {
             format!(
@@ -341,8 +359,18 @@ fn pagination(page: &ControlPage, query: &ControlQuery) -> String {
     let fields = query.retained_fields();
     let mut html = String::new();
     for (enabled, row, name, label) in [
-        (page.has_previous, page.rows.first(), "after", "Предыдущая страница"),
-        (page.has_next, page.rows.last(), "before", "Следующая страница"),
+        (
+            page.has_previous,
+            page.rows.first(),
+            "after",
+            "Предыдущая страница",
+        ),
+        (
+            page.has_next,
+            page.rows.last(),
+            "before",
+            "Следующая страница",
+        ),
     ] {
         if enabled && let Some(row) = row {
             write!(

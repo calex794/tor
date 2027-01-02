@@ -15,11 +15,11 @@ mod decision_errors;
 pub(super) use decision_errors::decision_error;
 mod card_metadata;
 mod control;
-mod legacy_control;
 #[path = "moderation_deletion_queue_render.rs"]
 mod deletion_queue_render;
 #[path = "moderation_book_history.rs"]
 mod history;
+mod legacy_control;
 pub(super) use history::format_decision_time;
 #[path = "moderation_overdue_inbox.rs"]
 mod overdue_inbox;
@@ -28,8 +28,7 @@ use tor_accounts::repositories::moderation_card_info::{ModerationCardInfos, Mode
 #[path = "moderation_registration.rs"]
 mod registration;
 use tor_accounts::{
-    repositories::moderation_books::ModerationBooksError,
-    services::security::session_token_digest,
+    repositories::moderation_books::ModerationBooksError, services::security::session_token_digest,
 };
 
 #[derive(Default, Deserialize)]
@@ -141,7 +140,11 @@ pub(super) async fn page(
             Ok(filters) => filters,
             Err(error) => return deny(error_code(error)),
         };
-        let page = match state.accounts.administrator_book_control(&digest, filters).await {
+        let page = match state
+            .accounts
+            .administrator_book_control(&digest, filters)
+            .await
+        {
             Ok(page) => page,
             Err(error) => return deny(error_code(error)),
         };

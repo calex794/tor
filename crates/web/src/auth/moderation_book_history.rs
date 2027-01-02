@@ -259,13 +259,12 @@ fn render_book_history(
             _ => "Неизвестный результат",
         };
         let reviewer = pages::escape_html(&item.reviewer_name);
-        let reason = if matches!(item.kind.as_str(), "hold" | "visibility")
-            && item.reason.is_empty()
-        {
-            "<p>Причина не зафиксирована</p>".to_owned()
-        } else {
-            reason_markup(&item.reason)
-        };
+        let reason =
+            if matches!(item.kind.as_str(), "hold" | "visibility") && item.reason.is_empty() {
+                "<p>Причина не зафиксирована</p>".to_owned()
+            } else {
+                reason_markup(&item.reason)
+            };
         let decision_ref = pages::escape_html(&item.decision_ref);
         write!(
             entries,

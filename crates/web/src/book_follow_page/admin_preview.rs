@@ -142,10 +142,12 @@ fn render(book: i64, view: &AdminBookPreview, cover_src: Option<&str>) -> String
     let title = escape_html(&view.title);
     let cover = cover_src.map_or_else(
         || r#"<div class="book-cover-xl"><span>Нет обложки</span></div>"#.to_owned(),
-        |src| format!(
-            r#"<img class="book-cover-xl" src="{}" alt="Обложка книги «{title}»">"#,
-            escape_html(src)
-        ),
+        |src| {
+            format!(
+                r#"<img class="book-cover-xl" src="{}" alt="Обложка книги «{title}»">"#,
+                escape_html(src)
+            )
+        },
     );
     let age = match view.access_level.as_deref() {
         Some("adult") => r#"<span class="book-detail-v14__age">18+</span>"#,

@@ -238,8 +238,7 @@ mod tests {
             2
         );
         assert_eq!(
-            html.matches(r#"name="request_revision" value="7""#)
-                .count(),
+            html.matches(r#"name="request_revision" value="7""#).count(),
             2
         );
         assert!(html.contains(r#"name="decision" value="approve""#));
@@ -275,9 +274,6 @@ mod tests {
         assert!(!missing.contains("Удалённый"));
         assert!(!metadata(Some(info), Some(20), "Владелец").contains("nick"));
         info.actor_exists = false;
-        assert!(
-            metadata(Some(info), Some(19), "Владелец").contains("Удалённый пользователь (#19)")
-        );
+        assert!(metadata(Some(info), Some(19), "Владелец").contains("Удалённый пользователь (#19)"));
     }
-
 }

@@ -109,7 +109,9 @@ pub(crate) fn render_review_workspace(
 ) -> String {
     let nav = nav::navigation_with_review_count(active, reports.checked_add(appeals));
     let tabs = nav::tabs_with_review_counts(
-        active, &AttentionCounts::default(), Some((reports, appeals)),
+        active,
+        &AttentionCounts::default(),
+        Some((reports, appeals)),
     );
     render_shell_parts(active, content, false, &nav, &tabs)
 }
