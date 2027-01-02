@@ -4,6 +4,7 @@
 //! verification before a PostgreSQL receipt may be created. It never creates
 //! any signed URL and must never be wired to the reader HTTP response.
 
+use super::chapter_s3_metrics::{self as metrics, Operation, Scope};
 use aws_sdk_s3::Client;
 use std::{
     sync::{Arc, OnceLock},
@@ -125,6 +126,7 @@ impl S3PackProofStore {
         key: &str,
         expected_bytes: u64,
     ) -> Result<Vec<u8>, StorageError> {
+        metrics::request(Scope::FreePack, Operation::Get);
         let response = self
             .client
             .get_object()

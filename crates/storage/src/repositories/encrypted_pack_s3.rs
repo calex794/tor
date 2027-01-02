@@ -1,5 +1,6 @@
 //! DROP-U1m: offline immutable ciphertext PACK proof and exact Range read.
 //! No signing operation, browser API, active placement or worker wiring.
+use super::chapter_s3_metrics::{self as metrics, Operation, Scope};
 use crate::{
     domain::provider::StorageError,
     services::{
@@ -39,6 +40,7 @@ impl S3EncryptedPackStore {
         // Keep the proof slot alive until the completed/cancelled future is dropped.
         let proof = tokio::time::timeout(Duration::from_secs(30), async {
             let target = prepared.target();
+            metrics::request(Scope::EncryptedPack, Operation::Put);
             let _ = self
                 .client
                 .put_object()
@@ -51,6 +53,7 @@ impl S3EncryptedPackStore {
                 .body(ByteStream::from(prepared.bytes().to_vec()))
                 .send()
                 .await;
+            metrics::request(Scope::EncryptedPack, Operation::Get);
             let response = self
                 .client
                 .get_object()
@@ -80,6 +83,7 @@ impl S3EncryptedPackStore {
     /// never a bearer URL, key, whole PACK or reader entitlement.
     pub async fn fetch_frame(&self, frame: &EncryptedPackFrame) -> Result<Vec<u8>, StorageError> {
         let deadline = PackReadDeadline::start();
+        metrics::request(Scope::EncryptedPack, Operation::RangeGet);
         let response = deadline
             .wait(
                 self.client
@@ -110,6 +114,7 @@ impl S3EncryptedPackStore {
             ))
             .await??;
         frame.verify_ciphertext(&bytes)?;
+        metrics::verified_bytes(Scope::EncryptedPack, bytes.len() as u64);
         Ok(bytes)
     }
 }

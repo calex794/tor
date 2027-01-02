@@ -1,6 +1,7 @@
 //! DROP-R4b2: private conditional PACK and sidecar writes.
 //! A lost PUT ACK is ambiguous. Only independent R3b full GET may turn the
 //! proposed bytes into a trusted placement receipt; no PG or HTTP route here.
+use super::chapter_s3_metrics::{self as metrics, Operation, Scope};
 use aws_sdk_s3::{primitives::ByteStream, Client};
 
 use super::free_pack_proof_s3::S3PackProofStore;
@@ -54,6 +55,7 @@ impl S3FreePackWriter {
         // All failures are deliberately treated as ambiguous, including
         // 412/409: the subsequent exact full GET decides whether the
         // object was already committed with the expected immutable bytes.
+        metrics::request(Scope::FreePack, Operation::Put);
         let _ = self
             .client
             .put_object()

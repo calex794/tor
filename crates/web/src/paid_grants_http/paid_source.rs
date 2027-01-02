@@ -4,11 +4,17 @@ use super::*;
 pub use asset::with_paid_verified_asset_source;
 use axum::Extension;
 use std::fmt::Write as _;
-use tor_contracts::paid_delivery::VerifiedChapterSourcePort;
+use tor_contracts::paid_delivery::{
+    ChapterVersionRef, SelectedCipherPlacement, SelectedSingleDeliveryPort,
+    VerifiedChapterSourcePort,
+};
 use tor_reading::services::paid_delivery::read_paid_encrypted_chapter_source;
 
 #[derive(Clone)]
-pub(super) struct PaidVerifiedSource(Arc<dyn VerifiedChapterSourcePort>);
+pub(super) struct PaidVerifiedSource {
+    source: Arc<dyn VerifiedChapterSourcePort>,
+    direct: Option<Arc<dyn SelectedSingleDeliveryPort>>,
+}
 
 pub(super) struct ReadRequest {
     pub actor: PositiveId,
@@ -23,7 +29,22 @@ pub fn with_paid_verified_source(
     app: Router,
     source: Arc<dyn VerifiedChapterSourcePort>,
 ) -> Router {
-    app.layer(Extension(PaidVerifiedSource(source)))
+    app.layer(Extension(PaidVerifiedSource {
+        source,
+        direct: None,
+    }))
+}
+
+#[cfg(feature = "s3-free")]
+pub(crate) fn with_paid_hybrid_source(
+    app: Router,
+    source: Arc<dyn VerifiedChapterSourcePort>,
+    direct: Arc<dyn SelectedSingleDeliveryPort>,
+) -> Router {
+    app.layer(Extension(PaidVerifiedSource {
+        source,
+        direct: Some(direct),
+    }))
 }
 
 // Only replace the literal server-authored section prefix. Escaped user
@@ -68,6 +89,30 @@ async fn live_session(
 }
 
 impl PaidVerifiedSource {
+    pub(super) fn direct(&self) -> Option<&dyn SelectedSingleDeliveryPort> {
+        self.direct.as_deref()
+    }
+
+    /// The paid reader has already resolved D's immutable pinned purchase.
+    /// This hint contains no capability; the POST independently checks D/B/G.
+    pub(super) async fn use_verified_transport(
+        &self,
+        versions: &dyn ChapterVersionPort,
+        pinned: ChapterVersionRef,
+    ) -> Result<bool, DeliveryError> {
+        let Some(direct) = self.direct() else {
+            return Ok(true);
+        };
+        let encrypted = versions
+            .encrypted_chapter(pinned)
+            .await?
+            .ok_or(DeliveryError::Conflict)?;
+        Ok(matches!(
+            direct.placement(&encrypted).await?,
+            SelectedCipherPlacement::Pack { .. }
+        ))
+    }
+
     pub(super) async fn serve(
         &self,
         state: &GrantState,
@@ -88,7 +133,7 @@ impl PaidVerifiedSource {
             let verified = read_paid_encrypted_chapter_source(
                 authority,
                 &state.versions,
-                self.0.as_ref(),
+                self.source.as_ref(),
                 actor,
                 request.chapter,
                 request.purchase,
@@ -173,7 +218,10 @@ impl PaidVerifiedSource {
         })
         .await;
         match result {
-            Ok(Ok(response)) => response,
+            Ok(Ok(response)) => {
+                crate::observability::record_paid_source_response();
+                response
+            }
             Ok(Err(error)) => deny(status(error)),
             Err(_) => deny(StatusCode::SERVICE_UNAVAILABLE),
         }

@@ -15,6 +15,8 @@ mod request_auth;
 mod text_issues;
 mod toc_window;
 mod upgrade;
+#[cfg(feature = "s3-free")]
+pub(crate) use paid_source::with_paid_hybrid_source;
 pub use paid_source::{with_paid_verified_asset_source, with_paid_verified_source};
 
 use crate::{
@@ -277,7 +279,16 @@ async fn paid_reader(
     let ids = (details.book_id, details.chapter_id);
     let authoring = PgAuthoring::new(state.accounts.pool().clone());
     let shell = owner_title(authoring, actor, ids, shell).await;
-    let shell = match paid_source::mark_shell(shell, source.is_some(), Some(pinned.version_id)) {
+    let verified_transport = match source.as_ref() {
+        Some(axum::Extension(source)) => {
+            match source.use_verified_transport(&state.versions, pinned).await {
+                Ok(verified) => verified,
+                Err(error) => return deny(status(error)),
+            }
+        }
+        None => false,
+    };
+    let shell = match paid_source::mark_shell(shell, verified_transport, Some(pinned.version_id)) {
         Ok(shell) => shell,
         Err(status) => return deny(status),
     };

@@ -15,7 +15,7 @@ type PendingPreparation<'a> = (
     &'a mut Option<chapter_seo_bootstrap::Pending>,
 );
 #[cfg(feature = "s3-free")]
-use tor_storage::repositories::paid_delivery::PgSelectedChapterSource;
+use tor_storage::repositories::paid_delivery::{PgSelectedChapterSource, PgSelectedSingleDelivery};
 
 pub(crate) enum PendingTariff {
     #[cfg(feature = "s3-free")]
@@ -120,50 +120,21 @@ pub(crate) async fn configure_delivery(
     )
     .map_err(|_| "Invalid G paid delivery configuration")?;
     let signer = Arc::new(signer);
-    #[cfg(feature = "s3-free")]
-    let mut scheduled_tariff = None;
     #[cfg(not(feature = "s3-free"))]
     let scheduled_tariff = None;
     #[cfg(feature = "s3-free")]
-    let readers = if flags.selected_reader {
+    let (scheduled_tariff, readers) = if flags.selected_reader {
         use tor_storage::repositories::encrypted_pack_s3::S3EncryptedPackStore;
-        use tor_web::free_reader_http::VerifiedReaderRuntime;
         let source = Arc::new(PgSelectedChapterSource::new(
             signer.clone(),
             Arc::new(S3EncryptedPackStore::new(snapshot.client.clone())),
         ));
-        // Share the selected source with already requested, prepared jobs.
-        // Missing/disabled jobs stay absent; no new task is started here.
-        if let Some(prefix) = preparation.0.as_mut() {
-            prefix.attach_encrypted(source.clone());
-        }
-        if let Some(seo) = preparation.1.as_mut() {
-            seo.attach_encrypted(source.clone());
-        }
-        if flags.scheduled_tariff {
-            if preparation.0.is_none() || preparation.1.is_none() {
-                return Err(
-                    "DROP-U tariff worker requires prepared guest-prefix and chapter SEO workers"
-                        .into(),
-                );
-            }
-            let authoring = tor_books::repositories::postgres::PgAuthoring::new(catalog.pool());
-            if !matches!(
-                tokio::time::timeout(
-                    std::time::Duration::from_secs(4),
-                    authoring.probe_paid_opening_worker(),
-                )
-                .await,
-                Ok(Ok(()))
-            ) {
-                return Err("DROP-U tariff worker schema unavailable".into());
-            }
-            scheduled_tariff = Some(PendingTariff::Verified(catalog.clone(), source.clone()));
-            super::record_tariff_startup(true, true);
-        }
-        Some(VerifiedReaderRuntime::new((source, signer.clone())))
+        let scheduled_tariff =
+            prepare_selected_workers(catalog, &source, flags.scheduled_tariff, preparation).await?;
+        let readers = prepare_public_reader(source, signer.clone(), flags.direct_single_reader)?;
+        (scheduled_tariff, Some(readers))
     } else {
-        None
+        (None, None)
     };
     Ok(PreparedDelivery {
         signer: Some(signer),
@@ -172,6 +143,68 @@ pub(crate) async fn configure_delivery(
         #[cfg(feature = "s3-free")]
         readers,
     })
+}
+
+/// Workers always use the selected verified source, never the public grant
+/// signer. The direct HTTP rollout has no authority over tariff scheduling,
+/// verification, guest-prefix preparation or SEO.
+#[cfg(feature = "s3-free")]
+async fn prepare_selected_workers(
+    catalog: &PgCatalog,
+    source: &Arc<PgSelectedChapterSource<S3PrivateStore>>,
+    scheduled: bool,
+    preparation: PendingPreparation<'_>,
+) -> Result<Option<PendingTariff>, Box<dyn Error>> {
+    if let Some(prefix) = preparation.0.as_mut() {
+        prefix.attach_encrypted(source.clone());
+    }
+    if let Some(seo) = preparation.1.as_mut() {
+        seo.attach_encrypted(source.clone());
+    }
+    if !scheduled {
+        return Ok(None);
+    }
+    if preparation.0.is_none() || preparation.1.is_none() {
+        return Err(
+            "DROP-U tariff worker requires prepared guest-prefix and chapter SEO workers".into(),
+        );
+    }
+    let authoring = tor_books::repositories::postgres::PgAuthoring::new(catalog.pool());
+    if !matches!(
+        tokio::time::timeout(
+            std::time::Duration::from_secs(4),
+            authoring.probe_paid_opening_worker(),
+        )
+        .await,
+        Ok(Ok(()))
+    ) {
+        return Err("DROP-U tariff worker schema unavailable".into());
+    }
+    super::record_tariff_startup(true, true);
+    Ok(Some(PendingTariff::Verified(
+        catalog.clone(),
+        source.clone(),
+    )))
+}
+
+/// Keep the verified source for PACK, restricted and historical reads even
+/// when ordinary SINGLE delivery is direct. This choice never starts a job.
+#[cfg(feature = "s3-free")]
+fn prepare_public_reader(
+    source: Arc<PgSelectedChapterSource<S3PrivateStore>>,
+    signer: Arc<PgPrivateDelivery<S3PrivateStore>>,
+    direct_single: bool,
+) -> Result<tor_web::free_reader_http::VerifiedReaderRuntime, Box<dyn Error>> {
+    let readers = tor_web::free_reader_http::VerifiedReaderRuntime::new((source, signer.clone()));
+    if !direct_single {
+        return Ok(readers);
+    }
+    let origin = env::var("TOR_PAID_S3_PUBLIC_ORIGIN")
+        .map_err(|_| "Missing or invalid TOR_PAID_S3_PUBLIC_ORIGIN")?;
+    let direct = Arc::new(PgSelectedSingleDelivery::new(Arc::new(
+        signer.with_cached_presign(),
+    )));
+    Ok(readers.with_direct_single(direct, origin)?)
 }
 
 #[cfg(test)]

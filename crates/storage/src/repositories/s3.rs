@@ -2,9 +2,12 @@
 //! inputs, public buckets, automatic creation of buckets or anonymous fallback.
 use async_trait::async_trait;
 use aws_sdk_s3::{presigning::PresigningConfig, primitives::ByteStream, Client};
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use tokio::io::AsyncReadExt;
 use tor_contracts::paid_delivery::{validate_signed_get_ttl, ObjectRef, SecretValue};
+
+use super::chapter_s3_metrics::{self as metrics, Operation, Scope};
+use super::presign_metadata::{MetadataKey, PresignMetadataCache, PresignMetadataStats};
 
 use crate::{
     domain::{
@@ -22,6 +25,7 @@ use crate::{
 pub struct S3PrivateStore {
     client: Client,
     bucket: String,
+    presign_metadata: Option<Arc<PresignMetadataCache>>,
 }
 
 impl S3PrivateStore {
@@ -34,7 +38,19 @@ impl S3PrivateStore {
         Ok(Self {
             client,
             bucket: private_bucket,
+            presign_metadata: None,
         })
+    }
+
+    /// Explicit reader-only opt-in. The original store, fresh HEAD/GET,
+    /// writes and reconciliation retain their uncached behavior.
+    pub fn with_cached_presign(mut self) -> Self {
+        self.presign_metadata = Some(Arc::new(PresignMetadataCache::new(Scope::EncryptedSingle)));
+        self
+    }
+
+    pub fn presign_metadata_stats(&self) -> Option<PresignMetadataStats> {
+        self.presign_metadata.as_ref().map(|cache| cache.stats())
     }
 
     fn key(object: &ObjectRef) -> String {
@@ -76,6 +92,7 @@ impl PrivateObjectStore for S3PrivateStore {
         }
         // The provider MUST honor If-None-Match: *. Never do check-then-put:
         // two writers could otherwise overwrite the same immutable edition.
+        metrics::request(Scope::EncryptedSingle, Operation::Put);
         let written = self
             .client
             .put_object()
@@ -114,6 +131,7 @@ impl PrivateObjectStore for S3PrivateStore {
         if !Self::valid(object) {
             return Err(StorageError::Invalid);
         }
+        metrics::request(Scope::EncryptedSingle, Operation::Head);
         let response = self
             .client
             .head_object()
@@ -138,6 +156,7 @@ impl PrivateObjectStore for S3PrivateStore {
         if !Self::valid(object) {
             return Err(StorageError::Invalid);
         }
+        metrics::request(Scope::EncryptedSingle, Operation::Get);
         let response = self
             .client
             .get_object()
@@ -165,6 +184,7 @@ impl PrivateObjectStore for S3PrivateStore {
         {
             return Err(StorageError::Corrupt);
         }
+        metrics::verified_bytes(Scope::EncryptedSingle, bytes.len() as u64);
         Ok(bytes)
     }
 
@@ -176,7 +196,20 @@ impl PrivateObjectStore for S3PrivateStore {
         if !Self::valid(object) || validate_signed_get_ttl(ttl).is_err() {
             return Err(StorageError::Invalid);
         }
-        if !self.head_verified(object).await? {
+        if let Some(cache) = &self.presign_metadata
+            && object.kind == tor_contracts::paid_delivery::EncryptedObjectKind::Chapter
+        {
+            cache
+                .verify(
+                    MetadataKey {
+                        key: Self::key(object),
+                        size: object.size_bytes,
+                        digest: object.sha256_ciphertext,
+                    },
+                    || self.head_verified(object),
+                )
+                .await?;
+        } else if !self.head_verified(object).await? {
             return Err(StorageError::Corrupt);
         }
         let config = PresigningConfig::expires_in(ttl).map_err(|_| StorageError::Invalid)?;
@@ -208,6 +241,7 @@ impl OrphanDeletePort for S3PrivateStore {
             return Err(StorageError::Invalid);
         }
         // The claim constructor already proved canonical key + private bucket.
+        metrics::request(Scope::EncryptedSingle, Operation::Delete);
         self.client
             .delete_object()
             .bucket(&self.bucket)
@@ -220,6 +254,7 @@ impl OrphanDeletePort for S3PrivateStore {
         // In an eventually consistent or failing provider, a HEAD may still
         // reveal bytes or an outage. Only an explicit missing-object response
         // is evidence for completing the fenced PG lease.
+        metrics::request(Scope::EncryptedSingle, Operation::Head);
         let head = self
             .client
             .head_object()
@@ -262,6 +297,7 @@ impl crate::services::reconciliation::PrivateInventoryLister for S3PrivateStore 
     ) -> Result<crate::services::reconciliation::PrivateInventoryPage, StorageError> {
         use crate::services::reconciliation::{ListedPrivateObject, PrivateInventoryPage};
 
+        metrics::request(Scope::EncryptedSingle, Operation::List);
         let page = self
             .client
             .list_objects_v2()
@@ -308,6 +344,7 @@ impl crate::services::reconciliation::PrivateRegisteredHead for S3PrivateStore {
         if !Self::valid(object) {
             return Err(StorageError::Invalid);
         }
+        metrics::request(Scope::EncryptedSingle, Operation::Head);
         let head = self
             .client
             .head_object()
@@ -368,6 +405,7 @@ impl crate::services::reconciliation::PrivateRegisteredBodyProbe for S3PrivateSt
         if !Self::valid(object) || object.size_bytes > G09_BODY_GET_MAX_BYTES {
             return Err(StorageError::Invalid);
         }
+        metrics::request(Scope::EncryptedSingle, Operation::Get);
         let response = self
             .client
             .get_object()

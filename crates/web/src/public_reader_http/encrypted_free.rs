@@ -3,7 +3,10 @@
 use crate::pages::{FreeReaderTransport, SavedFreeTransport};
 use axum::http::StatusCode;
 use std::sync::Arc;
-use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId, VerifiedChapterSourcePort};
+use tor_contracts::paid_delivery::{
+    ChapterVersionRef, DeliveryError, PositiveId, SelectedCipherPlacement,
+    SelectedSingleDeliveryPort, VerifiedChapterSourcePort,
+};
 use tor_reading::{
     repositories::free_s3_ref::PgFreeS3Ref,
     services::paid_delivery::{
@@ -18,6 +21,7 @@ pub(crate) struct EncryptedFreeShell {
     source: Option<Arc<dyn VerifiedChapterSourcePort>>,
     allow_assets: bool,
     selected_only: bool,
+    direct: Option<Arc<dyn SelectedSingleDeliveryPort>>,
 }
 
 impl EncryptedFreeShell {
@@ -34,12 +38,20 @@ impl EncryptedFreeShell {
             source,
             allow_assets,
             selected_only: false,
+            direct: None,
         }
     }
 
     #[cfg(feature = "s3-free")]
     pub(crate) fn selected_only(mut self) -> Self {
         self.selected_only = true;
+        self
+    }
+
+    #[cfg(feature = "s3-free")]
+    pub(crate) fn hybrid(mut self, direct: Arc<dyn SelectedSingleDeliveryPort>) -> Self {
+        self.selected_only = true;
+        self.direct = Some(direct);
         self
     }
 
@@ -96,12 +108,29 @@ impl EncryptedFreeShell {
             return Err(StatusCode::CONFLICT);
         }
         if self.selected_only {
-            // The same-origin asset-capable renderer also supports text-only
-            // editions. Never ask for a direct SINGLE grant in this mode.
+            // Restricted editions, illustrated FREE and saved archives keep
+            // their existing source policy. Only current text-only FREE may
+            // use the guarded direct SINGLE transport.
             if self.source.is_none()
                 || (record.access != CurrentFreeAccess::Open && digest.is_none())
             {
                 return Err(StatusCode::SERVICE_UNAVAILABLE);
+            }
+            if !requires_same_origin && let Some(direct) = self.direct.as_ref() {
+                let placement =
+                    direct
+                        .placement(&record.encrypted)
+                        .await
+                        .map_err(|error| match error {
+                            DeliveryError::Conflict => StatusCode::CONFLICT,
+                            _ => StatusCode::SERVICE_UNAVAILABLE,
+                        })?;
+                if matches!(placement, SelectedCipherPlacement::Single { .. }) {
+                    return Ok(FreeReaderTransport::Cipher {
+                        origin: &self.origin,
+                        source_available: true,
+                    });
+                }
             }
             return Ok(FreeReaderTransport::CipherAssets {
                 restricted: requires_same_origin,

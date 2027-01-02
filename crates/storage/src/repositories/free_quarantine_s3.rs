@@ -1,4 +1,5 @@
 //! Object-store evidence for one exact version. No key-only DELETE fallback.
+use super::chapter_s3_metrics::{self as metrics, Operation, Scope};
 use aws_sdk_s3::{error::ProvideErrorMetadata, Client};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt;
@@ -56,6 +57,12 @@ impl S3FreeQuarantineStore {
         if !valid_private_bucket(bucket) || !valid_key(key) || !valid_version(version) {
             return Err(StorageError::Invalid);
         }
+        let scope = if key.starts_with("private/free-chapters/") {
+            Scope::FreeSingle
+        } else {
+            Scope::FreePack
+        };
+        metrics::request(scope, Operation::Get);
         let result = self
             .client
             .get_object()
@@ -133,6 +140,12 @@ impl S3FreeQuarantineStore {
             return Err(StorageError::Invalid);
         }
         let drill = bucket.to_owned();
+        let scope = if key.starts_with("private/free-chapters/") {
+            Scope::FreeSingle
+        } else {
+            Scope::FreePack
+        };
+        metrics::request(scope, Operation::Delete);
         let _delete = self
             .client
             .delete_object()

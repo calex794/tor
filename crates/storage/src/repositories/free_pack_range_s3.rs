@@ -5,6 +5,7 @@
 //! provider proves the HTTP reply is the exact requested frame, then G verifies
 //! Zstd/decoded SHA256 and C rechecks rights before any response is exposed.
 
+use super::chapter_s3_metrics::{self as metrics, Operation, Scope};
 use async_trait::async_trait;
 use aws_sdk_s3::Client;
 
@@ -57,6 +58,7 @@ pub fn response_metadata_matches(
 impl PackFrameStore for S3PackFrameStore {
     async fn fetch_frame(&self, frame: &ValidatedPackReference) -> Result<Vec<u8>, StorageError> {
         let m = frame.metadata();
+        metrics::request(Scope::FreePack, Operation::RangeGet);
         let response = self
             .client
             .get_object()
@@ -91,6 +93,7 @@ impl PackFrameStore for S3PackFrameStore {
         if encoded.len() as u64 != m.frame_bytes {
             return Err(StorageError::Corrupt);
         }
+        metrics::verified_bytes(Scope::FreePack, encoded.len() as u64);
         Ok(encoded)
     }
 }

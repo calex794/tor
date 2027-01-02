@@ -27,6 +27,7 @@ use tor_storage::{
     services::free_chapter::{FreeChapterObject, FreeChapterStore},
 };
 
+mod direct_request;
 mod encrypted_asset;
 mod encrypted_single;
 mod encrypted_source;
@@ -198,6 +199,12 @@ async fn grant(
         return private_response(StatusCode::BAD_REQUEST, &[]);
     }
     let source = query.format.as_deref() == Some("source");
+    if !source
+        && state.store.cached_presign_enabled()
+        && !direct_request::direct_allowed(&method, &headers, &state.cookies)
+    {
+        return private_response(StatusCode::FORBIDDEN, &[]);
+    }
     let resolve = || async {
         let result = if saved {
             state
@@ -319,6 +326,9 @@ async fn grant(
     {
         return private_response(status, &[]);
     }
+    if method == Method::GET {
+        crate::observability::record_free_direct_grant(false);
+    }
     let sha256 = hex::encode(record.sha256);
     let response = Json(FreeGrant {
         schema: "tor.free-s3-grant.v1",
@@ -419,6 +429,7 @@ fn free_source_response_with_metadata(
 }
 
 pub(crate) fn free_source_response(bytes: Vec<u8>) -> Response {
+    crate::observability::record_free_source_response();
     free_response(private_response(
         ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], bytes),
         &[],

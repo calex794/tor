@@ -4,6 +4,8 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 
 #[path = "runtime/crash.rs"]
 mod crash;
+#[path = "runtime/direct.rs"]
+mod direct;
 #[path = "runtime/jitter.rs"]
 mod jitter;
 #[path = "runtime/scale.rs"]
@@ -231,7 +233,9 @@ async fn witness(
     rejected(fixture.url).await;
     assert_eq!(fixture.counters(), "2|0|f|0|0|2");
 
-    let (cmd, origin) = command(fixture.url, false);
+    // A public hybrid transport alone must not enable scheduled openings.
+    let (mut cmd, origin) = command(fixture.url, false);
+    cmd.env("TOR_DIRECT_SINGLE_READER_ENABLED", "1");
     let mut process = start(cmd, &origin, &http).await;
     assert!(operator_row(&http, &origin)
         .await
@@ -275,11 +279,15 @@ async fn witness(
     );
     assert_eq!(fixture.candidate(second.pinned).await, *second);
     expire(fixture, claim);
-    let (cmd, origin) = command(fixture.url, true);
+    // Resume the same claimed occurrence after a transport-only restart.
+    let (mut cmd, origin) = command(fixture.url, true);
+    cmd.env("TOR_DIRECT_SINGLE_READER_ENABLED", "1");
     let mut process = start(cmd, &origin, &http).await;
     wait_for(&mut process, fixture, "0|2|t|2|0|2").await;
     assert_body(&http, &origin, first).await;
     assert_body(&http, &origin, second).await;
+    direct::verify(&http, &origin, first).await;
+    direct::verify(&http, &origin, second).await;
     process.stop().await;
     fixture.assert_opened(first).await;
     fixture.assert_opened(second).await;
@@ -327,6 +335,7 @@ pub(super) async fn verify(
     let claim = prepare_book(url, &fixture.catalog, book, session, 2).await;
     Box::pin(witness(&fixture, &claim, &first, &second)).await;
     println!("DROP_U_TARIFF_SCHEDULED_PROCESS_RESTART_OK");
+    println!("DIRECT_SCHEDULED_TARIFF_SAME_EDITION_OK");
     Box::pin(crash::verify(url, (owner, session), (store, kek))).await;
     if env::var("TOR_CI_DROP_U_READER_LOAD").as_deref() == Ok("1") {
         Box::pin(jitter::verify(

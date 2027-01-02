@@ -27,6 +27,52 @@ static METRICS: OnceLock<HttpMetrics> = OnceLock::new();
 static LOGIN_METRICS: OnceLock<LoginMetrics> = OnceLock::new();
 static TRACES: OnceLock<TraceBuffer> = OnceLock::new();
 static TRACE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
+static FREE_DIRECT_GRANTS: AtomicU64 = AtomicU64::new(0);
+static FREE_CIPHER_GRANTS: AtomicU64 = AtomicU64::new(0);
+static PAID_DIRECT_GRANTS: AtomicU64 = AtomicU64::new(0);
+static FREE_SOURCE_RESPONSES: AtomicU64 = AtomicU64::new(0);
+static PAID_SOURCE_RESPONSES: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(feature = "s3-free")]
+pub(crate) fn record_free_direct_grant(encrypted: bool) {
+    let count = if encrypted {
+        &FREE_CIPHER_GRANTS
+    } else {
+        &FREE_DIRECT_GRANTS
+    };
+    count.fetch_add(1, Ordering::Relaxed);
+}
+
+pub(crate) fn record_paid_direct_grant() {
+    PAID_DIRECT_GRANTS.fetch_add(1, Ordering::Relaxed);
+}
+
+#[cfg(feature = "s3-free")]
+pub(crate) fn record_free_source_response() {
+    FREE_SOURCE_RESPONSES.fetch_add(1, Ordering::Relaxed);
+}
+
+pub(crate) fn record_paid_source_response() {
+    PAID_SOURCE_RESPONSES.fetch_add(1, Ordering::Relaxed);
+}
+
+fn append_chapter_delivery_metrics(text: &mut String) {
+    text.push_str("# HELP tor_chapter_delivery_responses_total Chapter grant or source responses constructed by TOR; not completed downloads or unique reads.\n# TYPE tor_chapter_delivery_responses_total counter\n");
+    for (transport, count) in [
+        ("free_direct_grant", &FREE_DIRECT_GRANTS),
+        ("free_cipher_grant", &FREE_CIPHER_GRANTS),
+        ("paid_direct_grant", &PAID_DIRECT_GRANTS),
+        ("free_same_origin", &FREE_SOURCE_RESPONSES),
+        ("paid_same_origin", &PAID_SOURCE_RESPONSES),
+    ] {
+        writeln!(
+            text,
+            "tor_chapter_delivery_responses_total{{transport=\"{transport}\"}} {}",
+            count.load(Ordering::Relaxed)
+        )
+        .expect("String");
+    }
+}
 #[cfg(unix)]
 static PUBLISHER: OnceLock<TracePublisher> = OnceLock::new();
 
@@ -166,6 +212,9 @@ fn authorized(headers: &HeaderMap, token: Option<&str>) -> bool {
 fn collected_metrics(metrics: &HttpMetrics) -> String {
     let mut text = metrics.prometheus();
     crate::admission::append_metrics(&mut text);
+    append_chapter_delivery_metrics(&mut text);
+    #[cfg(any(feature = "s3-free", feature = "s3-paid"))]
+    tor_storage::repositories::chapter_s3_metrics::append_prometheus(&mut text);
     text.push_str(
         &LOGIN_METRICS
             .get_or_init(LoginMetrics::default)
@@ -351,6 +400,16 @@ mod tests {
         .unwrap();
         assert!(text.contains("tor_http_request_duration_seconds_count"));
         assert!(text.contains("tor_flow_observer_active "));
+        assert_eq!(
+            text.matches("tor_chapter_delivery_responses_total{")
+                .count(),
+            5
+        );
+        #[cfg(any(feature = "s3-free", feature = "s3-paid"))]
+        {
+            assert_eq!(text.matches("tor_chapter_s3_sdk_calls_total{").count(), 24);
+            assert_eq!(text.matches("tor_direct_presign_cache_total{").count(), 10);
+        }
         assert!(!text.contains("tor_flow_html_candidates_total{"));
         assert!(!text.contains("tor_flow_html_enqueue_dropped_total{"));
         assert!(!text.contains(&secret));

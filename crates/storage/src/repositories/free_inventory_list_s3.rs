@@ -1,6 +1,7 @@
 //! DROP-07b: bounded, strictly read-only listing of private FREE namespaces.
 //! Listing is not proof that an object is orphaned or safe to delete. S3
 //! errors, malformed pagination and provider clock uncertainty fail closed.
+use super::chapter_s3_metrics::{self as metrics, Operation, Scope};
 use aws_sdk_s3::{primitives::DateTime, Client};
 
 use crate::domain::provider::{valid_private_bucket, StorageError};
@@ -70,6 +71,11 @@ impl S3FreeInventoryLister {
         if let Some(token) = continuation {
             request = request.continuation_token(token);
         }
+        let scope = match namespace {
+            FreeListNamespace::Single => Scope::FreeSingle,
+            FreeListNamespace::Pack => Scope::FreePack,
+        };
+        metrics::request(scope, Operation::List);
         let response = request
             .send()
             .await

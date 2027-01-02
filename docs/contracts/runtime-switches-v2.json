@@ -42,6 +42,10 @@
       "disposition": "retire_after_migration",
       "reason": "DROP-U dual-reader transition; require old/new storage compatibility."
     },
+    "TOR_DIRECT_SINGLE_READER_ENABLED": {
+      "disposition": "retain",
+      "reason": "Default-off hybrid reader rollout and rollback; requires selected reader and S3-only PAID, refuses unmeasured automatic PACK placement."
+    },
     "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED": {
       "disposition": "retain",
       "reason": "Emergency stop for automated tariff changes."

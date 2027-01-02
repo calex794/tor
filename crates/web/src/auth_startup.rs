@@ -90,11 +90,23 @@ impl AuthInputs {
             if readers.is_some() && (self.free_author.is_none() || self.paid_storage.is_none()) {
                 return Err("DROP-U selected reader requires both configured reader routes".into());
             }
+            #[cfg(feature = "s3-paid")]
+            let cached_presign = self
+                .verified_readers
+                .as_ref()
+                .is_some_and(|runtime| runtime.direct_single_enabled());
+            #[cfg(not(feature = "s3-paid"))]
+            let cached_presign = false;
             let free_routes = self
                 .free_author
                 .as_ref()
                 .map(|publisher| {
                     let (store, bucket) = publisher.reader_store();
+                    let store = if cached_presign {
+                        store.with_cached_presign()
+                    } else {
+                        store
+                    };
                     let s3_origin = env::var("TOR_FREE_S3_PUBLIC_ORIGIN")
                         .map_err(|_| "Missing or invalid TOR_FREE_S3_PUBLIC_ORIGIN")?;
                     tor_web::free_reader_http::router(
@@ -120,7 +132,7 @@ impl AuthInputs {
             };
             #[cfg(feature = "s3-paid")]
             if let Some((runtime, accounts, secure, origin)) = readers {
-                return Ok(runtime.attach(app, accounts, (secure, origin)));
+                return Ok(runtime.attach_configured(app, accounts, (secure, origin))?);
             }
             Ok(app)
         }

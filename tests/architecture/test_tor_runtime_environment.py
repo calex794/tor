@@ -841,6 +841,7 @@ stat() {
 
     def test_drop_u_flags_default_off_strict_and_disjoint(self):
         names = ("TOR_DROP_U_SELECTED_READER_ENABLED",
+                 "TOR_DIRECT_SINGLE_READER_ENABLED",
                  "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED")
         self.install("".join(name + "=0\n" for name in names))
         self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
@@ -882,12 +883,56 @@ stat() {
             reason = "requires-" if required.endswith("_ENABLED") else "missing-"
             self.assertIn("parameter=" + reader + " reason=" + reason + required,
                           result.stderr)
+        direct = "TOR_DIRECT_SINGLE_READER_ENABLED"
+        self.install(content({**values, direct: "1"}))
+        self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        for prerequisite in (reader, "TOR_PAID_AUTHOR_S3_ONLY_ENABLED"):
+            self.install(content({**values, direct: "1", prerequisite: "0"}))
+            result = self.guard(diagnostic=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("parameter=" + direct + " reason=requires-" + prerequisite,
+                          result.stderr)
         self.install(content({**values, tariff: "1",
                               "TOR_PAID_AUTHOR_S3_ONLY_ENABLED": "0"}))
         result = self.guard(diagnostic=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("parameter=" + tariff + " reason=requires-TOR_PAID_AUTHOR_S3_ONLY_ENABLED",
                       result.stderr)
+
+    def test_direct_first_refuses_automatic_pack_without_rewriting(self):
+        direct = "TOR_DIRECT_SINGLE_READER_ENABLED"
+        values = {
+            "TOR_PAID_GRANTS_ENABLED": "1",
+            "TOR_PAID_S3_BUCKET": "paid-private-ci",
+            "TOR_PAID_S3_PUBLIC_ORIGIN": "https://storage.example.invalid",
+            "TOR_CONTENT_KEK_V1": V1,
+            "TOR_FREE_S3_BUCKET": "free-private-ci",
+            "TOR_FREE_S3_PUBLIC_ORIGIN": "https://storage.example.invalid",
+            "TOR_DROP_U_SELECTED_READER_ENABLED": "1",
+            "TOR_FREE_PACK_READER_ENABLED": "1",
+            "TOR_DROP_PACK_WORKER_ENABLED": "1",
+            direct: "1",
+        }
+
+        def content(settings):
+            return "".join(f"{key}={value}\n" for key, value in settings.items())
+
+        self.install(content(values))
+        self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        for automatic in ("TOR_DROP_PACK_PLANNER_ENABLED",
+                          "TOR_DROP_PACK_CUTOVER_ENABLED",
+                          "TOR_CHAPTER_IMPORT_PACK_DIRECT_ENABLED"):
+            for mode in ("0", "1"):
+                self.install(content({**values, direct: mode, automatic: "1"}))
+                original = self.runtime.read_bytes()
+                result = self.guard(diagnostic=True)
+                if mode == "1":
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("parameter=" + direct + " reason=conflicts-" + automatic,
+                                  result.stderr)
+                else:
+                    self.assertEqual(result.stdout, "TOR_RUNTIME_ENV_OK\n")
+                self.assertEqual(self.runtime.read_bytes(), original)
 
     def test_drop_u_tariff_requires_complete_profile_without_rewriting(self):
         tariff = "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED"
@@ -950,6 +995,14 @@ stat() {
                                   result.stderr)
         self.install(content({**values, tariff: "0"}))
         self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        # Either public transport is legal with the same worker profile.
+        for direct in ("0", "1"):
+            for scheduled in ("0", "1"):
+                self.install(content({**values, tariff: scheduled,
+                                      "TOR_DIRECT_SINGLE_READER_ENABLED": direct}))
+                original = self.runtime.read_bytes()
+                self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+                self.assertEqual(self.runtime.read_bytes(), original)
 
     def test_diagnostics_report_invalid_database_without_echoing_url(self):
         invalid = DB_LINE.replace("127.0.0.1", "private-host.invalid")

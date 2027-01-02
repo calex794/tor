@@ -1,6 +1,7 @@
 //! DROP-07a: read-only, bounded actual-byte probe for expected FREE objects.
 //! No LIST, PUT, DELETE, signed URL, automatic repair or GC authorization.
 //! A failed GET (including an ambiguous 404) is UNKNOWN, never a deletion cue.
+use super::chapter_s3_metrics::{self as metrics, Operation, Scope};
 use aws_sdk_s3::Client;
 use sha2::{Digest, Sha256};
 
@@ -74,6 +75,12 @@ impl S3FreeExpectedObjectVerifier {
         {
             return Err(StorageError::Invalid);
         }
+        let scope = if object_key.starts_with("private/free-chapters/") {
+            Scope::FreeSingle
+        } else {
+            Scope::FreePack
+        };
+        metrics::request(scope, Operation::Get);
         let response = self
             .client
             .get_object()

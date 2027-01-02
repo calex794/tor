@@ -15,7 +15,7 @@ use tokio::sync::Semaphore;
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
 use tor_contracts::paid_delivery::{
     ChapterVersionRef, DeliveryError, GrantedContent, PositiveId, PrivateObjectDeliveryPort,
-    SecretValue, VerifiedAssetSourcePort, VerifiedChapterSourcePort,
+    SecretValue, SelectedSingleDeliveryPort, VerifiedAssetSourcePort, VerifiedChapterSourcePort,
 };
 use tor_reading::{
     repositories::{free_open_capture::PgFreeOpenCapture, free_s3_ref::PgFreeS3Ref},
@@ -34,6 +34,7 @@ struct CipherState {
     storage: Arc<dyn PrivateObjectDeliveryPort>,
     slots: Arc<Semaphore>,
     s3_origin: String,
+    allow_saved: bool,
 }
 
 #[derive(Deserialize)]
@@ -61,6 +62,17 @@ pub fn router(
     storage: Arc<dyn PrivateObjectDeliveryPort>,
     s3_origin: String,
 ) -> Result<Router, &'static str> {
+    cipher_router(accounts, secure, public_origin, storage, s3_origin, true)
+}
+
+fn cipher_router(
+    accounts: PgAccounts,
+    secure: bool,
+    public_origin: String,
+    storage: Arc<dyn PrivateObjectDeliveryPort>,
+    s3_origin: String,
+    allow_saved: bool,
+) -> Result<Router, &'static str> {
     if !super::valid_reader_s3_origin(&s3_origin) {
         return Err("Invalid encrypted FREE S3 public origin");
     }
@@ -76,6 +88,7 @@ pub fn router(
         storage,
         slots: Arc::new(Semaphore::new(4)),
         s3_origin,
+        allow_saved,
     };
     Ok(Router::new()
         .route("/api/v1/chapters/{id}/free-cipher-grant", get(grant))
@@ -186,6 +199,46 @@ pub fn with_selected_reader_and_assets(
         }))
 }
 
+/// Explicit hybrid assembly. The same guarded G adapter decides placement
+/// and signs current FREE SINGLE. Saved/illustrated/restricted FREE keeps
+/// the existing verified source, with no browser-selected PACK capability.
+pub(super) fn with_hybrid_reader_and_assets(
+    app: Router,
+    accounts: PgAccounts,
+    (secure, public_origin): (bool, String),
+    (source, assets): (
+        Arc<dyn VerifiedChapterSourcePort>,
+        Arc<dyn VerifiedAssetSourcePort>,
+    ),
+    direct: Arc<dyn SelectedSingleDeliveryPort>,
+    s3_origin: String,
+) -> Result<Router, &'static str> {
+    let grants = cipher_router(
+        accounts.clone(),
+        secure,
+        public_origin.clone(),
+        direct.clone(),
+        s3_origin.clone(),
+        false,
+    )?;
+    let shell = crate::public_reader_http::EncryptedFreeShell::new(
+        PgFreeS3Ref::new(accounts.pool().clone()),
+        s3_origin,
+        Some(source.clone()),
+        true,
+    )
+    .hybrid(direct);
+    let routes = super::encrypted_asset::router(accounts, secure, public_origin, assets);
+    Ok(app
+        .merge(crate::instrument_additional_routes(routes))
+        .merge(crate::instrument_additional_routes(grants))
+        .layer(axum::Extension(shell))
+        .layer(axum::Extension(EncryptedFreeSource {
+            source,
+            allow_assets: true,
+        })))
+}
+
 #[derive(Default)]
 struct ReaderSources {
     text: Option<Arc<dyn VerifiedChapterSourcePort>>,
@@ -270,7 +323,8 @@ async fn grant(
     };
     let saved = match query.mode.as_deref() {
         None => false,
-        Some("saved") => true,
+        Some("saved") if state.allow_saved => true,
+        Some("saved") => return deny(StatusCode::NOT_FOUND),
         _ => return deny(StatusCode::BAD_REQUEST),
     };
     let digest = state
@@ -295,12 +349,15 @@ async fn grant(
         current_grant(&state, pinned, digest.as_ref(), actor).await
     };
     match result {
-        Ok(wire) => super::reading_delivery(
-            free_response(private_response(Json(wire), &[])),
-            version_id.get(),
-            digest,
-            saved,
-        ),
+        Ok(wire) => {
+            crate::observability::record_free_direct_grant(true);
+            super::reading_delivery(
+                free_response(private_response(Json(wire), &[])),
+                version_id.get(),
+                digest,
+                saved,
+            )
+        }
         Err(status) => deny(status),
     }
 }

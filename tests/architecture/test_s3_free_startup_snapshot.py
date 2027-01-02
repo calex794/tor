@@ -71,12 +71,22 @@ class VerifiedPreparationStartup(unittest.TestCase):
         guest = (ROOT / "crates/web/src/guest_prefix_bootstrap.rs").read_text()
         seo = (ROOT / "crates/web/src/chapter_seo_bootstrap.rs").read_text()
         self.assertIn("(&mut pending_guest_prefix, &mut pending_seo_worker)", main)
-        verified = paid.split("let readers = if flags.selected_reader {", 1)[1]
+        assembly = paid.split("let (scheduled_tariff, readers) = if flags.selected_reader {", 1)[1]
+        assembly = assembly.split("Ok(PreparedDelivery {", 1)[0]
+        self.assertIn("prepare_selected_workers(catalog, &source, flags.scheduled_tariff, preparation)", assembly)
+        self.assertIn("prepare_public_reader(source, signer.clone(), flags.direct_single_reader)", assembly)
+        verified = paid.split("async fn prepare_selected_workers(", 1)[1].split("fn prepare_public_reader(", 1)[0]
         self.assertIn("if let Some(prefix) = preparation.0.as_mut()", verified)
         self.assertIn("prefix.attach_encrypted(source.clone())", verified)
         self.assertIn("if let Some(seo) = preparation.1.as_mut()", verified)
         self.assertIn("seo.attach_encrypted(source.clone())", verified)
-        self.assertRegex(verified, r"VerifiedReaderRuntime::new\(\(\s*source,\s*signer\.clone\(\),?\s*\)\)")
+        self.assertNotIn("direct_single", verified)
+        self.assertNotIn("with_direct_single", verified)
+        reader = paid.split("fn prepare_public_reader(", 1)[1]
+        self.assertRegex(reader, r"VerifiedReaderRuntime::new\(\(\s*source,\s*signer\.clone\(\),?\s*\)\)")
+        self.assertIn("if !direct_single", reader)
+        self.assertIn("readers.with_direct_single(", reader)
+        self.assertNotIn("PendingTariff::", reader)
         runtime = (ROOT / "crates/web/src/free_reader_http/runtime.rs").read_text()
         flags = (ROOT / "crates/web/src/paid_author_bootstrap.rs").read_text()
         self.assertIn("TOR_DROP_U_SELECTED_READER_ENABLED", flags)
@@ -99,10 +109,12 @@ class ScheduledTariffStartup(unittest.TestCase):
         flags = (ROOT / "crates/web/src/paid_author_bootstrap.rs").read_text()
         self.assertIn("TOR_DROP_U_SCHEDULED_TARIFF_ENABLED", flags)
         self.assertIn("flags.scheduled_tariff && !(flags.selected_reader && flags.s3_only)", flags)
-        self.assertIn("if flags.scheduled_tariff {", paid)
-        self.assertIn("preparation.0.is_none() || preparation.1.is_none()", paid)
-        self.assertIn("authoring.probe_paid_opening_worker()", paid)
-        self.assertIn("PendingTariff::Verified(catalog.clone(), source.clone())", paid)
+        worker = paid.split("async fn prepare_selected_workers(", 1)[1].split("fn prepare_public_reader(", 1)[0]
+        self.assertIn("if !scheduled {", worker)
+        self.assertLess(worker.index("if !scheduled {"), worker.index("authoring.probe_paid_opening_worker()"))
+        self.assertIn("preparation.0.is_none() || preparation.1.is_none()", worker)
+        self.assertIn("authoring.probe_paid_opening_worker()", worker)
+        self.assertRegex(worker, r"PendingTariff::Verified\(\s*catalog\.clone\(\),\s*source\.clone\(\),?\s*\)")
         start = "backgrounds.extend(pending_tariff.map(paid_author_bootstrap::runtime::start_tariff));"
         self.assertEqual(main.count(start), 1)
         self.assertLess(main.index("TcpListener::bind(address).await?"), main.index(start))
