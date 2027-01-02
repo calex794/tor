@@ -19,7 +19,10 @@ pub(crate) const SCRIPT: &str = concat!(
 
 fn integrity() -> &'static str {
     static HASH: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-        format!("sha256-{}", STANDARD.encode(Sha256::digest(SCRIPT.as_bytes())))
+        format!(
+            "sha256-{}",
+            STANDARD.encode(Sha256::digest(SCRIPT.as_bytes()))
+        )
     });
     HASH.as_str()
 }
@@ -48,7 +51,9 @@ pub(super) fn response(mut page: Html<String>, cookies: &[String], actor: i64) -
         let Ok(value) = HeaderValue::from_str(&policy) else {
             return private_response(StatusCode::INTERNAL_SERVER_ERROR, &[]);
         };
-        response.headers_mut().insert("content-security-policy", value);
+        response
+            .headers_mut()
+            .insert("content-security-policy", value);
     }
     response
 }
@@ -64,7 +69,9 @@ mod tests {
         assert!(!matches_query(Some("chapter-editor=1")));
         assert!(!matches_query(Some("chapter-editor=1&v=wrong")));
         let result = response(Html("<html><body></body></html>".to_owned()), &[], 42);
-        let csp = result.headers()["content-security-policy"].to_str().unwrap();
+        let csp = result.headers()["content-security-policy"]
+            .to_str()
+            .unwrap();
         assert!(csp.contains(&format!("script-src '{hash}';")));
         assert!(csp.contains("connect-src 'none';"));
         assert!(!csp.contains("script-src 'self'"));

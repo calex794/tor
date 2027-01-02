@@ -17,8 +17,8 @@ use tor_books::{
     services::authoring::{save_chapter, AuthorError, ChapterAccess, SaveChapterRequest},
 };
 mod chapter_import;
-mod editor_navigation;
 pub(crate) mod editor_client;
+mod editor_navigation;
 mod free_editor;
 mod new_chapter_page;
 mod paid_editor;

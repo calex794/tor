@@ -47,7 +47,10 @@ fn script() -> &'static str {
 
 pub(super) fn version() -> &'static str {
     static HASH: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-        format!("sha256-{}", STANDARD.encode(Sha256::digest(script().as_bytes())))
+        format!(
+            "sha256-{}",
+            STANDARD.encode(Sha256::digest(script().as_bytes()))
+        )
     });
     HASH.as_str()
 }
@@ -59,7 +62,10 @@ pub(crate) fn matches_query(query: Option<&str>) -> bool {
 pub(crate) fn response() -> Response {
     let mut response = (
         [
-            (header::CONTENT_TYPE, "application/javascript; charset=utf-8"),
+            (
+                header::CONTENT_TYPE,
+                "application/javascript; charset=utf-8",
+            ),
             (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         ],
