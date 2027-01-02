@@ -172,6 +172,7 @@ pub(super) async fn submit(
     State(state): State<AuthState>,
     Path(id): Path<i64>,
     headers: HeaderMap,
+    Query(query): Query<control::ControlQuery>,
     Form(form): Form<HoldForm>,
 ) -> Response {
     if !state.cookies.same_origin(&headers) || !state.cookies.valid_csrf(&headers, &form.csrf_token)
@@ -182,18 +183,26 @@ pub(super) async fn submit(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
-    match state.accounts.session_actor(&digest).await {
-        Ok(Some(actor)) if actor.moderator || actor.administrator => {}
+    let administrator = match state.accounts.session_actor(&digest).await {
+        Ok(Some(actor)) if actor.moderator || actor.administrator => actor.administrator,
         Ok(Some(_)) => return deny(StatusCode::FORBIDDEN),
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
+    };
+    let return_path = if administrator {
+        match query.return_path(id) {
+            Ok(path) => path,
+            Err(error) => return deny(error_code(error)),
+        }
+    } else {
+        "/moderation/books/control".to_owned()
+    };
     match state
         .accounts
         .moderate_book_hold(&digest, id, form.expected_hold, form.new_hold)
         .await
     {
-        Ok(()) => private_response(Redirect::to("/moderation/books/control"), &[]),
+        Ok(()) => private_response(Redirect::to(&return_path), &[]),
         Err(error) => deny(error_code(error)),
     }
 }
@@ -202,6 +211,7 @@ pub(super) async fn submit_visibility(
     State(state): State<AuthState>,
     Path(id): Path<i64>,
     headers: HeaderMap,
+    Query(query): Query<control::ControlQuery>,
     Form(form): Form<VisibilityForm>,
 ) -> Response {
     if !state.cookies.same_origin(&headers) || !state.cookies.valid_csrf(&headers, &form.csrf_token)
@@ -212,12 +222,20 @@ pub(super) async fn submit_visibility(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
-    match state.accounts.session_actor(&digest).await {
-        Ok(Some(actor)) if actor.moderator || actor.administrator => {}
+    let administrator = match state.accounts.session_actor(&digest).await {
+        Ok(Some(actor)) if actor.moderator || actor.administrator => actor.administrator,
         Ok(Some(_)) => return deny(StatusCode::FORBIDDEN),
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
+    };
+    let return_path = if administrator {
+        match query.return_path(id) {
+            Ok(path) => path,
+            Err(error) => return deny(error_code(error)),
+        }
+    } else {
+        "/moderation/books/control".to_owned()
+    };
     if form.new_status == "blocked"
         && super::moderation_confirm::require_confirmation(form.confirmed.as_deref()).is_err()
     {
@@ -234,7 +252,7 @@ pub(super) async fn submit_visibility(
         )
         .await
     {
-        Ok(_) => private_response(Redirect::to("/moderation/books/control"), &[]),
+        Ok(_) => private_response(Redirect::to(&return_path), &[]),
         Err(error) => deny(error_code(error)),
     }
 }
