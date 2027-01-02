@@ -2,7 +2,7 @@
 //! Invoked from mandatory e_02_e03_received_replies_are_private_live_references.
 use sqlx::PgPool;
 use tor_discussions::{
-    repositories::public_book_comments::{PgPublicBookComments, ReadStateResult},
+    repositories::{inbox::PgInbox, public_book_comments::{PgPublicBookComments, ReadStateResult}},
     services::inbox::{InboxFilter, InboxService},
 };
 
@@ -14,6 +14,7 @@ pub(super) async fn verify(
     actor: i64,
     second: i64,
 ) {
+    let unread = PgInbox::new(pool.clone());
     // S020: the private reply inbox is a metadata delivery surface, not a
     // bypass around current Book age/site eligibility. Preserve the replies
     // and read flags while visibility changes; restore them on reauthorization.
@@ -29,6 +30,7 @@ pub(super) async fn verify(
         .unwrap()
         .items
         .is_empty());
+    assert_eq!(unread.unread_count_capped(actor).await.unwrap(), 0);
     assert_eq!(
         repo.set_reply_read_state(actor, second, true).await,
         ReadStateResult::NotFound
@@ -80,9 +82,17 @@ pub(super) async fn verify(
             .len(),
         2
     );
+    let before = unread.unread_count_capped(actor).await.unwrap();
     assert_eq!(
         repo.set_reply_read_state(actor, second, true).await,
         ReadStateResult::Updated
+    );
+    let after = unread.unread_count_capped(actor).await.unwrap();
+    assert!(after <= before);
+    assert_eq!(
+        usize::from(after),
+        inbox.list(actor, InboxFilter::All, None, 25).await.unwrap()
+            .items.iter().filter(|item| !item.reply.is_read).count()
     );
     sqlx::query(
         "UPDATE user_level_grants SET is_active=FALSE

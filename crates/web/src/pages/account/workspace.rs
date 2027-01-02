@@ -1,19 +1,19 @@
 //! Shared account workspace; feature pages supply only their own content.
-use crate::header_nav::AuthorSections;
+use crate::header_nav::AccountSections;
 
 /// Shared, accessible account navigation for the overview and notification pages.
 pub fn account_navigation(active: &str, _csrf: &str) -> String {
     account_navigation_for(
         active,
         crate::header_nav::can_manage_layers(),
-        crate::header_nav::author_sections(),
+        crate::header_nav::account_sections(),
     )
 }
 
 fn account_navigation_for(
     active: &str,
     can_manage_layers: bool,
-    author: AuthorSections,
+    author: AccountSections,
 ) -> String {
     // Logout belongs to the signed-in global header, not section navigation.
     // Layer handlers independently authorize the route before rendering.
@@ -81,7 +81,21 @@ fn account_navigation_for(
     );
     navigation = navigation.replacen(&needle, &selected, 1);
     // A flat navigation has no disclosure state to change on selection.
+    decorate_unread(&mut navigation, "Уведомления", author.unread_notifications);
+    decorate_unread(&mut navigation, "Обсуждения", author.unread_discussions);
     navigation
+}
+
+fn decorate_unread(navigation: &mut String, label: &str, unread: Option<u16>) {
+    let Some(count) = unread.filter(|&count| count > 0) else {
+        return;
+    };
+    let count = if count >= 100 { "99+".to_owned() } else { count.to_string() };
+    let before = format!(">{label}</a>");
+    let after = format!(
+        r#">{label}<span class="account-nav-unread" aria-label="Непрочитано: {count}">{count}</span></a>"#
+    );
+    *navigation = navigation.replacen(&before, &after, 1);
 }
 
 /// Shared outer grid, distinct from public pages and standalone readers.
@@ -104,18 +118,18 @@ mod tests {
     #[test]
     fn layer_navigation_has_own_destination_and_live_capability() {
         for active in ["/me", "/me/books", "/me/library"] {
-            assert!(!account_navigation_for(active, false, AuthorSections::default()).contains("href=\"/me/layers\""));
+            assert!(!account_navigation_for(active, false, AccountSections::default()).contains("href=\"/me/layers\""));
             assert_eq!(
-                account_navigation_for(active, true, AuthorSections::default())
+                account_navigation_for(active, true, AccountSections::default())
                     .matches("href=\"/me/layers\"")
                     .count(),
                 1
             );
         }
-        let index = account_navigation_for("/me/layers", true, AuthorSections::default());
+        let index = account_navigation_for("/me/layers", true, AccountSections::default());
         assert!(index.contains(r#"href="/me/layers" aria-current="page""#));
         assert!(!index.contains(r#"href="/me/books" aria-current="#));
-        let child = account_navigation_for("/me/layers/5/books", true, AuthorSections::default());
+        let child = account_navigation_for("/me/layers/5/books", true, AccountSections::default());
         assert!(child.contains(r#"href="/me/layers" aria-current="location""#));
     }
 
@@ -123,9 +137,10 @@ mod tests {
     fn author_links_depend_on_books_and_actual_earning_history_independently() {
         for has_books in [false, true] {
             for has_income_history in [false, true] {
-                let capabilities = AuthorSections {
+                let capabilities = AccountSections {
                     has_books,
                     has_income_history,
+                    ..AccountSections::default()
                 };
                 let html = account_navigation_for("/me", false, capabilities);
                 assert_eq!(
@@ -142,6 +157,29 @@ mod tests {
                     has_income_history
                 );
             }
+        }
+    }
+
+    #[test]
+    fn unread_badges_are_capped_and_missing_or_zero_is_not_rendered() {
+        let sections = AccountSections {
+            unread_notifications: Some(100),
+            unread_discussions: Some(3),
+            ..AccountSections::default()
+        };
+        let html = account_navigation_for("/notifications", false, sections);
+        assert_eq!(html.matches("class=\"account-nav-unread\"").count(), 2);
+        assert!(html.contains("Непрочитано: 99+"));
+        assert!(html.contains("Непрочитано: 3"));
+        for sections in [
+            AccountSections::default(),
+            AccountSections {
+                unread_notifications: Some(0),
+                unread_discussions: Some(0),
+                ..AccountSections::default()
+            },
+        ] {
+            assert!(!account_navigation_for("/me", false, sections).contains("account-nav-unread"));
         }
     }
 

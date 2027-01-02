@@ -13,6 +13,7 @@ async fn hidden(pool: &PgPool, repo: &PgNotifications, reader: i64, notice: i64)
             .unwrap()
             .is_empty());
     }
+    assert_eq!(repo.unread_count_capped(reader).await.unwrap(), 0);
     assert!(!repo.mark_read(reader, notice).await.unwrap());
     assert_eq!(repo.mark_all_read(reader).await.unwrap(), 0);
     let unread: bool =
@@ -39,6 +40,10 @@ pub(super) async fn verify(
         .unwrap();
     let initial = repo.list(reader, None, 50).await.unwrap();
     let notice = initial[0].id;
+    assert_eq!(
+        usize::from(repo.unread_count_capped(reader).await.unwrap()),
+        initial.iter().filter(|n| !n.is_read).count()
+    );
     assert!(initial.iter().all(|n| n.kind == "chapter_created"));
     assert!(!repo.mark_read(outsider, notice).await.unwrap());
     let mail = MailService::new(PgMail::new(pool.clone()));
@@ -204,5 +209,7 @@ pub(super) async fn verify(
         .iter()
         .filter(|n| n.kind == "chapter_created")
         .all(|n| !n.is_read));
+    let before = repo.unread_count_capped(reader).await.unwrap();
     assert!(repo.mark_read(reader, notice).await.unwrap());
+    assert_eq!(repo.unread_count_capped(reader).await.unwrap(), before - 1);
 }

@@ -14,7 +14,7 @@ use tor_accounts::{repositories::PgAccounts, services::security::session_token_d
 use crate::auth_cookies::CookiePolicy;
 
 mod account_sections;
-pub(crate) use account_sections::AuthorSections;
+pub(crate) use account_sections::AccountSections;
 
 #[derive(Clone, Default)]
 struct Visitor {
@@ -22,7 +22,7 @@ struct Visitor {
     administrator: bool,
     can_create_books: bool,
     can_manage_layers: bool,
-    author_sections: AuthorSections,
+    account_sections: AccountSections,
     display_name: Option<String>,
     search_scope: Option<String>,
     search_enabled: bool,
@@ -276,12 +276,12 @@ async fn with_visitor(
     } else {
         false
     };
-    let author_sections = if account_navigation_route(request.uri().path(), request.headers())
+    let account_sections = if account_navigation_route(request.uri().path(), request.headers())
         && let Some((actor, _, _, _)) = profile.as_ref()
     {
         account_sections::load(&state.accounts, *actor).await
     } else {
-        AuthorSections::default()
+        AccountSections::default()
     };
     // Only a verified session may receive a working logout form.
     let (csrf, csrf_cookies) = if authenticated {
@@ -319,7 +319,7 @@ async fn with_visitor(
         administrator,
         can_create_books,
         can_manage_layers,
-        author_sections,
+        account_sections,
         display_name: header_profile.map(|(_, name, _, _)| name),
         search_scope,
         search_enabled,
@@ -421,13 +421,13 @@ pub(crate) fn can_manage_layers() -> bool {
 }
 
 /// Presentation only; failure to load a capability does not grant it.
-pub(crate) fn author_sections() -> AuthorSections {
+pub(crate) fn account_sections() -> AccountSections {
     VISITOR
         .try_with(|visitor| {
             if visitor.authenticated {
-                visitor.author_sections
+                visitor.account_sections
             } else {
-                AuthorSections::default()
+                AccountSections::default()
             }
         })
         .unwrap_or_default()

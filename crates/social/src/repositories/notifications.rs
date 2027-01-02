@@ -34,6 +34,29 @@ mod profile_url;
 pub use privacy_audit::LegacyNotificationAuditBatch;
 pub use privacy_repair::LegacyNotificationRepairBatch;
 
+// Shared by the list, individual acknowledgement and sidebar count.
+const LIVE_TRANSFER: &str = r#"NOT EXISTS (
+                   SELECT 1 FROM outbox_events e
+                   WHERE e.id=n.source_event_id
+                     AND e.event_type='social.group_creator_transfer.proposed'
+                     AND NOT EXISTS (
+                       SELECT 1 FROM social_group_creator_transfers t
+                       JOIN social_group_members owner
+                         ON owner.group_id=t.group_id AND owner.user_id=t.from_user_id
+                         AND owner.status='active' AND owner.role='creator'
+                       JOIN social_group_members member
+                         ON member.group_id=t.group_id AND member.user_id=t.to_user_id
+                         AND member.status='active'
+                       JOIN users sender ON sender.id=t.from_user_id
+                         AND sender.account_state='active'
+                       JOIN users receiver ON receiver.id=t.to_user_id
+                         AND receiver.account_state='active'
+                       WHERE t.id=e.aggregate_id AND t.from_user_id=n.actor_user_id
+                         AND t.to_user_id=n.recipient_user_id AND t.state='pending'
+                         AND t.expires_at>clock_timestamp()
+                     )
+                 )"#;
+
 type NotificationRow = (
     i64,
     String,
@@ -151,6 +174,28 @@ impl PgNotifications {
         delivery::pending(&self.pool, limit).await
     }
 
+    /// Count only visible unread notifications, before pagination, capped at 100.
+    /// No notification title, body, URL or sender identity is loaded.
+    pub async fn unread_count_capped(&self, actor: i64) -> Result<u16, MailError> {
+        if actor <= 0 {
+            return Err(MailError::Invalid);
+        }
+        let sql = format!(
+            "SELECT count(*) FROM (
+                 SELECT n.id FROM user_notifications n
+                 WHERE n.recipient_user_id=$1 AND n.read_at IS NULL
+                   AND {} AND {} LIMIT 100
+             ) unread",
+            read_policy::VISIBLE, LIVE_TRANSFER
+        );
+        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .bind(actor)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        u16::try_from(count).map_err(|_| MailError::Unavailable)
+    }
+
     /// Default inbox preserves the existing pagination and actor-only contract.
     pub async fn list(
         &self,
@@ -233,29 +278,10 @@ impl PgNotifications {
                  )
                -- Evaluate offer validity before LIMIT: stale rows must not
                -- consume a page slot or reappear on other notification tabs.
-                 AND NOT EXISTS (
-                   SELECT 1 FROM outbox_events e
-                   WHERE e.id=n.source_event_id
-                     AND e.event_type='social.group_creator_transfer.proposed'
-                     AND NOT EXISTS (
-                       SELECT 1 FROM social_group_creator_transfers t
-                       JOIN social_group_members owner
-                         ON owner.group_id=t.group_id AND owner.user_id=t.from_user_id
-                         AND owner.status='active' AND owner.role='creator'
-                       JOIN social_group_members member
-                         ON member.group_id=t.group_id AND member.user_id=t.to_user_id
-                         AND member.status='active'
-                       JOIN users sender ON sender.id=t.from_user_id
-                         AND sender.account_state='active'
-                       JOIN users receiver ON receiver.id=t.to_user_id
-                         AND receiver.account_state='active'
-                       WHERE t.id=e.aggregate_id AND t.from_user_id=n.actor_user_id
-                         AND t.to_user_id=n.recipient_user_id AND t.state='pending'
-                         AND t.expires_at>clock_timestamp()
-                     )
-                 )
+                 AND {}
                ORDER BY n.id DESC LIMIT $3"#,
-            read_policy::VISIBLE
+            read_policy::VISIBLE,
+            LIVE_TRANSFER
         );
         // Only the static read_policy::VISIBLE predicate is interpolated; values are bound.
         let rows = sqlx::query_as::<_, NotificationRow>(sqlx::AssertSqlSafe(sql))
@@ -372,28 +398,9 @@ impl PgNotifications {
                  AND {}
                -- A stale form left open in the browser must not acknowledge
                -- or navigate through an already revoked/expired proposal.
-                 AND NOT EXISTS (
-                   SELECT 1 FROM outbox_events e
-                   WHERE e.id=n.source_event_id
-                     AND e.event_type='social.group_creator_transfer.proposed'
-                     AND NOT EXISTS (
-                       SELECT 1 FROM social_group_creator_transfers t
-                       JOIN social_group_members owner
-                         ON owner.group_id=t.group_id AND owner.user_id=t.from_user_id
-                         AND owner.status='active' AND owner.role='creator'
-                       JOIN social_group_members member
-                         ON member.group_id=t.group_id AND member.user_id=t.to_user_id
-                         AND member.status='active'
-                       JOIN users sender ON sender.id=t.from_user_id
-                         AND sender.account_state='active'
-                       JOIN users receiver ON receiver.id=t.to_user_id
-                         AND receiver.account_state='active'
-                       WHERE t.id=e.aggregate_id AND t.from_user_id=n.actor_user_id
-                         AND t.to_user_id=n.recipient_user_id AND t.state='pending'
-                         AND t.expires_at>clock_timestamp()
-                     )
-                 )"#,
-            read_policy::VISIBLE
+                 AND {}"#,
+            read_policy::VISIBLE,
+            LIVE_TRANSFER
         );
         // Only the static read_policy::VISIBLE predicate is interpolated; values are bound.
         let count = sqlx::query(sqlx::AssertSqlSafe(sql))
