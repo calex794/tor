@@ -253,10 +253,14 @@ fn option(value: &str, label: &str, selected: bool) -> String {
 
 fn snapshot_filters(nav: &OwnedBookNavigation<'_>) -> String {
     let spec = nav.spec;
-    let filters = [("all", "Все"), ("moderation", "На модерации"), ("unpublished", "Не опубликованы")]
-        .into_iter()
-        .map(|(value, label)| option(value, label, spec.filter == value))
-        .collect::<String>();
+    let filters = [
+        ("all", "Все"),
+        ("moderation", "На модерации"),
+        ("unpublished", "Не опубликованы"),
+    ]
+    .into_iter()
+    .map(|(value, label)| option(value, label, spec.filter == value))
+    .collect::<String>();
     let sorts = [
         (OwnedBookSort::Registered, "По регистрации"),
         (OwnedBookSort::Title, "По названию"),

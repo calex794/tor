@@ -442,7 +442,108 @@ pub(super) async fn owner_index_pagination(app: &Router, session: &str, book_id:
     );
     assert!(first.contains(r#"name="snapshot""#));
     assert!(first.contains(r#"name="page" value="2""#));
+    frozen_owner_list(app, session, &repo, owner, book_id, &ids).await;
     println!("H_OWNER_BOOK_INDEX_105_KEYSET_SEARCH_SCOPE_OK");
+}
+
+async fn frozen_owner_list(
+    app: &Router,
+    session: &str,
+    repo: &tor_books::repositories::postgres::PgAuthoring,
+    owner: i64,
+    book_id: i64,
+    fixture_ids: &[i64],
+) {
+    use super::b06_cases::fixture_sql;
+    use tor_books::services::owned_book_list::OwnedBookListSpec;
+
+    fn displayed_ids(html: &str) -> Vec<i64> {
+        html.split("class=\"author-book-link\" href=\"/books/")
+            .skip(1)
+            .filter_map(|tail| tail.split('"').next()?.parse().ok())
+            .collect()
+    }
+
+    let search = format!("Owner list fixture {book_id}:");
+    let spec = OwnedBookListSpec::new(
+        Some(&search),
+        Some("moderation"),
+        Some("title"),
+        Some("asc"),
+        Some(25),
+    )
+    .unwrap();
+    let expected = repo.list_owned_book_order(owner, &spec).await.unwrap();
+    assert_eq!(expected.len(), fixture_ids.len());
+    let path = format!(
+        "/me/books?q=Owner+list+fixture+{book_id}%3A&status=moderation&sort=title&direction=asc&page_size=25"
+    );
+    let response = send(app, request("GET", &path, "", session, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let first = body_of(response).await;
+    assert_eq!(displayed_ids(&first), expected[..25]);
+    let token = first
+        .split("name=\"snapshot\" value=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap()
+        .to_owned();
+    assert_eq!(token.len(), 43);
+    let moved = expected[25];
+    fixture_sql(&format!(
+        "UPDATE books SET title='ZZZ moved fixture {book_id}' WHERE id={moved}"
+    ));
+    let inserted: i64 = fixture_sql(&format!(
+        "INSERT INTO books
+          (source_identity,target_language,title,visibility,visibility_status,
+           registration_requires_review,owner_user_id,access_level)
+         VALUES ('ci:owner-list:{book_id}:new','ru','Owner list fixture {book_id}:000',
+                 'draft','pending_moderation',true,{owner},'basic') RETURNING id"
+    ))
+    .parse()
+    .unwrap();
+    let second_path = format!("/me/books?snapshot={token}&page=2");
+    let second = send(app, request("GET", &second_path, "", session, ORIGIN)).await;
+    assert_eq!(second.status(), StatusCode::OK);
+    let second = body_of(second).await;
+    assert_eq!(displayed_ids(&second), expected[25..50]);
+    assert!(second.contains(&format!("ZZZ moved fixture {book_id}")));
+    assert!(!displayed_ids(&second).contains(&inserted));
+    let back = format!("/me/books?snapshot={token}&page=1");
+    assert_eq!(
+        displayed_ids(&body_of(send(app, request("GET", &back, "", session, ORIGIN)).await).await),
+        expected[..25]
+    );
+    let refresh = send(
+        app,
+        request("GET", &format!("{path}&refresh=1"), "", session, ORIGIN),
+    )
+    .await;
+    assert_eq!(refresh.status(), StatusCode::SEE_OTHER);
+    let new_path = refresh.headers()[header::LOCATION].to_str().unwrap();
+    assert!(!new_path.contains(&token));
+    let refreshed = send(app, request("GET", new_path, "", session, ORIGIN)).await;
+    assert_eq!(refreshed.status(), StatusCode::OK);
+    let refreshed = body_of(refreshed).await;
+    assert_eq!(displayed_ids(&refreshed).first(), Some(&inserted));
+    assert!(
+        repo.hydrate_owned_book_order(i64::MAX, &expected, 0, 25)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    // Access revoked on a different page still invalidates the whole order.
+    let last = *expected.last().unwrap();
+    fixture_sql(&format!("UPDATE books SET admin_hold=true WHERE id={last}"));
+    let invalidated = send(app, request("GET", &back, "", session, ORIGIN)).await;
+    assert_eq!(invalidated.status(), StatusCode::CONFLICT);
+    let invalidated = body_of(invalidated).await;
+    assert!(displayed_ids(&invalidated).is_empty());
+    assert!(!invalidated.contains("Найдено:"));
+    fixture_sql(&format!("UPDATE books SET admin_hold=false WHERE id={last}"));
+    println!("H_OWNER_BOOK_FROZEN_ORDER_LIVE_SCOPE_OK");
 }
 
 pub(super) async fn approved_book_view(app: &Router, book_id: i64, session: &str) {

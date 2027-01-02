@@ -81,14 +81,14 @@ impl PgAuthoring {
              ORDER BY b.id DESC",
         );
         let rows = sqlx::query(&sql)
-        .bind(user_id)
-        .bind(search)
-        .bind(filter)
-        .bind(before)
-        .bind((PAGE_SIZE + 1) as i64)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
+            .bind(user_id)
+            .bind(search)
+            .bind(filter)
+            .bind(before)
+            .bind((PAGE_SIZE + 1) as i64)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
         let more = rows.len() > PAGE_SIZE;
         let books: Vec<OwnedBookListRow> = rows
             .into_iter()

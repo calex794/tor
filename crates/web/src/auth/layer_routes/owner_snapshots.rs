@@ -157,18 +157,33 @@ mod tests {
             .insert(1, [1; 32], spec(), vec![1], now, true)
             .unwrap();
         for _ in 0..MAX_ACTOR_ENTRIES {
-            store.insert(1, [1; 32], spec(), vec![1], now, true).unwrap();
+            store
+                .insert(1, [1; 32], spec(), vec![1], now, true)
+                .unwrap();
         }
-        assert!(store.find(1, &[1; 32], Some(&first.token), None, now).unwrap().is_none());
+        assert!(store
+            .find(1, &[1; 32], Some(&first.token), None, now)
+            .unwrap()
+            .is_none());
         for actor in 2..=(MAX_ENTRIES as i64 + 2) {
-            store.insert(actor, [1; 32], spec(), vec![actor], now, true).unwrap();
+            store
+                .insert(actor, [1; 32], spec(), vec![actor], now, true)
+                .unwrap();
         }
         assert!(store.0.lock().unwrap().len() <= MAX_ENTRIES);
         let ids: Vec<_> = (1..=MAX_OWNER_SNAPSHOT_IDS as i64).collect();
         for actor in 1..=10 {
-            store.insert(actor, [1; 32], spec(), ids.clone(), now, true).unwrap();
+            store
+                .insert(actor, [1; 32], spec(), ids.clone(), now, true)
+                .unwrap();
         }
         let entries = store.0.lock().unwrap();
-        assert!(entries.iter().map(|entry| entry.order.ids.len()).sum::<usize>() <= MAX_TOTAL_IDS);
+        assert!(
+            entries
+                .iter()
+                .map(|entry| entry.order.ids.len())
+                .sum::<usize>()
+                <= MAX_TOTAL_IDS
+        );
     }
 }
