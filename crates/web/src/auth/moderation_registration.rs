@@ -163,8 +163,8 @@ fn render(
                 "Владелец",
             );
             let body = format!(
-                r#"<div class="registration-card-head">{cover}<div class="registration-card-copy">
-                <h2>{title}</h2><p>Книга #{book} · Ревизия {rev}</p>{meta}
+                r#"<div class="registration-card-head"><a href="/books/{book}" aria-label="Открыть книгу">{cover}</a><div class="registration-card-copy">
+                <h2><a href="/books/{book}">{title}</a></h2><p>Книга #{book} · Ревизия {rev}</p>{meta}
                 <p><a href="/moderation/books/{book}/history">История решений</a></p>{note}</div></div>"#,
                 book = item.book_id,
                 rev = item.revision,
