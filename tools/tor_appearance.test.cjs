@@ -266,7 +266,8 @@ test("UI-MOB-01: one mobile account navigation keeps native groups, links and sa
   assert(!nav.includes('action="/logout"'));
   assert(!nav.includes('account-sidebar__logout'));
   assert(css.includes('.account-sidebar .workspace-nav-toggle__label { grid-column:1/-1;'));
-  for (const link of ['/me/books', '/me/books/new', '/me/finance',
+  assert(!nav.includes('href="/me/books/new"'), "creation belongs in page actions");
+  for (const link of ['/me/books', '/me/finance',
     '/me/library', '/me/settings/password'])
     assert(nav.includes('href="' + link + '"'));
   assert(layout.includes("<!--HEADER_DESKTOP_AUTH-->"));

@@ -22,7 +22,8 @@ use tor_ingest::{
     services::{
         cover_jobs::CoverObjectStore,
         image_pipeline::{
-            prepare_cover_source, LEGACY_RECIPE_VERSION, MAX_SOURCE_BYTES, RECIPE_VERSION,
+            prepare_cover_source, resolve_cover_upload_mime, LEGACY_RECIPE_VERSION,
+            MAX_SOURCE_BYTES, RECIPE_VERSION,
         },
     },
 };
@@ -151,12 +152,7 @@ async fn upload_cover(
             Some("cover") if !seen_file && csrf.is_some() => {
                 seen_file = true;
                 let empty_selection = field.file_name() == Some("");
-                let mime = match field.content_type() {
-                    Some("image/jpeg") => Some("image/jpeg"),
-                    Some("image/png") => Some("image/png"),
-                    Some("image/webp") => Some("image/webp"),
-                    _ => None,
-                };
+                let declared = field.content_type().map(str::to_owned);
                 let bytes = match field.bytes().await {
                     Ok(value) if value.len() <= MAX_SOURCE_BYTES => value,
                     _ => return cover::upload_failure(id, StatusCode::PAYLOAD_TOO_LARGE),
@@ -167,8 +163,9 @@ async fn upload_cover(
                 if bytes.is_empty() {
                     return cover::upload_failure(id, StatusCode::PAYLOAD_TOO_LARGE);
                 }
-                let Some(mime) = mime else {
-                    return cover::upload_failure(id, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+                let mime = match resolve_cover_upload_mime(&bytes, declared.as_deref()) {
+                    Ok(mime) => mime,
+                    Err(error) => return cover::image_failure(id, false, "mime", &error),
                 };
                 source = Some((mime, bytes));
             }
@@ -213,18 +210,23 @@ async fn upload_cover(
     // Both input paths discard ordinary metadata before strict validation.
     // The existing worker and moderation queue receive only validated bytes.
     let validated = tokio::task::spawn_blocking(move || {
-        prepare_cover_source(&bytes, mime).map(|cleaned| cleaned.map_or(bytes, Bytes::from))
+        prepare_cover_source(&bytes, mime).map(|cleaned| {
+            let repaired = cleaned.is_some();
+            (cleaned.map_or(bytes, Bytes::from), repaired)
+        })
     })
     .await;
     let bytes = match validated {
-        Ok(Ok(bytes)) => bytes,
-        failure => {
-            tracing::warn!(book_id = id, imported, result = ?failure, "Book image failed native cover validation");
-            return if imported {
-                cover::import_failure(id, StatusCode::UNSUPPORTED_MEDIA_TYPE)
-            } else {
-                cover::upload_failure(id, StatusCode::UNSUPPORTED_MEDIA_TYPE)
-            };
+        Ok(Ok((bytes, repaired))) => {
+            if repaired {
+                eprintln!("TOR_COVER_REPAIRED book_id={id} imported={imported} mime={mime}");
+            }
+            bytes
+        }
+        Ok(Err(error)) => return cover::image_failure(id, imported, "validation", &error),
+        Err(_) => {
+            eprintln!("TOR_COVER_REJECTED book_id={id} imported={imported} stage=validation reason=worker-unavailable");
+            return cover::image_worker_unavailable(id, imported);
         }
     };
     let Ok(source_bytes) = i64::try_from(bytes.len()) else {

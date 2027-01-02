@@ -172,7 +172,7 @@ async function assertCoverPaste(page, file) {
     const image = document.querySelector('[data-cover-picker-image]');
     return !image.hidden && image.complete && image.naturalWidth === 80 && image.naturalHeight === 120;
   });
-  assert(await page.locator('[data-cover-picker-filename]').innerText() === result.name,
+  assert(await page.locator('[data-cover-picker-filename]').textContent() === result.name,
     'Clipboard filename missing');
   assert(page.url() === currentUrl, 'Clipboard paste must not navigate or upload automatically');
 }
@@ -547,6 +547,13 @@ async function readyCover(page, bookId, viewport, scheme) {
           'S020: catalog section persists');
         // S020: a real member-scoped settings index, annotation and status roundtrip.
         await page.goto(base + '/me/books/' + bookId + '/settings');
+        const globalPicker = page.locator('[data-tor-appearance] summary');
+        await globalPicker.waitFor({state:'visible'});
+        await page.locator('[data-support-open]').waitFor({state:'visible'});
+        assert(await page.locator('[data-support-open]').count() === 1,
+          'GLOBAL-UI-01: owner properties must have exactly one support trigger');
+        assert(!await page.locator('[data-support-panel]').isVisible(),
+          'GLOBAL-UI-01: support must not open over owner forms');
         const mainForm = page.locator('#bp-main form');
         const descriptionField = mainForm.getByLabel('Описание', { exact: true });
         assert(await descriptionField.isVisible(),
@@ -738,9 +745,23 @@ async function readyCover(page, bookId, viewport, scheme) {
           const image = document.querySelector('[data-cover-picker-image]');
           return image && !image.hidden && image.src.startsWith('blob:');
         });
-        assert(await page.locator('[data-cover-picker-filename]').innerText()
+        assert(await page.locator('[data-cover-picker-filename]').textContent()
           === 'ci-real-cover.png', 'NEwBOO local preview did not update');
         await assertCoverPaste(page, file);
+        // Keep real clipboard submission covered; one matrix case sends the
+        // generic browser MIME through the native form and production server.
+        if (viewport === 'desktop' && scheme === 'light') {
+          const webp = require('./cover_autorepair_fixture.cjs')();
+          await page.locator('[data-cover-picker-input]').setInputFiles({
+            name: 'generic-cover.webp', mimeType: 'application/octet-stream', buffer: webp,
+          });
+          assert(await page.locator('[data-cover-picker-filename]').textContent() === 'generic-cover.webp',
+            'generic WebP with ICC must not be discarded by the picker');
+          await page.waitForFunction(() => {
+            const image = document.querySelector('[data-cover-picker-image]');
+            return image?.complete && image.naturalWidth === 80 && image.naturalHeight === 120;
+          });
+        }
         await shot(page, viewport, scheme, 'selected');
 
         await page.locator('.book-covers-form').getByRole('button', { name: 'Сохранить', exact: true }).click();

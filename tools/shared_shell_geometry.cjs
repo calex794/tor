@@ -70,4 +70,78 @@ async function assertStableVerticalScroll(page, label) {
   console.log('SHELL_SCROLLBAR_OK', label, JSON.stringify(states));
 }
 
-module.exports = {assertShellGeometry, assertStableVerticalScroll};
+// The actual server-rendered nav is exercised without mutating server state.
+async function assertStableNavigationItems(page, rootSelector, linkSelector, label) {
+  const issues = await page.locator(rootSelector).evaluate((root, selector) => {
+    const groups = [...root.querySelectorAll('details')].map(node => [node,node.open]);
+    for (const [node] of groups) node.open = true;
+    const links = [...root.querySelectorAll(selector)].filter(a => a.getClientRects().length);
+    const saved = links.map(a => [a,a.getAttribute('aria-current'),a.getAttribute('class')]);
+    const failures = [];
+    const probe = document.createElement('span');
+    probe.style.backgroundColor = 'var(--tor-workspace-nav-current)';
+    root.append(probe);
+    const currentBackground = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    const snapshot = () => {
+      const outer = root.getBoundingClientRect();
+      return links.map(a => {
+        const r = a.getBoundingClientRect(), s = getComputedStyle(a);
+        return {x:r.x-outer.x+root.scrollLeft,y:r.y-outer.y+root.scrollTop,
+          width:r.width,height:r.height,weight:s.fontWeight,wrap:s.whiteSpace,
+          overflow:a.scrollWidth-a.clientWidth};
+      });
+    };
+    const close = (a,b) => Math.abs(a-b) <= 1;
+    const clear = a => { a.removeAttribute('aria-current'); a.classList.remove('is-active'); };
+    const inspect = (states,active) => {
+      for (let i=0;i<links.length;i++) {
+        const a=links[i], state=states[i], walker=document.createTreeWalker(a,NodeFilter.SHOW_TEXT);
+        let text;
+        while ((text=walker.nextNode())) {
+          if (!text.textContent.trim()) continue;
+          const range=document.createRange();
+          range.selectNodeContents(text);
+          const rects=[...range.getClientRects()].filter(r=>r.width>0&&r.height>0);
+          if (rects.length>1) failures.push('wrapped '+a.getAttribute('href'));
+        }
+        if (state.wrap!=='nowrap'||state.overflow>1) failures.push('overflow/wrap '+a.getAttribute('href'));
+      }
+      if (active) {
+        const s=getComputedStyle(active);
+        if(s.backgroundColor!==currentBackground||s.boxShadow!=='none') {
+          failures.push('non-neutral active state '+active.getAttribute('href'));
+        }
+      }
+    };
+    try {
+      if (!links.length) return ['no visible navigation links'];
+      links.forEach(clear);
+      const baseline=snapshot();
+      inspect(baseline,null);
+      for (const a of links) {
+        a.setAttribute('aria-current','page');
+        if (a.classList.contains('dashboard-nav__item')) a.classList.add('is-active');
+        const states=snapshot();
+        inspect(states,a);
+        states.forEach((s,i)=>{
+          const b=baseline[i];
+          if (!['x','y','width','height'].every(k=>close(s[k],b[k]))||s.weight!==b.weight) {
+            failures.push('active '+a.getAttribute('href')+' moved '+links[i].getAttribute('href'));
+          }
+        });
+        clear(a);
+      }
+    } finally {
+      for (const [a,current,classes] of saved) {
+        if(current===null) a.removeAttribute('aria-current'); else a.setAttribute('aria-current',current);
+        if(classes===null) a.removeAttribute('class'); else a.setAttribute('class',classes);
+      }
+      for (const [node,open] of groups) node.open=open;
+    }
+    return failures.slice(0,20);
+  },linkSelector);
+  assert.deepEqual(issues,[],label+': navigation geometry/appearance '+JSON.stringify(issues));
+}
+
+module.exports = {assertShellGeometry, assertStableVerticalScroll, assertStableNavigationItems};

@@ -59,14 +59,16 @@ module.exports=async function ownerNavigation(page,base,bookId,scheme) {
   assert(await page.locator('#bp-main').isVisible(),label+' default main pane');
   assert(await page.locator('#bp-cover').isVisible(),label+' cover belongs to main tab');
   await page.goto(base+settings+'#bp-cover');
-  assert(await page.locator('#bp-cover [data-cover-picker-input]').isVisible(),label+' embedded cover picker missing');
+  assert(await page.locator('#bp-cover label.ui-file-art-trigger').isVisible(),label+' embedded cover picker missing');
+  await require('./ui_file_controls.cjs').assertFileControls(page,label+' embedded cover');
   assert(await page.locator('#bp-main').isVisible(),label+' cover anchor must keep main tab');
   const legacy=await page.goto(base+settings+'/covers');
   assert.equal(legacy.status(),200,label+' legacy owner cover URL');
   await checkAccount('/me/books');
   assert.equal(await page.locator('#bp-main').count(),1,label+' legacy URL lost full properties');
   assert(await page.locator('#bp-main').isVisible(),label+' legacy URL must select main with cover');
-  assert(await page.locator('#bp-cover [data-cover-picker-input]').isVisible(),label+' legacy URL lost cover picker');
+  assert(await page.locator('#bp-cover label.ui-file-art-trigger').isVisible(),label+' legacy URL lost cover picker');
+  await require('./ui_file_controls.cjs').assertFileControls(page,label+' legacy cover');
   await section('/me');
   console.log('TOR_OWNER_NAVIGATION_OK',width,scheme);
 };

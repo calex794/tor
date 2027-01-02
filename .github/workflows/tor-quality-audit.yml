@@ -9,6 +9,10 @@ on:
       - 'tools/test_codeql_quality_summary.py'
       - 'tests/architecture/test_quality_audit_wiring.py'
       - 'docs/architecture/quality-audit.md'
+      - 'docs/infra/perf-static-14-compiler-pilot.md'
+      - 'tools/perf_static/compiler_pilot.sh'
+      - 'tools/perf_static/compiler_report.py'
+      - 'tools/test_compiler_report.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -43,6 +47,42 @@ jobs:
         with:
           name: quality-${{ matrix.tool }}-${{ github.sha }}
           path: ${{ runner.temp }}/quality-${{ matrix.tool }}/report/
+          if-no-files-found: warn
+          retention-days: 7
+
+  compiler_perf:
+    name: quality / compiler ${{ matrix.tool }}
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tool: clippy
+            runner: ubuntu-24.04
+          - tool: rapx
+            runner: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Validate compiler evidence contracts
+        run: |
+          bash -n tools/perf_static/compiler_pilot.sh
+          python3 -m unittest discover -s tools -p test_compiler_report.py -v
+      - name: Run isolated compiler feasibility pilot
+        env:
+          AUDIT_SHA: ${{ github.sha }}
+          AUDIT_TOOL: ${{ matrix.tool }}
+        run: bash tools/perf_static/compiler_pilot.sh "$AUDIT_TOOL" "$RUNNER_TEMP/compiler-$AUDIT_TOOL"
+      - name: Retain compiler evidence even on failed analysis
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: quality-compiler-${{ matrix.tool }}-${{ github.sha }}
+          path: ${{ runner.temp }}/compiler-${{ matrix.tool }}/report/
           if-no-files-found: warn
           retention-days: 7
 

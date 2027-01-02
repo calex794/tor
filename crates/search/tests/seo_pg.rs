@@ -2,6 +2,8 @@
 //! The production read adapter and sitemap projection are separate SEO-02/06 tasks.
 #[path = "seo_pg/analytics.rs"]
 mod analytics;
+#[path = "seo_pg/index_observations.rs"]
+mod index_observations;
 #[path = "seo_pg/indexnow.rs"]
 mod indexnow;
 #[path = "seo_pg/topics.rs"]

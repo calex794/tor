@@ -1,4 +1,6 @@
 //! S060. The existing FLOW gate and deadline cover every tab, including files.
+mod crawlers;
+mod indexing;
 mod reports;
 
 use super::super::admin_traffic::{dashboard, errors};
@@ -62,6 +64,9 @@ fn queue(out: &mut String, value: Option<&IndexNowDiagnostics>) {
         if q.last_http_status == Some(429) && q.sender_pause_seconds > 0 {
             out.push_str("<p role=alert>HTTP 429. Действует общая пауза отправителя.</p>");
         }
+        if q.sender_pause_seconds > 86_400 {
+            out.push_str("<p role=alert>Длительное ограничение отправки. Проверьте ответ провайдера; не сокращайте паузу без подтверждения.</p>");
+        }
         if q.pending_capped > 1000 || q.oldest_due_seconds.is_some_and(|s| s >= 3600) {
             out.push_str(
                 "<p role=alert>Очередь накопилась. Проверьте отправителя и последний ответ.</p>",
@@ -123,11 +128,12 @@ fn funnel(out: &mut String, p: &SeoPass) {
 }
 
 async fn coverage(out: &mut String, search: &PgSearch, provider: Provider, overview: bool) {
-    let (passes, diagnostics, errors, evidence) = tokio::join!(
+    let (passes, diagnostics, errors, evidence, external) = tokio::join!(
         search.seo_passes(),
         search.indexnow_diagnostics(),
         errors::seo(),
-        reports::read(provider)
+        reports::read(provider),
+        search.seo_index_observations(provider)
     );
     let configured = seo_http::preparation_generation();
     let rollout = match configured {
@@ -205,6 +211,7 @@ async fn coverage(out: &mut String, search: &PgSearch, provider: Provider, overv
         }
     }
     reports::coverage(out, evidence.as_ref(), provider);
+    indexing::render(out, provider, external);
     queue(out, q);
     out.push_str(&errors.1);
     let worker = worker_runtime::snapshot()[Worker::ChapterSeo as usize];
@@ -223,7 +230,8 @@ pub(super) async fn page(
     match tab {
         "overview" | "indexing" => coverage(&mut out, search, provider, tab == "overview").await,
         "robots" => {
-            out.push_str("<h2>Поисковые роботы</h2><p>Классы определены по заявленному агенту. Подтверждённые посещения и ошибки отдельных поисковиков неизвестны.</p>");
+            crawlers::render(&mut out).await;
+            out.push_str("<h2>Заявленные агенты EDGE</h2><p>Отдельные агрегаты по User-Agent, не складываются с DNS-наблюдением.</p>");
             out.push_str(
                 &dashboard::crawlers()
                     .await
@@ -264,7 +272,7 @@ pub(super) async fn page(
             queue(&mut out, diagnostics.as_ref());
             if only_queue && diagnostics.is_some() {
                 let token = pages::escape_html(csrf);
-                write!(out, r#"<form method="post" action="/odmen/audience/seo/refresh"><input type="hidden" name="csrf_token" value="{token}"><button class="button" name="action" value="pause_indexnow">Приостановить отправку на час</button></form><p>Более долгая пауза сохраняется. Если отправка уже идёт, повторите действие после её завершения.</p>"#).unwrap();
+                write!(out, r#"<form method="post" action="/odmen/audience/seo/refresh"><input type="hidden" name="csrf_token" value="{token}"><button class="button" name="action" value="pause_indexnow">Приостановить отправку на час</button></form><p>Более долгая пауза сохраняется. Текущая зарезервированная партия может завершиться; новые партии будут ожидать окончания паузы.</p>"#).unwrap();
             }
             out.push_str("<p>Локальные наблюдения с запуска процесса. Отправка требует отдельного допуска. Повторы и паузы выполняются автоматически.</p>");
             runtime(&mut out, only_queue);

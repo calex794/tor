@@ -1,5 +1,5 @@
 //! The original NEwBOO public catalogue layout, sourced from real TOR read data.
-use super::{escape_html, layout_with_seo, layout_with_support_widget, seo_head};
+use super::{escape_html, layout_with_seo, seo_head};
 use axum::response::Html;
 use std::{collections::HashSet, fmt::Write};
 use tor_search::domain::{
@@ -182,10 +182,11 @@ fn home_body(
         );
     // UI-05 belongs only on the homepage. Other public and account
     // pages keep their original trusted-script allowlist unchanged.
-    let page = layout_with_support_widget(
+    let page = layout_with_seo(
         "Главная",
         "Пандаолейт — книги и переводы для чтения онлайн.",
         &content,
+        &seo_head::home_head(),
     );
     Html(page.0.replacen(
         "</head>",
