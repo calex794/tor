@@ -6,6 +6,8 @@ use super::*;
 mod paid_asset_source;
 #[path = "drop_u_paid_source.rs"]
 mod paid_source;
+#[path = "drop_u_pack_direct_browser.rs"]
+mod pack_direct_browser;
 #[path = "drop_u_pack_source.rs"]
 mod selected_source;
 #[path = "drop_u_pack_selection.rs"]
@@ -85,7 +87,7 @@ pub(super) async fn verify(
     let catalog = PgCatalog::connect(url).await.unwrap();
     let pool = catalog.pool().clone();
     let candidate = PgEncryptedPackCatalog::new(pool.clone());
-    let books = PgPaidStorage::new(pool);
+    let books = PgPaidStorage::new(pool.clone());
     let publisher = PgPaidAuthorPublisher::new(
         catalog,
         store.clone(),
@@ -161,6 +163,23 @@ pub(super) async fn verify(
         );
         assert_eq!(store.get_verified(&member.object).await.unwrap(), *original);
     }
+
+    // Real Chromium witness on the independent candidate before any PACK
+    // activation. Only one synthetic chapter key enters the test browser.
+    let encrypted = books
+        .encrypted_chapter(sources[1].0.pinned)
+        .await
+        .unwrap()
+        .unwrap();
+    let delivery =
+        PgPrivateDelivery::new(pool, store.clone(), kek.clone(), STORE.to_owned()).unwrap();
+    pack_direct_browser::verify(
+        &client,
+        &delivery,
+        &encrypted,
+        proof.frame(&sources[1].0).unwrap(),
+    )
+    .await;
 
     // Provider proof alone does not let a wrong B version use a real G object.
     let mut wrong = sources[0].clone();
