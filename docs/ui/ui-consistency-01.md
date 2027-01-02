@@ -1,6 +1,6 @@
 # UI-CONSISTENCY-01 — единый roadmap пользовательского интерфейса TOR
 
-Статус: **R01 в работе; функциональная реализация ещё не начата**. [Аудит и матрица соответствия](ui-consistency-01-audit.md). Согласования: 1–2 января 2027 г.
+Статус: **R01 в работе; начата независимая реализация R02.1 / R03.1 / R05.2 / R06.1**. [Аудит и матрица соответствия](ui-consistency-01-audit.md). Согласования: 1–2 января 2027 г.
 [Реестр требований (26 пакетов, исходные номера 1–400)](https://app.notion.com/p/44932a84beec81fd8075db22a5964b25) — источник продуктовых решений, исключений и приоритетов. Этот файл — исполнимый план и журнал приёмки одного интеграционного PR, а не новый дизайн. 400 — количество пронумерованных предложений, не количество принятых функций. 1–110 в реестре восстановлены по смыслу, не дословно.
 
 ## 1. Исполнение
@@ -182,11 +182,11 @@ Gate: real owner isolation for personal text and direct URLs, no payment or publ
 | Gate | State | Commit / CI / evidence |
 | --- | --- | --- |
 | R01 | In progress; 26/26 packages mapped, baseline CI verified, 11 PR checked | [audit](ui-consistency-01-audit.md); b093b01aa0713d38a36361e1fc2c9c61239d825c; performance/data/remaining overlaps pending |
-| R02 | Planned | — |
-| R03 | Planned | — |
+| R02 | In progress: common SSR section links | 1b5e0f7, 0222067, d970d9b; tests added, runtime acceptance pending |
+| R03 | In progress: shared metadata fallback/owner | ec48e91; language/empty fields, tests added |
 | R04 | Planned | — |
-| R05 | Planned | — |
-| R06 | Planned | — |
+| R05 | In progress: one Mail sidebar destination | 1b5e0f7; other capability/menu work pending |
+| R06 | In progress: mail tabs + notification/digest navigation | 1b5e0f7, 0222067, d970d9b; other reader sections pending |
 | R07 | Planned | — |
 | R08 | Planned | — |
 | R09 | Planned | — |
@@ -196,3 +196,16 @@ For each closed work item append exact SHA, code/tests, PG/browser run links, ob
 ## 6. Open technical questions
 
 Snapshot implementation/TTL/budget; complete source inventory for unique readers, historical ratings, unread counts, queue warnings and errors, Layer terms, financial history, mail preview and group unread, invitations; exact current TEAM-REDESIGN branch; retrieval of authoritative V14 artifact; mapping early 1–110 where precise numbering lost. These are engineering/evidence tasks R01/R02, not permission to change accepted product semantics. No estimates or release dates asserted.
+
+## 7. Implementation log — 02.01.2027
+
+Independent work started while R01 measured baseline and data-source audit remain open. No stage gate is closed.
+
+| SHA | Work / traceability | Evidence / limitations |
+| --- | --- | --- |
+| [1b5e0f7](https://github.com/calex794/tor/commit/1b5e0f7065b23c3d6e4801ffd5cb1153c5e9dfb4) | R02.1, R05.2, R06.1 (235, 382–383): shared SSR section tabs, personal/group mail under one sidebar link «Почта», routes preserved, child route active parent, notification tab renderer reused | Rust tests for escaping/active state and browser assertions added; no permission/data mutations |
+| [0222067](https://github.com/calex794/tor/commit/0222067b2701b7a8ed5ee76402f10bb7b027e36a) | R02.1/R06.3: daily digest uses the same notification tab links and marks its own section current | Existing notification categories and read/delivery policy unchanged; approved grouping and unread filters not yet implemented |
+| [ec48e91](https://github.com/calex794/tor/commit/ec48e916a7a7703410f4471dc0d574ddb4486088) | R03.1 (1–7, partial 16–25): shared basic_credits() and original title renderer, no technical target language rows, no empty author/title/genre groups, genres use existing catalog taxonomy links, unknown original language code not printed | New unit regression tests; preserve private projection and noindex/ACL, public known original-language labels. Create form/default language, full page layout and compact moderation status pending |
+| [d970d9b](https://github.com/calex794/tor/commit/d970d9b70020ff3690dcd2f7bc541f32f3456aff) | R02.1/R06.1: existing top-level page header stays before tabs, thread tabs outside existing two-pane workspace, shared theme styles | Header ordering regression test; real browser geometry pending |
+
+Static readback and JavaScript syntax parsing of account_line_browser.cjs succeeded. Rust unit/PG/browser runs not performed in local environment (rustc/cargo unavailable). No claim of passing new CI until verified on current SHA. Existing file-level intersections: #2174 notifications.rs/pages.rs and #2183 pages.rs (and shared styles to recheck); changes restricted to renderer/navigation; reconcile at integration, no cherry-picking. No migration, financial change, new storage/cache, snapshot or bulk command implementation yet. Next independent R02 work: bounded stable-order/read snapshot contract, then ID-based selection; measure before setting TTL/limits and use live ACL.
