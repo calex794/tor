@@ -13,7 +13,7 @@ pub use layer_storefront::{
     purchased_page as purchased_layers_page,
 };
 mod creators;
-pub use creators::creator_follows;
+pub use creators::{creator_follow_control, creator_follows, creator_unfollow_confirmation};
 mod referrals;
 mod session_security;
 mod surprise_assets;

@@ -54,3 +54,24 @@ transaction as the refund reversal. Session revocation, password rotation and
 administrator-role revocation invalidate the operation. No separate proof
 service/table, HTTP refund route, public refund switch or server deployment is
 introduced by this migration.
+
+
+## SUBSCRIBER-LOYALTY-01 / E-05 (stage 1)
+
+`202999230348_subscriber_loyalty_periods.sql` extends the existing creator-follow
+periods rather than creating a second subscription system. New explicit closes
+allow restoration strictly before 24 elapsed hours. Each restore inserts a new
+physical interval and carries exact prior active microseconds and the original
+loyalty chain ID. Closed periods and the existing release-feed time predicates
+are preserved; inactive gaps confer no active follow. Latest-period reads use
+the pair/id index and never sum history. Existing rows are not reconstructed
+or backfilled; old closed rows do not acquire a grace window automatically.
+No financial behavior is activated by this migration.
+
+
+`202999230349_subscriber_loyalty_projection.sql` adds the indexed current
+state function shared by profile and book controls and the private
+confirmation. A partial closed-window index supports bounded private list
+pagination. The SQL function is a display projection only; final confirmation
+and restoration are rechecked under the existing mutation fence. There is no
+historical backfill, expiry worker or new HTTP route.

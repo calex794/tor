@@ -941,7 +941,7 @@ async fn e_05_pg_creator_follow_unfollow_refollow_source_and_no_entitlement() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_ne!(first.0, second, "new period resets 90-day tenure");
+    assert_ne!(first.0, second, "restore creates a separate active period");
     let closed: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM creator_follow_periods
          WHERE follower_user_id=825002 AND creator_user_id=825001 AND ended_at IS NOT NULL",
