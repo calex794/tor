@@ -11,11 +11,13 @@ pub(super) async fn mixed_workspace(
     session: &str,
     actor: i64,
     seed: i64,
-    other_book: i64,
 ) {
     let foreign_owner: i64 = fixture_sql(&format!(
-        "SELECT owner_user_id FROM books WHERE id={other_book}"
-    )).parse().unwrap();
+        "SELECT id FROM users WHERE id<>{actor} AND account_state='active'
+         ORDER BY id LIMIT 1"
+    ))
+    .parse()
+    .unwrap();
     let prefix = format!("Workspace role fixture {seed}");
     let create = |suffix: &str, owner: i64| -> i64 {
         fixture_sql(&format!(

@@ -417,12 +417,23 @@ pub(super) async fn owner_index_pagination(app: &Router, session: &str, book_id:
     assert!(html.contains("На модерации"));
     assert!(!html.contains("Черновик"));
     assert_eq!(html.matches(r#"class="author-workspace__book""#).count(), 1);
-    assert!(html.contains(&format!("Всего книг: {owned_total}")));
+    let workspace_total = repo
+        .count_workspace_books(
+            owner,
+            tor_books::services::owned_book_list::WorkspaceRoleFilter::All,
+        )
+        .await
+        .unwrap();
+    assert!(workspace_total >= owned_total);
+    assert!(html.contains(&format!("Всего книг: {workspace_total}")));
     assert!(html.contains("Найдено: 1"));
     assert!(!html.contains("my-layers-heading"));
     let other: i64 = fixture_sql(&format!(
-        "SELECT id FROM books WHERE owner_user_id IS DISTINCT FROM {owner} AND NOT is_deleted
-         ORDER BY id LIMIT 1"
+        "SELECT b.id FROM books b
+         WHERE b.owner_user_id IS DISTINCT FROM {owner} AND NOT b.is_deleted
+           AND NOT EXISTS (SELECT 1 FROM book_members m WHERE m.book_id=b.id
+                           AND m.user_id={owner} AND m.is_active)
+         ORDER BY b.id LIMIT 1"
     ))
     .parse()
     .unwrap();
@@ -460,7 +471,7 @@ pub(super) async fn owner_index_pagination(app: &Router, session: &str, book_id:
     frozen_owner_list(app, session, &repo, owner, book_id, &ids).await;
     frozen_metric_order(app, session, owner, book_id, &ids).await;
     bulk_schedule_toggle(app, session, &repo, owner, book_id).await;
-    workspace_roles::mixed_workspace(app, session, owner, book_id, other).await;
+    workspace_roles::mixed_workspace(app, session, owner, book_id).await;
     println!("H_OWNER_BOOK_INDEX_105_KEYSET_SEARCH_SCOPE_OK");
 }
 

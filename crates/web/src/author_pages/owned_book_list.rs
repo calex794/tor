@@ -90,11 +90,11 @@ fn render_index(
         for book in &page.books {
             let role = snapshot.map_or(Some(BookRole::Owner), |nav| nav.roles.get(&book.id).copied());
             let owner = role == Some(BookRole::Owner);
-            let role_label = match role {
-                Some(BookRole::Owner) => "Создатель",
-                Some(BookRole::Translator) => "Переводчик",
-                Some(BookRole::Moderator) => "Модератор",
-                None => "Роль недоступна",
+            let (role_value, role_label) = match role {
+                Some(BookRole::Owner) => ("owner", "Создатель"),
+                Some(BookRole::Translator) => ("translator", "Переводчик"),
+                Some(BookRole::Moderator) => ("moderator", "Модератор"),
+                None => ("unknown", "Роль недоступна"),
             };
             let has_cover = u64::try_from(book.id).is_ok_and(|id| covers.contains(&id));
             let cover = if has_cover && owner {
@@ -203,7 +203,7 @@ fn render_index(
             let stats_path = if owner { "stats/reading?days=7" } else { "stats" };
             write!(
                 &mut list,
-                r#"<li class="author-workspace__book"><div class="author-workspace__book-summary">{cover}<div class="owner-book-copy">
+                r#"<li class="author-workspace__book" data-book-role="{role_value}" data-book-id="{id}"><div class="author-workspace__book-summary">{cover}<div class="owner-book-copy">
 <div class="owner-book-heading"><div class="owner-book-titles"><h3>{heading}</h3>{secondary}</div>
 <div class="owner-book-badges"><div class="owner-book-badge-line">{category}<span class="owner-book-chip">{role_label}</span>{selection}</div>{status}</div></div>
 {taxonomy}

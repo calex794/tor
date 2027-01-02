@@ -38,14 +38,20 @@ async function assertOwnerBookCards(page, width) {
     const bar=selection.locator('[data-owner-selection-bar]');
     const clear=selection.locator('[data-owner-clear]');
     if (await bar.isVisible()) await clear.click();
-    assert(await boxes.first().isVisible(), 'owner selection asset blocked or not initialized');
-    await boxes.first().check();
-    assert(await bar.isVisible(), 'selected book must reveal bulk controls');
     const forms=[bar.locator('[data-owner-bulk]'),bar.locator('[data-owner-team]'),bar.locator('[data-owner-opening]')];
-    for (const form of forms) {
-      assert.equal(await form.locator('input[name="mode"]').inputValue(),'explicit');
-      assert.equal(await form.locator('input[name="ids"]').inputValue(),
-        await boxes.first().getAttribute('data-owner-select-id'));
+    if (await boxes.count()) {
+      assert(await boxes.first().isVisible(), 'owner selection asset blocked or not initialized');
+      await boxes.first().check();
+      assert(await bar.isVisible(), 'selected book must reveal bulk controls');
+      for (const form of forms) {
+        assert.equal(await form.locator('input[name="mode"]').inputValue(),'explicit');
+        assert.equal(await form.locator('input[name="ids"]').inputValue(),
+          await boxes.first().getAttribute('data-owner-select-id'));
+      }
+    } else {
+      assert(await selection.locator('[data-owner-select-page]').isDisabled());
+      await selection.locator('[data-owner-select-all]').click();
+      assert(await bar.isVisible(), 'all eligible owners can be selected from a participant-only page');
     }
     const operation=bar.locator('select[name="enabled"]');
     const cadence=bar.locator('[data-owner-cadence]');
@@ -57,7 +63,8 @@ async function assertOwnerBookCards(page, width) {
     assert(await cadence.isHidden());
     assert(await cadence.locator('[name="interval_days"]').isDisabled());
     await operation.selectOption('1');
-    await selection.locator('[data-owner-select-all]').click();
+    const allButton=selection.locator('[data-owner-select-all]');
+    if (await allButton.isEnabled()) await allButton.click();
     for (const form of forms) {
       assert.equal(await form.locator('input[name="mode"]').inputValue(),'all_except');
       assert.equal(await form.locator('input[name="ids"]').inputValue(),'');
@@ -66,20 +73,28 @@ async function assertOwnerBookCards(page, width) {
     assert(await bar.isHidden(), 'clear must hide bulk actions');
   }
   for (const row of await page.locator('.author-workspace__book').all()) {
-    const id = (await row.locator('.author-book-link').getAttribute('href')).split('/').pop();
+    const id = await row.getAttribute('data-book-id');
+    const role = await row.getAttribute('data-book-role');
+    assert(['owner','translator','moderator'].includes(role), 'unverified card role');
     const actions = await row.locator('.owner-book-quick-actions > a, .owner-book-statistics').evaluateAll(nodes =>
       nodes.map(a => a.getAttribute('href')));
     const full = ['/me/books/'+id+'/chapters/new', '/me/books/'+id+'/chapters/import',
       '/me/books/'+id+'/settings', '/books/'+id+'/stats/reading?days=7'];
-    assert(actions.length===4 || actions.length===2, 'unexpected owner action count');
-    assert.deepEqual(actions, actions.length===4 ? full : full.slice(2));
+    if (role === 'owner') {
+      assert(actions.length===4 || actions.length===2, 'unexpected owner action count');
+      assert.deepEqual(actions, actions.length===4 ? full : full.slice(2));
+      assert.equal(await row.locator('.owner-book-queue').getAttribute('href'), '/me/books/'+id+'/settings/delayed-publication');
+    } else {
+      assert.deepEqual(actions, ['/books/'+id+'/stats']);
+      assert.equal(await row.locator('[data-owner-select-id],.owner-cover-action').count(),0);
+      assert.equal(await row.locator('.owner-book-queue').getAttribute('href'),null);
+    }
     assert.equal(await row.locator('.author-workspace__more').count(),0);
-    assert.equal(await row.locator('.owner-book-queue').getAttribute('href'), '/me/books/'+id+'/settings/delayed-publication');
     const cover = row.locator('.book-mini-card__cover');
     assert.equal(await cover.count(), 1, 'one cover per card');
     if (await cover.locator('img').count() === 0) {
-      assert.equal(await cover.getAttribute('aria-label'), 'Нет обложки');
-      assert.equal(await cover.locator('svg').count(), 1);
+      assert.equal(await cover.getAttribute('aria-label'), role==='owner' ? 'Нет обложки' : 'Обложка недоступна');
+      if (role==='owner') assert.equal(await cover.locator('svg').count(), 1);
       assert.equal((await cover.textContent()).trim(), 'Обложка');
     }
     const metricOrder = await row.locator('.owner-book-meta').evaluate(node =>
@@ -90,7 +105,9 @@ async function assertOwnerBookCards(page, width) {
       'owner-metric-rating', 'owner-metric-thanks', 'owner-metric-quality'
     ]);
     assert.equal(await row.locator('.owner-book-bottom .owner-book-daily-views').count(),1);
-    assert.equal(await row.locator('.owner-book-bottom .owner-book-income').count(),1);
+    const incomeCount = await row.locator('.owner-book-bottom .owner-book-income').count();
+    if (role==='owner') assert.equal(incomeCount,1);
+    else assert(incomeCount<=1);
     const geometry = await cardGeometry(row);
     const target = width <= 620 ? 44 : 24;
     const coverWidth = width <= 620 ? 64 : 94;
