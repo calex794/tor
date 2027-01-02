@@ -59,13 +59,7 @@ async fn pack_direct_01_minio_signed_range_is_exact() {
     let (client, endpoint) = test_client();
     const BUCKET: &str = "tor-private-pack-direct-ci";
     client.create_bucket().bucket(BUCKET).send().await.unwrap();
-    signed_range::verify(
-        &client,
-        &endpoint,
-        BUCKET,
-        "private/free-packs/ci/pack-direct-range-proof.bin",
-    )
-    .await;
+    signed_range::verify(&client, &endpoint, BUCKET).await;
     println!("PACK_DIRECT_MINIO_RANGE_PASS");
 }
 

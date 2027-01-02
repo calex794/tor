@@ -21,8 +21,10 @@ References:
   (in particular, unsigned If-Range with signed Range).
 - https://docs.rs/aws-sdk-s3/1.161.0/aws_sdk_s3/presigning/struct.PresignedRequest.html
 
-The test-only fixture signs a bounded frame of a small immutable synthetic
-object containing distinct neighboring bytes. It checks SDK method, exact
+The consolidated #2208/#2209 test-only fixture uses three independently
+encrypted synthetic chapters, the production encrypted PACK builder and
+independent whole-object readback. It signs only the verified middle frame;
+its ciphertext is checked against the exact bytes and SHA-256. It checks SDK method, exact
 endpoint/path, AWS4-HMAC-SHA256, `X-Amz-SignedHeaders=host;range` after URL
 decoding, and the required Range header. An independent credential-free HTTP
 client must obtain 206, exact Content-Range, length, encoding and bytes.
@@ -31,11 +33,12 @@ No redirects, signed URLs in logs, or credential arguments to the client.
 Negative controls: unsigned full/range, omitted Range, neighboring/expanded/
 full/open-ended/suffix/multi-range, duplicate Range in both orders, query
 range override, partNumber, mismatched If-Range ETag/date, wrong HTTP
-method and expired signature. An ambiguous duplicate/conditional is only
-acceptable if refused or **the identical authorized frame** is returned;
-full or any other successful representation is failure. Re-test a valid
-request after the negatives. Test expiry separately after a valid short
-capability. These finite controls are not a formal proof for all requests.
+method and expired signature. Conflicting duplicate Range headers must
+be refused in both orders (the stricter #2208 gate). An unsigned If-Range
+conditional is only acceptable if refused or **the identical authorized
+frame** is returned; full or any other successful representation is failure.
+Re-test a valid request after the negatives. Test expiry separately after
+a valid short capability, then verify a fresh capability. These finite controls are not a formal proof for all requests.
 
 ## MinIO
 
@@ -75,7 +78,11 @@ review and sanitized evidence. Any failed probe, including unsupported
 conditional behavior or missing exact header signing, blocks direct PACK.
 Production virtual-host style and its effective private policy/CORS need
 separate matching acceptance; path-style proof alone is not sufficient.
-The GitHub test does not use external Yandex credentials.
+The GitHub test does not use external Yandex credentials. The disposable
+probe policy must allow the isolated encrypted PACK prefix
+`private/encrypted-packs/` with conditional PUT and independent GET; do not
+widen a production policy or reuse a production bucket. No remote probe
+has been performed by this consolidation.
 
 ## Next after provider proof
 

@@ -3,6 +3,7 @@
 Never log URLs, request/response headers, bodies, or exception messages.
 Direct HTTP(S), no redirect/proxy, fixed maximum response size.
 """
+import hashlib
 import http.client
 import json
 import sys
@@ -59,7 +60,10 @@ def run(wire):
                         str(len(expected)), label + "_length")
                 require(response.getheader("Content-Encoding") is None,
                         label + "_encoding")
-                require(response.read(total + 1) == expected, label + "_bytes")
+                body = response.read(total + 1)
+                require(body == expected, label + "_bytes")
+                require(hashlib.sha256(body).hexdigest() == wire["sha256"],
+                        label + "_digest")
                 print(f"PACK_DIRECT_CASE {label} status=206 exact=1", flush=True)
                 return
             require(not require_exact and status in forbidden, label + "_unexpected_status")
@@ -70,7 +74,10 @@ def run(wire):
 
     right = [("Range", correct)]
     request("exact", right, require_exact=True)
-    if wire["expiry_only"]:
+    require(wire["mode"] in ("full", "expiry", "positive"), "probe_mode")
+    if wire["mode"] == "positive":
+        return
+    if wire["mode"] == "expiry":
         time.sleep(12)
         request("expired", right, forbidden=(403,))
         return
@@ -86,11 +93,11 @@ def run(wire):
     request("open_ended_range", [("Range", f"bytes={start}-")], forbidden=(403,))
     request("suffix_range", [("Range", f"bytes=-{len(expected)}")], forbidden=(403,))
     request("multi_range", [("Range", correct + f",0-{start - 1}")])
-    # Ambiguity is only safe if the provider refuses or serves EXACTLY the
-    # authorized frame. No 200/full-object or neighboring 206 may pass.
+    # Preserve the stricter #2208 requirement: reject conflicting duplicates
+    # in both orders, even if a particular provider returns the allowed frame.
     other = ("Range", f"bytes=0-{start - 1}")
-    request("duplicate_range_first", right + [other], allow_exact=True)
-    request("duplicate_range_last", [other] + right, allow_exact=True)
+    request("duplicate_range_first", right + [other])
+    request("duplicate_range_last", [other] + right)
     request("query_override", right, path=target + "&range=bytes%3D0-1")
     request("query_without_header", [], path=target + "&range=bytes%3D0-1")
     request("part_number", right, path=target + "&partNumber=1")

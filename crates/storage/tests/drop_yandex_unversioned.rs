@@ -209,8 +209,7 @@ async fn pack_direct_01_yandex_signed_range_is_exact() {
         .await
         .unwrap_or_else(|_| panic!("read-only empty-bucket inspection failed"));
     assert!(listing.contents().is_empty(), "probe bucket must be empty");
-    let key = new_key();
-    signed_range::verify(&client, ENDPOINT, &bucket, &key).await;
+    signed_range::verify(&client, ENDPOINT, &bucket).await;
     println!("PACK_DIRECT_YANDEX_RANGE_PASS");
 }
 
