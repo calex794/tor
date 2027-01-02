@@ -279,7 +279,7 @@ async fn with_visitor(
     let account_sections = if account_navigation_route(request.uri().path(), request.headers())
         && let Some((actor, _, _, _)) = profile.as_ref()
     {
-        account_sections::load(&state.accounts, *actor).await
+        account_sections::load(&state.accounts, *actor, can_create_books || administrator).await
     } else {
         AccountSections::default()
     };

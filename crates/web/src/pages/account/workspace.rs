@@ -25,6 +25,12 @@ fn account_navigation_for(
     } else {
         ""
     };
+    let team_page = active == "/me/teams" || active.starts_with("/me/teams/");
+    let team_link = if author.has_books || author.show_teams || team_page {
+        r#"<a class="dashboard-nav__item" href="/me/teams">Мои команды</a>"#
+    } else {
+        ""
+    };
     let stats_link = if author.has_books {
         r#"<a class="dashboard-nav__item" href="/me/stats/continuations">Статистика</a>"#
     } else {
@@ -37,6 +43,7 @@ fn account_navigation_for(
     };
     let mut navigation = include_str!("../../../templates/account_nav.html")
         .replace("<!--LAYER_NAV_LINK-->", layer_link)
+        .replace("<!--TEAM_NAV_LINK-->", team_link)
         .replace("<!--AUTHOR_STATS_NAV_LINK-->", stats_link)
         .replace("<!--AUTHOR_FINANCE_NAV_LINK-->", finance_link);
     navigation_icons::decorate(&mut navigation);
@@ -167,6 +174,28 @@ mod tests {
                     has_income_history
                 );
             }
+        }
+    }
+
+    #[test]
+    fn team_link_preserves_active_workspace_and_author_discovery() {
+        let reader = AccountSections::default();
+        assert!(!account_navigation_for("/me", false, reader).contains("href=\"/me/teams\""));
+        for sections in [
+            AccountSections {
+                has_books: true,
+                ..reader
+            },
+            AccountSections {
+                show_teams: true,
+                ..reader
+            },
+        ] {
+            assert!(account_navigation_for("/me", false, sections).contains("href=\"/me/teams\""));
+        }
+        for (route, current) in [("/me/teams", "page"), ("/me/teams/42", "location")] {
+            assert!(account_navigation_for(route, false, reader)
+                .contains(&format!("href=\"/me/teams\" aria-current=\"{current}\"")));
         }
     }
 

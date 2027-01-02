@@ -507,7 +507,6 @@ mod tests {
             "/collections",
             "/me/settings",
             "/me/books",
-            "/me/teams",
             "/catalog",
         ] {
             assert!(html.contains(&format!("href=\"{route}\"")));
@@ -519,6 +518,7 @@ mod tests {
         assert!(!html.contains("href=\"/me/purchases\""));
         assert!(!html.contains("href=\"/me/finance\""));
         assert!(!html.contains("href=\"/me/stats/continuations\""));
+        assert!(!html.contains("href=\"/me/teams\""));
     }
     #[test]
     fn authenticated_pages_show_profile_instead_of_login_links() {

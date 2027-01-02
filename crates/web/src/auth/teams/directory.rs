@@ -156,7 +156,7 @@ fn render(
     let current = options.page;
     let mut html = format!(
         r#"<section class="tor-public-page team-storefront team-directory"><div class="container">
-<header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Команды переводчиков</h1><p class="ui-page-header__text">Команды с доступными опубликованными книгами.</p></div><a class="ui-button ui-button--ghost" href="/catalog">Каталог книг</a></header>
+<header class="ui-page-header"><div class="ui-page-header__content"><h1 class="ui-page-header__title">Команды переводчиков</h1><p class="ui-page-header__text">Команды с доступными опубликованными книгами.</p></div><div class="ui-form-actions"><a class="ui-button ui-button--ghost" href="/catalog">Каталог книг</a><a class="ui-button" href="/me/teams">Мои команды</a></div></header>
 <form method="get" action="/teams" class="team-storefront__filters">
 <label>Название команды<input class="ui-input" name="search" maxlength="200" value="{search}" placeholder="Найти команду"></label>
 <label>Сортировка<select class="ui-select" name="sort">"#
@@ -284,6 +284,7 @@ mod tests {
             assert!(html.contains("/covers/teams/8/cover.webp"));
             assert!(html.contains("/covers/42/card.webp"));
             assert!(html.contains("href=\"/books/42\""));
+            assert!(html.contains("href=\"/me/teams\""));
             assert!(html.contains("name=\"page\" value=\"2\""));
             assert!(!html.contains("<script>"));
             assert!(!html.contains("/me/teams/"));

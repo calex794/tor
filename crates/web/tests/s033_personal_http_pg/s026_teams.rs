@@ -40,6 +40,11 @@ async fn s026_team_creation_is_owner_only_and_never_grants_book_rights() {
     let owner = signup(&app, &owner_email).await;
     let visitor = signup(&app, &format!("s026-other-{stamp}@example.invalid")).await;
 
+    let fresh_home = body(send(&app, "GET", "/me", &owner, "").await).await;
+    assert!(!fresh_home.contains("class=\"dashboard-nav__item\" href=\"/me/teams\""));
+    let directory = body(send(&app, "GET", "/teams", &owner, "").await).await;
+    assert!(directory.contains("href=\"/me/teams\""));
+
     let anonymous = send(&app, "GET", "/me/teams", "", "").await;
     assert_eq!(anonymous.status(), StatusCode::SEE_OTHER);
     assert_eq!(anonymous.headers()[header::CACHE_CONTROL], "no-store");
@@ -136,6 +141,11 @@ async fn s026_team_creation_is_owner_only_and_never_grants_book_rights() {
     let team = repository.owned(actor, id).await.unwrap();
     assert_eq!(team.owner_user_id, actor);
     assert_eq!(team.name, "Team<script>");
+    assert!(repository.has_account_team_workspace(actor).await.unwrap());
+    let owner_home = body(send(&app, "GET", "/me", &owner, "").await).await;
+    assert!(owner_home.contains("class=\"dashboard-nav__item\" href=\"/me/teams\""));
+    let visitor_home = body(send(&app, "GET", "/me", &visitor, "").await).await;
+    assert!(!visitor_home.contains("class=\"dashboard-nav__item\" href=\"/me/teams\""));
     assert_eq!(
         repository.list_owned(actor).await.unwrap().len(),
         1,

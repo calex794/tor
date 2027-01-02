@@ -28,6 +28,40 @@ fn metadata_revision(name: &str, description: &str) -> String {
 }
 
 impl PgTranslationTeams {
+    /// Navigation discovery only: current Team workspace, actionable offers or
+    /// the actor's own application history. No Team names or Book grants.
+    pub async fn has_account_team_workspace(&self, actor: i64) -> Result<bool, TeamError> {
+        if actor <= 0 {
+            return Err(TeamError::Invalid);
+        }
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM users actor
+               WHERE actor.id=$1 AND actor.account_state='active' AND (
+                 EXISTS(SELECT 1 FROM translation_teams t
+                   JOIN translation_team_slugs s ON s.team_id=t.id AND s.is_current
+                   WHERE t.owner_user_id=$1)
+                 OR EXISTS(SELECT 1 FROM translation_team_members m
+                   JOIN translation_teams t ON t.id=m.team_id
+                   JOIN translation_team_slugs s ON s.team_id=t.id AND s.is_current
+                   JOIN users owner ON owner.id=t.owner_user_id AND owner.account_state='active'
+                   WHERE m.user_id=$1)
+                 OR EXISTS(SELECT 1 FROM translation_team_invites i
+                   JOIN translation_teams t ON t.id=i.team_id
+                   JOIN users owner ON owner.id=t.owner_user_id AND owner.account_state='active'
+                   WHERE i.invitee_user_id=$1 AND i.inviter_user_id=t.owner_user_id
+                     AND i.status='pending' AND i.expires_at>now()
+                     AND NOT EXISTS(SELECT 1 FROM translation_team_members m
+                         WHERE m.team_id=i.team_id AND m.user_id=$1))
+                 OR EXISTS(SELECT 1 FROM translation_team_applications a
+                   WHERE a.applicant_user_id=$1)
+               ))",
+        )
+        .bind(actor)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(db_error)
+    }
+
     pub async fn workspace(
         &self,
         actor: i64,
