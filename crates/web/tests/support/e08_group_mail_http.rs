@@ -62,10 +62,7 @@ async fn e_08_groups_create_read_send_replay_leave_and_csrf() {
     );
     let initial = call(&app, "GET", "/mail/groups", &cookies[0], "", &[]).await;
     assert_eq!(initial.status(), StatusCode::OK);
-    assert!(initial.headers()["content-security-policy"]
-        .to_str()
-        .unwrap()
-        .contains("script-src 'none'"));
+    super::global_ui_csp::assert_private_shell(&initial);
     assert!(text(initial)
         .await
         .contains("Групповых переписок пока нет."));
