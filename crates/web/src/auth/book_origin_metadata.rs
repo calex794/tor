@@ -86,7 +86,9 @@ fn fields(book: &ManagedOriginMetadata) -> String {
         .expect("String");
     }
     format!(
-        r#"<input type="hidden" name="expected_revision" value="{}">
+        // A disabled first submit control prevents implicit submission with or without JS.
+        r#"<input type="submit" disabled hidden aria-hidden="true" tabindex="-1" data-explicit-submit-guard>
+        <input type="hidden" name="expected_revision" value="{}">
         <label for="s020-language">Язык оригинала (например, zh, en)</label>
         <input id="s020-language" name="original_language" maxlength="32"
           pattern="[A-Za-z-]*" value="{}">
@@ -101,11 +103,11 @@ fn fields(book: &ManagedOriginMetadata) -> String {
         <label for="s020-author">Автор произведения</label>
         <input id="s020-author" name="author_name" maxlength="160" value="{}">
         <label for="s020-genres">Жанры</label>
-        <input id="s020-genres" name="genres" maxlength="3232" value="{}">
+        <input id="s020-genres" name="genres" maxlength="3232" value="{}" autocomplete="off">
         <label for="s020-tags">Теги</label>
-        <input id="s020-tags" name="tags" maxlength="3232" value="{}">
+        <input id="s020-tags" name="tags" maxlength="3232" value="{}" autocomplete="off">
         <label for="s020-fandoms">Фэндомы</label>
-        <input id="s020-fandoms" name="fandoms" maxlength="3232" value="{}">
+        <input id="s020-fandoms" name="fandoms" maxlength="3232" value="{}" autocomplete="off">
         "#,
         book.revision,
         language,
