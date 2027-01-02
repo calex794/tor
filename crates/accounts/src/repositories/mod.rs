@@ -11,6 +11,7 @@ pub mod book_creation_permission;
 mod credentials;
 pub mod email_ownership;
 pub mod moderation_book_history;
+pub mod moderation_book_preview;
 pub mod moderation_books;
 pub mod moderation_card_info;
 pub mod moderation_control;
