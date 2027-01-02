@@ -1,4 +1,28 @@
 (() => {
+  const badges = document.querySelectorAll("[data-support-count]");
+  let refreshing = false;
+  const refreshAttention = async () => {
+    if (document.hidden || refreshing || !badges.length) return;
+    refreshing = true;
+    try {
+      const response = await fetch("/odmen/support?attention=true", {
+        headers: { Accept: "application/json" }, credentials: "same-origin", cache: "no-store"
+      });
+      if (!response.ok) throw new Error("attention unavailable");
+      const count = (await response.json()).awaiting_reply;
+      if (!Number.isSafeInteger(count) || count < 0) throw new Error("invalid attention");
+      badges.forEach(badge => {
+        badge.textContent = count > 0 ? String(count) : "";
+        badge.hidden = count === 0;
+      });
+    } catch (_) {
+      badges.forEach(badge => { badge.hidden = true; badge.textContent = ""; });
+    } finally { refreshing = false; }
+  };
+  if (badges.length) {
+    window.setInterval(refreshAttention, 15000);
+    document.addEventListener("visibilitychange", refreshAttention);
+  }
   const thread = document.querySelector("[data-admin-support-thread]");
   if (!thread) return;
   const form = document.querySelector("[data-admin-support-form]");
@@ -57,6 +81,7 @@
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.message || "Не удалось отправить сообщение.");
       append(payload.message);
+      void refreshAttention();
       input.value = "";
       pendingId = ""; pendingBody = "";
     } catch (failure) {

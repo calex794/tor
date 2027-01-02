@@ -12,7 +12,10 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use tor_accounts::services::security::session_token_digest;
 use tor_contracts::auth::SessionActor;
-use tor_support::domain::Chat;
+use tor_support::{
+    domain::Chat,
+    repositories::{attention::InboxPage, postgres::PgSupport},
+};
 
 pub(super) fn router() -> Router<AuthState> {
     Router::new()
@@ -47,6 +50,8 @@ pub(super) async fn administrator(
 #[serde(deny_unknown_fields)]
 pub(super) struct IndexQuery {
     before: Option<i64>,
+    state: Option<String>,
+    attention: Option<bool>,
 }
 
 pub(super) async fn index(
@@ -54,19 +59,55 @@ pub(super) async fn index(
     headers: HeaderMap,
     Query(query): Query<IndexQuery>,
 ) -> Response {
-    let actor = match administrator(&state, &headers).await {
-        Ok(a) => a,
-        Err(s) => return denied(s),
+    if let Err(status) = administrator(&state, &headers).await {
+        return denied(status);
+    }
+    let Some(token) = state.cookies.session_token(&headers) else {
+        return denied(StatusCode::UNAUTHORIZED);
     };
-    let chats = match service(&state).admin_chats(actor, query.before, 100).await {
-        Ok(rows) => rows,
+    let digest = session_token_digest(&token);
+    let store = PgSupport::new(state.accounts.pool().clone());
+    if query.attention == Some(true) {
+        if query.before.is_some() || query.state.is_some() {
+            return denied(StatusCode::BAD_REQUEST);
+        }
+        let count = match store.admin_attention(&digest).await {
+            Ok(count) => count,
+            Err(error) => return denied(status(error)),
+        };
+        return private_response(Json(serde_json::json!({"awaiting_reply": count})), &[]);
+    }
+    let filter = query.state.as_deref().unwrap_or("all");
+    let inbox = match store.admin_inbox(&digest, None, query.before, filter, 100).await {
+        Ok(inbox) => inbox,
         Err(error) => return denied(status(error)),
     };
-    let named = match named_chats(&state, chats).await {
+    let awaiting = inbox.awaiting;
+    let (named, waiting) = match named_inbox(&state, inbox).await {
         Ok(rows) => rows,
         Err(status) => return denied(status),
     };
-    super::support::html_response(super::support_pages::index(&named), &[])
+    if let Err(status) = administrator(&state, &headers).await {
+        return denied(status);
+    }
+    super::support::html_response(
+        super::support_pages::index(&named, &waiting, awaiting, filter),
+        &[],
+    )
+}
+
+async fn named_inbox(
+    state: &AuthState,
+    inbox: InboxPage,
+) -> Result<(Vec<(Chat, String)>, Vec<i64>), StatusCode> {
+    let waiting = inbox
+        .rows
+        .iter()
+        .filter(|row| row.awaiting_reply)
+        .map(|row| row.chat.id)
+        .collect();
+    let chats = inbox.rows.into_iter().map(|row| row.chat).collect();
+    Ok((named_chats(state, chats).await?, waiting))
 }
 
 async fn named_chats(
@@ -110,17 +151,35 @@ pub(super) async fn page(
         Ok(d) => d,
         Err(e) => return denied(status(e)),
     };
-    let sidebar = match service(&state).admin_chats(actor, None, 30).await {
-        Ok(rows) => named_chats(&state, rows).await.ok(),
+    let Some(token) = state.cookies.session_token(&headers) else {
+        return denied(StatusCode::UNAUTHORIZED);
+    };
+    let digest = session_token_digest(&token);
+    let store = PgSupport::new(state.accounts.pool().clone());
+    let (sidebar, awaiting) = match store.admin_inbox(&digest, None, None, "all", 30).await {
+        Ok(inbox) => {
+            let awaiting = inbox.awaiting;
+            (named_inbox(&state, inbox).await.ok(), Some(awaiting))
+        }
         Err(error) => match status(error) {
             StatusCode::UNAUTHORIZED => return denied(StatusCode::UNAUTHORIZED),
             StatusCode::FORBIDDEN => return denied(StatusCode::FORBIDDEN),
-            _ => None,
+            _ => (None, None),
         },
     };
+    if let Err(status) = administrator(&state, &headers).await {
+        return denied(status);
+    }
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     super::support::html_response(
-        super::support_pages::chat(&data, &csrf, true, sidebar.as_deref()),
+        super::support_pages::chat_with_attention(
+            &data,
+            &csrf,
+            true,
+            sidebar.as_ref().map(|(rows, _)| rows.as_slice()),
+            sidebar.as_ref().map(|(_, waiting)| waiting.as_slice()),
+            awaiting,
+        ),
         &cookies,
     )
 }

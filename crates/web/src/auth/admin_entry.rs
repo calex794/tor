@@ -25,6 +25,7 @@ pub(super) fn routes() -> Router<AuthState> {
         .merge(users::router())
 }
 
+#[cfg(test)]
 fn body(counts: pages::admin_shell::AttentionCounts, security: Option<&str>) -> Html<String> {
     body_with_support(counts, security, None)
 }

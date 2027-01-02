@@ -16,7 +16,13 @@ pub(super) fn invalid_message(body: &str, csrf: &str, base: &str) -> Html<String
         "<section class=\"me-page\"><div class=\"container\"><h1>Не удалось отправить сообщение</h1><p role=\"alert\">{instruction} Текст не отправлен; его можно исправить ниже.</p><form class=\"auth-form\" method=\"post\" action=\"{base}/messages\"><label for=\"support-body\">Ваше сообщение</label><textarea class=\"ui-textarea\" id=\"support-body\" name=\"body\" rows=\"8\" required minlength=\"{minimum}\" maxlength=\"4000\">{}</textarea><input type=\"hidden\" name=\"csrf_token\" value=\"{}\"><button class=\"ui-button ui-button--primary\">Отправить сообщение</button></form><p><a href=\"{base}\">Вернуться к переписке</a></p></div></section>",escape_html(body),escape_html(csrf)))
 }
 
-fn support_row(list: &mut String, chat: &Chat, name: &str, active: bool) {
+fn support_row(
+    list: &mut String,
+    chat: &Chat,
+    name: &str,
+    active: bool,
+    awaiting_reply: Option<bool>,
+) {
     let current = if active {
         r#" aria-current="page""#
     } else {
@@ -28,14 +34,20 @@ fn support_row(list: &mut String, chat: &Chat, name: &str, active: bool) {
     } else {
         "Прочитано"
     };
-    let lifecycle = if chat.is_closed {
-        "Закрыто"
+    let lifecycle = match (chat.is_closed, awaiting_reply) {
+        (true, _) => "Закрыто",
+        (false, Some(true)) => "Ожидает ответа",
+        (false, Some(false)) => "Ответ отправлен",
+        (false, None) => "Открыто",
+    };
+    let waiting_class = if awaiting_reply == Some(true) {
+        " support-awaiting-reply"
     } else {
-        "Открыто"
+        ""
     };
     write!(
         list,
-        r#"<a class="mail-conversation-row" href="/odmen/support/{id}"{current} aria-labelledby="support-name-{id}" aria-describedby="support-state-{id} support-preview-{id}"><strong id="support-name-{id}">{}</strong><p id="support-preview-{id}" class="mail-conversation-preview">{}</p><span id="support-state-{id}" class="mail-conversation-state">{unread} · {lifecycle}</span></a>"#,
+        r#"<a class="mail-conversation-row" href="/odmen/support/{id}"{current} aria-labelledby="support-name-{id}" aria-describedby="support-state-{id} support-preview-{id}"><strong id="support-name-{id}">{}</strong><p id="support-preview-{id}" class="mail-conversation-preview">{}</p><span id="support-state-{id}" class="mail-conversation-state{waiting_class}">{lifecycle} · {unread}</span></a>"#,
         escape_html(name),
         escape_html(&chat.last_message_preview)
     )
@@ -53,7 +65,12 @@ fn selected_name(data: &Chat, rows: &[(Chat, String)]) -> String {
     }
 }
 
-fn support_list(rows: Option<&[(Chat, String)]>, selected: Option<&Chat>) -> String {
+fn support_list(
+    rows: Option<&[(Chat, String)]>,
+    selected: Option<&Chat>,
+    waiting: Option<&[i64]>,
+    filter: &str,
+) -> String {
     let mut list = String::from(
         r#"<aside class="mail-conversation-list" aria-label="Обращения в поддержку"><h2>Обращения</h2>"#,
     );
@@ -61,7 +78,7 @@ fn support_list(rows: Option<&[(Chat, String)]>, selected: Option<&Chat>) -> Str
     if let Some(chat) = selected
         && !visible.iter().any(|(row, _)| row.id == chat.id)
     {
-        support_row(&mut list, chat, &selected_name(chat, visible), true);
+        support_row(&mut list, chat, &selected_name(chat, visible), true, None);
     }
     if rows.is_none() {
         list.push_str("<p role=\"status\">Не удалось загрузить список обращений.</p>");
@@ -75,6 +92,7 @@ fn support_list(rows: Option<&[(Chat, String)]>, selected: Option<&Chat>) -> Str
             selected.filter(|row| row.id == chat.id).unwrap_or(chat),
             name,
             active,
+            waiting.map(|ids| ids.contains(&chat.id)),
         );
     }
     if selected.is_some() {
@@ -84,7 +102,7 @@ fn support_list(rows: Option<&[(Chat, String)]>, selected: Option<&Chat>) -> Str
     {
         write!(
             list,
-            r#"<a class="mail-list-more" href="/odmen/support?before={}">Следующие обращения</a>"#,
+            r#"<a class="mail-list-more" href="/odmen/support?state={filter}&amp;before={}">Следующие обращения</a>"#,
             last.id
         )
         .expect("support next");
@@ -99,6 +117,17 @@ pub(super) fn chat(
     admin: bool,
     sidebar: Option<&[(Chat, String)]>,
 ) -> Html<String> {
+    chat_with_attention(data, csrf, admin, sidebar, None, None)
+}
+
+pub(super) fn chat_with_attention(
+    data: &MessagePage,
+    csrf: &str,
+    admin: bool,
+    sidebar: Option<&[(Chat, String)]>,
+    waiting: Option<&[i64]>,
+    awaiting: Option<i64>,
+) -> Html<String> {
     let base = if admin {
         format!("/odmen/support/{}", data.chat.id)
     } else {
@@ -109,10 +138,16 @@ pub(super) fn chat(
         write!(
             body,
             r#"<div class="mail-workspace mail-workspace--thread support-workspace">{}<section class="mail-thread"><header class="mail-thread-header"><a class="mail-thread-back" href="/odmen/support">Все обращения</a><h1 class="ui-page-header__title">{}</h1>"#,
-            support_list(sidebar, Some(&data.chat)),
+            support_list(sidebar, Some(&data.chat), waiting, "all"),
             escape_html(&selected_name(&data.chat, sidebar.unwrap_or_default()))
         )
         .expect("support workspace");
+        if let Some(user) = data.chat.requester_id {
+            write!(
+                body,
+                r#"<p><a href="/odmen/users?user_id={user}&amp;tab=support">Карточка пользователя (#{user})</a></p>"#
+            ).expect("support account");
+        }
     } else {
         body.push_str(r#"<section class="mail-thread support-user-thread"><header class="mail-thread-header"><h1 class="ui-page-header__title">Поддержка</h1>"#);
         if data.chat.requester_id.is_none() {
@@ -212,19 +247,35 @@ pub(super) fn chat(
     }
     body.push_str("</div></section>");
     if admin {
-        body = admin_shell::render("/odmen/support", &body);
+        body = admin_shell::render_support_workspace("/odmen/support", &body, awaiting);
     }
     layout("Поддержка", "Переписка со службой поддержки.", &body)
 }
 
-pub(super) fn index(chats: &[(Chat, String)]) -> Html<String> {
+pub(super) fn index(
+    chats: &[(Chat, String)],
+    waiting: &[i64],
+    awaiting: i64,
+    filter: &str,
+) -> Html<String> {
+    let mut options = String::new();
+    for (value, label) in [
+        ("all", "Все обращения"),
+        ("waiting", "Ожидают ответа"),
+        ("answered", "Ответ отправлен"),
+        ("closed", "Закрытые"),
+    ] {
+        let selected = if filter == value { " selected" } else { "" };
+        write!(options, r#"<option value="{value}"{selected}>{label}</option>"#)
+            .expect("support filter");
+    }
     let body = format!(
-        r#"<section class="me-page"><div class="container"><header class="ui-page-header"><h1 class="ui-page-header__title">Обращения в поддержку</h1></header><div class="mail-workspace support-workspace">{}<section class="mail-thread mail-index-hint"><h2>Выберите обращение</h2><p>Откройте переписку из списка, чтобы прочитать её и ответить.</p></section></div></div></section>"#,
-        support_list(Some(chats), None)
+        r#"<section class="me-page"><div class="container"><header class="ui-page-header"><h1 class="ui-page-header__title">Обращения в поддержку</h1></header><form class="support-queue-filter" method="get" action="/odmen/support"><label for="support-state">Состояние</label><select class="ui-select" id="support-state" name="state">{options}</select><button class="ui-button" type="submit">Показать</button></form><div class="mail-workspace support-workspace">{}<section class="mail-thread mail-index-hint"><h2>Выберите обращение</h2><p>Откройте переписку из списка, чтобы прочитать её и ответить.</p></section></div></div></section><script src="/assets/odmen-support.js" defer></script>"#,
+        support_list(Some(chats), None, Some(waiting), filter)
     );
     layout(
         "Поддержка",
         "Обращения пользователей.",
-        &admin_shell::render("/odmen/support", &body),
+        &admin_shell::render_support_workspace("/odmen/support", &body, Some(awaiting)),
     )
 }
