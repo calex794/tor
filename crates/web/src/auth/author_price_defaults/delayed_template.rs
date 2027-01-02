@@ -35,7 +35,7 @@ pub(in crate::auth) fn account_form(
     format!(
         r#"<section class="book-section-card"><h2>Шаблон отложенной публикации</h2>
 <p>Шаблон не запускает публикацию и не меняет расписание существующих книг.</p>
-<form class="auth-form" method="post" action="/me/settings/delayed-publication">
+<form class="auth-form" method="post" action="/me/settings/delayed-publication" data-settings-save-form>
 <input type="hidden" name="csrf_token" value="{csrf}">
 <input type="hidden" name="expected_revision" value="{revision}">
 <label for="author-schedule-days">Интервал в днях</label>

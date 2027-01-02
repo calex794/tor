@@ -191,7 +191,7 @@ pub(super) fn account_form(saved: Option<(i64, PaidOpeningCadence)>, csrf: &str)
     format!(
         r#"<section class="book-section-card" id="author-paid-opening"><h2>Автооткрытие платных глав — шаблон автора</h2>
 <p>{NOTE} Книги используют шаблон только при явно выбранном наследовании.</p>
-<form class="auth-form" method="post" action="/me/settings/paid-opening">
+<form class="auth-form" method="post" action="/me/settings/paid-opening" data-settings-save-form>
 <input type="hidden" name="csrf_token" value="{csrf}">
 <input type="hidden" name="expected_revision" value="{revision}">
 {fields}<button class="ui-button" type="submit">Сохранить шаблон автооткрытия</button>

@@ -74,7 +74,7 @@ fn render_form(
 ) -> String {
     let heading = if tab == Some(SettingsTab::Exclusions) { "Исключённые темы и авторы" } else { "Настройки рекомендаций" };
     let mut html = format!(
-        r#"<section class="book-section-card"><h2>{heading}</h2><p>Выберите тему из каталога и сохраните. За одно сохранение можно добавить по одной теме в каждую группу. Уже выбранные и редкие темы можно редактировать по строкам. До 16 значений в каждой группе. Исключения действуют в верхней витрине и рекомендациях, включая продвижение; прямой доступ к книгам не изменяется.</p><form class="auth-form" method="post" action="/me/recommendations/topics"><input type="hidden" name="expected_revision" value="{}"><input type="hidden" name="csrf_token" value="{}">"#,
+        r#"<section class="book-section-card"><h2>{heading}</h2><p>Выберите тему из каталога и сохраните. За одно сохранение можно добавить по одной теме в каждую группу. Уже выбранные и редкие темы можно редактировать по строкам. До 16 значений в каждой группе. Исключения действуют в верхней витрине и рекомендациях, включая продвижение; прямой доступ к книгам не изменяется.</p><form class="auth-form" method="post" action="/me/recommendations/topics" data-settings-save-form><input type="hidden" name="expected_revision" value="{}"><input type="hidden" name="csrf_token" value="{}">"#,
         settings.revision,
         escape_html(csrf),
     );

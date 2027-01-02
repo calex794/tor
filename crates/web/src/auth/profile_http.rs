@@ -77,10 +77,23 @@ pub(super) fn api_error(status: StatusCode, code: &'static str, message: &'stati
 async fn author_publication_settings(
     state: &AuthState,
     actor: i64,
+    headers: &HeaderMap,
     csrf: &str,
 ) -> Result<String, StatusCode> {
-    // Presentation gate only; the existing author POST ACLs remain authoritative.
-    let permitted = crate::header_nav::can_create_books()
+    // Resolve the grant from A's live session, even on an HTML POST error.
+    // Header presentation state is not a permission source.
+    let token = state.cookies.session_token(headers).ok_or(StatusCode::UNAUTHORIZED)?;
+    let digest = tor_accounts::services::security::session_token_digest(&token);
+    let Some((verified, _, administrator, can_create)) = state.accounts
+        .active_session_header_with_permissions(&digest).await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+    else {
+        return Err(StatusCode::UNAUTHORIZED);
+    };
+    if verified != actor {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let permitted = administrator || can_create
         || state.authoring.count_owned_books(actor).await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)? > 0;
     if !permitted {
@@ -143,7 +156,7 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
         _ => return private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    let publication = match author_publication_settings(&state, actor, &csrf).await {
+    let publication = match author_publication_settings(&state, actor, &headers, &csrf).await {
         Ok(html) => html,
         Err(status) => return private_response(status, &[]),
     };
@@ -270,7 +283,7 @@ pub(super) async fn submit(
         Ok(_) => private_response(Redirect::to("/me/settings"), &[]),
         Err((status, _, message)) => match state.accounts.profile(actor).await {
             Ok(Some(profile)) => {
-                let publication = match author_publication_settings(&state, actor, &csrf).await {
+                let publication = match author_publication_settings(&state, actor, &headers, &csrf).await {
                     Ok(html) => html,
                     Err(status) => return private_response(status, &[]),
                 };
@@ -279,7 +292,7 @@ pub(super) async fn submit(
                 html.0 = html
                     .0
                     .replace("<!--AUTHOR_CHAPTER_PRICE_FORM-->", &publication)
-        .replace("<!--PROFILE_EMAIL_STATUS-->", &email_status(&state, actor, &csrf).await);
+                    .replace("<!--PROFILE_EMAIL_STATUS-->", &email_status(&state, actor, &csrf).await);
                 private_response((status, html), &[])
             }
             _ => private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),

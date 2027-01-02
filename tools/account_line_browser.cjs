@@ -474,7 +474,13 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     await require('./team_members_browser.cjs')(alice.page,bob.page,guest,base,canonical,teamPath);
     await require('./team_applications_browser.cjs')(alice.page,bob.page,guest,base,canonical,teamPath);
     await alice.page.goto(`${base}/me/settings`);
+    const settingsTabs=alice.page.locator('.account-settings-tabs nav');
+    assert.equal(await settingsTabs.locator('a').count(),5);
+    assert.equal(await settingsTabs.locator('a[aria-current="page"]').getAttribute('href'),'/me/settings?tab=profile');
+    const profileSave=alice.page.getByRole('button',{name:'Сохранить настройки',exact:true});
+    assert(await profileSave.isDisabled());
     await alice.page.locator('[name=display_name]').fill('Updated A reader');
+    assert(await profileSave.isEnabled());
     await alice.page.locator('[name=adult_enabled]').selectOption('true');
     const settingsPost=()=>alice.page.waitForResponse(r=>r.request().method()==='POST'&&r.url()===`${base}/me/settings`);
     await Promise.all([settingsPost(),alice.page.getByRole('button',{name:'Сохранить настройки',exact:true}).click()]);
@@ -533,7 +539,8 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     await Promise.all([alice.page.waitForResponse(r=>r.request().method()==='POST'&&r.url()===`${base}/me/notification-settings`),alice.page.locator('form[action="/me/notification-settings"] button').click()]);
     await alice.page.waitForLoadState('networkidle');
     assert.equal((await (await alice.context.request.get(`${base}/api/v1/me`)).json()).delivery_settings,'daily_digest');
-    await alice.page.goto(`${base}/me/security/sessions`);
+    await alice.page.goto(`${base}/me/settings?tab=security`);
+    assert.equal(await alice.page.locator('form[action="/me/settings/password"]').count(),1);
     assert(await alice.page.locator('form[action="/me/security/sessions"]').count()>=2);
     assert(await alice.page.getByText('это устройство').count()>=1);
     const remote=alice.page.locator('li.me-now-item').filter({hasNotText:'это устройство'}).first();

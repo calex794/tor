@@ -21,8 +21,11 @@ struct SettingsQuery {
 async fn settings_page(
     State(state): State<AuthState>,
     headers: HeaderMap,
-    Query(query): Query<SettingsQuery>,
+    query: Result<Query<SettingsQuery>, axum::extract::rejection::QueryRejection>,
 ) -> Response {
+    let Ok(Query(query)) = query else {
+        return super::deny(StatusCode::BAD_REQUEST);
+    };
     match SettingsTab::parse(query.tab.as_deref()) {
         Some(SettingsTab::Profile) => profile_http::page(State(state), headers).await,
         Some(SettingsTab::Security) => session_security::page(State(state), headers).await,

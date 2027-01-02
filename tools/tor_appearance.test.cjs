@@ -338,5 +338,56 @@ test("UI-H05: private overview uses server facts and bounded continuation links"
   assert(css.includes(".me-home-work"));
 });
 
+test("UI-H05 settings dirty guard tracks only marked preference forms", () => {
+  const fragment = source.slice(source.indexOf("// BEGIN ACCOUNT_SETTINGS_DIRTY"),
+    source.indexOf("// END ACCOUNT_SETTINGS_DIRTY"));
+  assert(fragment.includes("data-settings-save-form"));
+  const events = {};
+  const listeners = new Set();
+  const makeForm = (value, draft = false) => {
+    const form = { value, save: {disabled:false}, handlers:{},
+      querySelector: () => form.save,
+      hasAttribute: () => draft,
+      addEventListener: (key, fn) => { form.handlers[key] = fn; } };
+    return form;
+  };
+  const profile = makeForm("name");
+  const prefs = makeForm("daily");
+  const revoke = makeForm("password-is-not-tracked");
+  let allow = false;
+  const document = {
+    addEventListener: (key, fn) => { events[key] = fn; },
+    querySelectorAll: selector => selector.includes("[data-settings-save-form]") ?
+      [profile,prefs] : [profile,prefs,revoke]
+  };
+  const window = {
+    addEventListener: (name, fn) => { if(name==="beforeunload") listeners.add(fn); },
+    removeEventListener: (name, fn) => { if(name==="beforeunload") listeners.delete(fn); },
+    confirm: () => allow
+  };
+  const FormData = function(form) {
+    assert.notEqual(form,revoke);
+    return [["value",form.value]];
+  };
+  vm.runInNewContext(fragment,{document,window,FormData});
+  events.DOMContentLoaded();
+  assert(profile.save.disabled && prefs.save.disabled && !revoke.save.disabled);
+  assert.equal(listeners.size,0);
+  profile.value="new name"; profile.handlers.input();
+  assert.equal(profile.save.disabled,false);
+  assert.equal(listeners.size,1);
+  profile.value="name"; profile.handlers.change();
+  assert.equal(profile.save.disabled,true);
+  assert.equal(listeners.size,0);
+  profile.value="draft"; profile.handlers.input();
+  let cancelled=false;
+  revoke.handlers.submit({defaultPrevented:false,preventDefault:()=>{cancelled=true;}});
+  assert(cancelled);
+  assert.equal(listeners.size,1);
+  allow=true;
+  profile.handlers.submit({defaultPrevented:false,preventDefault:()=>{throw Error("own save blocked");}});
+  assert.equal(listeners.size,0);
+});
+
 // BUILD-AGE is covered by the same mandatory test entrypoint.
 require('./admin_build_age.test.cjs');

@@ -180,7 +180,7 @@ pub(super) fn account_form(
     });
     format!(
         r#"<section class="book-section-card"><h2>Настройки публикации автора</h2>
-<form class="auth-form" method="post" action="/me/settings/chapter-price">
+<form class="auth-form" method="post" action="/me/settings/chapter-price" data-settings-save-form>
 <input type="hidden" name="csrf_token" value="{csrf}">
 <input type="hidden" name="expected_revision" value="{revision}">
 <label for="account-chapter-price">Цена новой платной главы по умолчанию (PC)</label>

@@ -667,3 +667,47 @@ document.addEventListener("DOMContentLoaded", function () {
     window.location.assign(close.href);
   });
 });
+
+// Account settings: native POST without JS; ordinary preference forms only.
+// No password inputs, network requests or persisted drafts.
+// BEGIN ACCOUNT_SETTINGS_DIRTY
+document.addEventListener("DOMContentLoaded", function () {
+  const forms = [...document.querySelectorAll(".account-settings-content form[data-settings-save-form]")];
+  const tracked = forms.map(form => {
+    const save = form.querySelector('button[type="submit"]');
+    if (!save) return null;
+    const snapshot = () => JSON.stringify([...new FormData(form)]);
+    return { form, save, snapshot, initial: snapshot(), draft: form.hasAttribute("data-settings-draft") };
+  }).filter(Boolean);
+  if (!tracked.length) return;
+  function warn(event) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+  const dirty = item => item.draft || item.snapshot() !== item.initial;
+  function refresh() {
+    for (const item of tracked) item.save.disabled = !dirty(item);
+    if (tracked.some(dirty)) window.addEventListener("beforeunload", warn);
+    else window.removeEventListener("beforeunload", warn);
+  }
+  for (const item of tracked) {
+    item.form.addEventListener("input", refresh);
+    item.form.addEventListener("change", refresh);
+    item.form.addEventListener("reset", () => requestAnimationFrame(refresh));
+  }
+  for (const form of document.querySelectorAll(".account-settings-content form")) {
+    form.addEventListener("submit", event => {
+      if (event.defaultPrevented) return;
+      if (tracked.some(item => item.form !== form && dirty(item)) &&
+          !window.confirm("В другой форме есть несохранённые изменения. Продолжить без их сохранения?")) {
+        event.preventDefault();
+        return;
+      }
+      window.removeEventListener("beforeunload", warn);
+    });
+  }
+  // Browser history can restore form values; restore the corresponding guard.
+  window.addEventListener("pageshow", refresh);
+  refresh();
+});
+// END ACCOUNT_SETTINGS_DIRTY

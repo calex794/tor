@@ -33,6 +33,7 @@ pub(super) struct ChoiceForm {
     expected_revision: i64,
     command_key: String,
     csrf_token: String,
+    return_tab: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -375,7 +376,15 @@ async fn settings_content(
                 r#"<article><a href="/books/{}">{}</a>{}</article>"#,
                 html::escape_html(&book.book_id),
                 html::escape_html(&book.title),
-                choice_form(&book.book_id, book.revision, false, &csrf)
+                if tab == Some(SettingsTab::Exclusions) {
+                    choice_form(&book.book_id, book.revision, false, &csrf).replacen(
+                        "</form>",
+                        r#"<input type="hidden" name="return_tab" value="exclusions"></form>"#,
+                        1,
+                    )
+                } else {
+                    choice_form(&book.book_id, book.revision, false, &csrf)
+                }
             );
         }
         if hidden.is_empty() {
@@ -444,6 +453,11 @@ pub(super) async fn feedback(
         Ok(value) => value,
         Err(status) => return deny(status),
     };
+    let destination = match form.return_tab.as_deref() {
+        None => "/me/recommendations",
+        Some("exclusions") => "/me/settings?tab=exclusions",
+        _ => return deny(StatusCode::BAD_REQUEST),
+    };
     let book = match book_id(&form.book_id) {
         Ok(value) => value,
         Err(error) => return api::error(error),
@@ -459,7 +473,7 @@ pub(super) async fn feedback(
         )
         .await
     {
-        Ok(_) => private_response(Redirect::to("/me/recommendations"), &[]),
+        Ok(_) => private_response(Redirect::to(destination), &[]),
         Err(error) => api::error(error),
     }
 }

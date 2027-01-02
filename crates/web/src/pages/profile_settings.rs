@@ -26,7 +26,7 @@ pub fn profile_settings(
         ),
         None => format!(
             r#"<h2>Уникальный логин</h2>
-<form class="auth-form" action="/me/settings" method="post">
+<form class="auth-form" action="/me/settings" method="post" data-settings-save-form>
 <input type="hidden" name="csrf_token" value="{}">
 <input type="hidden" name="expected_revision" value="{}">
 <label for="profile-handle">Логин</label><input class="ui-input" id="profile-handle" name="handle" value="{}" minlength="3" maxlength="32" required autocomplete="off" autocapitalize="none" spellcheck="false">
@@ -40,7 +40,7 @@ pub fn profile_settings(
     let body = format!(
         r#"{banner}
 <div class="me-block-grid"><section class="book-section-card"><h2>Профиль и доступ</h2>
-<form class="auth-form" action="/me/settings" method="post">
+<form class="auth-form" action="/me/settings" method="post" data-settings-save-form>
 <input type="hidden" name="csrf_token" value="{csrf}">
 <input type="hidden" name="expected_revision" value="{revision}">
 <label for="profile-name">Отображаемое имя</label><input class="ui-input" id="profile-name" name="display_name" maxlength="80" value="{name}" required>
@@ -64,5 +64,10 @@ pub fn profile_settings(
                 .unwrap_or(p.adult_enabled)
         ),
     );
+    let body = if error.is_some() {
+        body.replace("data-settings-save-form>", "data-settings-save-form data-settings-draft>")
+    } else {
+        body
+    };
     settings::render(SettingsTab::Profile, csrf, &body)
 }
