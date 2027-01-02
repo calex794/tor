@@ -19,7 +19,7 @@ pub(super) fn start_form(csrf: &str) -> String {
         return String::new();
     }
     format!(
-        r#"<form method="post" action="{PAGE}">
+        r#"<form method="post" action="/odmen/telegram/admin-test">
 <input type="hidden" name="csrf_token" value="{}">
 <button class="ui-button" name="action" value="link_issue">Получить код привязки</button>
 </form>"#,
@@ -93,7 +93,7 @@ async fn process(
 <p>В течение 10 минут отправьте две команды по очереди в личный чат с тестовым ботом ID {bot}. Никому не передавайте код.</p>
 <pre>/start panda_link_{token}</pre>
 <pre>/confirm_link {token}</pre>
-<form method="post" action="{PAGE}">
+<form method="post" action="/odmen/telegram/admin-test">
 <input type="hidden" name="csrf_token" value="{csrf}">
 <input type="hidden" name="challenge" value="{id}">
 <button class="ui-button" name="action" value="link_review">Проверить ответы</button>
@@ -110,7 +110,7 @@ async fn process(
             r#"<section class="section"><div class="container">
 <h1>Подтверждение привязки</h1>
 <p>Аккаунт TOR {actor} · Telegram ID {chat} · тестовый бот {bot}</p>
-<form method="post" action="{PAGE}">
+<form method="post" action="/odmen/telegram/admin-test">
 <input type="hidden" name="csrf_token" value="{csrf}">
 <input type="hidden" name="challenge" value="{id}">
 <input type="hidden" name="candidate" value="{chat}">
