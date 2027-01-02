@@ -152,6 +152,19 @@ pub(super) async fn check(
     assert!(!pending_html.contains("S049_FREE_CHAPTER_BODY_NOT_REPORT"));
     assert!(!pending_html.contains("E public free comment"));
 
+    let unified_path = format!("/odmen/book-reports?tab=appeals&kind=7&q={appeal_id}");
+    let response = request(app, "GET", &unified_path, &reviewer_cookie, ORIGIN, "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let unified = String::from_utf8(
+        to_bytes(response.into_body(), 256 * 1024)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(unified.contains(&format!("id=\"review-7-{appeal_id}\"")));
+    assert!(unified.contains("value=\"restored\""));
+    assert!(!unified.contains("S049_FREE_CHAPTER_BODY_NOT_REPORT"));
     let decide_path = format!("{admin_path}/{appeal_id}/decision");
     let decision =
         format!("csrf_token={csrf}&decision=restored&note=Independent+free+comment+review");
