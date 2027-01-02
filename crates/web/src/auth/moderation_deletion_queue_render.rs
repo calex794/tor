@@ -4,10 +4,13 @@
 use crate::pages;
 use crate::pages::admin_shell::queue_card::{self, QueueDecision};
 use std::fmt::Write as _;
-use tor_accounts::repositories::moderation_books::ModerationDeletionRequest;
+use tor_accounts::repositories::{
+    moderation_books::ModerationDeletionRequest, moderation_card_info::ModerationCardInfos,
+};
 
 pub(super) struct DeletionQueueFilters<'a> {
     pub administrator: bool,
+    pub infos: &'a ModerationCardInfos,
     pub search: Option<&'a str>,
     pub level: Option<&'a str>,
     pub wait: Option<&'a str>,
@@ -50,11 +53,15 @@ pub(super) fn render_deletion_queue(
     for item in rows {
         let title = pages::escape_html(&item.title);
         if filters.administrator {
+            let meta = queue_card::metadata(
+                filters.infos.get(&(item.book_id, item.request_revision)),
+                Some(item.owner_user_id),
+                "Владелец",
+            );
             let body = format!(
-                r#"<h2>{title}</h2><p>Книга #{book} · Владелец #{owner} · Заявка #{revision}</p>
+                r#"<h2>{title}</h2><p>Книга #{book} · Заявка #{revision}</p>{meta}
                 <p><a href="/moderation/books/{book}/history">История решений</a></p>"#,
                 book = item.book_id,
-                owner = item.owner_user_id,
                 revision = item.request_revision,
             );
             cards.push_str(&queue_card::render(
@@ -169,6 +176,7 @@ mod tests {
             3,
             DeletionQueueFilters {
                 administrator: true,
+                infos: &ModerationCardInfos::new(),
                 search: None,
                 level: None,
                 wait: None,
