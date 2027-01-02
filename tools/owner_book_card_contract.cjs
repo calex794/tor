@@ -21,6 +21,24 @@ async function cardGeometry(row) {
 }
 
 async function assertOwnerBookCards(page, width) {
+  const selection=page.locator('[data-owner-selection]');
+  if (await selection.count()) {
+    const boxes=selection.locator('[data-owner-select-id]');
+    const bar=selection.locator('[data-owner-selection-bar]');
+    const clear=selection.locator('[data-owner-clear]');
+    if (await bar.isVisible()) await clear.click();
+    assert(await boxes.first().isVisible(), 'owner selection asset blocked or not initialized');
+    await boxes.first().check();
+    assert(await bar.isVisible(), 'selected book must reveal bulk controls');
+    assert.equal(await bar.locator('input[name="mode"]').inputValue(),'explicit');
+    assert.equal(await bar.locator('input[name="ids"]').inputValue(),
+      await boxes.first().getAttribute('data-owner-select-id'));
+    await selection.locator('[data-owner-select-all]').click();
+    assert.equal(await bar.locator('input[name="mode"]').inputValue(),'all_except');
+    assert.equal(await bar.locator('input[name="ids"]').inputValue(),'');
+    await clear.click();
+    assert(await bar.isHidden(), 'clear must hide bulk actions');
+  }
   for (const row of await page.locator('.author-workspace__book').all()) {
     const id = (await row.locator('.author-book-link').getAttribute('href')).split('/').pop();
     const primary = ['/me/books/'+id+'/chapters/new', '/me/books/'+id+'/chapters/import',

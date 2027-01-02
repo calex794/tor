@@ -1,5 +1,7 @@
 //! Owner-only schedule toggles: reuse S058's locked cadence replacement.
-use super::{load_schedule, lock_session, replace_with_expected_revision, require_manager, PgAuthoring};
+use super::{
+    load_schedule, lock_session, replace_with_expected_revision, require_manager, PgAuthoring,
+};
 use crate::services::authoring::AuthorError;
 use sqlx::FromRow;
 
@@ -65,7 +67,11 @@ impl PgAuthoring {
         if actor <= 0 || book <= 0 || expected_revision <= 0 {
             return Err(AuthorError::Invalid);
         }
-        let mut tx = self.pool.begin().await.map_err(|_| AuthorError::Unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
         sqlx::query(
             "SELECT set_config('statement_timeout','750ms',true),
                     set_config('lock_timeout','100ms',true),
