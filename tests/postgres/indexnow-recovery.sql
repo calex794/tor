@@ -45,12 +45,12 @@ BEGIN
         RAISE EXCEPTION 'Finite cooldown must never be shortened';
     END IF;
     UPDATE seo_indexnow_sender SET dispatch_pending=true,next_attempt_at=finite_until WHERE singleton;
-    IF NOT seo_indexnow_recover_sender(epoch+1,'egress-disabled-provider-cleared','CI-UNCERTAIN') THEN
-        RAISE EXCEPTION 'Confirmed uncertain recovery failed';
+    IF seo_indexnow_recover_sender(epoch+1,'egress-disabled-provider-cleared','CI-UNCERTAIN') THEN
+        RAISE EXCEPTION 'Ordinary uncertainty must recover automatically, not manually';
     END IF;
     IF NOT EXISTS (
-        SELECT 1 FROM seo_indexnow_sender WHERE singleton AND NOT dispatch_pending
-        AND next_attempt_at=finite_until AND lease_epoch=epoch+2 AND rate_limit_streak=4
+        SELECT 1 FROM seo_indexnow_sender WHERE singleton AND dispatch_pending
+        AND next_attempt_at=finite_until AND lease_epoch=epoch+1 AND rate_limit_streak=4
     ) THEN
         RAISE EXCEPTION 'Recovery shortened existing finite provider restriction';
     END IF;

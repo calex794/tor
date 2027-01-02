@@ -1,7 +1,10 @@
--- S060 / INDEXNOW-RESILIENCE-02: durable uncertainty and operator-only recovery.
+-- S060 / INDEXNOW-RESILIENCE-02: automatic backoff; operator-only infinite recovery.
 -- Existing provider deadlines, streaks and leases remain unchanged.
 ALTER TABLE public.seo_indexnow_sender
     ADD COLUMN dispatch_pending boolean NOT NULL DEFAULT false,
+    ADD COLUMN preflight_streak integer NOT NULL DEFAULT 0 CHECK (preflight_streak BETWEEN 0 AND 5),
+    ADD COLUMN uncertain_streak integer NOT NULL DEFAULT 0 CHECK (uncertain_streak BETWEEN 0 AND 3),
+    ADD COLUMN failure_since timestamptz,
     ADD COLUMN manual_pause_until timestamptz NOT NULL DEFAULT '-infinity',
     ADD COLUMN last_recovered_at timestamptz,
     ADD COLUMN last_recovery_ref text
@@ -48,7 +51,7 @@ BEGIN
         last_recovery_ref=recovery_ref
     WHERE singleton AND lease_epoch=expected_epoch
       AND (lease_until IS NULL OR lease_until<=clock_timestamp())
-      AND (dispatch_pending OR next_attempt_at='infinity'::timestamptz');
+      AND next_attempt_at='infinity'::timestamptz;
     IF NOT FOUND THEN
         RETURN false;
     END IF;

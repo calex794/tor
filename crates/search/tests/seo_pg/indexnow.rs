@@ -596,11 +596,42 @@ async fn check_uncertain_submission(
         }
     }
 
+    struct NotReady;
+    #[async_trait::async_trait]
+    impl IndexNowTransport for NotReady {
+        async fn preflight(&self) -> bool {
+            false
+        }
+
+        async fn submit(&self, _: &[IndexNowPath]) -> Result<IndexNowResponse, SearchError> {
+            panic!("preflight failure must not submit")
+        }
+    }
+
+    // Only the disposable fixture simulates elapsed lease and retry deadlines.
+    async fn due(pool: &PgPool, path: &IndexNowPath) {
+        sqlx::query(
+            "UPDATE seo_indexnow_sender SET next_attempt_at=now(),
+             manual_pause_until='-infinity',lease_until=now()-interval '1 second'
+             WHERE singleton",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE seo_indexnow_urls SET lease_until=NULL,next_attempt_at=now() WHERE path=$1",
+        )
+        .bind(path.as_str())
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
     assert!(search
         .indexnow_observe_public(path, 1, [9; 32], None, true)
         .await
         .unwrap());
-    elapsed(pool).await;
+    due(pool, path).await;
     let entered = std::sync::Arc::new(tokio::sync::Notify::new());
     let transport = Interrupted(entered.clone());
     let other = PgSearch::new(pool.clone());
@@ -618,45 +649,26 @@ async fn check_uncertain_submission(
     .await
     .unwrap();
     assert!(!search.indexnow_begin_submission(epoch).await.unwrap());
-    assert!(!search.indexnow_release_sender(epoch, 30, None).await.unwrap());
-    assert!(search.indexnow_pause_hour().await.unwrap());
-
-    // Only the isolated fixture simulates elapsed lease and retry deadlines.
-    sqlx::query(
-        "UPDATE seo_indexnow_sender SET lease_until=now()-interval '1 second',
-         next_attempt_at=now() WHERE singleton",
-    )
-    .execute(pool)
-    .await
-    .unwrap();
+    assert!(!search
+        .indexnow_release_sender(epoch, 30, None)
+        .await
+        .unwrap());
+    due(pool, path).await;
     let reopened = PgPool::connect(&std::env::var("TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
     let restart = PgSearch::new(reopened.clone());
     assert!(restart.indexnow_acquire_sender().await.unwrap().is_none());
     let state = restart.indexnow_diagnostics().await.unwrap();
-    assert_eq!(state.sender_pause_seconds, i64::MAX);
+    assert!((3590..=3600).contains(&state.sender_pause_seconds));
     assert_eq!(state.last_outcome.as_deref(), Some("uncertain"));
     assert_eq!(state.pending_capped, 1);
     assert!(!restart
         .indexnow_release_sender(epoch, 30, Some(IndexNowResponse::Accepted))
         .await
         .unwrap());
+    assert!(restart.indexnow_acquire_sender().await.unwrap().is_none());
 
-    // Privileged recovery is exercised by fresh/upgrade migration smoke.
-    // Reset only this disposable fixture to exercise a lost transport reply.
-    sqlx::query(
-        "UPDATE seo_indexnow_sender SET dispatch_pending=false,lease_until=NULL,
-         next_attempt_at=now(),manual_pause_until='-infinity' WHERE singleton",
-    )
-    .execute(pool)
-    .await
-    .unwrap();
-    sqlx::query("UPDATE seo_indexnow_urls SET lease_until=NULL,next_attempt_at=now() WHERE path=$1")
-        .bind(path.as_str())
-        .execute(pool)
-        .await
-        .unwrap();
     let lost = MockProvider {
         response: IndexNowResponse::RetryAfter {
             seconds: 60,
@@ -664,16 +676,44 @@ async fn check_uncertain_submission(
         },
         calls: Default::default(),
     };
-    assert!(dispatch_one(&restart, &lost, scope).await.is_err());
-    assert_eq!(lost.calls.lock().unwrap().len(), 1);
-    assert!(search.indexnow_acquire_sender().await.unwrap().is_none());
-    sqlx::query(
-        "UPDATE seo_indexnow_sender SET dispatch_pending=false,lease_until=NULL,
-         next_attempt_at=now() WHERE singleton",
+    for (i, delay) in [21_600, 86_400, 86_400].into_iter().enumerate() {
+        due(pool, path).await;
+        assert!(dispatch_one(&restart, &lost, scope).await.is_err());
+        assert_eq!(lost.calls.lock().unwrap().len(), i + 1);
+        assert!(search.indexnow_acquire_sender().await.unwrap().is_none());
+        due(pool, path).await;
+        assert!(search.indexnow_acquire_sender().await.unwrap().is_none());
+        let state = search.indexnow_diagnostics().await.unwrap();
+        assert!((delay - 10..=delay).contains(&state.sender_pause_seconds));
+        assert!(restart.indexnow_acquire_sender().await.unwrap().is_none());
+    }
+
+    for delay in [60, 300, 900, 1800, 3600, 3600] {
+        due(pool, path).await;
+        let result = dispatch_one(&restart, &NotReady, scope).await.unwrap();
+        assert_eq!(result.submitted, 0);
+        assert_eq!(result.response, Some(IndexNowResponse::KeyUnavailable));
+        let state = search.indexnow_diagnostics().await.unwrap();
+        assert!((delay - 10..=delay).contains(&state.sender_pause_seconds));
+    }
+
+    // An ordinary accepted probe restores normal throughput and resets both
+    // backoff streaks. No recovery procedure or queue deletion is involved.
+    due(pool, path).await;
+    let accepted = MockProvider {
+        response: IndexNowResponse::Accepted,
+        calls: Default::default(),
+    };
+    let report = dispatch_one(&restart, &accepted, scope).await.unwrap();
+    assert_eq!((report.submitted, report.settled), (1, 1));
+    let state: (i32, i32, bool, bool) = sqlx::query_as(
+        "SELECT preflight_streak,uncertain_streak,dispatch_pending,failure_since IS NULL
+         FROM seo_indexnow_sender WHERE singleton",
     )
-    .execute(pool)
+    .fetch_one(pool)
     .await
     .unwrap();
+    assert_eq!(state, (0, 0, false, true));
     reopened.close().await;
 }
 

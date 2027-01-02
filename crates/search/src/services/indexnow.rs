@@ -9,9 +9,27 @@ use std::time::Duration;
 
 const CYCLE_BATCH: usize = 32;
 
+/// Only the dispatcher can construct a permit after the durable POST fence.
+/// The transport's ordinary submit method retains its ownership preflight.
+pub struct SubmissionPermit {
+    _private: (),
+}
+
 #[async_trait]
 pub trait IndexNowTransport: Send + Sync {
+    async fn preflight(&self) -> bool {
+        true
+    }
+
     async fn submit(&self, paths: &[IndexNowPath]) -> Result<IndexNowResponse, SearchError>;
+
+    async fn submit_preflighted(
+        &self,
+        paths: &[IndexNowPath],
+        _permit: SubmissionPermit,
+    ) -> Result<IndexNowResponse, SearchError> {
+        self.submit(paths).await
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -41,7 +59,7 @@ fn retry_seconds(response: IndexNowResponse, attempts: i64) -> Option<i64> {
 
 /// One lease, one small batch, at most one external request. The 45-second
 /// deadline is shorter than both leases. A lost provider outcome leaves work
-/// pending behind the durable operator-recovery fence.
+/// pending behind the durable, automatically recovered submission fence.
 pub async fn dispatch_one(
     search: &PgSearch,
     provider: &dyn IndexNowTransport,
@@ -97,21 +115,42 @@ async fn dispatch_leased(
         }
         return Ok(report);
     }
+    // Ownership/key failure proves no provider POST occurred. Its independent
+    // short backoff must not consume the more conservative unknown-POST budget.
+    if !tokio::time::timeout(Duration::from_secs(5), provider.preflight())
+        .await
+        .unwrap_or(false)
+    {
+        if !search
+            .indexnow_release_sender(epoch, 60, Some(IndexNowResponse::KeyUnavailable))
+            .await?
+        {
+            return Err(SearchError::Unavailable);
+        }
+        report.response = Some(IndexNowResponse::KeyUnavailable);
+        report.settled = search.indexnow_finish_batch(&current, Some(60)).await?;
+        report.stale += current.len() - report.settled;
+        return Ok(report);
+    }
     if !search.indexnow_begin_submission(epoch).await? {
         return Err(SearchError::Unavailable);
     }
     let paths: Vec<_> = current.iter().map(|claim| claim.path.clone()).collect();
     // A lost response may have contained an arbitrarily long Retry-After.
-    // Leave the durable fence in place; a timeout or transport error does
-    // not establish that the provider permits another request.
-    let response =
-        match tokio::time::timeout(Duration::from_secs(15), provider.submit(&paths)).await {
-            Ok(Ok(IndexNowResponse::RetryAfter { status: None, .. })) => {
-                return Err(SearchError::Unavailable);
-            }
-            Ok(Ok(response)) => response,
-            _ => return Err(SearchError::Unavailable),
-        };
+    // Leave the durable fence in place; recovery after expiry schedules
+    // one conservative probe, never claims the lost header was preserved.
+    let response = match tokio::time::timeout(
+        Duration::from_secs(15),
+        provider.submit_preflighted(&paths, SubmissionPermit { _private: () }),
+    )
+    .await
+    {
+        Ok(Ok(IndexNowResponse::RetryAfter { status: None, .. })) => {
+            return Err(SearchError::Unavailable);
+        }
+        Ok(Ok(response)) => response,
+        _ => return Err(SearchError::Unavailable),
+    };
     let attempts = current
         .iter()
         .map(|claim| claim.attempts)
@@ -139,10 +178,28 @@ async fn dispatch_leased(
     } else {
         retry.unwrap_or(30)
     };
-    if !search
-        .indexnow_release_sender(epoch, sender_minimum, Some(response))
-        .await?
-    {
+    // Retry transient database errors with the same fence. A stale/committed
+    // epoch is never retried as a new provider submission.
+    let mut committed = false;
+    for delay_ms in [0, 100, 500, 2000] {
+        if delay_ms != 0 {
+            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+        }
+        match tokio::time::timeout(
+            Duration::from_secs(2),
+            search.indexnow_release_sender(epoch, sender_minimum, Some(response)),
+        )
+        .await
+        {
+            Ok(Ok(true)) => {
+                committed = true;
+                break;
+            }
+            Ok(Ok(false)) | Ok(Err(SearchError::Invalid)) => break,
+            _ => (),
+        }
+    }
+    if !committed {
         return Err(SearchError::Unavailable);
     }
     report.settled = search.indexnow_finish_batch(&current, retry).await?;
