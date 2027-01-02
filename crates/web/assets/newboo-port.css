@@ -1554,6 +1554,39 @@ img.home-spotlight-card__cover {
 .admin-shell .admin-review-decision textarea { width:100%; min-width:0; }
 .admin-shell .admin-review-card:has(.admin-review-card__actions:empty) { grid-template-columns:minmax(0,1fr); }
 .admin-shell .admin-review-card__actions:empty { display:none; }
+.admin-shell .admin-users-workspace,
+.admin-shell .admin-user-detail { min-width:0; max-width:100%; }
+.admin-shell .admin-users-workspace h1,
+.admin-shell .admin-user-detail h1 { margin:0 0 12px; overflow-wrap:anywhere; }
+.admin-shell .admin-users-filters {
+  display:flex; flex-wrap:wrap; gap:8px; align-items:end; margin:0 0 12px;
+}
+.admin-shell .admin-users-filters .admin-report-field { min-width:8rem; flex:1 1 9rem; }
+.admin-shell .admin-users-filters .admin-report-field:first-child { flex-basis:15rem; }
+.admin-shell .admin-users-table-wrap {
+  max-width:100%; overflow-x:auto; border:1px solid var(--border-color); border-radius:var(--radius-lg);
+}
+.admin-shell .admin-users-table { width:100%; border-collapse:collapse; text-align:left; font-size:var(--tor-type-label); }
+.admin-shell .admin-users-table th,
+.admin-shell .admin-users-table td { padding:8px 10px; border-bottom:1px solid var(--border-color); white-space:nowrap; }
+.admin-shell .admin-users-table th { background:var(--bg-secondary); font-weight:650; }
+.admin-shell .admin-users-table tbody tr:last-child td { border-bottom:0; }
+.admin-shell .admin-users-table td:first-child { min-width:12rem; white-space:normal; overflow-wrap:anywhere; }
+.admin-shell .admin-user-identity { display:flex; gap:8px; align-items:center; text-decoration:none; }
+.admin-shell .admin-user-identity:hover { text-decoration:underline; }
+.admin-shell .admin-user-initial {
+  display:inline-grid; place-items:center; flex:0 0 32px; width:32px; height:32px;
+  border-radius:50%; border:1px solid var(--border-color); background:var(--bg-secondary);
+}
+.admin-shell .admin-user-detail > a { display:inline-block; margin-bottom:8px; }
+.admin-shell .admin-user-facts { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); max-width:42rem; gap:8px 16px; }
+.admin-shell .admin-user-facts dt { color:var(--text-muted); }
+.admin-shell .admin-user-facts dd { margin:0; overflow-wrap:anywhere; }
+@media (max-width:480px) {
+  .admin-shell .admin-users-filters .admin-report-field { min-width:0; }
+  .admin-shell .admin-user-facts { grid-template-columns:minmax(0,1fr); gap:4px; }
+  .admin-shell .admin-user-facts dd { margin-bottom:8px; }
+}
 @media (max-width:680px) {
   .admin-shell .admin-review-card { grid-template-columns:minmax(0,1fr); }
 }

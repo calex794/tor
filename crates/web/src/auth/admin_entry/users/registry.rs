@@ -145,6 +145,15 @@ impl Lookup {
         fields
     }
 
+    pub(super) fn permission_return(&self, user: i64) -> Result<String, StatusCode> {
+        self.filters()?;
+        match (self.target(), self.tab()?) {
+            (None, "list") => Ok(format!("{PATH}?q={user}")),
+            (Some(id), "rights") if id == user => Ok(self.path(Some((user, "rights")))),
+            _ => Err(StatusCode::BAD_REQUEST),
+        }
+    }
+
     fn path(&self, target: Option<(i64, &str)>) -> String {
         let mut fields = self.retained(true);
         if let Some((id, tab)) = target {
@@ -349,14 +358,15 @@ pub(super) fn render_list(page: &AdminUsersPage, query: &Lookup) -> String {
     body
 }
 
-fn permission_form(row: &AdminUserRow, csrf: &str) -> String {
+fn permission_form(row: &AdminUserRow, query: &Lookup, csrf: &str) -> String {
     if row.administrator() {
         return "<p>Администратор имеет разрешение на создание книг по роли.</p>".to_owned();
     }
     let csrf = pages::escape_html(csrf);
     let checked = if row.can_create_books { " checked" } else { "" };
+    let action = pages::escape_html(&query.path(Some((row.id, "rights"))));
     format!(
-        r#"<form class="admin-form ui-form-panel" method="post" action="{PATH}">
+        r#"<form class="admin-form ui-form-panel" method="post" action="{action}">
         <input type="hidden" name="csrf_token" value="{csrf}">
         <input type="hidden" name="user_id" value="{}">
         <input type="hidden" name="expected" value="{}">
@@ -386,7 +396,7 @@ pub(super) fn render_account(row: &AdminUserRow, query: &Lookup, tab: &str, csrf
             roles(row),
             account_state(row),
             creation_label(row),
-            permission_form(row, csrf),
+            permission_form(row, query, csrf),
         )
         .expect("String");
     } else {

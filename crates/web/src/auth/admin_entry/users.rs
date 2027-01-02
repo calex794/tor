@@ -13,7 +13,9 @@ use axum::{
 };
 use serde::Deserialize;
 use tor_accounts::{
-    repositories::{admin_users::AdminUsersError, book_creation_permission::BookCreationPermissionError},
+    repositories::{
+        admin_users::AdminUsersError, book_creation_permission::BookCreationPermissionError,
+    },
     services::security::session_token_digest,
 };
 
@@ -109,6 +111,7 @@ async fn page(
 async fn save(
     State(state): State<AuthState>,
     headers: HeaderMap,
+    Query(query): Query<registry::Lookup>,
     Form(form): Form<PermissionForm>,
 ) -> Response {
     let digest = match administrator(&state, &headers).await {
@@ -127,13 +130,17 @@ async fn save(
     if form.user_id <= 0 {
         return deny(StatusCode::BAD_REQUEST);
     }
+    let destination = match query.permission_return(form.user_id) {
+        Ok(destination) => destination,
+        Err(status) => return deny(status),
+    };
     match state
         .accounts
         .set_book_creation_permission(&digest, form.user_id, form.expected, enabled)
         .await
     {
         Ok(()) => private_response(
-            Redirect::to(&format!("/odmen/users?q={}", form.user_id)),
+            Redirect::to(&destination),
             &[],
         ),
         Err(BookCreationPermissionError::Denied) => deny(StatusCode::FORBIDDEN),

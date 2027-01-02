@@ -1738,7 +1738,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             ))
         )
         operation = (
-            ".search_book_creation_accounts(&digest, q)" if entry["method"] == "GET"
+            ".administrator_users(&digest, filters)" if entry["method"] == "GET"
             else ".set_book_creation_permission(&digest, form.user_id, form.expected, enabled)"
         )
         write_guard = entry["method"] == "GET" or all(marker in body for marker in (
@@ -1751,6 +1751,27 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             "UPDATE users SET can_create_books=$2 WHERE id=$1",
             "INSERT INTO account_book_creation_events", "tx.commit().await?",
         ))
+        if entry["method"] == "GET":
+            registry = _production((root / "crates/accounts/src/repositories/admin_users.rs")
+                                   .read_text(encoding="utf-8"))
+            registry_sql = (root / "crates/accounts/src/repositories/admin_users/registry.sql").read_text(
+                encoding="utf-8"
+            )
+            store_guard = store_guard and all(marker in registry for marker in (
+                "filters.validate()?", "statement_timeout", "lock_timeout",
+                "s.token_hash=$1 AND s.revoked_at IS NULL", "s.expires_at>now()",
+                "u.account_state='active'", "r.role='administrator' AND r.is_active",
+                "FOR SHARE OF s,u,r", "INSERT INTO social_mail_admin_access_audit",
+                "'search_mail_users'", "tx.commit().await?",
+            )) and registry.index("FOR SHARE OF s,u,r") < registry.index(".fetch_all(&mut *tx)")
+            store_guard = store_guard and registry.index(".fetch_all(&mut *tx)") < registry.index(
+                "INSERT INTO social_mail_admin_access_audit"
+            ) < registry.index("tx.commit().await?")
+            store_guard = store_guard and all(marker in registry_sql for marker in (
+                "LIMIT $12", "FROM page p", "social_conversations",
+            )) and all(marker not in registry_sql for marker in (
+                "password_hash", "verified_ip", "social_messages", "token_hash",
+            ))
         if not (creation_permission_route and guarded and write_guard and store_guard
                 and operation in body
                 and body.index("administrator(&state, &headers).await") < body.index(operation)):
