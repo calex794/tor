@@ -308,6 +308,14 @@ def check_repository(root: Path = ROOT) -> list[str]:
                 row["source"] == "crates/web/src/auth/admin_traffic.rs"
                 and key == ("GET", "/odmen/security/traffic", "page", "admin_traffic_readonly")
             )
+            # Exact default-off test web page, never a service/private route.
+            allow_panda_admin_test = (
+                row["source"] == "crates/web/src/auth/admin_panda_test.rs"
+                and key in {
+                    ("GET", "/odmen/telegram/admin-test", "page", "admin_panda_test"),
+                    ("POST", "/odmen/telegram/admin-test", "submit", "admin_panda_test"),
+                }
+            )
             allow_continuation_admin = (
                 row["source"] == "crates/web/src/auth.rs"
                 and key == ("GET", "/odmen/audience/continuations",
@@ -320,7 +328,7 @@ def check_repository(root: Path = ROOT) -> list[str]:
                     or allow_audience or allow_free_appeal or allow_g09 or allow_surprise or allow_observations or allow_editorial
                     or allow_ratio_admin or allow_rec_admin_page or allow_continuation_admin or allow_s3_connection or allow_admin_sessions
                     or allow_system_mail or allow_postbox_relay or allow_admin_traffic or allow_book_creation
-                    or allow_private_panda):
+                    or allow_private_panda or allow_panda_admin_test):
                 problems.append(f"internal/admin route is not denied: {row['method']} {template}")
         if template == "/api/v1/chapters/{id}/read" and policy != "deny":
             problems.append("unconnected reader API must remain disabled")

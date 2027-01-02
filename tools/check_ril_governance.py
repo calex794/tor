@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = Path("docs/contracts/ril-route-guards-v1.json")
 METHODS = r"get|post|put|patch|delete|head|options|trace"
-POLICIES = {"panda_inbox", "admin_book_creation", "admin_system_mail", "postbox_relay", "admin_editorial", "observation", "recovery", "public", "deny", "entry", "csrf_only", "session", "scoped", "owner", "token", "operator", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_refund_reject", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_requester", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly", "admin_seo_rollout"}
+POLICIES = {"admin_panda_test", "panda_inbox", "admin_book_creation", "admin_system_mail", "postbox_relay", "admin_editorial", "observation", "recovery", "public", "deny", "entry", "csrf_only", "session", "scoped", "owner", "token", "operator", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_refund_reject", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_requester", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly", "admin_seo_rollout"}
 WRITES = {"POST", "PUT", "PATCH", "DELETE"}
 PROTECTED = {"admin_book_creation", "admin_editorial", "session", "scoped", "owner", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_refund_reject", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly", "admin_seo_rollout"}
 ADMIN_MAIL_HANDLERS = {
@@ -999,6 +999,48 @@ def _admin_reader_view_proof(helper: str) -> bool:
     )
 
 
+def _panda_admin_web_policy(entry, body, functions, root):
+    key = (entry["method"], entry["template"], entry["source"], entry["handler"])
+    source = "crates/web/src/auth/admin_panda_test.rs"
+    if entry["source"] != source and entry["policy"] != "admin_panda_test":
+        return None
+    expected = {
+        ("GET", "/odmen/telegram/admin-test", source, "page"): ".view(&digest, target)",
+        ("POST", "/odmen/telegram/admin-test", source, "submit"): ".change(&digest, target, expected, action)",
+    }
+    evidence = _with_known_helpers(body, functions)
+    config = functions.get("configured_target", "")
+    repo = _production((root / "crates/ingest/src/repositories/panda_admin_test.rs").read_text(encoding="utf-8"))
+    service = _production((root / "crates/ingest/src/services/panda_admin_test.rs").read_text(encoding="utf-8"))
+    call = expected.get(key)
+    guarded = (entry["policy"] == "admin_panda_test" and call is not None
+        and all(marker in body for marker in (
+            "administrator(&state, &headers).await", "configured_target()", call,
+            "return deny(StatusCode::NOT_FOUND)", "tokio::time::timeout"))
+        and body.index("administrator(&state, &headers).await") < body.index(call)
+        and body.index("configured_target()") < body.index(call)
+        and all(marker in evidence for marker in (
+            "session_actor(&digest)", "!actor.administrator", "session_token_digest(&token)",
+            "StatusCode::UNAUTHORIZED", "StatusCode::FORBIDDEN"))
+        and all(marker in config for marker in (
+            'std::env::var("TOR_PANDA_ADMIN_TEST_WEB_ENABLED")', '!= Ok("1")',
+            "return None", 'std::env::var("TOR_PANDA_ADMIN_TEST_WEB_BOT_ID")',
+            'std::env::var("TOR_PANDA_ADMIN_TEST_WEB_CHAT_ID")', "Target::new("))
+        and all(marker in repo for marker in (
+            "public.panda_admin_test_web_actor($1)", "c.chat_id=$3 AND c.telegram_user_id=$3",
+            "public.panda_admin_test_notification_context($1,$2,$3)",
+            "if !approved", "Self::locked_view(&mut tx, digest, target)",
+            "if view.revisions != expected", "public.panda_admin_test_enqueue",
+            "public.panda_admin_test_set_consent", "tx.commit().await"))
+        and "valid_request_id(request)" in service)
+    if entry["method"] == "POST":
+        guarded = guarded and all(marker in body for marker in (
+            "state.cookies.same_origin(&headers)", "state.cookies.valid_csrf(&headers, &form.csrf_token)",
+            "return deny(StatusCode::FORBIDDEN)")) and body.index(
+            "state.cookies.valid_csrf(&headers, &form.csrf_token)") < body.index(call)
+    return [] if guarded else ["Panda Admin test requires live role, explicit test target, CSRF and transaction CAS"]
+
+
 def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root: Path = ROOT) -> list[str]:
     label = f'{entry["method"]} {entry["template"]} [{entry["handler"]}]'
     errors = []
@@ -1012,6 +1054,9 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
     panda_findings = _panda_inbox_policy(entry, body, functions, root)
     if panda_findings is not None:
         return panda_findings
+    panda_web_findings = _panda_admin_web_policy(entry, body, functions, root)
+    if panda_web_findings is not None:
+        return panda_web_findings
     evidence = _with_known_helpers(body, functions)
     # Follow the exact report delegates, not arbitrary helpers with similar names.
     flow_route = (entry["method"], entry["template"], entry["source"], entry["handler"])

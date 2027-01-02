@@ -54,7 +54,9 @@ if [[ "$CI_PG_SHARD" == "foundation" ]]; then
   cargo test -p tor-storage --features pg --test storage_paid_asset_pg -- --ignored --test-threads=1
   cargo test -p tor-ingest --test cover_jobs_pg -- --ignored
   cargo test -p tor-ingest --test outbox_pg -- --ignored --test-threads=1
-  cargo test -p tor-web --test panda_inbox_http_pg -- --ignored --test-threads=1
+  TOR_PANDA_ADMIN_TEST_CONSUMER_ENABLED=1 \
+  TOR_PANDA_ADMIN_TEST_WEB_ENABLED=1 TOR_PANDA_ADMIN_TEST_WEB_BOT_ID=10531 \
+  TOR_PANDA_ADMIN_TEST_WEB_CHAT_ID=5301 cargo test -p tor-web --test panda_inbox_http_pg -- --ignored --test-threads=1
   psql -X -v ON_ERROR_STOP=1 --dbname "$TEST_DATABASE_URL" -f tests/postgres/panda-delivery.sql
   psql -X -v ON_ERROR_STOP=1 --dbname "$TEST_DATABASE_URL" -f tests/postgres/panda-admin-test-delivery.sql
   psql -X -v ON_ERROR_STOP=1 --dbname "$TEST_DATABASE_URL" -f tests/postgres/panda-identity.sql

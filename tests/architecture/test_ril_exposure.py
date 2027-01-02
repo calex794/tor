@@ -61,13 +61,27 @@ class RilExposureTests(unittest.TestCase):
     def test_current_contract_is_loopback_and_off_by_default(self):
         self.assertEqual(check_repository(self.root), [])
         report = fingerprint(self.root)
-        self.assertEqual(report["route_bindings"], 526)  # Three extra bindings share existing route pairs.
-        self.assertEqual(report["route_pairs"], 523)
+        self.assertEqual(report["route_bindings"], 528)  # Three extra bindings share existing route pairs.
+        self.assertEqual(report["route_pairs"], 525)
         self.assertEqual(len(report["sha256"]), 64)
         audit, issues = run(self.root)
         self.assertEqual(issues, [])
         self.assertFalse(audit["nginx_config_reviewed"])
         self.assertFalse(audit["public_origin_reviewed"])
+
+    def test_panda_admin_web_exception_is_exact(self):
+        path = self.root / "docs/contracts/ril-route-guards-v1.json"
+        original = json.loads(path.read_text(encoding="utf-8"))
+        for field, value in (("policy", "public"), ("template", "/odmen/telegram/export"),
+                             ("handler", "export"), ("source", "crates/web/src/auth.rs")):
+            with self.subTest(field=field):
+                data = json.loads(json.dumps(original))
+                for row in data["routes"]:
+                    if row["policy"] == "admin_panda_test":
+                        row[field] = value
+                path.write_text(json.dumps(data), encoding="utf-8")
+                self.assertTrue(any("internal/admin route is not denied" in issue
+                                    for issue in check_repository(self.root)))
 
     def test_panda_private_listener_cannot_be_replaced_with_tcp(self):
         self.mutate("crates/web/src/flow_runtime/panda.rs",

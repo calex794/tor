@@ -10,8 +10,12 @@ use tor_ingest::{
     services::panda_inbox::{EnvelopeKey, PandaInbox},
 };
 
+#[path = "panda_inbox_http_pg/admin_web.rs"]
+mod admin_web;
+
 const BOT: i64 = 77999101;
 
+#[track_caller]
 fn pg(url: &str, sql: &str) -> String {
     assert!(url.starts_with("postgresql://tor_app:") && url.ends_with("/tor_ci"));
     let output = Command::new("psql")
@@ -34,7 +38,21 @@ fn pg(url: &str, sql: &str) -> String {
         )
         .output()
         .expect("disposable PostgreSQL fixture requires psql");
-    assert!(output.status.success(), "fixture SQL failed");
+    if !output.status.success() {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        let reason = if detail.contains("lock timeout") {
+            "lock timeout"
+        } else if detail.contains("foreign key") {
+            "foreign key"
+        } else if detail.contains("duplicate key") {
+            "duplicate key"
+        } else if detail.contains("permission denied") {
+            "permissions"
+        } else {
+            "other"
+        };
+        panic!("fixture SQL failed ({reason}), exit {}", output.status);
+    }
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 

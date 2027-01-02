@@ -3683,6 +3683,20 @@
       "source": "crates/web/src/panda_inbox_http.rs",
       "handler": "delivery_record",
       "policy": "panda_inbox"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/telegram/admin-test",
+      "source": "crates/web/src/auth/admin_panda_test.rs",
+      "handler": "page",
+      "policy": "admin_panda_test"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/telegram/admin-test",
+      "source": "crates/web/src/auth/admin_panda_test.rs",
+      "handler": "submit",
+      "policy": "admin_panda_test"
     }
   ]
 }

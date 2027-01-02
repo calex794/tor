@@ -35,6 +35,7 @@ mod admin_entry;
 mod admin_jobs;
 mod admin_mail;
 mod admin_mail_routes;
+pub(crate) mod admin_panda_test;
 mod admin_refund_review;
 #[cfg(feature = "s3-free")]
 mod admin_s3;
@@ -293,6 +294,7 @@ fn router_inner(
         .route("/users/{target_user_id}/block", post(friendship::block))
         .merge(admin_mail_routes::router())
         .merge(admin_jobs::router())
+        .merge(admin_panda_test::router())
         .merge(admin_seo::router())
         .merge(admin_traffic::router())
         .merge(admin_refund_review::router())

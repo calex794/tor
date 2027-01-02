@@ -167,3 +167,4 @@ GET /odmen/users	Пользователи: право создания книг	
 GET /teams/{slug}	Витрина команды	site	not_reviewed	TEAM-04	not_reverified	Team storefront V1			—	Первый срез маршрутизации	Team storefront V1
 GET /moderation/teams/media	Изображения команд	moderation	not_reviewed	TEAM-04C3B	not_reverified	Moderation V1			—	Новая очередь изображений команд	Moderation V1
 GET /teams	Каталог команд переводчиков	site	not_reviewed	TEAM-08	not_reverified	Team directory V1			Визуальная приёмка предстоит.	Таблица и плитка, публичные проекты	Team directory V1
+GET /odmen/telegram/admin-test	Тестовая доставка Panda Admin	admin	not_reviewed	P4-admin	not_reverified	Admin V1			Визуальная приёмка предстоит.		Admin V1
