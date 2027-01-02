@@ -60,6 +60,9 @@ pub(super) async fn selection_script() -> Response {
 pub(super) struct OwnerBooksQuery {
     q: Option<String>,
     status: Option<String>,
+    translation: Option<String>,
+    category: Option<String>,
+    schedule: Option<String>,
     before: Option<i64>,
     sort: Option<String>,
     direction: Option<String>,
@@ -71,7 +74,12 @@ pub(super) struct OwnerBooksQuery {
 
 impl OwnerBooksQuery {
     fn has_new_filters(&self) -> bool {
-        self.sort.is_some() || self.direction.is_some() || self.page_size.is_some()
+        self.sort.is_some()
+            || self.direction.is_some()
+            || self.page_size.is_some()
+            || self.translation.is_some()
+            || self.category.is_some()
+            || self.schedule.is_some()
     }
 
     fn spec(&self) -> Option<OwnedBookListSpec> {
@@ -81,6 +89,11 @@ impl OwnerBooksQuery {
             self.sort.as_deref(),
             self.direction.as_deref(),
             self.page_size,
+        )?
+        .with_metadata_filters(
+            self.translation.as_deref(),
+            self.category.as_deref(),
+            self.schedule.as_deref(),
         )
     }
 }

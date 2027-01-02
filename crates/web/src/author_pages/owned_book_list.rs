@@ -61,6 +61,7 @@ fn render_index(
         let message = if page.search.is_empty()
             && matches!(page.filter.as_str(), "" | "all")
             && page.before.is_none()
+            && snapshot.is_none_or(|nav| !nav.spec.is_filtered())
         {
             "У вас пока нет книг"
         } else {
@@ -334,13 +335,44 @@ fn option(value: &str, label: &str, selected: bool) -> String {
 fn snapshot_filters(nav: &OwnedBookNavigation<'_>) -> String {
     let spec = nav.spec;
     let filters = [
-        ("all", "Все"),
+        ("all", "Все состояния"),
+        ("published", "Опубликованные"),
         ("moderation", "На модерации"),
         ("unpublished", "Не опубликованы"),
+        ("rejected", "Отказано"),
+        ("hidden", "Скрытые"),
+        ("blocked", "Заблокированные"),
+        ("deletion", "Ожидают удаления"),
     ]
     .into_iter()
     .map(|(value, label)| option(value, label, spec.filter == value))
     .collect::<String>();
+    let translation = [
+        ("all", "Все статусы перевода"),
+        ("ongoing", "В процессе"),
+        ("completed", "Завершён"),
+        ("paused", "Приостановлен"),
+        ("abandoned", "Заброшен"),
+    ].into_iter().map(|(value, label)| option(value, label, spec.translation == value)).collect::<String>();
+    let category = [
+        ("all", "Все категории"),
+        ("novels/chinese", "Китайские"),
+        ("novels/korean", "Корейские"),
+        ("novels/japanese", "Японские"),
+        ("novels/original", "Авторские"),
+        ("fanfic/translated", "Фанфики"),
+    ].into_iter().map(|(value, label)| option(value, label, spec.category == value)).collect::<String>();
+    let schedule = [
+        ("all", "Любое расписание"),
+        ("enabled", "Расписание включено"),
+        ("disabled", "Расписание выключено"),
+    ].into_iter().map(|(value, label)| option(value, label, spec.schedule == value)).collect::<String>();
+    let reset = if spec.is_filtered() {
+        format!(r#"<a class="text-link" href="/me/books?sort={}&amp;direction={}&amp;page_size={}&amp;refresh=1">Сбросить фильтры</a>"#,
+            spec.sort.as_str(), if spec.descending { "desc" } else { "asc" }, spec.page_size)
+    } else {
+        String::new()
+    };
     let sorts = [
         (OwnedBookSort::Registered, "По регистрации"),
         (OwnedBookSort::Title, "По названию"),
@@ -360,11 +392,14 @@ fn snapshot_filters(nav: &OwnedBookNavigation<'_>) -> String {
         r#"<form class="owner-book-filters" method="get" action="/me/books" aria-label="Поиск и фильтры">
 <input type="hidden" name="refresh" value="1">
 <input type="search" name="q" value="{}" maxlength="160" placeholder="Название или ID" aria-label="Название или ID">
-<select name="status" aria-label="Состояние книги">{filters}</select>
+<select name="status" aria-label="Административное состояние книги">{filters}</select>
+<select name="translation" aria-label="Статус перевода">{translation}</select>
+<select name="category" aria-label="Категория книги">{category}</select>
+<select name="schedule" aria-label="Расписание книги">{schedule}</select>
 <select name="sort" aria-label="Сортировка книг">{sorts}</select>
 <select name="direction" aria-label="Направление сортировки">{directions}</select>
 <select name="page_size" aria-label="Книг на странице">{sizes}</select>
-<button class="ui-button ui-button--ghost" type="submit">Обновить список</button></form>
+<button class="ui-button ui-button--ghost" type="submit">Обновить список</button>{reset}</form>
 <p class="owner-book-count">Найдено: {}</p>"#,
         escape_html(&spec.search),
         nav.total

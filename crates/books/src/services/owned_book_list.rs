@@ -56,6 +56,9 @@ impl OwnedBookSort {
 pub struct OwnedBookListSpec {
     pub search: String,
     pub filter: String,
+    pub translation: String,
+    pub category: String,
+    pub schedule: String,
     pub sort: OwnedBookSort,
     pub descending: bool,
     pub page_size: u16,
@@ -74,7 +77,11 @@ impl OwnedBookListSpec {
         let page_size = page_size.unwrap_or(25);
         if search.chars().count() > 160
             || search.contains('\0')
-            || !matches!(filter, "all" | "moderation" | "unpublished")
+            || !matches!(
+                filter,
+                "all" | "moderation" | "unpublished" | "published"
+                    | "rejected" | "hidden" | "blocked" | "deletion"
+            )
             || !matches!(page_size, 25 | 50 | 100)
         {
             return None;
@@ -87,10 +94,49 @@ impl OwnedBookListSpec {
         Some(Self {
             search: search.to_owned(),
             filter: filter.to_owned(),
+            translation: "all".into(),
+            category: "all".into(),
+            schedule: "all".into(),
             sort: OwnedBookSort::parse(sort.unwrap_or("registered"))?,
             descending,
             page_size,
         })
+    }
+
+    /// Independent filters are part of the frozen query identity.
+    /// No legacy 'planned' option and no user-controlled SQL expressions.
+    pub fn with_metadata_filters(
+        mut self,
+        translation: Option<&str>,
+        category: Option<&str>,
+        schedule: Option<&str>,
+    ) -> Option<Self> {
+        let translation = translation.unwrap_or("all");
+        let category = category.unwrap_or("all");
+        let schedule = schedule.unwrap_or("all");
+        if !matches!(
+            translation,
+            "all" | "ongoing" | "completed" | "paused" | "abandoned"
+        ) || !matches!(
+            category,
+            "all" | "novels/chinese" | "novels/korean" | "novels/japanese"
+                | "novels/original" | "fanfic/translated"
+        ) || !matches!(schedule, "all" | "enabled" | "disabled")
+        {
+            return None;
+        }
+        self.translation = translation.to_owned();
+        self.category = category.to_owned();
+        self.schedule = schedule.to_owned();
+        Some(self)
+    }
+
+    pub fn is_filtered(&self) -> bool {
+        !self.search.is_empty()
+            || self.filter != "all"
+            || self.translation != "all"
+            || self.category != "all"
+            || self.schedule != "all"
     }
 }
 
@@ -136,6 +182,32 @@ pub fn resolve_owned_book_selection(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn metadata_filters_are_independent_validated_and_part_of_snapshot_identity() {
+        let base = OwnedBookListSpec::new(None, None, None, None, None).unwrap();
+        assert!(!base.is_filtered());
+        let filtered = base.clone()
+            .with_metadata_filters(Some("paused"), Some("novels/chinese"), Some("disabled"))
+            .unwrap();
+        assert!(filtered.is_filtered());
+        assert_ne!(base, filtered);
+        assert_eq!(filtered.filter, "all");
+        assert_eq!(filtered.translation, "paused");
+        assert_eq!(filtered.category, "novels/chinese");
+        assert_eq!(filtered.schedule, "disabled");
+        for (translation, category, schedule) in [
+            ("planned", "all", "all"),
+            ("all", "unknown", "all"),
+            ("all", "all", "unknown"),
+        ] {
+            assert!(base.clone().with_metadata_filters(
+                Some(translation), Some(category), Some(schedule)
+            ).is_none());
+        }
+        assert!(OwnedBookListSpec::new(None, Some("deletion"), None, None, None)
+            .unwrap().is_filtered());
+    }
 
     #[test]
     fn selection_preserves_frozen_order_and_rejects_foreign_ids() {

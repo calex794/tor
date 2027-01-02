@@ -29,6 +29,13 @@ macro_rules! owner_order_sql {
                         EXISTS (SELECT 1 FROM unnest(b.alt_titles) AS alt(value)
                             WHERE position(lower($2) in lower(alt.value))>0)
                     END)
+                AND ($5::text='all' OR b.project_status=$5)
+                AND ($6::text='all' OR b.catalog_section=$6)
+                AND ($7::text='all' OR
+                    ($7='enabled')=EXISTS (
+                        SELECT 1 FROM book_delayed_publication_settings s
+                        WHERE s.book_id=b.id AND s.enabled
+                    ))
              )
              SELECT b.id FROM candidates b ",
             $join,
@@ -59,6 +66,9 @@ impl PgAuthoring {
                 Some(if spec.descending { "desc" } else { "asc" }),
                 Some(spec.page_size),
             )
+            .and_then(|base| base.with_metadata_filters(
+                Some(&spec.translation), Some(&spec.category), Some(&spec.schedule)
+            ))
             .as_ref()
                 != Some(spec)
         {
@@ -102,6 +112,9 @@ impl PgAuthoring {
             .bind(&spec.search)
             .bind(&spec.filter)
             .bind((MAX_OWNER_SNAPSHOT_IDS + 1) as i64)
+            .bind(&spec.translation)
+            .bind(&spec.category)
+            .bind(&spec.schedule)
             .fetch_all(&mut *tx)
             .await
             .map_err(|_| AuthorError::Unavailable)?;

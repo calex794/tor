@@ -545,6 +545,41 @@ async fn frozen_owner_list(
     fixture_sql(&format!(
         "UPDATE books SET admin_hold=false WHERE id={last}"
     ));
+    // Change metadata on two current, owner-scoped rows. The already-issued
+    // order is stable, while an explicit new query intersects all filters.
+    let candidate = expected[0];
+    fixture_sql(&format!(
+        "UPDATE books SET project_status='paused',catalog_section='novels/chinese' WHERE id={candidate}"
+    ));
+    let filter_path = format!(
+        "/me/books?q={candidate}&status=moderation&translation=paused&category=novels%2Fchinese&schedule=disabled&refresh=1"
+    );
+    let response = send(app, request("GET", &filter_path, "", session, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    let filtered_path = response.headers()[header::LOCATION].to_str().unwrap();
+    let filtered = body_of(send(app, request("GET", filtered_path, "", session, ORIGIN)).await).await;
+    assert_eq!(displayed_ids(&filtered), vec![candidate]);
+    assert!(filtered.contains("Сбросить фильтры"));
+    assert!(filtered.contains("value=\"paused\" selected"));
+    assert!(filtered.contains("value=\"novels/chinese\" selected"));
+    let no_match = filter_path.replace("schedule=disabled", "schedule=enabled");
+    let response = send(app, request("GET", &no_match, "", session, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    let filtered_path = response.headers()[header::LOCATION].to_str().unwrap();
+    let filtered = body_of(send(app, request("GET", filtered_path, "", session, ORIGIN)).await).await;
+    assert!(displayed_ids(&filtered).is_empty());
+    assert!(filtered.contains("Нет подходящих книг"));
+    for invalid in [
+        "/me/books?translation=planned",
+        "/me/books?category=bad",
+        "/me/books?schedule=bad",
+        "/me/books?before=1&translation=paused",
+    ] {
+        assert_eq!(
+            send(app, request("GET", invalid, "", session, ORIGIN)).await.status(),
+            StatusCode::BAD_REQUEST
+        );
+    }
     println!("H_OWNER_BOOK_FROZEN_ORDER_LIVE_SCOPE_OK");
 }
 

@@ -17,7 +17,6 @@ const BOOK: &str = r#"<path d="M12 5v15M3 4c4 0 7 1 9 3 2-2 5-3 9-3v14c-4 0-7 1-
 const LOCK: &str = r#"<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>"#;
 const STAR: &str = r#"<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/>"#;
 const THANKS: &str = r#"<path d="M7 21H3V10h4m0 11h10a3 3 0 0 0 3-2.5l1-6A2 2 0 0 0 19 10h-5V5c0-2-2-3-3-1L7 10z"/>"#;
-const TEXT: &str = r#"<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h6"/>"#;
 const QUALITY: &str = r#"<path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5zM20 2v4m-2-2h4"/>"#;
 
 fn metric(kind: &str, icon: &str, title: &str, value: &str) -> String {
@@ -51,7 +50,6 @@ pub(super) fn reading_metrics(reading: Option<&OwnerCardReading>) -> String {
     let quality = rating(reading.map(|v| v.translation));
     metric("owner-metric-rating", STAR, "Оценка произведения (голоса)", &work)
         + &metric("owner-metric-thanks", THANKS, "Благодарности главам", &thanks)
-        + &metric("owner-metric-volume", TEXT, "Точный объём в символах пока недоступен", "— симв.")
         + &metric("owner-metric-quality", QUALITY, "Оценка качества перевода (голоса)", &quality)
 }
 
@@ -100,7 +98,7 @@ mod tests {
         assert!(html.contains("3,6 (5)"));
         assert!(html.contains("4,8 (4)"));
         assert!(html.contains("57"));
-        assert!(html.contains("— симв."));
+        assert!(!html.contains("owner-metric-volume"));
         assert!(reading_metrics(None).contains("—"));
         let income = OwnerCardIncome { today_minor: 0, month_minor: 19_700 };
         let bottom = bottom_metrics(Some(&v), Some(&income));

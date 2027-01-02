@@ -75,7 +75,7 @@ async function assertOwnerBookCards(page, width) {
         name === 'owner-book-queue' || name.startsWith('owner-metric-'))));
     assert.deepEqual(metricOrder, [
       'owner-metric-chapters', 'owner-metric-paid', 'owner-book-queue',
-      'owner-metric-rating', 'owner-metric-thanks', 'owner-metric-volume', 'owner-metric-quality'
+      'owner-metric-rating', 'owner-metric-thanks', 'owner-metric-quality'
     ]);
     assert.equal(await row.locator('.owner-book-bottom .owner-book-daily-views').count(),1);
     assert.equal(await row.locator('.owner-book-bottom .owner-book-income').count(),1);
