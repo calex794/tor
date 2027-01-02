@@ -369,6 +369,9 @@ pub(super) async fn owner_index_pagination(app: &Router, session: &str, book_id:
     .collect();
     ids.sort_unstable();
     assert_eq!(ids.len(), 105);
+    let owned_total = repo.count_owned_books(owner).await.unwrap();
+    assert!(owned_total >= 105);
+    assert_eq!(repo.count_owned_books(i64::MAX).await.unwrap(), 0);
     let oldest = ids[0];
     let mut before = None;
     let mut seen = HashSet::new();
@@ -405,6 +408,8 @@ pub(super) async fn owner_index_pagination(app: &Router, session: &str, book_id:
     assert!(html.contains("На модерации"));
     assert!(!html.contains("Черновик"));
     assert_eq!(html.matches(r#"class="author-workspace__book""#).count(), 1);
+    assert!(html.contains(&format!("Всего книг: {owned_total}")));
+    assert!(html.contains("Найдено: 1"));
     let other: i64 = fixture_sql(&format!(
         "SELECT id FROM books WHERE owner_user_id IS DISTINCT FROM {owner} AND NOT is_deleted
          ORDER BY id LIMIT 1"

@@ -15,7 +15,7 @@ pub fn index(
     csrf: &str,
     uploads_enabled: bool,
 ) -> Html<String> {
-    render_index(page, covers, None, csrf, uploads_enabled, None, &OwnerCardMetrics::default())
+    render_index(page, covers, None, csrf, uploads_enabled, None, &OwnerCardMetrics::default(), None)
 }
 
 pub fn index_with_layers(
@@ -25,7 +25,7 @@ pub fn index_with_layers(
     csrf: &str,
     uploads_enabled: bool,
 ) -> Html<String> {
-    render_index(page, covers, Some(layers), csrf, uploads_enabled, None, &OwnerCardMetrics::default())
+    render_index(page, covers, Some(layers), csrf, uploads_enabled, None, &OwnerCardMetrics::default(), None)
 }
 
 pub(crate) struct OwnedBookNavigation<'a> {
@@ -44,8 +44,9 @@ pub(crate) fn index_with_card_facts(
     uploads_enabled: bool,
     navigation: Option<&OwnedBookNavigation<'_>>,
     metrics: &OwnerCardMetrics,
+    total_owned: Option<i64>,
 ) -> Html<String> {
-    render_index(page, covers, layers, csrf, uploads_enabled, navigation, metrics)
+    render_index(page, covers, layers, csrf, uploads_enabled, navigation, metrics, total_owned)
 }
 
 fn render_index(
@@ -56,6 +57,7 @@ fn render_index(
     uploads_enabled: bool,
     snapshot: Option<&OwnedBookNavigation<'_>>,
     metrics: &OwnerCardMetrics,
+    total_owned: Option<i64>,
 ) -> Html<String> {
     let mut list = String::new();
     if page.books.is_empty() {
@@ -194,6 +196,10 @@ fn render_index(
         section.push_str("</section>");
         section
     });
+    let total = total_owned.map_or_else(
+        || String::from(r#"<span class="text-muted"> · Число книг недоступно</span>"#),
+        |count| format!(r#"<span class="text-muted owner-book-total" aria-label="Всего книг: {count}"> ({count})</span>"#),
+    );
     let content = include_str!("../../templates/author_books.html")
         .replace(
             "<!--ACCOUNT_NAVIGATION-->",
@@ -207,6 +213,7 @@ fn render_index(
                 ""
             },
         )
+        .replace("<!--BOOK_TOTAL-->", &total)
         .replace("<!--BOOK_FILTERS-->", &filters)
         .replace("<!--BOOK_LIST-->", &list)
         .replace("<!--BOOK_PAGINATION-->", &navigation)

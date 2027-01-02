@@ -52,6 +52,21 @@ macro_rules! chapter_facts {
 pub(super) use chapter_facts;
 
 impl PgAuthoring {
+    /// Live total of visible owned books, independent of filters or pagination.
+    pub async fn count_owned_books(&self, actor: i64) -> Result<i64, AuthorError> {
+        if actor <= 0 {
+            return Err(AuthorError::Forbidden);
+        }
+        sqlx::query_scalar(concat!(
+            "SELECT count(*) FROM books b WHERE ",
+            owner_scope!()
+        ))
+        .bind(actor)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)
+    }
+
     /// Scope and filter before pagination; aggregate only the bounded page.
     /// First-release events, not metadata edits or scheduled releases, date a book.
     pub async fn list_owned_books_page(

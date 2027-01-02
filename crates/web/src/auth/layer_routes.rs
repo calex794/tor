@@ -280,11 +280,12 @@ pub(super) async fn author_books(
         }
         order
     };
-    let response = render_order(&state, actor, &headers, order.clone(), page).await;
+    let remembered_order = order.clone();
+    let response = render_order(&state, actor, &headers, order, page).await;
     if response.status().is_success() {
         state
             .owner_snapshots
-            .remember(actor, digest, &order, page, Instant::now());
+            .remember(actor, digest, &remembered_order, page, Instant::now());
     }
     response
 }
@@ -371,10 +372,11 @@ pub(super) async fn author_index(
     let finance = tor_commerce::repositories::creator_finance::PgCreatorFinance::new(
         state.accounts.pool().clone(),
     );
-    let (facts, reading, income) = tokio::join!(
+    let (facts, reading, income, total_owned) = tokio::join!(
         state.authoring.owned_book_card_facts(actor, &ids),
         reader.owner_card_summaries(actor, &ids),
         finance.owner_card_income(actor, &ids),
+        state.authoring.count_owned_books(actor),
     );
     let metrics = author_pages::OwnerCardMetrics {
         facts: facts.unwrap_or_default(),
@@ -382,7 +384,14 @@ pub(super) async fn author_index(
         income: income.unwrap_or_default(),
     };
     let html = author_pages::index_with_card_facts(
-        page, &covers, layers.as_deref(), &csrf, state.cover_upload_enabled, navigation, &metrics
+        page,
+        &covers,
+        layers.as_deref(),
+        &csrf,
+        state.cover_upload_enabled,
+        navigation,
+        &metrics,
+        total_owned.ok(),
     );
     let mut response = private_response(html, &cookies);
     if navigation.is_some() {
