@@ -420,6 +420,7 @@ pub(super) async fn deletion_queue(
         DeletionQueueFilters {
             administrator,
             infos: &infos,
+            preview_available: state.cover_preview_storage.is_some(),
             search: query.q.as_deref(),
             level: query.level.as_deref(),
             wait: query.wait.as_deref(),
@@ -546,6 +547,7 @@ mod deletion_queue_tests {
             DeletionQueueFilters {
                 administrator: false,
                 infos: &ModerationCardInfos::new(),
+                preview_available: false,
                 search: None,
                 level: None,
                 wait: None,
