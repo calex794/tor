@@ -42,3 +42,8 @@ attempt using the current envelope key; the raw target is not persisted or
 used for future delivery. After key rotation an old moved replay fails closed;
 explicit identity verification remains necessary. No producer, Admin step-up
 or deployment yet.
+
+The existing registered disposable Unix-socket PG test suite now exercises
+wrong credentials and scope, paused consent, injected text, one grant, an
+exact moved replay after opt-out, a changed binding or target, no change to
+contact destination, empty queue and key revocation.
