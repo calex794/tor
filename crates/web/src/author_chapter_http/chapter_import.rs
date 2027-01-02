@@ -234,7 +234,7 @@ pub(super) async fn page(
 ) -> Response {
     // The handler explicitly repeats both guards for static RIL governance.
     let metadata = query.view.as_deref() == Some("toc");
-    let local_preview = query.view.as_deref() == Some("local");
+    let local_preview = query.view.as_deref() != Some("legacy");
     let actor = match session_actor(&state, &headers).await {
         Ok(Some(actor)) => actor,
         Ok(None) if metadata => return deny(StatusCode::UNAUTHORIZED),
@@ -255,13 +255,14 @@ pub(super) async fn page(
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let key = generate_session_token();
-    let page = if local_preview {
-        author_chapter_pages::import_chapters_local_preview(id, actor, &csrf, &key, published)
-    } else if published {
-        author_chapter_pages::import_chapters_for_book(id, &csrf, &key, true)
-    } else {
-        author_chapter_pages::import_chapters(id, &csrf, &key)
-    };
+    let page = author_chapter_pages::import_chapters_for_owner(
+        id,
+        actor,
+        &csrf,
+        &key,
+        published,
+        local_preview,
+    );
     let mut response = private_response(page, &cookies);
     // Script is an external, static, same-origin file; no inline JavaScript.
     response.headers_mut().insert(

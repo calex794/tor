@@ -12,19 +12,19 @@ pub fn import_chapters_for_book(
     command_key: &str,
     published: bool,
 ) -> Html<String> {
-    render_import_chapters(book_id, csrf, command_key, published, None)
+    render_import_chapters(book_id, csrf, command_key, published, None, false)
 }
 
-/// Explicit local importer entry point while structured confirmation is
-/// being accepted in this draft PR. Never fall back to the legacy writer.
-pub(crate) fn import_chapters_local_preview(
+/// Owner entry point: TXT is the default; the legacy mode is explicit.
+pub(crate) fn import_chapters_for_owner(
     book_id: i64,
     actor: i64,
     csrf: &str,
     command_key: &str,
     published: bool,
+    local_preview: bool,
 ) -> Html<String> {
-    render_import_chapters(book_id, csrf, command_key, published, Some(actor))
+    render_import_chapters(book_id, csrf, command_key, published, Some(actor), local_preview)
 }
 
 fn render_import_chapters(
@@ -32,9 +32,9 @@ fn render_import_chapters(
     csrf: &str,
     command_key: &str,
     published: bool,
-    local_owner: Option<i64>,
+    owner: Option<i64>,
+    local_preview: bool,
 ) -> Html<String> {
-    let local_preview = local_owner.is_some();
     let nav_path = format!("/me/books/{book_id}/chapters/import");
     let navigation = crate::pages::account_navigation(&nav_path, csrf);
     let hint = if published {
@@ -65,12 +65,29 @@ fn render_import_chapters(
                 .replace("<!--FILE_INPUT_ID-->", "chapter-import-file"),
         )
         .replace("<!--IMPORT_MODE_HINT-->", hint)
+        .replace(
+            "<!--IMPORT_FORMAT_SWITCH-->",
+            &owner.map_or_else(String::new, |_| {
+                let (suffix, label) = if local_preview {
+                    ("?view=legacy", "Импорт MD, ZIP и DOCX")
+                } else {
+                    ("", "Импорт TXT до 30 МБ")
+                };
+                format!(
+                    r#"<a id="chapter-import-format-switch" class="ui-button ui-button--ghost" href="{nav_path}{suffix}">{label}</a>"#
+                )
+            }),
+        )
+        .replace(
+            "<!--IMPORT_RESTART_QUERY-->",
+            if owner.is_some() && !local_preview { "?view=legacy" } else { "" },
+        )
         .replace("<!--PUBLICATION_OPTION-->", publication_option)
         .replace("<!--CONFIRMATION_HINT-->", confirmation_hint)
         .replace(
             "<!--LOCAL_PREVIEW_ATTR-->",
-            &local_owner.map_or_else(String::new, |actor| {
-                format!(" data-local-preview=\"true\" data-import-owner=\"{actor}\"")
+            &owner.map_or_else(String::new, |actor| {
+                format!(" data-local-preview=\"{local_preview}\" data-import-owner=\"{actor}\"")
             }),
         )
         .replace(
@@ -82,7 +99,7 @@ fn render_import_chapters(
             if local_preview {
                 ".txt,text/plain"
             } else {
-                ".txt,.md,.docx,.zip,text/plain,text/markdown,application/zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                ".md,.docx,.zip,text/markdown,application/zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             },
         )
         .replace(
@@ -110,7 +127,7 @@ fn render_import_chapters(
             if local_preview {
                 "TXT обрабатывается в браузере. Текст не отправляется на сервер при проверке."
             } else {
-                "Для TXT и MD поддерживаются UTF-8 и Windows-1251, включая файлы внутри ZIP. Для DOCX кодировка не требуется."
+                "Для MD поддерживаются UTF-8 и Windows-1251, включая TXT и MD внутри ZIP. Для DOCX кодировка не требуется."
             },
         )
         .replace(
@@ -118,7 +135,7 @@ fn render_import_chapters(
             if local_preview {
                 "TXT до 30 МБ. UTF-8 или Windows-1251. Количество глав не ограничено отдельно. Одна глава — до 50 000 символов."
             } else {
-                "Исходный файл до 1,25 МБ. В ZIP до 100 файлов TXT, MD или DOCX. После извлечения до 700 КБ UTF-8."
+                "MD до 700 КБ, ZIP и DOCX до 1,25 МБ. В ZIP до 100 файлов TXT, MD или DOCX. После извлечения до 700 КБ UTF-8."
             },
         )
         .replace(

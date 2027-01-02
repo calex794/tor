@@ -165,7 +165,19 @@ async fn owner_preview_confirm_and_registration() {
     assert!(local_page.1.contains("id=\"import-local-editor\""));
     assert!(local_page.1.contains("/assets/chapter-import.js"));
     assert!(local_page.2.unwrap().contains("worker-src 'self'"));
-    assert!(!page.1.contains("data-local-preview=\"true\""));
+    assert!(page.1.contains("data-local-preview=\"true\""));
+    assert!(page.1.contains("accept=\".txt,text/plain\""));
+    assert!(page.1.contains("id=\"chapter-import-format-switch\""));
+    let legacy_url = format!("{root}?view=legacy");
+    let legacy = call(&app, &legacy_url, "GET", &owner_cookie, ORIGIN, None).await;
+    assert_eq!(legacy.0, StatusCode::OK);
+    assert!(legacy.1.contains("data-local-preview=\"false\""));
+    assert!(legacy.1.contains("accept=\".md,.docx,.zip,"));
+    assert!(!legacy.1.contains("id=\"import-local-editor\""));
+    assert_eq!(
+        call(&app, &legacy_url, "GET", &other_cookie, ORIGIN, None).await.0,
+        StatusCode::NOT_FOUND
+    );
     let worker_asset = call(
         &app,
         "/assets/chapter-import.js?part=worker-v1",

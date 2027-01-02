@@ -9,7 +9,7 @@ use crate::pages::{escape_html, private_account_layout as layout};
 
 mod book_properties;
 mod import_chapters;
-pub(crate) use import_chapters::import_chapters_local_preview;
+pub(crate) use import_chapters::import_chapters_for_owner;
 pub use import_chapters::{import_chapters, import_chapters_for_book};
 #[cfg(test)]
 mod book_workspace;

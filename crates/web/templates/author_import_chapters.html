@@ -27,6 +27,7 @@
             </div>
           </div>
           <p class="author-import-page__help" id="author-import-file-help">Добавьте заголовок к каждой главе, например «Глава 1: Название».</p>
+          <!--IMPORT_FORMAT_SWITCH-->
           <div class="author-import-page__fields">
             <div class="author-import-page__field ui-file-picker">
               <input id="chapter-import-file" class="ui-file-input" type="file" required aria-describedby="author-import-file-help<!--LOCAL_FILE_ERROR_REF-->" accept="<!--IMPORT_FILE_ACCEPT-->">
@@ -68,6 +69,7 @@
             </div>
           </div>
           <p class="author-import-page__help">Проверьте список и порядок. Существующие главы сохранятся.</p>
+          <p id="chapter-import-queue-notice" class="author-import-page__help" role="status" hidden></p>
           <p id="chapter-import-status" class="author-import-page__status" role="status" aria-live="polite">Выберите файл для предварительного просмотра.</p>
           <ol id="chapter-import-results" class="author-import-page__results" aria-label="Найденные главы"></ol>
           <!--LOCAL_PREVIEW_RESULTS-->
@@ -79,7 +81,7 @@
           <div class="author-import-page__confirm-actions">
             <button id="chapter-import-confirm" class="ui-button" type="button" disabled>Подтвердить и создать главы</button>
             <button id="chapter-import-cancel" class="ui-button ui-button--ghost" type="button" hidden>Отменить импорт</button>
-            <a id="chapter-import-restart" class="ui-button" href="/me/books/<!--BOOK_ID-->/chapters/import" hidden>Начать новый импорт</a>
+            <a id="chapter-import-restart" class="ui-button" href="/me/books/<!--BOOK_ID-->/chapters/import<!--IMPORT_RESTART_QUERY-->" hidden>Начать новый импорт</a>
           </div>
         </section>
       </div>
