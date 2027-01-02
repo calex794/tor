@@ -7,6 +7,7 @@ let existing = new ExistingImportToc();
 let combined = null;
 let selectedStream = null;
 let preparedImport = null;
+let sourceIdentity = null;
 let queue = Promise.resolve();
 
 self.onmessage = ({ data }) => {
@@ -18,9 +19,13 @@ self.onmessage = ({ data }) => {
       combined = null;
       selectedStream = null;
       preparedImport = null;
-      index = await scanSource(data.file, data.encoding, data.pattern, (bytes, total) => {
+      sourceIdentity = null;
+      const hash = new ImportSha256();
+      const pattern = normalizeImportPattern(data.pattern);
+      index = await scanSource(data.file, data.encoding, pattern, (bytes, total) => {
         self.postMessage({ id, progress: { bytes, total } });
-      });
+      }, bytes => hash.update(bytes));
+      sourceIdentity = {bytes:data.file.size,sha256:importHex(hash.digest()),encoding:data.encoding,pattern};
       return index.stats();
     }
     if (!index) throw new Error('Сначала выберите файл.');
@@ -75,6 +80,25 @@ self.onmessage = ({ data }) => {
       if (progress.complete) existing.bind(index);
       return { ...progress, source: index.stats() };
     }
+    if (action === 'resume-context' || action === 'restore-edits') {
+      if (!existing.complete || !sourceIdentity) throw new Error('Сначала проверьте файл и оглавление.');
+      const context = normalizeImportContext({
+        ...sourceIdentity,
+        reviewedDigest:reviewedImportTocDigest(data.book,existing.entries),
+        revision:String(existing.header.revision),highest:existing.header.highest,
+        publicBook:existing.header.publicBook,readerVisibleBook:existing.header.readerVisibleBook,
+      });
+      if (action === 'resume-context') return context;
+      combined = null;
+      try {
+        return await replayImportEdits(index,data.record,context);
+      } catch (error) {
+        // A partially replayed index must not be used by any later command.
+        index = null;
+        sourceIdentity = null;
+        throw error;
+      }
+    }
     if (action === 'combined-page') {
       if (!combined) combined = new FinalImportToc(existing, index);
       return combined.page(data.start, data.size);
@@ -90,14 +114,8 @@ self.onmessage = ({ data }) => {
       return { number: row.number, title: row.title, ...(await index.body(position, false)) };
     }
     combined = null;
-    if (action === 'edit') index.edit(data.start, data.patch);
-    else if (action === 'renumber') index.renumber(data.first);
-    else if (action === 'merge') index.merge(data.start);
-    else if (action === 'undo') index.undo();
-    else if (action === 'split') {
-      await index.split(data.parentStart, data.start, data.number, data.title, data.useLineAsHeading);
-    } else throw new Error('Неизвестная операция.');
-    return index.stats();
+    const operation = await applyImportEdit(index,normalizeImportEdit(action,data));
+    return {operation,stats:index.stats()};
   }).then(result => {
     if ((data.action === 'export-next' || data.action === 'confirmation-next') && result?.bytes) {
       self.postMessage({ id: data.id, result }, [result.bytes.buffer]);

@@ -463,7 +463,7 @@ class BoundaryIndex {
   }
 }
 
-async function scanSource(file, encoding, pattern = 'auto', progress = () => {}) {
+async function scanSource(file, encoding, pattern = 'auto', progress = () => {}, observeBytes = () => {}) {
   requireEncoding(encoding);
   const custom = pattern && typeof pattern === 'object' && pattern.kind === 'custom'
     ? new LocalImportRegex(pattern.expression, { ignoreCase:pattern.ignoreCase === true, sequence:pattern.sequence === true })
@@ -491,7 +491,10 @@ async function scanSource(file, encoding, pattern = 'auto', progress = () => {})
   let start = 0;
   if (encoding === 'utf-8') {
     const first = new Uint8Array(await file.slice(0, 3).arrayBuffer());
-    if (first[0] === 0xef && first[1] === 0xbb && first[2] === 0xbf) start = 3;
+    if (first[0] === 0xef && first[1] === 0xbb && first[2] === 0xbf) {
+      start = 3;
+      observeBytes(first.subarray(0, start));
+    }
   }
 
   index.bomBytes = start;
@@ -515,6 +518,7 @@ async function scanSource(file, encoding, pattern = 'auto', progress = () => {})
   for (let base = start; base < file.size; base += CHUNK_BYTES) {
     const end = Math.min(base + CHUNK_BYTES, file.size);
     const bytes = new Uint8Array(await file.slice(base, end).arrayBuffer());
+    observeBytes(bytes);
     const decoded = validation.decode(bytes, { stream: true });
     if (/[\u0000\uFFFD]/u.test(decoded)) throw new Error('Повреждённый текст.');
     if (/\S/u.test(decoded)) nonblank = true;
