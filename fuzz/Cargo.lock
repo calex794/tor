@@ -2626,14 +2626,17 @@ dependencies = [
 name = "tor-ingest"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
  "async-trait",
  "fast_image_resize",
+ "getrandom 0.2.17",
  "image",
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
  "tokio",
  "webp",
+ "zeroize",
 ]
 
 [[package]]

@@ -468,8 +468,14 @@ module.exports = async function captureAudit(context, base, out, name, width, he
           const headers = response.headers();
           assert.ok((headers['cache-control'] || '').includes('no-store'),
             personal + ': private page cache weakened');
-          assert.ok((headers['content-security-policy'] || '').includes("script-src 'none'"),
-            personal + ': private page CSP weakened');
+          if (personal === 'read-chapter') {
+            assert.ok((headers['content-security-policy'] || '').includes("script-src 'none'"),
+              personal + ': private reader CSP weakened');
+            assert.equal(await page.locator('body[data-tor-global-ui]').count(), 0,
+              personal + ': private reader must not mount the global shell');
+          } else {
+            require('./site_theme_navigation.cjs').assertPrivateShellCsp(headers, personal);
+          }
           await reviewPrivateMatrix(page, {
             surface:'personal-books',variant:personal,width,out,
             check:async label => {

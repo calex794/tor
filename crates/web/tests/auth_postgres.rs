@@ -1,4 +1,6 @@
 //! A-02/A-03: protected forms and revocable sessions on disposable PostgreSQL.
+#[path = "support/global_ui_csp.rs"]
+mod global_ui_csp;
 use axum::{
     body::{to_bytes, Body},
     extract::ConnectInfo,

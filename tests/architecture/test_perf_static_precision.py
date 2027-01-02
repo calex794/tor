@@ -59,6 +59,39 @@ class PrecisionTests(unittest.TestCase):
         self.assertEqual(result["classified_findings"], len(raw_rows))
         self.assertEqual(result["by_category"]["sqlx_builder_bind"], 2)
 
+    def test_comment_trivia_preserves_exact_chained_receiver(self):
+        query = 'sqlx::query("a")'
+        first = query + ".bind(1)"
+        second = first + " // .bind(fake)\r\n .bind(2)"
+        third = second + " /* .bind(fake) /* nested */ */ . /* trivia */ bind /* args */ (3)"
+        source = third.encode()
+        rows = [
+            hit(source, "tor-precision-bind-call", third, second),
+            hit(source, "tor-precision-bind-call", second, first),
+            hit(source, "tor-precision-bind-call", first, query),
+            hit(source, "tor-precision-sqlx-constructor", query),
+        ]
+        raw_rows = [
+            raw(source, "bind(1)"),
+            raw(source, "bind(2)"),
+            raw(source, "bind /* args */"),
+            raw(source, "bind(fake)"),
+        ]
+        result = report.classify(raw_rows, rows, [], [], {PATH: source})
+        self.assertEqual(
+            [x["category"] for x in result["findings"]],
+            ["sqlx_builder_bind", "sqlx_builder_bind", "sqlx_builder_bind",
+             "unresolved_async"])
+
+    def test_bind_trivia_never_skips_another_operation(self):
+        for suffix in (
+            b" /* never closed .bind(1)", b" // .bind(fake)",
+            b".fetch_one().bind(1)", b".binding(1)", b'".bind(1)"',
+            b".bind /* never closed",
+        ):
+            with self.subTest(suffix=suffix):
+                self.assertIsNone(report.bind_method_offset(suffix))
+
     def test_non_builder_receiver_and_alias_are_not_excluded(self):
         source = b'sqlx::query("a").fetch_one(pool).await.unwrap().bind(1); query("a").bind(2);'
         query = 'sqlx::query("a")'

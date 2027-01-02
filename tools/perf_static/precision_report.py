@@ -44,6 +44,47 @@ def load_precision(report, label, inputs):
     return rows
 
 
+def skip_trivia(data, offset):
+    """Skip Rust whitespace and comments, including nested block comments."""
+    while offset < len(data):
+        if data[offset:offset + 1].isspace():
+            offset += 1
+        elif data.startswith(b"//", offset):
+            newline = data.find(b"\n", offset + 2)
+            offset = len(data) if newline == -1 else newline + 1
+        elif data.startswith(b"/*", offset):
+            offset += 2
+            depth = 1
+            while offset < len(data) and depth:
+                if data.startswith(b"/*", offset):
+                    depth += 1
+                    offset += 2
+                elif data.startswith(b"*/", offset):
+                    depth -= 1
+                    offset += 2
+                else:
+                    offset += 1
+            if depth:
+                return None
+        else:
+            break
+    return offset
+
+
+def bind_method_offset(data):
+    """Return the method token after the exact AST receiver, not in trivia."""
+    dot = skip_trivia(data, 0)
+    if dot is None or data[dot:dot + 1] != b".":
+        return None
+    method = skip_trivia(data, dot + 1)
+    if method is None or not data.startswith(b"bind", method):
+        return None
+    args = skip_trivia(data, method + 4)
+    if args is None or data[args:args + 1] != b"(":
+        return None
+    return method
+
+
 def bind_evidence(rows, inputs):
     """Only direct receivers rooted at explicit query constructors qualify.
 
@@ -69,10 +110,10 @@ def bind_evidence(rows, inputs):
         if (a, b) not in known[path] or a != start:
             continue
         suffix = inputs[path][b:end]
-        match = re.match(rb"\s*\.\s*(bind)\s*\(", suffix)
-        if not match:
+        offset = bind_method_offset(suffix)
+        if offset is None:
             continue
-        method = b + match.start(1)
+        method = b + offset
         require((path, method) not in evidence, "duplicate bind location")
         evidence[path, method] = {
             "rule": "tor-precision-bind-call", "start": start, "end": end,

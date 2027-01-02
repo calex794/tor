@@ -2,7 +2,7 @@ const { manualVisualReviewEnabled } = require('./manual_visual_review.cjs');
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
-const { assertSiteTheme, chooseSiteTheme, verifySiteThemeNavigation } = require('./site_theme_navigation.cjs');
+const { assertSiteTheme, chooseSiteTheme, verifySiteThemeNavigation, assertPrivateShellCsp } = require('./site_theme_navigation.cjs');
 const { reviewPrivateMatrix } = require('./ui_private_matrix.cjs');
 const { openAccountNavigation, closeAccountNavigation } = require('./workspace_navigation.cjs');
 
@@ -816,8 +816,8 @@ async function inspect(page, name, where) {
       assert(await filterPanel.getAttribute('open') === null,
         name + ': reset must restore compact filter state');
       await inspect(page, name, 'bookmarked');
-      // UI-04: authenticated, script-free library layouts use a native GET
-      // selector. Verify the same real bookmark and protected remove form.
+      // UI-04: authenticated library layouts still use a native GET selector.
+      // Only the two exact global assets may run; keep the protected form.
       const layoutNav = page.getByRole('navigation', { name: 'Вид личной библиотеки' });
       for (const [title, mode] of [
         ['Компактный', 'compact'], ['Карточки', 'cards'], ['Обычный', 'standard']
@@ -827,8 +827,7 @@ async function inspect(page, name, where) {
           response.url() === expected && response.status() === 200);
         await layoutNav.getByRole('link', { name: title, exact: true }).click();
         const response = await navigation;
-        assert((response.headers()['content-security-policy'] || '').includes("script-src 'none'"),
-          name + ': switching layout weakened private CSP');
+        assertPrivateShellCsp(response.headers(), name + ': library layout');
         assert((await page.locator('section.library-v2')
           .getAttribute('data-tor-library-layout')) === mode,
           name + ': selected layout is missing');

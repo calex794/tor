@@ -31,3 +31,17 @@ same-line calls, unsupported receivers, stale evidence and raw accounting.
 Output precision-findings.json and precision-summary.json in existing
 artifact; raw tor.stdout remains unchanged. Actual CI counts must be recorded
 before claiming improved precision.
+
+## Control correction
+
+The first real CI control failed on its second chained bind because a
+line comment lies between the captured receiver's end and the dot.
+The classifier now skips only whitespace and Rust comments (including
+nested block comments) in the receiver-to-method suffix. It still requires
+an exact AST receiver chain, literal dot, bind token and opening parenthesis.
+No alias, intervening method, malformed comment or comment text qualifies.
+The original immutable analyzer control is unchanged. The retained failed
+run 53215656358 / artifact 18432477459 was replayed against the verified
+control-source SHA: all five raw bind locations classify as expected (three
+builder binds, two unresolved). Additional trivia/rejection controls passed
+in local Python. Full repository workflow rerun is still required.
