@@ -153,7 +153,7 @@ mod tests {
     #[test]
     fn landing_contains_only_known_server_side_tools() {
         let html = body(pages::admin_shell::AttentionCounts::default(), None).0;
-        assert!(html.contains("Администрирование TOR"));
+        assert!(!html.contains("<h1>Администрирование TOR</h1>"));
         assert!(html.contains(r#"class="admin-shell admin-shell--landing""#));
         assert!(html.contains(r#"href="/odmen/audience""#));
         assert!(html.contains(r#"href="/odmen/support?state=waiting""#));

@@ -22,7 +22,13 @@ pub(super) async fn account_inbox(
     let inbox = store
         .admin_inbox(digest, Some(target), None, "all", 20)
         .await
-        .map_err(crate::auth::support::status)?;
+        .map_err(|error| match error {
+            tor_support::domain::SupportError::Invalid => StatusCode::BAD_REQUEST,
+            tor_support::domain::SupportError::NotFound => StatusCode::NOT_FOUND,
+            tor_support::domain::SupportError::Denied => StatusCode::FORBIDDEN,
+            tor_support::domain::SupportError::Conflict => StatusCode::CONFLICT,
+            tor_support::domain::SupportError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+        })?;
     let mut content = String::from(r#"<section class="admin-user-support"><h2>Поддержка</h2>"#);
     if inbox.rows.is_empty() {
         content.push_str("<p>Обращений нет.</p>");

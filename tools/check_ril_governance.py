@@ -1112,11 +1112,14 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             "Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE)",
             "if !verified.administrator",
             "return deny(StatusCode::NOT_FOUND)",
-            "let mut response = private_response(body(counts, security.ok().as_deref()), &[])",
+            "let mut response = private_response(html, &[])",
+            "body_with_support(counts, security.as_deref(), support)",
+            "body(counts, security.as_deref())",
             "covers.pending_count(&digest)",
             ".moderation_registration_pending_count(&digest)",
             ".moderation_pending_deletion_count(&digest)",
             "tokio::time::timeout(budget, super::admin_traffic::overview())",
+            "support.admin_attention(&digest)",
             "Ok(Some(actor)) if actor.administrator => {}",
             '"x-robots-tag"',
             "noindex, nofollow",
@@ -1127,15 +1130,17 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             ".moderation_registration_pending_count(&digest)",
             ".moderation_pending_deletion_count(&digest)",
             "tokio::time::timeout(budget, super::admin_traffic::overview())",
+            "support.admin_attention(&digest)",
         ))
         and max(body.index(token) for token in (
             "covers.pending_count(&digest)",
             ".moderation_registration_pending_count(&digest)",
             ".moderation_pending_deletion_count(&digest)",
             "tokio::time::timeout(budget, super::admin_traffic::overview())",
+            "support.admin_attention(&digest)",
         )) < body.rindex("session_actor(&digest)")
         < body.index("Ok(Some(actor)) if actor.administrator => {}")
-        < body.index("private_response(body(counts, security.ok().as_deref()), &[])")
+        < body.index("private_response(html, &[])")
     )
     contextual = (entry["source"] == "crates/web/src/recommendation_http/mod.rs"
                   and entry["handler"] in {"admin::contextual::page", "admin::contextual::status",
