@@ -464,6 +464,27 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
     );
     assert_eq!(attention(&app, &sessions[2]).await, pending - 1);
 
+    // A replay of the original requester message must not reopen an answered
+    // ticket; a genuinely new message returns the ticket to the waiting queue.
+    assert_eq!(
+        call(&app, "POST", "/support/messages", &guest, &form, ORIGIN)
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(attention(&app, &sessions[2]).await, pending - 1);
+    let additional = format!(
+        "csrf_token={csrf}&body=FOLLOWUP%20A%20new%20detailed%20request%20after%20the%20staff%20reply%20for%20support%20testing&client_message_id=new-question"
+    );
+    assert_eq!(
+        call(&app, "POST", "/support/messages", &guest, &additional, ORIGIN)
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    assert!(queue_has(&app, &sessions[2], "waiting", chat).await);
+    assert_eq!(attention(&app, &sessions[2]).await, pending);
+
     // Preserve existing user history while claiming the same guest transcript.
     let prior = format!(
         "csrf_token={}&body=EXISTING%20HISTORY%20Detailed%20description%20of%20the%20problem%20for%20support%20testing&client_message_id=one",

@@ -247,7 +247,7 @@ async function submit(page, button) {
           }
           assert.equal(await nav.locator('details').count(),0);
           const sections = nav.locator('a.admin-shell__section-link');
-          assert.deepEqual((await sections.allTextContents()).map(value=>value.trim()), [
+          assert.deepEqual((await sections.locator('span:not(.admin-shell__nav-count)').allTextContents()).map(value=>value.trim()), [
             'Обзор', 'Модерация', 'Жалобы и апелляции', 'Пользователи',
             'Финансы', 'Продвижение', 'Аналитика', 'Система',
           ]);
