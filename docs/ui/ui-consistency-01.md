@@ -1,6 +1,6 @@
 # UI-CONSISTENCY-01 — единый roadmap пользовательского интерфейса TOR
 
-Статус: **план, реализация не начата**. Согласования: 1–2 января 2027 г.
+Статус: **R01 в работе; функциональная реализация ещё не начата**. [Аудит и матрица соответствия](ui-consistency-01-audit.md). Согласования: 1–2 января 2027 г.
 [Реестр требований (26 пакетов, исходные номера 1–400)](https://app.notion.com/p/44932a84beec81fd8075db22a5964b25) — источник продуктовых решений, исключений и приоритетов. Этот файл — исполнимый план и журнал приёмки одного интеграционного PR, а не новый дизайн. 400 — количество пронумерованных предложений, не количество принятых функций. 1–110 в реестре восстановлены по смыслу, не дословно.
 
 ## 1. Исполнение
@@ -49,7 +49,7 @@
 
 ## R01. Аудит и трассировка
 
-Статус: запланирован. При составлении roadmap проверены Notion, AGENTS.md, основные roadmap-документы, `tasks.tsv`, UI-VISUAL-CONTRACT, открытые PR, выборочные файлы main.
+Статус: в работе; [R01 audit](ui-consistency-01-audit.md) — 26/26 пакетов сопоставлены с этапами и существующими проекциями, исходный main 25/25 CI, 11 PR проверены по HEAD и changed files. Реальная нагрузочная/визуальная база и полный аудит источников ещё не завершены. При составлении roadmap проверены Notion, AGENTS.md, основные roadmap-документы, `tasks.tsv`, UI-VISUAL-CONTRACT, открытые PR, выборочные файлы main.
 Наблюдения: `crates/web/templates/account_nav.html` ещё содержит details-группы, отдельные группы/апелляции/пароль/сеансы. `crates/web/src/author_pages/owned_book_list.rs` уже использует каноническую ссылку, owner cover action, lazy image, но содержит старые проекции и интеграцию списка Layer. `crates/web/src/book_follow_page/owner_preview.rs` имеет отдельную закрытую проекцию и большой notice; защита и private response обязательны. Это начальный аудит, не доказательство отсутствия всех функций.
 
 - [ ] R01.1 Зафиксировать точный base SHA, открыть дерево маршрутов/feature-layout, тесты, схемы, existing UI; проверить #2173/#2174/#2180/#2183/#2189/#2190/#2202/#2205 и TEAM-REDESIGN.
@@ -181,7 +181,7 @@ Gate: real owner isolation for personal text and direct URLs, no payment or publ
 
 | Gate | State | Commit / CI / evidence |
 | --- | --- | --- |
-| R01 | Planned, initial sample inspected | this plan only |
+| R01 | In progress; 26/26 packages mapped, baseline CI verified, 11 PR checked | [audit](ui-consistency-01-audit.md); b093b01aa0713d38a36361e1fc2c9c61239d825c; performance/data/remaining overlaps pending |
 | R02 | Planned | — |
 | R03 | Planned | — |
 | R04 | Planned | — |
