@@ -97,6 +97,7 @@ SCOPE_CALLS = {
     "manageable_access_level", "verified_upgrade_book_access_level",
     "moderation_books", "moderation_overdue_inbox",
     "moderate_book_hold", "moderate_book_visibility",
+    "moderate_book_hold_with_reason", "moderate_book_visibility_with_reason",
     "moderation_pending_deletions", "moderation_pending_deletions_filtered",
     "moderation_pending_deletions_with_access_level",
     "moderation_pending_deletions_with_wait_age", "moderate_ordinary_deletion",
@@ -2859,8 +2860,8 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             operation = {
                 "home": "moderation_registration_pending_count",
                 "page": "moderation_books",
-                "submit": "moderate_book_hold",
-                "submit_visibility": "moderate_book_visibility",
+                "submit": "moderate_book_hold_with_reason",
+                "submit_visibility": "moderate_book_visibility_with_reason",
                 "deletion_queue": "moderation_pending_deletions_with_wait_age",
                 "review_deletion": "moderate_ordinary_deletion",
 
@@ -2870,6 +2871,23 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "session_token_digest(&token)" in evidence
                 and "session_actor(&digest)" in evidence
             )
+            if entry["handler"] in {"submit", "submit_visibility"}:
+                decision_repo = _production((root / "crates/accounts/src/repositories/moderation_books/control_decisions.rs")
+                                            .read_text(encoding="utf-8"))
+                expected_reason = (
+                    "checked_reason(reason, administrator && new_hold)?"
+                    if entry["handler"] == "submit"
+                    else 'checked_reason(reason, administrator && requested_status != "active")?'
+                )
+                scoped = scoped and all(marker in body for marker in (
+                    "state.cookies.same_origin(&headers)", "state.cookies.valid_csrf(&headers, &form.csrf_token)",
+                    "form.reason.as_deref()", "query.return_path(id)",
+                )) and all(marker in decision_repo for marker in (
+                    "current_site_reviewer(&mut tx, session).await?", expected_reason,
+                    "FOR UPDATE", ".bind(reason)", "tx.commit()",
+                    "INSERT INTO moderation_book_hold_events",
+                    "INSERT INTO moderation_book_visibility_events",
+                ))
         elif (entry["source"] == "crates/web/src/auth/teams.rs"
               and entry["handler"] == "settings::save"
               and entry["template"] == "/me/teams/{id}/settings"):
