@@ -47,6 +47,7 @@ pub(super) struct HoldForm {
     csrf_token: String,
     expected_hold: bool,
     new_hold: bool,
+    reason: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -57,6 +58,7 @@ pub(super) struct VisibilityForm {
     expected_revision: i64,
     new_status: String,
     confirmed: Option<String>,
+    reason: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -199,7 +201,13 @@ pub(super) async fn submit(
     };
     match state
         .accounts
-        .moderate_book_hold(&digest, id, form.expected_hold, form.new_hold)
+        .moderate_book_hold_with_reason(
+            &digest,
+            id,
+            form.expected_hold,
+            form.new_hold,
+            form.reason.as_deref(),
+        )
         .await
     {
         Ok(()) => private_response(Redirect::to(&return_path), &[]),
@@ -243,12 +251,13 @@ pub(super) async fn submit_visibility(
     }
     match state
         .accounts
-        .moderate_book_visibility(
+        .moderate_book_visibility_with_reason(
             &digest,
             id,
             form.expected_revision,
             &form.expected_status,
             &form.new_status,
+            form.reason.as_deref(),
         )
         .await
     {
