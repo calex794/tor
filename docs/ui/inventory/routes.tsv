@@ -520,3 +520,5 @@ POST	/me/teams/{id}/leave	crates/web/src/auth/teams.rs	members::leave	action_rev
 POST	/me/teams/{id}/applications	crates/web/src/auth/teams.rs	applications::save	action_review	
 GET	/teams	crates/web/src/auth/teams.rs	directory::show	screen	GET /teams
 POST	/me/teams/{id}/settings	crates/web/src/auth/teams.rs	settings::save	action_review	
+POST	/internal/panda/v1/inbox/claim	crates/web/src/panda_inbox_http.rs	claim	service	
+POST	/internal/panda/v1/inbox/commit	crates/web/src/panda_inbox_http.rs	commit	service	

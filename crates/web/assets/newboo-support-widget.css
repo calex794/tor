@@ -1,6 +1,28 @@
 .support-widget { --palette-white: #fff; --palette-black: #000; --support-accent: var(--primary-color); --error-text: #b91c1c; position: fixed; right: 24px; bottom: 24px; z-index: 900; }
-.support-widget__trigger { min-height: 48px; padding: 0 20px; border: 0; border-radius: 999px; color: var(--palette-white); background: var(--color-accent, var(--support-accent)); box-shadow: 0 12px 32px color-mix(in srgb, var(--palette-black) 22%, transparent); cursor: pointer; font: inherit; font-weight: 700; }
-.support-widget__panel { position: absolute; right: 0; bottom: 64px; display: grid; grid-template-rows: auto auto minmax(180px, 1fr) auto; width: min(390px, calc(100vw - 32px)); height: min(620px, calc(100vh - 120px)); overflow: hidden; border: 1px solid var(--border-color); border-radius: 20px; background: var(--bg-surface); color: var(--text-main); box-shadow: 0 24px 70px color-mix(in srgb, var(--palette-black) 25%, transparent); }
+.support-widget__trigger {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  min-height: 56px;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 50%;
+  background: var(--palette-white);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--palette-black) 16%, transparent);
+  cursor: pointer;
+}
+.support-widget__trigger:focus-visible { outline: 2px solid var(--support-accent); outline-offset: 3px; }
+/* Reuse the emblem at the left of the original 748x160 brand lockup.
+   At 36px height its ~196px emblem fits in 45px, before the wordmark. */
+.support-widget__brand {
+  display: block;
+  width: 45px;
+  height: 36px;
+  background: url("/assets/brand/pandaolate-header.png") no-repeat left center / auto 100%;
+}
+.support-widget__panel { position: absolute; right: 0; bottom: 72px; display: grid; grid-template-rows: auto auto minmax(180px, 1fr) auto; width: min(390px, calc(100vw - 32px)); height: min(620px, calc(100vh - 120px)); overflow: hidden; border: 1px solid var(--border-color); border-radius: 20px; background: var(--bg-surface); color: var(--text-main); box-shadow: 0 24px 70px color-mix(in srgb, var(--palette-black) 25%, transparent); }
 .support-widget__panel[hidden] { display: none; }
 .support-widget__header { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px; border-bottom: 1px solid var(--border-color); }
 .support-widget__title { margin: 0; font-size: 1.1rem; }
@@ -31,18 +53,6 @@
   .support-widget {
     right: 12px;
     bottom: calc(12px + env(safe-area-inset-bottom));
-  }
-  .support-widget__trigger {
-    width: 52px;
-    min-height: 52px;
-    padding: 0;
-    border-radius: 18px;
-    font-size: 0;
-  }
-  .support-widget__trigger::after {
-    content: "Чат";
-    font-size: 12px;
-    line-height: 1;
   }
   /* Keep the fixed trigger out of the full-width auth CTA collision zone. */
   body:has(.auth-entry-section) .support-widget {

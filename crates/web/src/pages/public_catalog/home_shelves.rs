@@ -81,4 +81,3 @@ pub(crate) fn completed_section(
         )
     )
 }
-

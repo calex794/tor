@@ -3,6 +3,9 @@
 //! Only disposable tor_ci, local MinIO and ephemeral signed credentials.
 #![cfg(feature = "s3-paid")]
 
+#[path = "support/global_ui_csp.rs"]
+mod global_ui_csp;
+
 use aws_sdk_s3::{
     config::{retry::RetryConfig, BehaviorVersion, Credentials, Region},
     Client,

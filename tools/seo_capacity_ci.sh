@@ -88,7 +88,11 @@ if (( available_kib < minimum_gib * 1024 * 1024 )); then
   printf 'SEO_CAPACITY_DISK_REFUSED available_kib=%s minimum_gib=%s\n' "$available_kib" "$minimum_gib" >&2
   exit 2
 fi
-TOR_SEO_SCALE_DISPOSABLE=1 TOR_DROP_LOAD_CHAPTERS="$SEO_CAPACITY_CHAPTERS" \
+# The weekly 200k tier exercises the real managed loop for ten minutes.
+# Do not impose the extra run on ordinary CI or the larger resource tiers.
+soak=0
+if [[ "$SEO_CAPACITY_CHAPTERS" == 200000 ]]; then soak=1; fi
+TOR_SEO_MANAGED_SOAK="$soak" TOR_SEO_SCALE_DISPOSABLE=1 TOR_DROP_LOAD_CHAPTERS="$SEO_CAPACITY_CHAPTERS" \
   cargo test --locked -p tor-web --features "$features" --test drop_04d_worker_pg_minio \
   drop_04d_100k_bounded_worker_import -- --exact --ignored --test-threads=1 --show-output \
   2>&1 | tee "$evidence/test.log"
@@ -101,6 +105,9 @@ grep -Eq '^SEO_MIXED_LATENCY toc_baseline_p95_us=[0-9]+ toc_mixed_p95_us=[0-9]+ 
 grep -Eq '^SEO_WORKER cycles=8 stored=[0-9]+ elapsed_us=[0-9]+$' "$evidence/test.log"
 grep -Eq '^SEO_NEW_PUBLICATION first_cycle_us=[0-9]+$' "$evidence/test.log"
 grep -Eq '^SEO_MOCK_INDEXNOW settled=32 elapsed_us=[0-9]+$' "$evidence/test.log"
+if [[ "$soak" == 1 ]]; then
+  grep -Eq '^SEO_MANAGED_SOAK_PASS seconds=600 elapsed_us=[0-9]+ proofs=[0-9]+ reader_rounds=[0-9]+ baseline_toc_p95_us=[0-9]+ before_toc_p95_us=[0-9]+ after_toc_p95_us=[0-9]+ baseline_http_p95_us=[0-9]+ before_http_p95_us=[0-9]+ after_http_p95_us=[0-9]+ publication_before_us=[0-9]+ publication_after_us=[0-9]+ killed_connections=[0-9]+ reconnect_us=[0-9]+$' "$evidence/test.log"
+fi
 printf 'SEO_CAPACITY_SAMPLE_PASS sha=%s chapters=%s\n' "$EXPECTED_SHA" "$SEO_CAPACITY_CHAPTERS" | tee "$evidence/sample-receipt.txt"
 # This receipt certifies the fixture/sample, not sustained managed refresh
 # or real search engine delivery. Keep it separate from required CI.

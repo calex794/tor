@@ -89,7 +89,7 @@ pub(crate) fn friend_recommendations(
     counts: Option<&LibraryNavigationCounts>,
     availability: (bool, bool),
 ) -> Html<String> {
-    let nav = navigation::attach_counts(navigation::render("shared", None), counts);
+    let nav = navigation::attach_counts(navigation::render("shared"), counts);
     let main = if content.is_empty() {
         empty_state(
             "Рекомендаций пока нет",
@@ -124,7 +124,7 @@ pub(crate) fn secondary_page(
     availability: (bool, bool),
     counts: Option<&LibraryNavigationCounts>,
 ) -> Html<String> {
-    let nav = navigation::attach_counts(navigation::render(selected, None), counts);
+    let nav = navigation::attach_counts(navigation::render(selected), counts);
     layout(
         title,
         description,

@@ -1,19 +1,27 @@
 //! Public chapter reading and the S005 paid metadata paywall.
 use super::{auth_cookies, pages, seo_http::chapter_publication::ChapterPublication, AppState};
+use crate::paid_grants_http::admin_reader::{self, AdminReaderOrigin};
 use axum::{
     extract::{OriginalUri, Path, Query, State},
     http::{header, HeaderMap, HeaderValue, Method, StatusCode},
-    response::{Redirect, Response},
+    response::Response,
 };
 use tor_accounts::services::security::session_token_digest;
 use tor_commerce::repositories::admin_reader_entitlements::PgAdministratorReaderEntitlements;
-use tor_contracts::paid_delivery::{Actor, EntitlementDecision, EntitlementPort, PositiveId};
+use tor_contracts::paid_delivery::{Actor, PositiveId};
 use tor_discussions::repositories::public_chapter_comments::{ListError, PgPublicChapterComments};
 use tor_reading::repositories::free_open_capture::PgFreeOpenCapture;
 
 mod encrypted_free;
 mod paid_destination;
 pub(crate) use encrypted_free::EncryptedFreeShell;
+
+type ReaderRouteSources = (
+    OriginalUri,
+    Option<axum::Extension<crate::author_chapter_http::FreeContent>>,
+    Option<axum::Extension<EncryptedFreeShell>>,
+    Option<axum::Extension<AdminReaderOrigin>>,
+);
 
 pub(super) async fn routed_reader_page(
     State(state): State<AppState>,
@@ -22,11 +30,7 @@ pub(super) async fn routed_reader_page(
     headers: HeaderMap,
     method: Method,
     observation: crate::editorial_http::display::Issuer,
-    (OriginalUri(uri), source, cipher_reader): (
-        OriginalUri,
-        Option<axum::Extension<crate::author_chapter_http::FreeContent>>,
-        Option<axum::Extension<EncryptedFreeShell>>,
-    ),
+    (OriginalUri(uri), source, cipher_reader, admin_origin): ReaderRouteSources,
 ) -> Response {
     query.canonical_navigation = uri.query().is_none();
     let publication = ChapterPublication::configured(&state, source.map(|source| source.0))
@@ -38,7 +42,11 @@ pub(super) async fn routed_reader_page(
         headers,
         method,
         observation,
-        (publication, cipher_reader.map(|reader| reader.0)),
+        (
+            publication,
+            cipher_reader.map(|reader| reader.0),
+            admin_origin.map(|origin| origin.0),
+        ),
     )
     .await;
     response
@@ -82,10 +90,11 @@ pub(super) struct PublicIssueQuery {
 /// Only a live A administrator with either an authorized unsealed current
 /// edition or a sealed B/G paid edition may reach the private admin reader.
 /// No role, version, purchase identity or private metadata comes from a query.
-async fn administrator_private_redirect(
+async fn administrator_private_view(
     state: &AppState,
     headers: &HeaderMap,
     id: u64,
+    admin_origin: Option<&AdminReaderOrigin>,
 ) -> Result<Option<Response>, StatusCode> {
     if !state.private_admin_reader_enabled {
         return Ok(None);
@@ -114,43 +123,29 @@ async fn administrator_private_redirect(
     let actor_id =
         PositiveId::new(actor.actor.user_id.get()).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let authority = PgAdministratorReaderEntitlements::new(accounts.pool().clone(), digest);
-    // Match the destination reader: prefer the current B working draft or
-    // unsealed publication, then resolve a verified sealed paid edition.
-    // Both operations recheck the live session/administrator role in SQL.
-    let administrator = Actor { user_id: actor_id };
-    let eligible = match authority.unsealed_version(administrator, chapter_id).await {
-        Ok(Some(_)) => true,
-        // Never redirect sealed paid content to a reader that has no
-        // private S3 browser. Its admin entitlement is real but its bytes
-        // are not deliverable in the current runtime configuration.
-        Ok(None) if state.private_admin_sealed_reader_enabled => match authority
-            .resolve_entitlement(administrator, chapter_id, None)
-            .await
-        {
-            Ok(EntitlementDecision::Allowed { pinned }) if pinned.chapter_id == chapter_id => true,
-            Ok(EntitlementDecision::Denied { .. }) => false,
-            Ok(EntitlementDecision::Allowed { .. }) => return Err(StatusCode::CONFLICT),
-            Err(_) => return Err(StatusCode::SERVICE_UNAVAILABLE),
-        },
-        Ok(None) => false,
-        Err(_) => return Err(StatusCode::SERVICE_UNAVAILABLE),
-    };
-    if !eligible {
-        return Ok(None);
-    }
-    // Redirect only; actual plaintext or encrypted grant is authorized again
-    // by the admin reader, so a role revoked mid-navigation cannot leak bytes.
-    let mut response =
-        auth_cookies::private_response(Redirect::to(&format!("/read/odmen/{id}")), &[]);
-    response.headers_mut().insert(
-        header::REFERRER_POLICY,
-        HeaderValue::from_static("no-referrer"),
-    );
-    response.headers_mut().insert(
-        "x-robots-tag",
-        HeaderValue::from_static("noindex, nofollow"),
-    );
-    Ok(Some(response))
+    // The operator-validated origin is supplied by the same router that
+    // mounts the paid grants. No request parameter or inferred host is used.
+    let origin = admin_origin
+        .filter(|_| state.private_admin_sealed_reader_enabled)
+        .map(|origin| origin.0.as_str());
+    admin_reader::authorized_view(
+        &authority,
+        Actor { user_id: actor_id },
+        chapter_id,
+        cookies,
+        headers,
+        origin,
+    )
+    .await
+    .map(|response| {
+        response.map(|mut response| {
+            response.headers_mut().insert(
+                "x-robots-tag",
+                HeaderValue::from_static("noindex, nofollow"),
+            );
+            response
+        })
+    })
 }
 
 /// C-10: successful and denied reading both use no-store and strict CSP.
@@ -161,9 +156,13 @@ pub(super) async fn reader_page(
     headers: HeaderMap,
     method: Method,
     observation: crate::editorial_http::display::Issuer,
-    sources: (Option<ChapterPublication>, Option<EncryptedFreeShell>),
+    sources: (
+        Option<ChapterPublication>,
+        Option<EncryptedFreeShell>,
+        Option<AdminReaderOrigin>,
+    ),
 ) -> Response {
-    let (publication, cipher_reader) = sources;
+    let (publication, cipher_reader, admin_origin) = sources;
     // An error response keeps browsers from reusing a speculative response
     // on the real navigation, when the server can record the rendered edition.
     if is_speculative_navigation(&headers) {
@@ -216,8 +215,8 @@ pub(super) async fn reader_page(
             // NEwBOO parity: the same ordinary /reader link works for an
             // administrator on hidden/held sealed chapters and unsealed drafts.
             // Guests and ordinary readers retain the public paywall/404.
-            match administrator_private_redirect(&state, &headers, id).await {
-                Ok(Some(redirect)) => return redirect,
+            match administrator_private_view(&state, &headers, id, admin_origin.as_ref()).await {
+                Ok(Some(view)) => return view,
                 Ok(None) => {}
                 Err(status) => return auth_cookies::private_response(status, &[]),
             }

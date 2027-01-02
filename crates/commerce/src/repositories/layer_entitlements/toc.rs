@@ -201,6 +201,8 @@ impl PgLayerChapterEntitlements {
         tx.commit().await.map_err(|_| DeliveryError::Unavailable)?;
         let has_more = rows.len() > usize::from(limit);
         let mut chapters = Vec::with_capacity(usize::from(limit));
+        let mut paid_ids = Vec::new();
+        let mut archived_ids = Vec::new();
         for row in rows.into_iter().take(usize::from(limit)) {
             let id: i64 = row
                 .try_get("chapter_id")
@@ -218,25 +220,12 @@ impl PgLayerChapterEntitlements {
                 .try_get("archived_free")
                 .map_err(|_| DeliveryError::Unavailable)?;
             let access = if kind == "free" && archived_free {
-                let chapter = PositiveId::new(id).map_err(|_| DeliveryError::Unavailable)?;
-                // A stored publication snapshot alone does not grant access.
-                // Reuse the exact historic term authority of the FREE signer.
-                let archived = self.archived_free_version(actor, chapter).await?;
-                match archived {
-                    Some(_) => LayerTocAccess::ArchivedFree,
-                    None => return Err(DeliveryError::Denied),
-                }
+                archived_ids.push(id);
+                LayerTocAccess::ArchivedFree
             } else if kind == "free" {
                 LayerTocAccess::PublicFree
             } else if kind == "paid" {
-                let chapter = PositiveId::new(id).map_err(|_| DeliveryError::Unavailable)?;
-                match self
-                    .resolve_entitlement(Actor { user_id: actor }, chapter, None)
-                    .await?
-                {
-                    EntitlementDecision::Allowed { pinned } if pinned.chapter_id == chapter => {}
-                    _ => return Err(DeliveryError::Denied),
-                }
+                paid_ids.push(id);
                 LayerTocAccess::Subscription
             } else {
                 return Err(DeliveryError::Unavailable);
@@ -248,6 +237,10 @@ impl PgLayerChapterEntitlements {
                 access,
             });
         }
+        // The lookahead row is not returned or checked. Resolve each returned
+        // protected class with one fresh statement after the cursor transaction.
+        self.verify_paid_toc(actor, &paid_ids).await?;
+        self.verify_archived_free_toc(actor, &archived_ids).await?;
         if matches!(side, MixedTocSide::Before) {
             chapters.reverse();
         }

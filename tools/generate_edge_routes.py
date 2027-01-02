@@ -25,6 +25,9 @@ BLOCKED = {
     ("GET", "/readyz"),
     ("GET", "/metrics"),
     ("GET", "/__bp_honeypot/{*trap_name}"),
+    # Private Unix listener only: never forward Panda service credentials.
+    ("POST", "/internal/panda/v1/inbox/claim"),
+    ("POST", "/internal/panda/v1/inbox/commit"),
 }
 RELAY = ("POST", "/internal/mail/postbox-feedback")
 BATCH = 16
@@ -93,7 +96,7 @@ map "$tor_edge_allowed:$tor_edge_scan:$tor_edge_error_resource:$request_method:$
 
 map $tor_edge_browser_miss $tor_edge_missing_html {
     default '';
-    1 '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Страница не найдена — Пандаолейт</title><link rel="stylesheet" href="/_fallback/style.css"></head><body><main class="edge-error-page"><header><a class="brand" href="/">Пандаолейт</a></header><article class="panel edge-error-card"><p class="eyebrow">404</p><h1>Страница не найдена</h1><p>Возможно, ссылка устарела или страница была удалена.</p><div class="actions"><a class="primary" href="/catalog">Перейти в каталог</a><a href="/">На главную</a></div><p><a href="/support">Обратиться в поддержку</a></p></article></main></body></html>';
+    1 '<!doctype html><html lang="ru" data-tor-theme="$tor_fallback_theme"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;self&#39;; img-src data:; base-uri &#39;none&#39;; form-action &#39;none&#39;"><title>Страница не найдена — Пандаолейт</title><link rel="stylesheet" href="/_fallback/style.css"></head><body class="edge-error-body"><header class="edge-header"><div class="edge-header__inner"><a class="brand" href="/" aria-label="Пандаолейт — главная"><span class="brand-mark" aria-hidden="true"></span><span>Pandaolate</span></a><nav class="edge-header__nav" aria-label="Основная навигация"><a href="/catalog">Каталог</a></nav></div></header><main class="edge-error-page"><article class="panel edge-error-card"><p class="eyebrow">404</p><h1>Страница не найдена</h1><p>Возможно, ссылка устарела или страница была удалена.</p><div class="actions"><a class="primary" href="/catalog">Перейти в каталог</a><a href="/">На главную</a></div><p><a href="/support">Обратиться в поддержку</a></p></article></main></body></html>';
 }
 
 # User-Agent is an unverified claim, never an identity or a limiter exemption.
@@ -226,6 +229,40 @@ log_format tor_error_v1 escape=json
     '"origin":"$tor_error_origin","surface":"$tor_error_surface","route":"$tor_edge_route",'
     '"class":"$tor_edge_class","path":"$tor_error_path","source":"$tor_error_ref",'
     '"from":"$tor_error_source"}';
+
+# SEO-AUTO: diagnostic identity only. No admission or limiter uses these maps.
+map $http_user_agent $tor_crawler_google {
+    default 0;
+    "~*(?:^|[^a-z0-9_-])(?:Googlebot|GoogleOther)(?:/|[^a-z0-9_-]|$)" 1;
+}
+map $http_user_agent $tor_crawler_yandex {
+    default 0;
+    "~*(?:^|[^a-z0-9_-])YandexBot(?:/|[^a-z0-9_-]|$)" 1;
+}
+map $http_user_agent $tor_crawler_bing {
+    default 0;
+    "~*(?:^|[^a-z0-9_-])bingbot(?:/|[^a-z0-9_-]|$)" 1;
+}
+map "$tor_crawler_google:$tor_crawler_yandex:$tor_crawler_bing" $tor_crawler_provider {
+    default unknown;
+    "1:0:0" google;
+    "0:1:0" yandex;
+    "0:0:1" bing;
+}
+map $uri $tor_crawler_surface {
+    default other;
+    ~^/(?:books|reader)/[1-9][0-9]*$ page;
+    ~^/(?:catalog)?$ page;
+    ~^/(?:sitemap[.]xml|robots[.]txt|sitemaps/(?:books|chapters)/[0-9]+|sitemaps/topics/(?:genre|tag|fandom))$ map;
+}
+map "$tor_edge_class:$tor_edge_local_peer:$request_method:$tor_crawler_surface:$tor_crawler_provider" $tor_crawler_collect {
+    default 0;
+    ~^crawler_claimed:0:(?:GET|HEAD):(?:page|map):(?:google|yandex|bing)$ 1;
+}
+# Optional private log. No path, headers, cookies, account or forwarding data.
+log_format tor_crawler_v1 escape=json
+    '{"ts":$msec,"ip":"$remote_addr","provider":"$tor_crawler_provider",'
+    '"status":$status,"surface":"$tor_crawler_surface"}';
 
 # Bounded operational fields only; no IP, URI, query, UA, referrer, cookie,
 # Authorization, reader/account identifier or upstream address.

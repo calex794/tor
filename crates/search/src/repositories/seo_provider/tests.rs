@@ -11,9 +11,9 @@ use std::{
     sync::{Arc, Mutex},
 };
 #[derive(Clone)]
-struct Fixture {
+pub(super) struct Fixture {
     responses: Arc<Mutex<VecDeque<(StatusCode, Value)>>>,
-    requests: Arc<Mutex<Vec<(String, String, Value)>>>,
+    pub(super) requests: Arc<Mutex<Vec<(String, String, Value)>>>,
 }
 async fn wire(
     State(f): State<Fixture>,
@@ -44,7 +44,7 @@ async fn wire(
         .expect("bounded expected requests");
     (status, axum::Json(value))
 }
-async fn server(
+pub(super) async fn server(
     provider: Provider,
     responses: Vec<(StatusCode, Value)>,
 ) -> (ProviderClient, Fixture, tokio::task::JoinHandle<()>) {

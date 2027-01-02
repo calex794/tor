@@ -31,6 +31,74 @@ pub(crate) fn render(title: &str, description: &str, content: &str) -> Html<Stri
     with_head(title, description, content, seo_head::default_head())
 }
 
+/// Common protected reader markup. Every fragment/attribute except the
+/// escaped book and chapter titles is constructed by an authorized caller.
+pub(crate) struct ProtectedReaderView<'a> {
+    pub attributes: &'a str,
+    pub back: &'a str,
+    pub book_id: i64,
+    pub book_title: &'a str,
+    pub chapter_title: &'a str,
+    pub toc: &'a str,
+    pub header_extra: &'a str,
+    pub status_attribute: &'a str,
+    pub before_text: &'a str,
+    pub top_nav: &'a str,
+    pub article_attributes: &'a str,
+    pub after_text: &'a str,
+    pub bottom_nav: &'a str,
+    pub script: &'a str,
+}
+
+pub(crate) fn protected_reader(view: ProtectedReaderView<'_>) -> Html<String> {
+    let book = escape_html(view.book_title);
+    let chapter = escape_html(view.chapter_title);
+    let content = format!(
+        r#"<section class="section reader-page reader-private reader-paid" {attributes} aria-labelledby="reader-title">
+           <header class="reader-topbar" aria-label="Панель чтения">
+               {back}
+               <div class="reader-topbar__title">
+                 <a class="reader-topbar__book" href="/books/{book_id}" title="{book}">{book}</a>
+               </div>
+               <div class="reader-topbar__actions">
+                 {toc}
+                 <!--READER_DISPLAY_ACTIONS-->
+               </div>
+           </header>
+           <div class="container reader-width">
+             <div class="reader-page__header">
+               <h1 id="reader-title" class="reader-page__title">{chapter}</h1>
+               {header_extra}
+               <p class="reader-page__subtitle" {status_attribute} role="status">{SCRIPT_HINT}</p>
+             </div>
+             {before_text}
+             {top_nav}
+             <article class="chapter-content reader-markdown reader-paid__content" {article_attributes}></article>
+             {after_text}
+             {bottom_nav}
+           </div>
+           <script type="module" src="{script}"></script>
+         </section>"#,
+        attributes = view.attributes,
+        back = view.back,
+        book_id = view.book_id,
+        toc = view.toc,
+        header_extra = view.header_extra,
+        status_attribute = view.status_attribute,
+        before_text = view.before_text,
+        top_nav = view.top_nav,
+        article_attributes = view.article_attributes,
+        after_text = view.after_text,
+        bottom_nav = view.bottom_nav,
+        script = view.script,
+    );
+    render(
+        &format!("{} — {}", view.chapter_title, view.book_title),
+        "Чтение главы после проверки доступа.",
+        &content,
+    )
+}
+
 pub(super) fn with_head(title: &str, description: &str, content: &str, head: &str) -> Html<String> {
     let html = include_str!("../../templates/reader_layout.html")
         .replace("<!--PAGE_TITLE-->", &escape_html(title))
@@ -95,9 +163,35 @@ pub(crate) fn with_owner_editor_link(
     Html(html)
 }
 
+/// Common protected TOC dialog; row links and paging policy remain with
+/// the caller that authorized the chapter metadata.
+pub(crate) fn protected_toc(entries: &str, caption: &str, overflow: &str) -> String {
+    format!(
+        "<details class=\"reader-topbar__toc reader-topbar__toc--top\" data-paid-toc>
+          <summary aria-label=\"Оглавление книги\">Оглавление</summary>
+          <button type=\"button\" class=\"reader-paid__toc-backdrop\" data-paid-toc-backdrop
+            tabindex=\"-1\" aria-label=\"Закрыть оглавление\"></button>
+          <div class=\"reader-paid__toc-menu\" data-paid-toc-modal
+            role=\"dialog\" aria-modal=\"true\" aria-label=\"Оглавление книги\">
+            <div class=\"reader-paid__toc-head\">
+              <div><strong>Главы книги</strong>
+                <span>{caption}</span></div>
+              <button type=\"button\" class=\"reader-paid__toc-close\" data-paid-toc-close
+                aria-label=\"Закрыть оглавление\">×</button>
+            </div>
+            <div class=\"reader-paid__toc-scroll\" data-paid-toc-scroll
+              tabindex=\"0\" aria-label=\"Прокрутка оглавления\">
+              <ol class=\"reader-paid__toc-list\">{entries}</ol>
+            </div>
+            {overflow}
+          </div>
+         </details>"
+    )
+}
+
 /// Repeat exactly the same server-authorized adjacent destinations. A missing
 /// neighbour leaves its grid track vacant. Only the bottom can complete a read.
-pub(super) fn navigation(previous: &str, next: &str, paid: bool) -> (String, String) {
+pub(crate) fn navigation(previous: &str, next: &str, paid: bool) -> (String, String) {
     if previous.is_empty() && next.is_empty() {
         return (String::new(), String::new());
     }
@@ -150,6 +244,7 @@ fn versioned(html: String, release: Option<&str>) -> String {
                     | "free-s3-reader.js"
                     | "text-issues.js"
                     | "paid-reader.mjs"
+                    | "odmen-reader.mjs"
                     | "layer-reader.mjs"
                     | "layer-free-reader.mjs"
                     | "archive-progress.js"

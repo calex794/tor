@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = Path("docs/contracts/ril-route-guards-v1.json")
 METHODS = r"get|post|put|patch|delete|head|options|trace"
-POLICIES = {"admin_book_creation", "admin_system_mail", "postbox_relay", "admin_editorial", "observation", "recovery", "public", "deny", "entry", "csrf_only", "session", "scoped", "owner", "token", "operator", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_refund_reject", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_requester", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly", "admin_seo_rollout"}
+POLICIES = {"panda_inbox", "admin_book_creation", "admin_system_mail", "postbox_relay", "admin_editorial", "observation", "recovery", "public", "deny", "entry", "csrf_only", "session", "scoped", "owner", "token", "operator", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_refund_reject", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_requester", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly", "admin_seo_rollout"}
 WRITES = {"POST", "PUT", "PATCH", "DELETE"}
 PROTECTED = {"admin_book_creation", "admin_editorial", "session", "scoped", "owner", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_refund_reject", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly", "admin_seo_rollout"}
 ADMIN_MAIL_HANDLERS = {
@@ -526,6 +526,82 @@ POSTBOX_RELAY = (
 )
 
 
+# Panda is a separate, default-off service listener, not a browser session.
+PANDA_INBOX_ROUTES = {
+    ("POST", "/internal/panda/v1/inbox/claim", "crates/web/src/panda_inbox_http.rs", "claim"): "false",
+    ("POST", "/internal/panda/v1/inbox/commit", "crates/web/src/panda_inbox_http.rs", "commit"): "true",
+}
+
+
+def _panda_inbox_policy(entry: dict[str, str], body: str,
+                        functions: dict[str, str], root: Path) -> list[str] | None:
+    binding = tuple(entry[field] for field in ("method", "template", "source", "handler"))
+    label = f'{entry["method"]} {entry["template"]} [{entry["handler"]}]'
+    if binding not in PANDA_INBOX_ROUTES:
+        return [f"{label}: Panda policy reserved for exact private inbox bindings"] if entry["policy"] == "panda_inbox" else None
+
+    def compact(source: str) -> str:
+        return re.sub(r"\s+", "", _strip_comments(_production(source)))
+
+    def read(path: str) -> str:
+        try:
+            return compact((root / path).read_text(encoding="utf-8"))
+        except OSError:
+            return ""
+
+    def ordered(code: str, *markers: str) -> bool:
+        cursor = 0
+        for marker in markers:
+            position = code.find(compact(marker), cursor)
+            if position < 0:
+                return False
+            cursor = position + len(compact(marker))
+        return True
+
+    mode = PANDA_INBOX_ROUTES[binding]
+    handler = compact(body)
+    http = compact(functions.get("handle", ""))
+    router = compact(functions.get("private_router", ""))
+    service = read("crates/ingest/src/services/panda_inbox.rs")
+    repo = read("crates/ingest/src/repositories/panda_inbox.rs")
+    runtime = read("crates/web/src/flow_runtime/panda.rs")
+    site = read("crates/web/src/lib.rs")
+    guarded = (
+        entry["policy"] == "panda_inbox"
+        and handler.endswith(f"{{handle(state,request,{mode}).await}}")
+        and "Semaphore::new(2)" in router
+        and ordered(http,
+            "state.permits.try_acquire()", "return StatusCode::SERVICE_UNAVAILABLE.into_response()",
+            "tokio::time::timeout(Duration::from_secs(4)", "get_all(header::AUTHORIZATION).iter().count() != 1",
+            "return Err(InboxError::Unauthorized)", '.strip_prefix("Bearer ")',
+            ".ok_or(InboxError::Unauthorized)?", "credential_digest(key)?",
+            "state.service.authenticate(&digest).await?", "to_bytes(request.into_body(), limit)",
+            "serde_json::from_slice(&bytes)", "state.service.commit(&digest, principal, &body).await?",
+            "state.service.claim(&digest, principal, &body).await?")
+        and "ifcommit{MAX_HTTP_BODY}else{1024}" in http
+        and "Ok(Err(InboxError::Unauthorized))=>StatusCode::UNAUTHORIZED.into_response()" in http
+        and ordered(service, "pub async fn claim(", "if Scope::parse(body)? != principal",
+            "return Err(InboxError::Unauthorized)", "self.repository.claim(digest, principal).await")
+        and ordered(service, "pub async fn commit(", "if cursor.scope != principal",
+            "return Err(InboxError::Unauthorized)", "updates.len() > MAX_UPDATES",
+            "self.key.seal(principal, id, &payload)?", ".commit(digest, cursor, &ids, &envelopes)")
+        and "WHEREp.enabledANDp.credential_sha256=$1" in repo
+        and "FORSHAREOFp" in repo
+        and ordered(repo, "async fn fenced_principal(", "FOR SHARE OF p",
+            "if scope(row)? != expected", "return Err(InboxError::Unauthorized)")
+        and ordered(repo, "pub async fn claim(", "Self::fenced_principal(&mut tx, digest, expected).await?",
+            "public.panda_claim_poll", "tx.commit().await")
+        and ordered(repo, "pub async fn commit(", "Self::fenced_principal(&mut tx, digest, cursor.scope).await?",
+            "public.panda_commit_poll", "tx.commit().await")
+        and ordered(runtime, 'std::env::var("TOR_PANDA_INBOX_ENABLED")', 'Ok("0")', "return Ok(None)",
+            'Ok("1")', 'std::env::var("TOR_AUTH_ENABLED")', '!= Ok("1")',
+            "UnixListener::bind(&path)", "Permissions::from_mode(0o660)",
+            "crate::panda_inbox_http::private_router(service)", "axum::serve(listener, app)")
+        and "panda_inbox_http::private_router" not in site
+    )
+    return [] if guarded else [f"{label}: Panda inbox missing private listener, bounded bearer guard or transactional scope fence"]
+
+
 def _system_mail_key(entry: dict[str, str]) -> tuple[str, str, str, str]:
     return tuple(entry.get(field, "") for field in ("method", "template", "source", "handler"))
 
@@ -877,6 +953,30 @@ def _system_mail_policy(entry: dict[str, str], body: str,
     return []
 
 
+def _admin_reader_view_proof(helper: str) -> bool:
+    # Only the exact shared helper, invoked with the session-bound authority,
+    # can prove access. Check both current-version paths, fail-closed branches
+    # and the metadata recheck before the protected HTML is produced.
+    compact = re.sub(r"\s+", "", helper)
+    required = (
+        "authority.unsealed_version(actor,chapter_id).await.map_err(status)?",
+        "Noneifs3_origin.is_some()=>matchauthority.resolve_entitlement(actor,chapter_id,None).await.map_err(status)?",
+        "EntitlementDecision::Allowed{pinned}ifpinned.chapter_id==chapter_id",
+        "EntitlementDecision::Denied{..}=>returnOk(None)",
+        "None=>returnOk(None)",
+        "authority.current_reader_view(actor,pinned,s3_origin.is_some()).await.map_err(status)?",
+        "returnErr(StatusCode::CONFLICT)",
+        "lethtml=reader_view(",
+        "private_response(html,&cookies)",
+    )
+    return all(marker in compact for marker in required) and (
+        compact.index("authority.unsealed_version(")
+        < compact.index("authority.current_reader_view(")
+        < compact.index("lethtml=reader_view(")
+        < compact.index("private_response(html,&cookies)")
+    )
+
+
 def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root: Path = ROOT) -> list[str]:
     label = f'{entry["method"]} {entry["template"]} [{entry["handler"]}]'
     errors = []
@@ -887,6 +987,9 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
     mail_findings = _system_mail_policy(entry, body, functions)
     if mail_findings is not None:
         return mail_findings
+    panda_findings = _panda_inbox_policy(entry, body, functions, root)
+    if panda_findings is not None:
+        return panda_findings
     evidence = _with_known_helpers(body, functions)
     # Follow the exact report delegates, not arbitrary helpers with similar names.
     flow_route = (entry["method"], entry["template"], entry["source"], entry["handler"])
@@ -3804,6 +3907,35 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             if not all(marker in body for marker in required):
                 errors.append(f"{label}: share policy mutation lost CSRF, CAS or session-bound write")
 
+    # The canonical public reader also supports a privileged mode, but only
+    # after its own live role check and the same exact D/current-pointer helper.
+    if flow_route == ("GET", "/reader/{id}", "crates/web/src/lib.rs",
+                      "public_reader_http::routed_reader_page"):
+        canonical = re.sub(r"\s+", "", functions.get("reader_page", ""))
+        private = re.sub(r"\s+", "", functions.get("administrator_private_view", ""))
+        try:
+            admin_source = (root / "crates/web/src/paid_grants_http/admin_reader.rs").read_text(
+                encoding="utf-8")
+            shared = _functions(admin_source).get("authorized_view", "")
+        except OSError:
+            shared = ""
+        if not (
+            "reader_page(" in body
+            and "matchadministrator_private_view(&state,&headers,id,admin_origin.as_ref()).await" in canonical
+            and "Ok(Some(view))=>returnview" in canonical
+            and all(marker in private for marker in (
+                "if!state.private_admin_reader_enabled{returnOk(None);}",
+                "cookies.session_token(headers)",
+                "session_token_digest(&session)",
+                ".session_actor(&digest)",
+                "actor.filter(|actor|actor.administrator)",
+                "PgAdministratorReaderEntitlements::new(accounts.pool().clone(),digest)",
+                "admin_reader::authorized_view(&authority,Actor{user_id:actor_id},chapter_id,cookies,headers,origin,)",
+            ))
+            and _admin_reader_view_proof(shared)
+        ):
+            errors.append(f"{label}: canonical admin mode lacks live A/D reader delegation")
+
     if policy == "admin_reader":
         # Only the exact read-only shell and one session-bound CSRF POST for
         # current unsealed bodies. Never permit a generic paid grant, wallet
@@ -3871,8 +4003,12 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 or "PgAdministratorHistoricalEditionEntitlements::new" in evidence
             )):
                 errors.append(f"{label}: missing live administrator read-entitlement proof")
-        if allowed_shell and ".resolve_entitlement(" not in evidence:
-            errors.append(f"{label}: admin shell lacks sealed D entitlement")
+        if allowed_shell and not (
+            "matchauthorized_view(&authority,Actor{user_id:actor_id},chapter_id,&state.cookies,&headers,s3_origin,).await"
+            in re.sub(r"\s+", "", body)
+            and _admin_reader_view_proof(functions.get("authorized_view", ""))
+        ):
+            errors.append(f"{label}: admin shell lacks sealed D entitlement or current-view delegation")
         if allowed_unsealed and not (
             evidence.count(".unsealed_version(") >= 2
             and "state.admin_unsealed.read(pinned)" in evidence

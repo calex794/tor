@@ -132,3 +132,33 @@ local disposable tor_ci only. Provider wire fixtures are not live access proof.
 
 Before acceptance: exact-head mandatory CI, inspection of CI screenshots,
 ordinary PR merge and exact post-merge CI. No deployment or production mutation.
+
+## SEO-AUTO-01: independent indexing measurements (default off)
+
+`TOR_FLOW_SEO_INDEX_IMPORT=1` is a separate operator approval in addition
+ to `TOR_FLOW_SEO_IMPORT=1`. Reuses configured source, read-only provider
+credentials, and existing FLOW scheduler. No new provider-write API.
+Yandex `search-urls/in-search/history`: latest provider-labelled date
+within seven days, all URLs on the host. Google URL Inspection API:
+maximum 12 unique canonical chapter URLs per UTC day, three rotating
+numeric bands and a recent-ID band, at most 32 receipt candidates per
+band. Active reviewed generation, real FREE source readiness, public
+chapter policy and exact live proof rechecked before each request.
+No title/body/user identifiers or inspection results containing URLs
+are retained. A canonical match plus PASS is required for confirmed
+canonical indexing; alternate canonical, excluded/error, unknown and
+skipped are separate. No population inference. Stop on first API error.
+A daily reservation is committed before I/O, never retried on the same
+UTC date even after restart; max 31 days retained via bounded pruning.
+A late/incomplete result cannot overwrite a successful measurement.
+Google scope is not a full chapter-map coverage report, and Yandex
+host totals include other pages. Manual coverage retains its own scope.
+
+Official wire references:
+- https://developers.google.com/webmaster-tools/v1/urlInspection.index/inspect
+- https://developers.google.com/webmaster-tools/v1/urlInspection.index/UrlInspectionResult
+- https://yandex.com/dev/webmaster/doc/en/reference/hosts-indexing-insearch-history
+
+No activation on merge. Before enabling, verify live property ownership,
+read-only token scopes and credential rotation. Remove the new flag to
+stop new reservations without changing ordinary FLOW imports.

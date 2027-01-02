@@ -1,7 +1,7 @@
 //! S034 / C-06: authenticated V1 grant from a chapter and optional owned purchase id.
 //! D authorizes; B resolves; G signs, or an opt-in source returns verified text.
 mod admin_history;
-mod admin_reader;
+pub(crate) mod admin_reader;
 mod admin_sealed_history;
 mod admin_unsealed;
 mod asset_grants;
