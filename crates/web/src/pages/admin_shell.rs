@@ -97,6 +97,24 @@ pub(crate) fn render(active: &str, content: &str) -> String {
 fn render_shell(active: &str, content: &str, landing: bool, counts: &AttentionCounts) -> String {
     let nav = navigation(active);
     let tabs = tabs(active, counts);
+    render_shell_parts(active, content, landing, &nav, &tabs)
+}
+
+/// Counts come only from the same authorized review snapshot as the page.
+pub(crate) fn render_review_workspace(
+    active: &str,
+    content: &str,
+    reports: i64,
+    appeals: i64,
+) -> String {
+    let nav = nav::navigation_with_review_count(active, reports.checked_add(appeals));
+    let tabs = nav::tabs_with_review_counts(
+        active, &AttentionCounts::default(), Some((reports, appeals)),
+    );
+    render_shell_parts(active, content, false, &nav, &tabs)
+}
+
+fn render_shell_parts(active: &str, content: &str, landing: bool, nav: &str, tabs: &str) -> String {
     let title = section_title(active);
     let class = if landing {
         "admin-shell admin-shell--landing"
