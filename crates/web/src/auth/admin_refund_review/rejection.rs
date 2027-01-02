@@ -2,7 +2,10 @@
 //! A fresh password and session-bound one-use rejection proof are required.
 //! Rejection mutates only the request state, never wallets, purchases or rights.
 use super::super::{deny, AuthState};
-use super::page_shell;
+use super::{
+    navigation::{self, QueueKind},
+    page_shell,
+};
 use axum::{
     extract::{rejection::FormRejection, Form, State},
     http::{HeaderMap, StatusCode},
@@ -22,6 +25,7 @@ pub(super) struct RejectionForm {
     reason: String,
     current_password: String,
     csrf_token: String,
+    queue_return: Option<String>,
 }
 
 /// A denial is allowed even when no approved commercial refund policy exists;
@@ -33,12 +37,21 @@ pub(super) fn enabled(state: &AuthState) -> bool {
 }
 
 pub(super) fn form(request: i64, revision: i64, csrf: &str) -> String {
+    form_with_return(request, revision, csrf, "")
+}
+
+pub(super) fn form_with_return(
+    request: i64,
+    revision: i64,
+    csrf: &str,
+    return_field: &str,
+) -> String {
     format!(
         r#"<form class="admin-form ui-form-panel" method="post" action="/odmen/finance/refunds/reject" autocomplete="off">
            <h3>Отклонение заявки №{request}</h3>
            <input type="hidden" name="request_id" value="{request}">
            <input type="hidden" name="expected_revision" value="{revision}">
-           <input type="hidden" name="csrf_token" value="{}">
+           <input type="hidden" name="csrf_token" value="{}">{return_field}
            <label>Причина отказа в возврате
              <textarea class="ui-textarea" name="reason" maxlength="1000" required></textarea>
            </label>
@@ -121,6 +134,11 @@ pub(super) async fn submit(
     {
         return deny(StatusCode::FORBIDDEN);
     }
+    let destination =
+        match navigation::return_path(QueueKind::Refund, form.queue_return.as_deref()) {
+            Ok(path) => path,
+            Err(status) => return deny(status),
+        };
     let (Some(request), Some(revision)) = (
         positive(&form.request_id),
         positive(&form.expected_revision),
@@ -209,12 +227,13 @@ pub(super) async fn submit(
         .await;
     match result {
         Ok(receipt) => {
+            let destination = crate::pages::escape_html(&destination);
             let _ = state.accounts.clear_auth_attempt(&attempt_key).await;
             page_shell(
                 &format!(
                     r#"<p role="status">Заявка №{} отклонена.
                        {}. Финансовые операции не выполнялись.</p>
-                       <p><a href="/odmen/finance/refunds">К заявкам</a></p>"#,
+                       <p><a href="{destination}">К заявкам</a></p>"#,
                     receipt.request_id,
                     if receipt.replayed {
                         "Повтор решения"

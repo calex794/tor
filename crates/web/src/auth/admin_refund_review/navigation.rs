@@ -23,6 +23,16 @@ impl QueueKind {
             Self::Payout => "user_id",
         }
     }
+
+    fn accepts(self, status: &str) -> bool {
+        match self {
+            Self::Refund => matches!(
+                status,
+                "pending" | "processing" | "approved" | "rejected" | "all"
+            ),
+            Self::Payout => matches!(status, "pending" | "posted" | "rejected" | "all"),
+        }
+    }
 }
 
 pub(crate) fn validate_cursors(before: Option<i64>, after: Option<i64>) -> Result<(), StatusCode> {
@@ -53,6 +63,62 @@ pub(crate) fn queue_path(
         write!(path, "&{}={id}", kind.key()).expect("queue filter");
     }
     path
+}
+
+pub(crate) fn return_token(
+    status: &str,
+    key: Option<i64>,
+    before: Option<i64>,
+    after: Option<i64>,
+) -> String {
+    format!(
+        "{status}:{}:{}:{}",
+        key.unwrap_or(0),
+        before.unwrap_or(0),
+        after.unwrap_or(0),
+    )
+}
+
+pub(crate) fn return_field(token: &str) -> String {
+    format!(
+        r#"<input type="hidden" name="queue_return" value="{}">"#,
+        pages::escape_html(token),
+    )
+}
+
+fn optional_id(raw: &str) -> Result<Option<i64>, StatusCode> {
+    if raw == "0" {
+        return Ok(None);
+    }
+    raw.parse::<i64>()
+        .ok()
+        .filter(|id| *id > 0 && raw.bytes().all(|byte| byte.is_ascii_digit()))
+        .map(Some)
+        .ok_or(StatusCode::BAD_REQUEST)
+}
+
+/// Only a validated status and positive numeric filters/cursors may influence
+/// the return destination. It is not a URL and grants no financial authority.
+pub(crate) fn return_path(kind: QueueKind, raw: Option<&str>) -> Result<String, StatusCode> {
+    let Some(raw) = raw else {
+        return Ok(kind.path().to_owned());
+    };
+    if raw.len() > 80 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let mut parts = raw.split(':');
+    let status = parts.next().ok_or(StatusCode::BAD_REQUEST)?;
+    if !kind.accepts(status) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let key = optional_id(parts.next().ok_or(StatusCode::BAD_REQUEST)?)?;
+    let before = optional_id(parts.next().ok_or(StatusCode::BAD_REQUEST)?)?;
+    let after = optional_id(parts.next().ok_or(StatusCode::BAD_REQUEST)?)?;
+    if parts.next().is_some() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    validate_cursors(before, after)?;
+    Ok(queue_path(kind, status, key, before, after))
 }
 
 pub(crate) fn pagination(
@@ -96,6 +162,35 @@ pub(crate) fn pagination(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn return_context_is_local_and_typed() {
+        let token = return_token("pending", Some(17), Some(9), None);
+        assert_eq!(
+            return_path(QueueKind::Refund, Some(&token)).unwrap(),
+            "/odmen/finance/refunds?status=pending&before=9&purchase_id=17"
+        );
+        assert_eq!(
+            return_path(QueueKind::Payout, Some("all:23:0:8")).unwrap(),
+            "/odmen/finance/payouts?status=all&after=8&user_id=23"
+        );
+        for value in [
+            "https://evil.invalid",
+            "pending:1:2:3",
+            "pending:-1:0:0",
+            "pending:1:0:0:5",
+            "posted:0:0:0",
+        ] {
+            assert_eq!(
+                return_path(QueueKind::Refund, Some(value)),
+                Err(StatusCode::BAD_REQUEST)
+            );
+        }
+        assert_eq!(
+            return_path(QueueKind::Payout, None).unwrap(),
+            "/odmen/finance/payouts"
+        );
+    }
 
     #[test]
     fn cursor_and_paths_preserve_filters() {

@@ -110,6 +110,13 @@ impl QueueFilter {
 struct RejectionForm {
     csrf_token: String,
     reason: String,
+    queue_return: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct QuoteQuery {
+    queue_return: Option<String>,
 }
 
 // Independent of the author request gate: operators may need to release
@@ -178,6 +185,7 @@ fn render_request(
     csrf: &str,
     allow_reject: bool,
     allow_post: bool,
+    return_field: &str,
 ) -> String {
     let label = if row.state == "pending" {
         "Ожидает решения (не перечислена)"
@@ -205,7 +213,7 @@ fn render_request(
             html,
             r#"<form method="post" action="/odmen/finance/payouts/{}/reject"
                 class="admin-form" autocomplete="off">
-              <input type="hidden" name="csrf_token" value="{}">
+              <input type="hidden" name="csrf_token" value="{}">{return_field}
               <label>Мотивировка отклонения
                 <textarea class="ui-textarea" name="reason" maxlength="500" required></textarea>
               </label>
@@ -221,7 +229,7 @@ fn render_request(
             html,
             r#"<form method="post" action="/odmen/finance/payouts/{}/post"
                 class="admin-form" autocomplete="off">
-              <input type="hidden" name="csrf_token" value="{}">
+              <input type="hidden" name="csrf_token" value="{}">{return_field}
               <label>Основание внутреннего списания
                 <textarea class="ui-textarea" name="reason" maxlength="500" required></textarea>
               </label>
@@ -290,9 +298,13 @@ async fn queue(
     if page.rows.is_empty() {
         body.push_str(r#"<p class="admin-report-empty">Заявок по выбранным условиям нет.</p>"#);
     }
+    let token = navigation::return_token(
+        filter.status, filter.user_id, filter.before, filter.after,
+    );
+    let return_field = navigation::return_field(&token);
     for item in &page.rows {
         let row = &item.request;
-        let mut card = render_request(row, &csrf, enabled, can_post);
+        let mut card = render_request(row, &csrf, enabled, can_post, &return_field);
         // Add decision metadata and reserve link inside the same card.
         let mut metadata = String::new();
         if let (Some(actor), Some(reason), Some(stamp)) =
@@ -309,9 +321,10 @@ async fn queue(
         if quote_enabled() && row.state == "pending" {
             write!(
                 metadata,
-                r#"<p><a href="/odmen/finance/payouts/{}/quote">
+                r#"<p><a href="/odmen/finance/payouts/{}/quote?queue_return={}">
                 Проверить резерв (без перевода)</a></p>"#,
-                row.id
+                row.id,
+                pages::escape_html(&token)
             )
             .expect("bounded quote link");
         }
@@ -343,6 +356,7 @@ async fn quote(
     State(state): State<AuthState>,
     Path(id): Path<i64>,
     headers: HeaderMap,
+    Query(query): Query<QuoteQuery>,
 ) -> Response {
     if !quote_enabled() {
         return deny(StatusCode::NOT_FOUND);
@@ -356,6 +370,11 @@ async fn quote(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
+    let destination =
+        match navigation::return_path(QueueKind::Payout, query.queue_return.as_deref()) {
+            Ok(path) => pages::escape_html(&path),
+            Err(code) => return deny(code),
+        };
     let q = match PgCreatorPayoutAdmin::new(state.accounts.pool().clone())
         .approval_readiness(&digest, id)
         .await
@@ -379,7 +398,7 @@ async fn quote(
         перевод. При финансовом решении сервер обязан повторить проверку
         и записать все изменения в одной транзакции.</p>
         </article>
-        <p><a href="/odmen/finance/payouts">К очереди заявок</a></p>"#,
+        <p><a href="{destination}">К очереди заявок</a></p>"#,
         q.request_id,
         q.user_id,
         crate::pc_amount::amount(q.amount_minor),
@@ -414,11 +433,16 @@ async fn reject(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
+    let destination =
+        match navigation::return_path(QueueKind::Payout, form.queue_return.as_deref()) {
+            Ok(path) => path,
+            Err(code) => return deny(code),
+        };
     match PgCreatorPayoutAdmin::new(state.accounts.pool().clone())
         .reject_once(&digest, id, &form.reason)
         .await
     {
-        Ok(_) => private_response(Redirect::to("/odmen/finance/payouts"), &[]).into_response(),
+        Ok(_) => private_response(Redirect::to(&destination), &[]).into_response(),
         Err(error) => deny(status(error)),
     }
 }
@@ -435,24 +459,24 @@ mod tests {
             state: "pending".into(),
             created_utc: "2026-11-10 00:00".into(),
         };
-        let html = render_request(&row, "csrf", true, false);
+        let html = render_request(&row, "csrf", true, false, "");
         assert!(html.contains("action=\"/odmen/finance/payouts/9/reject\""));
         assert!(html.contains("name=\"csrf_token\""));
         assert!(!html.contains("name=\"amount_minor\""));
         assert!(!html.contains("Подтвердить выплату"));
         row.state = "rejected".into();
-        assert!(!render_request(&row, "csrf", true, false).contains("<form"));
+        assert!(!render_request(&row, "csrf", true, false, "").contains("<form"));
         row.state = "posted".into();
-        let posted = render_request(&row, "csrf", true, false);
+        let posted = render_request(&row, "csrf", true, false, "");
         assert!(posted.contains("Внутренняя проводка создана"));
         assert!(posted.contains("банковский перевод не подтверждён"));
         assert!(!posted.contains("<form"));
         row.state = "pending".into();
-        assert!(!render_request(&row, "csrf", false, false).contains("<form"));
+        assert!(!render_request(&row, "csrf", false, false, "").contains("<form"));
         row.created_utc = "<script>bad</script>".into();
-        assert!(!render_request(&row, "csrf", true, false).contains("<script>"));
+        assert!(!render_request(&row, "csrf", true, false, "").contains("<script>"));
         row.created_utc = "2026-11-10 00:00".into();
-        let post_form = render_request(&row, "csrf", false, true);
+        let post_form = render_request(&row, "csrf", false, true, "");
         assert!(post_form.contains("action=\"/odmen/finance/payouts/9/post\""));
         assert!(post_form.contains("name=\"current_password\""));
         assert!(post_form.contains("class=\"admin-form\""));
@@ -463,6 +487,6 @@ mod tests {
         assert!(!post_form.contains("name=\"amount_minor\""));
         assert!(post_form.contains("Банковский перевод не выполняется"));
         row.state = "posted".into();
-        assert!(!render_request(&row, "csrf", false, true).contains("<form"));
+        assert!(!render_request(&row, "csrf", false, true, "").contains("<form"));
     }
 }

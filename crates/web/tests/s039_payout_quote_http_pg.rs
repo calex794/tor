@@ -166,7 +166,7 @@ async fn s039_quote_http_admin_only_and_no_wallet_movement() {
         .await
         .unwrap();
     let site = app(accounts, catalog);
-    let uri = format!("/odmen/finance/payouts/{id}/quote");
+    let uri = format!("/odmen/finance/payouts/{id}/quote?queue_return=pending:{owner}:0:0");
     let owner_cookie = format!("tor-dev-session={owner_token}; tor-dev-csrf={csrf}");
     let admin_cookie = format!("tor-dev-session={admin_token}; tor-dev-csrf={csrf}");
     assert_eq!(
@@ -187,6 +187,7 @@ async fn s039_quote_http_admin_only_and_no_wallet_movement() {
     assert!(markup.contains("Резерв других заявок: 3 PC"));
     assert!(markup.contains("Доступно без резерва этой заявки: 7 PC"));
     assert!(markup.contains("не подтверждение"));
+    assert!(markup.contains(&format!("/odmen/finance/payouts?status=pending&amp;user_id={owner}")));
     assert!(!markup.contains("Подтвердить выплату"));
     assert!(!markup.contains(&format!("action=\"/odmen/finance/payouts/{id}/approve\"")));
     assert_eq!(

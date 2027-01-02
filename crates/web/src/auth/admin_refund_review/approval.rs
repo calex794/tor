@@ -2,7 +2,10 @@
 //! A password-confirmed, session-bound one-use proof is issued immediately
 //! before the existing D-06 PostgreSQL transaction. No external payout API.
 use super::super::{deny, session_user, AuthState};
-use super::page_shell;
+use super::{
+    navigation::{self, QueueKind},
+    page_shell,
+};
 use axum::{
     extract::{rejection::FormRejection, Form, State},
     http::{HeaderMap, StatusCode},
@@ -22,6 +25,7 @@ pub(super) struct ApprovalForm {
     reason: String,
     current_password: String,
     csrf_token: String,
+    queue_return: Option<String>,
 }
 
 /// The approved policy catalog and checkout snapshots are independent mandatory
@@ -32,12 +36,21 @@ pub(super) fn enabled(state: &AuthState) -> bool {
 }
 
 pub(super) fn support_form(request: i64, revision: i64, csrf: &str) -> String {
+    support_form_with_return(request, revision, csrf, "")
+}
+
+pub(super) fn support_form_with_return(
+    request: i64,
+    revision: i64,
+    csrf: &str,
+    return_field: &str,
+) -> String {
     format!(
         r#"<form method="post" action="/odmen/finance/refunds/approve" autocomplete="off">
         <h3>Подтверждение возврата №{request}</h3>
         <input type="hidden" name="request_id" value="{request}">
         <input type="hidden" name="expected_revision" value="{revision}">
-        <input type="hidden" name="csrf_token" value="{}">
+        <input type="hidden" name="csrf_token" value="{}">{return_field}
         <label>Причина решения администратора
           <textarea name="reason" maxlength="1000" required></textarea></label>
         <label>Текущий пароль администратора
@@ -118,6 +131,11 @@ pub(super) async fn submit(
     {
         return deny(StatusCode::FORBIDDEN);
     }
+    let destination =
+        match navigation::return_path(QueueKind::Refund, form.queue_return.as_deref()) {
+            Ok(path) => path,
+            Err(status) => return deny(status),
+        };
     let (Some(request), Some(revision)) = (
         positive(&form.request_id),
         positive(&form.expected_revision),
@@ -210,12 +228,13 @@ pub(super) async fn submit(
         .await;
     match result {
         Ok(receipt) => {
+            let destination = crate::pages::escape_html(&destination);
             let _ = state.accounts.clear_auth_attempt(&attempt_key).await;
             page_shell(
                 &format!(
                     r#"<p role="status">Решение по заявке №{} принято.
                        Внутренний возврат: {} PC.
-                       {}.</p><p><a href="/odmen/finance/refunds">К заявкам</a></p>"#,
+                       {}.</p><p><a href="{destination}">К заявкам</a></p>"#,
                     receipt.request_id,
                     crate::pc_amount::amount(receipt.credited_minor),
                     if receipt.replayed {

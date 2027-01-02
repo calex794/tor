@@ -104,6 +104,7 @@ fn render_request(
     csrf: &str,
     allow_approve: bool,
     allow_reject: bool,
+    return_field: &str,
 ) -> String {
     let mut html = format!(
         r#"<article class="admin-record" id="refund-{}">
@@ -151,10 +152,14 @@ fn render_request(
         // A support exception is bound to the initiating administrator.
         // The existing command independently checks authority and eligibility.
         if allow_approve && row.support_owned && row.support_conversation_id.is_some() {
-            html.push_str(&approval::support_form(row.id, row.revision, csrf));
+            html.push_str(&approval::support_form_with_return(
+                row.id, row.revision, csrf, return_field,
+            ));
         }
         if allow_reject {
-            html.push_str(&rejection::form(row.id, row.revision, csrf));
+            html.push_str(&rejection::form_with_return(
+                row.id, row.revision, csrf, return_field,
+            ));
         }
     }
     html.push_str("</article>");
@@ -178,8 +183,14 @@ pub(super) fn render(
     if page.requests.is_empty() {
         html.push_str(r#"<p class="admin-report-empty">Заявок по выбранным условиям нет.</p>"#);
     }
+    let token = navigation::return_token(
+        filter.status, filter.purchase_id, filter.before, filter.after,
+    );
+    let return_field = navigation::return_field(&token);
     for row in &page.requests {
-        html.push_str(&render_request(row, &csrf, allow_approve, allow_reject));
+        html.push_str(&render_request(
+            row, &csrf, allow_approve, allow_reject, &return_field,
+        ));
     }
     let previous = page.requests
         .first()

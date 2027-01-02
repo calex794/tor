@@ -226,7 +226,22 @@ async fn s039_http_admin_role_csrf_idempotent_rejection() {
         );
     }
     let path = format!("{PATH}/{id}/reject");
-    let form = format!("csrf_token={csrf}&reason=Declined+by+administrator");
+    let form = format!(
+        "csrf_token={csrf}&reason=Declined+by+administrator&queue_return=pending:{applicant}:0:0"
+    );
+    assert_eq!(
+        request(
+            &site,
+            "POST",
+            &path,
+            &admin_cookie,
+            ORIGIN,
+            &format!("csrf_token={csrf}&reason=Invalid+return&queue_return=https%3A%2F%2Fevil.invalid"),
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
     assert_eq!(
         request(
             &site,
@@ -268,6 +283,7 @@ async fn s039_http_admin_role_csrf_idempotent_rejection() {
     );
     let accepted = request(&site, "POST", &path, &admin_cookie, ORIGIN, &form).await;
     assert_eq!(accepted.status(), StatusCode::SEE_OTHER);
+    assert_eq!(accepted.headers()[header::LOCATION], filtered_path.as_str());
     let rejected = request(&site, "GET", &rejected_path, &admin_cookie, ORIGIN, "").await;
     assert_eq!(rejected.status(), StatusCode::OK);
     let rejected = html(rejected).await;

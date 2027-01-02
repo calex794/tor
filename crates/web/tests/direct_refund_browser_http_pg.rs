@@ -510,6 +510,11 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
     assert!(!queue.contains("<script>x</script>"));
     assert!(queue.contains("action=\"/odmen/finance/refunds/approve\""));
     assert!(queue.contains("name=\"current_password\""));
+    assert!(queue.contains(&format!("name=\"queue_return\" value=\"pending:{purchase}:0:0\"")));
+    let older_path = format!("{queue_path}&before={request_id}");
+    let older = html(request(&site, "GET", &older_path, &admin_cookie, ORIGIN, "").await).await;
+    assert!(older.contains("Первая страница"));
+    assert!(!older.contains(&format!("id=\"refund-{request_id}\"")));
     assert_eq!(pg(&url, &queue_audit), (prior_queue_audit + 1).to_string());
     let history_path = format!("/odmen/finance/refunds?tab=history&kind=refund&user_id={buyer}");
     let history_audit: i64 = pg(&url, &queue_audit).parse().unwrap();
@@ -543,6 +548,8 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
         "/odmen/finance/refunds?status=invalid",
         "/odmen/finance/refunds?purchase_id=0",
         "/odmen/finance/refunds?before=0",
+        "/odmen/finance/refunds?before=1&after=2",
+        "/odmen/finance/refunds?tab=history&history_before=1:1:1&history_after=2:1:1",
     ] {
         assert_eq!(
             request(&site, "GET", path, &admin_cookie, ORIGIN, "").await.status(),
@@ -561,7 +568,7 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
         rejection_enabled
     );
     let rejection = format!(
-        "csrf_token={csrf}&request_id={request_id}&expected_revision=1&reason=Denied+support+request&current_password={outsider_password}"
+        "csrf_token={csrf}&request_id={request_id}&expected_revision=1&reason=Denied+support+request&current_password={outsider_password}&queue_return=pending:{purchase}:0:0"
     );
     if rejection_enabled {
         for (cookie, origin, form, status) in [
@@ -717,7 +724,7 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
         StatusCode::NOT_FOUND
     );
     let approval = format!(
-        "csrf_token={csrf}&request_id={request_id}&expected_revision=1&reason=Approved+support+goodwill&current_password={outsider_password}"
+        "csrf_token={csrf}&request_id={request_id}&expected_revision=1&reason=Approved+support+goodwill&current_password={outsider_password}&queue_return=pending:{purchase}:0:0"
     );
     assert_eq!(
         request(
@@ -755,7 +762,9 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
     )
     .await;
     assert_eq!(accepted.status(), StatusCode::OK);
-    assert!(html(accepted).await.contains("Внутренний возврат"));
+    let accepted_html = html(accepted).await;
+    assert!(accepted_html.contains("Внутренний возврат"));
+    assert!(accepted_html.contains(&format!("/odmen/finance/refunds?status=pending&amp;purchase_id={purchase}")));
     let approved =
         html(request(&site, "GET", &approved_path, &admin_cookie, ORIGIN, "").await).await;
     assert!(approved.contains(&format!("id=\"refund-{request_id}\"")));

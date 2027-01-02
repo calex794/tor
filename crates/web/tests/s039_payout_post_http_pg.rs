@@ -189,7 +189,7 @@ async fn s039_payout_post_http_role_password_csrf_exact_once_and_replay() {
     let owner_cookie = format!("tor-dev-session={owner_token}; tor-dev-csrf={csrf}");
     let admin_cookie = format!("tor-dev-session={admin_token}; tor-dev-csrf={csrf}");
     let form =
-        format!("csrf_token={csrf}&reason=Approve+internally&current_password={ADMIN_PASSWORD}");
+        format!("csrf_token={csrf}&reason=Approve+internally&current_password={ADMIN_PASSWORD}&queue_return=pending:{owner}:0:0");
 
     assert_eq!(
         request(&site, "POST", &path, "", ORIGIN, &form)
@@ -280,6 +280,7 @@ async fn s039_payout_post_http_role_password_csrf_exact_once_and_replay() {
     let body = html(posted).await;
     assert!(body.contains("Банковский перевод не выполнялся"));
     assert!(!body.contains(ADMIN_PASSWORD));
+    assert!(body.contains(&format!("/odmen/finance/payouts?status=pending&amp;user_id={owner}")));
     let history_path = format!("/odmen/finance/payouts?status=posted&user_id={owner}");
     let history = request(&site, "GET", &history_path, &admin_cookie, ORIGIN, "").await;
     assert_eq!(history.status(), StatusCode::OK);
