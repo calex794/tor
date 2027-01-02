@@ -63,8 +63,12 @@ fn curl_get(url: &str, headers: &[(&str, &str)]) -> Response {
         writeln!(stdin, "url = \"{url}\"").expect("write curl config");
         for (name, value) in headers {
             safe(name);
-            safe(value);
-            writeln!(stdin, "header = \"{name}: {value}\"").expect("write header");
+            // If-Range also accepts a quoted ETag. Keep the URL/name guards
+            // and escape quotes in header values without accepting control
+            // characters or arbitrary curl configuration escapes.
+            assert!(!value.chars().any(|c| c.is_control() || c == '\\'));
+            let escaped = value.replace('"', "\\\"");
+            writeln!(stdin, "header = \"{name}: {escaped}\"").expect("write header");
         }
     }
     let mut output = child.wait_with_output().expect("curl transport");
@@ -241,6 +245,24 @@ pub(super) async fn exercise(client: &Client, bucket: &str, endpoint: &str) {
             "conflicting duplicate Range",
         );
     }
+    // RFC 9110 If-Range may turn an otherwise valid Range into a full
+    // response when its validator does not match. This header is not part
+    // of the original signature. Even if a provider ignores If-Range,
+    // a response may contain only the authorized frame, never the PACK.
+    for validator in [
+        "Thu, 01 Jan 1970 00:00:00 GMT",
+        "\"tor-test-nonmatching-etag\"",
+    ] {
+        let mut conditional = headers.clone();
+        conditional.push(("If-Range", validator));
+        let response = curl_get(grant.uri(), &conditional);
+        match response.status {
+            206 => assert_exact(response, frame, &sources[1].1),
+            400 | 403 | 412 | 416 => (),
+            status => panic!("If-Range must not expand the signed range: HTTP {status}"),
+        }
+    }
+
     let injected = format!("{}&range=bytes%3D0-{last}", grant.uri());
     assert_denied(curl_get(&injected, &headers), "injected range query");
     let anonymous = format!("{endpoint}/{bucket}/{}", frame.target().key());
@@ -277,5 +299,5 @@ pub(super) async fn exercise(client: &Client, bucket: &str, endpoint: &str) {
         frame,
         &sources[1].1,
     );
-    println!("PACK_DIRECT_SIGNED_RANGE_PROVIDER_OK positive=2 negative=12");
+    println!("PACK_DIRECT_SIGNED_RANGE_PROVIDER_OK positive=2 negative=12 if_range=2");
 }
