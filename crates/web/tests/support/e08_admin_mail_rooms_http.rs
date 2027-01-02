@@ -138,12 +138,17 @@ async fn e_08_admin_reads_group_and_book_rooms_without_membership_and_audits() {
         .contains("script-src 'none'"));
     let html = text(list).await;
     assert!(html.contains(&group_path));
+    assert!(html.contains("admin-mail-workspace"));
+    assert!(html.contains(r#"href="/odmen/users" aria-current="location""#));
+    assert!(html.contains(r#"href="/odmen/mail/book-rooms""#));
     assert!(html.contains("&lt;script&gt;Team&lt;/script&gt;"));
     assert!(!html.contains("<script>Team</script>"));
     let list = call(&app, "GET", rooms_path, &cookies[0], "", &[]).await;
     assert_eq!(list.status(), StatusCode::OK);
     let html = text(list).await;
     assert!(html.contains(&room_path));
+    assert!(html.contains("admin-mail-workspace"));
+    assert!(html.contains(r#"href="/odmen/mail/groups""#));
     assert!(html.contains("&lt;b&gt;Library room&lt;/b&gt;"));
     let msg = call(&app, "GET", &group_path, &cookies[0], "", &[]).await;
     assert_eq!(msg.status(), StatusCode::OK);

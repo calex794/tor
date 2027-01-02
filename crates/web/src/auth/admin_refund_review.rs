@@ -1,7 +1,10 @@
 //! S036: audited administrator refund review and independently gated decisions.
 //! A rejection records the terminal request state without moving money.
 mod approval;
+mod history;
+pub(super) mod navigation;
 mod prepare;
+mod queue;
 mod rejection;
 use super::{deny, session_user, AuthState};
 use crate::{auth_cookies::private_response, pages};
@@ -16,7 +19,7 @@ use serde::Deserialize;
 use std::fmt::Write;
 use tor_accounts::services::security::session_token_digest;
 use tor_commerce::repositories::admin_support_refunds::{
-    PgSupportRefunds, RefundPurchase, SupportRefundError,
+    PgSupportRefunds, RefundPurchase, RefundUserDetail, SupportRefundError,
 };
 use tor_commerce::repositories::refund_admin_review::{PgRefundAdminReview, RefundAdminViewError};
 
@@ -24,7 +27,15 @@ use tor_commerce::repositories::refund_admin_review::{PgRefundAdminReview, Refun
 #[serde(deny_unknown_fields)]
 pub(super) struct Cursor {
     before: Option<i64>,
+    after: Option<i64>,
     q: Option<String>,
+    status: Option<String>,
+    purchase_id: Option<String>,
+    tab: Option<String>,
+    kind: Option<String>,
+    user_id: Option<String>,
+    history_before: Option<String>,
+    history_after: Option<String>,
 }
 
 pub(super) fn router() -> Router<AuthState> {
@@ -104,6 +115,37 @@ pub(super) async fn page(
         Ok(value) => value,
         Err(status) => return deny(status),
     };
+    match query.tab.as_deref() {
+        Some("history") => {
+            let filter = match history::Filter::parse(&query) {
+                Ok(filter) => filter,
+                Err(status) => return deny(status),
+            };
+            let page = match PgRefundAdminReview::new(state.accounts.pool().clone())
+                .history(
+                    &digest,
+                    filter.kind,
+                    filter.user_id,
+                    filter.before,
+                    filter.after,
+                )
+                .await
+            {
+                Ok(page) => page,
+                Err(RefundAdminViewError::NotFound) => return deny(StatusCode::FORBIDDEN),
+                Err(RefundAdminViewError::InvalidCursor) => return deny(StatusCode::BAD_REQUEST),
+                Err(RefundAdminViewError::Unavailable) => {
+                    return deny(StatusCode::SERVICE_UNAVAILABLE);
+                }
+            };
+            return history::render(filter, page);
+        }
+        None if query.kind.is_none()
+            && query.user_id.is_none()
+            && query.history_before.is_none()
+            && query.history_after.is_none() => {}
+        _ => return deny(StatusCode::BAD_REQUEST),
+    }
     let mut body = String::from(
         "<form method=\"get\" action=\"/odmen/finance/refunds\" class=\"admin-form ui-form-panel\">
          <label for=\"refund-user-search\">Пользователь: имя, @handle или ID</label>
@@ -144,18 +186,47 @@ pub(super) async fn page(
             Err(error) => return response_error(error),
         }
     } else {
-        // Even the empty admin page must revalidate live authority.
-        match PgRefundAdminReview::new(state.accounts.pool().clone())
-            .recent(&digest, query.before)
+        let filter = match queue::Filter::parse(&query) {
+            Ok(filter) => filter,
+            Err(status) => return deny(status),
+        };
+        let page = match PgRefundAdminReview::new(state.accounts.pool().clone())
+            .filtered(
+                &digest,
+                query.before,
+                filter.state(),
+                filter.purchase_id,
+                query.after,
+            )
             .await
         {
-            Ok(_) => {}
+            Ok(page) => page,
             Err(RefundAdminViewError::NotFound) => return deny(StatusCode::FORBIDDEN),
             Err(RefundAdminViewError::InvalidCursor) => return deny(StatusCode::BAD_REQUEST),
             Err(RefundAdminViewError::Unavailable) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-        }
+        };
+        let (queue, cookies) = queue::render(&state, &headers, filter, page);
+        body.push_str(&queue);
+        return page_shell(&body, &cookies);
     }
+    body.push_str(r#"<p><a href="/odmen/finance/refunds">К очереди возвратов</a></p>"#);
     page_shell(&body, &[])
+}
+
+pub(super) fn purchase_time_msk(acquired_utc: &str) -> String {
+    let format = time::macros::format_description!("[year]-[month]-[day] [hour]:[minute]");
+    time::PrimitiveDateTime::parse(acquired_utc, &format)
+        .ok()
+        .and_then(|stamp| {
+            stamp.assume_utc()
+                .to_offset(time::macros::offset!(+3))
+                .format(&format)
+                .ok()
+        })
+        .map_or_else(
+            || format!("{acquired_utc} UTC"),
+            |local| format!("{local} МСК"),
+        )
 }
 
 fn render_purchase(
@@ -165,16 +236,17 @@ fn render_purchase(
     csrf: &str,
     enabled: bool,
     rejection_enabled: bool,
+    return_field: &str,
 ) -> String {
     let mut body = format!(
         "<article class=\"admin-record\"><h2>{} / {}</h2>
-         <div class=\"admin-record__meta\"><p><code>Покупка №{}</code> · {} UTC</p>
+         <div class=\"admin-record__meta\"><p><code>Покупка №{}</code> · {}</p>
          <p>Стоимость: {} PC</p>
          <p>Доступ к главе: {} · Возврат/отзыв: {}</p></div>",
         pages::escape_html(&p.book),
         pages::escape_html(&p.chapter),
         p.id,
-        pages::escape_html(&p.acquired),
+        pages::escape_html(&purchase_time_msk(&p.acquired)),
         crate::pc_amount::amount(p.amount_minor),
         if p.first_exposed {
             "выдавался"
@@ -208,7 +280,9 @@ fn render_purchase(
             p.support_intent,
         ) {
             (Some(request), Some("pending"), Some(revision), true) => {
-                body.push_str(&approval::support_form(request, revision, csrf));
+                body.push_str(&approval::support_form_with_return(
+                    request, revision, csrf, return_field,
+                ));
             }
             (None, _, _, _) | (_, Some("rejected"), _, _) => {
                 if let Some(conversation) = support {
@@ -220,7 +294,7 @@ fn render_purchase(
                          <input type=\"hidden\" name=\"purchase_id\" value=\"{}\">
                          <input type=\"hidden\" name=\"conversation_id\" value=\"{}\">
                          <input type=\"hidden\" name=\"command_key\" value=\"{}\">
-                         <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">
+                         <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">{return_field}
                          <label>Основание исключительного возврата через поддержку
                            <textarea class=\"ui-textarea\" name=\"reason\" maxlength=\"1000\" required></textarea>
                          </label>
@@ -241,7 +315,9 @@ fn render_purchase(
         p.request_id,
         p.request_revision,
     ) {
-        body.push_str(&rejection::form(request, revision, csrf));
+        body.push_str(&rejection::form_with_return(
+            request, revision, csrf, return_field,
+        ));
     }
     body.push_str("</article>");
     body
@@ -288,6 +364,29 @@ pub(super) async fn buyer(
         detail.user.id,
         pages::escape_html(detail.user.handle.as_deref().unwrap_or("не задано")),
     );
+    body.push_str(&account_purchase_cards(
+        &state,
+        &detail,
+        &csrf,
+        &format!("/odmen/finance/refunds/user/{user_id}?before="),
+        &navigation::buyer_token(user_id, cursor.before),
+    ));
+    page_shell(&body, &cookies)
+}
+
+/// Shared purchase presentation. Both callers obtain the detail through the
+/// audited exact-buyer repository; all decision forms retain their old gates.
+pub(super) fn account_purchase_cards(
+    state: &AuthState,
+    detail: &RefundUserDetail,
+    csrf: &str,
+    next_prefix: &str,
+    return_token: &str,
+) -> String {
+    let return_field = navigation::return_field(return_token);
+    let enabled = approval::enabled(state);
+    let rejection_enabled = rejection::enabled(state);
+    let mut body = String::new();
     if let Some(case_id) = detail.support_conversation_id {
         write!(
             body,
@@ -297,8 +396,7 @@ pub(super) async fn buyer(
         .expect("case link");
     } else {
         body.push_str(
-            "<p>Пользователь ещё не оставил подтверждённого обращения.
-                       Возврат через эту панель невозможен.</p>",
+            "<p>Нет подтверждённого обращения: подготовка исключительного возврата недоступна.</p>",
         );
     }
     if detail.purchases.is_empty() {
@@ -309,29 +407,36 @@ pub(super) async fn buyer(
     for purchase in &detail.purchases {
         body.push_str(&render_purchase(
             purchase,
-            user_id,
+            detail.user.id,
             detail.support_conversation_id,
-            &csrf,
+            csrf,
             enabled,
             rejection_enabled,
+            &return_field,
         ));
     }
     if count == 30
         && let Some(last) = next
     {
+        let path = pages::escape_html(&format!("{next_prefix}{last}"));
         write!(
-                body,
-                "<p class=\"admin-report-pagination\"><a href=\"/odmen/finance/refunds/user/{}?before={}\">Следующие покупки</a></p>",
-                user_id, last
-            )
-            .expect("purchase cursor");
+            body,
+            r#"<p class="admin-report-pagination"><a href="{path}">Следующие покупки</a></p>"#
+        )
+        .expect("purchase cursor");
     }
-    page_shell(&body, &cookies)
+    body
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn purchase_time_uses_moscow_date_and_explicit_fallback() {
+        assert_eq!(purchase_time_msk("2026-12-31 22:30"), "2027-01-01 01:30 МСК");
+        assert_eq!(purchase_time_msk("invalid"), "invalid UTC");
+    }
 
     #[test]
     fn s036_admin_purchase_cards_escape_title_and_bind_to_exact_purchase() {
@@ -349,7 +454,9 @@ mod tests {
             request_revision: None,
             support_intent: false,
         };
-        let html = render_purchase(&row, 12, Some(7), "csrf", true, false);
+        let return_field = navigation::return_field("buyer:12:8");
+        let html = render_purchase(&row, 12, Some(7), "csrf", true, false, &return_field);
+        assert!(html.contains(r#"name="queue_return" value="buyer:12:8""#));
         assert!(html.contains("&lt;script&gt;"));
         assert!(html.contains("&lt;img src=x&gt;"));
         assert!(!html.contains("<script>"));
@@ -363,12 +470,12 @@ mod tests {
         pending.request_id = Some(31);
         pending.request_revision = Some(1);
         pending.request_state = Some("pending".into());
-        let off = render_purchase(&pending, 12, Some(7), "csrf", true, false);
+        let off = render_purchase(&pending, 12, Some(7), "csrf", true, false, &return_field);
         assert!(!off.contains("/odmen/finance/refunds/reject"));
-        let on = render_purchase(&pending, 12, Some(7), "csrf", true, true);
+        let on = render_purchase(&pending, 12, Some(7), "csrf", true, true, &return_field);
         assert!(on.contains("/odmen/finance/refunds/reject"));
         pending.request_state = Some("rejected".into());
-        assert!(!render_purchase(&pending, 12, Some(7), "csrf", true, true)
+        assert!(!render_purchase(&pending, 12, Some(7), "csrf", true, true, &return_field)
             .contains("/odmen/finance/refunds/reject"));
     }
 }

@@ -14,20 +14,27 @@ async function openAdminSectionFromAccount(page, base, {groupTitle, linkTitle, r
   await page.waitForURL(base+'/odmen');
   const nav = page.locator('#admin-workspace-nav');
   assert.equal(await nav.count(), 1);
-  const group = nav.locator('details').filter({has:page.locator('summary').getByText(groupTitle,{exact:true})});
-  assert.equal(await group.count(), 1);
-  if (!(await group.evaluate(node => node.open))) await group.locator('summary').click();
-  const destination = group.getByRole('link', {name:linkTitle, exact:true});
-  assert.ok(await destination.isVisible(), 'requested section must be discoverable in the admin workspace');
-  assert.equal(await destination.getAttribute('href'), route);
-  const [response] = await Promise.all([
-    page.waitForResponse(response => response.url() === base+route &&
-      response.request().isNavigationRequest() && response.request().method() === 'GET'),
-    destination.click(),
-  ]);
-  assert.equal(response.status(), 200);
-  await page.waitForURL(base+route);
-  return response;
+  const sectionName = ({'Книги и финансы':'Финансы', 'Инфраструктура и безопасность':'Система'})[groupTitle] || groupTitle;
+  const section = nav.getByRole('link', {name:sectionName, exact:true});
+  assert.equal(await section.count(), 1);
+  assert.ok(await section.isVisible(), 'requested section must be discoverable in the admin workspace');
+  async function follow(link, expectedRoute) {
+    const [response] = await Promise.all([
+      page.waitForResponse(response => response.url() === base+expectedRoute &&
+        response.request().isNavigationRequest() && response.request().method() === 'GET'),
+      link.click(),
+    ]);
+    assert.equal(response.status(), 200);
+    await page.waitForURL(base+expectedRoute);
+    return response;
+  }
+  const sectionRoute = await section.getAttribute('href');
+  const response = await follow(section, sectionRoute);
+  if (sectionRoute === route) return response;
+  const destination = page.locator('.admin-shell__tabs a[href="'+route+'"]');
+  assert.equal(await destination.count(), 1, 'missing tab for '+linkTitle);
+  assert.ok(await destination.isVisible(), 'requested tab must be discoverable');
+  return follow(destination, route);
 }
 
 async function openAudienceFromAccount(page, base) {

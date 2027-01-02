@@ -314,6 +314,38 @@ async fn shelf_serving_observes_committed_policy_revisions_without_cache() {
         .all(|item| item.source == "site" && item.book_id != author_book.to_string()));
     let restored = f.store.shelf_share_policy().await.unwrap();
     assert_eq!(restored.revision, reset);
+    let prior_limit = i32::from(restored.policy.editorial_limit());
+    let zero = f.store.set_shelf_share_policy_with_limit(
+        &digest, reset, [50, 40, 10], [70, 30], Some(0),
+    ).await.unwrap();
+    assert_eq!(zero.policy.editorial_limit(), 0);
+    // Legacy writes preserve the cap, and stale writers cannot overwrite it.
+    let legacy = set_shares(&f.pool, digest.as_slice(), zero.revision, [50, 40, 10, 70, 30])
+        .await.unwrap();
+    let actual = f.store.shelf_share_policy().await.unwrap();
+    assert_eq!(actual.policy.editorial_limit(), 0);
+    assert_eq!(actual.revision, legacy);
+    for bad in [-1, 5] {
+        assert!(f.store.set_shelf_share_policy_with_limit(
+            &digest, legacy, [50, 40, 10], [70, 30], Some(bad),
+        ).await.is_err());
+    }
+    let (left, right) = tokio::join!(
+        f.store.set_shelf_share_policy_with_limit(
+            &digest, legacy, [50, 40, 10], [70, 30], Some(1),
+        ),
+        f.store.set_shelf_share_policy_with_limit(
+            &digest, legacy, [50, 40, 10], [70, 30], Some(4),
+        )
+    );
+    assert_eq!(left.is_ok() as usize + right.is_ok() as usize, 1);
+    let winner = left.or(right).unwrap();
+    let history = f.store.shelf_share_audit_policy(winner.revision).await.unwrap().unwrap();
+    assert_eq!(history.editorial_limit(), winner.policy.editorial_limit());
+    let reset_cap = f.store.set_shelf_share_policy_with_limit(
+        &digest, winner.revision, [50, 40, 10], [70, 30], Some(prior_limit),
+    ).await.unwrap();
+    assert_eq!(i32::from(reset_cap.policy.editorial_limit()), prior_limit);
     assert_eq!(restored.policy.without_team(), [70, 30]);
     let default_shelf = f.store.reader_end_shelf(None, source, 177).await.unwrap();
     assert!(default_shelf

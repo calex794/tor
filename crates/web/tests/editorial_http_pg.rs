@@ -195,6 +195,39 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
     let dates=pg(&url,"SELECT to_char((now()-interval '1 minute') AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')||'|'||to_char((now()+interval '1 hour') AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')");
     let (start, end) = dates.split_once('|').unwrap();
     let before=pg(&url,"SELECT (SELECT count(*) FROM reader_wallet_entries)||'|'||(SELECT count(*) FROM reader_chapter_completions)||'|'||(SELECT count(*) FROM rec_subjects)");
+    let search_path = format!("{PAGE}?book_search={promoted}");
+    let result = call(&app, "GET", &search_path, &cookie, ORIGIN, "").await;
+    assert_eq!(result.status(), StatusCode::OK);
+    private(&result);
+    let result = html(result).await;
+    assert!(result.contains(&format!("data-editorial-book-choice=\"{promoted}\"")));
+    assert!(!result.contains(&format!("data-editorial-book-choice=\"{host}\"")));
+    let by_title = format!("{PAGE}?book_search=Editorial%20%3Cscript%3Esafe%3C%2Fscript%3E");
+    let result = html(call(&app, "GET", &by_title, &cookie, ORIGIN, "").await).await;
+    assert!(result.contains(&format!("data-editorial-book-choice=\"{promoted}\"")));
+    assert!(result.contains("Editorial &lt;script&gt;safe&lt;/script&gt;"));
+    assert!(!result.contains("<script>safe</script>"));
+    let selected_path = format!("{PAGE}?create_book={promoted}&status=draft");
+    let selected = html(call(&app, "GET", &selected_path, &cookie, ORIGIN, "").await).await;
+    assert!(selected.contains(&format!("data-editorial-book-selected=\"{promoted}\"")));
+    assert!(selected.contains(&format!("maxlength=\"19\" value=\"{promoted}\" required")));
+    assert!(selected.contains("data-editorial-create-panel open"));
+    for bad in [
+        format!("{PAGE}?book_search=0"),
+        format!("{PAGE}?book_search=x"),
+        format!("{PAGE}?book_search={promoted}&create_book={promoted}"),
+    ] {
+        assert_eq!(call(&app, "GET", &bad, &cookie, ORIGIN, "").await.status(), StatusCode::BAD_REQUEST);
+    }
+    pg(&url, &format!("UPDATE books SET admin_hold=true WHERE id={promoted}"));
+    let blocked = html(call(&app, "GET", &search_path, &cookie, ORIGIN, "").await).await;
+    assert!(!blocked.contains(&format!("data-editorial-book-choice=\"{promoted}\"")));
+    assert_eq!(
+        call(&app, "GET", &selected_path, &cookie, ORIGIN, "").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    pg(&url, &format!("UPDATE books SET admin_hold=false WHERE id={promoted}"));
+
     let mut campaigns = Vec::new();
     for slot in ["home_featured", "book_detail_related", "chapter_end_free"] {
         let response = call(&app, "GET", PAGE, &cookie, ORIGIN, "").await;
@@ -310,6 +343,29 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
         .unwrap();
     let management = html(call(&app, "GET", PAGE, &cookie, ORIGIN, "").await).await;
     assert!(management.contains("Цель наблюдений за 24 часа: 500"));
+    assert!(management.contains("Начало (МСК)"));
+    assert!(management.contains(r#"name="starts_at_msk""#));
+    let drafts_path = format!("{PAGE}?status=draft&book_id={promoted}");
+    let drafts = call(&app, "GET", &drafts_path, &cookie, ORIGIN, "").await;
+    assert_eq!(drafts.status(), StatusCode::OK);
+    let drafts = html(drafts).await;
+    assert!(drafts.contains(&format!("data-editorial-management=\"{strip_id}\"")));
+    for campaign in &campaigns {
+        assert!(!drafts.contains(&format!("data-editorial-management=\"{campaign}\"")));
+    }
+    let active_path = format!("{PAGE}?status=active&book_id={promoted}");
+    let active = html(call(&app, "GET", &active_path, &cookie, ORIGIN, "").await).await;
+    for campaign in &campaigns {
+        assert!(active.contains(&format!("data-editorial-management=\"{campaign}\"")));
+    }
+    assert!(!active.contains(&format!("data-editorial-management=\"{strip_id}\"")));
+    let empty_path = format!("{PAGE}?status=all&book_id={host}");
+    let empty = html(call(&app, "GET", &empty_path, &cookie, ORIGIN, "").await).await;
+    assert!(empty.contains("data-testid=\"editorial-empty\""));
+    assert_eq!(
+        call(&app, "GET", &format!("{PAGE}?status=invalid"), &cookie, ORIGIN, "").await.status(),
+        StatusCode::BAD_REQUEST
+    );
     let enabled = call(
         &app,
         "POST",

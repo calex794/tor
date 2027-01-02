@@ -22,6 +22,10 @@ function sums(campaign){return sql(`SELECT coalesce(sum(opportunities),0)||'|'||
 async function poll(assertion){let last;for(let n=0;n<40;n++){try{return assertion();}catch(error){last=error;await new Promise(r=>setTimeout(r,150));}}throw last;}
 const PAGE='/odmen/promotion/editorial';
 async function submit(page,form){const [response]=await Promise.all([page.waitForResponse(r=>r.url()===base+PAGE&&r.request().method()==='POST'),form.getByRole('button').click()]);await privateResponse(response,303);await page.waitForURL(url=>url.pathname===PAGE&&url.searchParams.has('changed'));}
+async function openCreate(page){
+ const panel=page.locator('[data-editorial-create-panel]');
+ if(!await panel.evaluate(node=>node.open)) await panel.locator('summary').click();
+}
 async function action(page,campaign,value){await page.goto(base+PAGE);const form=page.locator(`[data-editorial-state="${campaign}"]`);await form.locator('select[name="action"]').selectOption(value);await submit(page,form);}
 
 const HOME_POLICY_PAGE='/odmen/promotion/home';
@@ -203,26 +207,29 @@ async function observedCard(page,card,campaign,before,response,events){
   const minute=Math.floor(Date.now()/60000)*60000;
   const start=new Date(minute-60000).toISOString().replace(/\.\d{3}Z$/,'Z');
   const end=new Date(minute+3600000+37000).toISOString().replace(/\.\d{3}Z$/,'Z');
-  // datetime-local drops zero seconds; Playwright requires the native value.
-  const nativeUtc=timestamp=>timestamp.replace(/:00Z$|Z$/,'');
-  const startInput=nativeUtc(start),endInput=nativeUtc(end);
-  // The actual native UTC form must reject an empty interval and an
+  // datetime-local is explicitly Moscow time, independent of browser timezone.
+  const nativeMsk=timestamp=>new Date(Date.parse(timestamp)+3*60*60*1000)
+    .toISOString().replace(/\.000Z$/,'').replace(/:00$/,'');
+  const startInput=nativeMsk(start),endInput=nativeMsk(end);
+  // The actual native Moscow form must reject an empty interval and an
   // unavailable book without creating a campaign.
   await privateResponse(await page.goto(base+PAGE));
+  await openCreate(page);
   const invalid=page.locator('[data-editorial-create]');
   await invalid.getByLabel('ID книги',{exact:true}).fill(String(promoted));
   await invalid.locator('select[name="slot"]').selectOption('home_featured');
-  await invalid.getByLabel('Начало (UTC)',{exact:true}).fill(startInput);
-  await invalid.getByLabel('Окончание (UTC)',{exact:true}).fill(startInput);
+  await invalid.getByLabel('Начало (МСК)',{exact:true}).fill(startInput);
+  await invalid.getByLabel('Окончание (МСК)',{exact:true}).fill(startInput);
   const beforeInvalid=sql(`SELECT count(*) FROM editorial_campaigns WHERE book_id=${promoted}`);
   let [rejected]=await Promise.all([page.waitForResponse(r=>r.url()===base+PAGE&&r.request().method()==='POST'),invalid.getByRole('button').click()]);
   await privateResponse(rejected,422);
   assert.equal(sql(`SELECT count(*) FROM editorial_campaigns WHERE book_id=${promoted}`),beforeInvalid);
   await privateResponse(await page.goto(base+PAGE));
+  await openCreate(page);
   await invalid.getByLabel('ID книги',{exact:true}).fill(String(promoted));
   await invalid.locator('select[name="slot"]').selectOption('home_featured');
-  await invalid.getByLabel('Начало (UTC)',{exact:true}).fill(startInput);
-  await invalid.getByLabel('Окончание (UTC)',{exact:true}).fill(endInput);
+  await invalid.getByLabel('Начало (МСК)',{exact:true}).fill(startInput);
+  await invalid.getByLabel('Окончание (МСК)',{exact:true}).fill(endInput);
   sql(`UPDATE books SET admin_hold=true WHERE id=${promoted}`);
   try {
    [rejected]=await Promise.all([page.waitForResponse(r=>r.url()===base+PAGE&&r.request().method()==='POST'),invalid.getByRole('button').click()]);
@@ -230,9 +237,9 @@ async function observedCard(page,card,campaign,before,response,events){
    assert.equal(sql(`SELECT count(*) FROM editorial_campaigns WHERE book_id=${promoted}`),beforeInvalid);
   } finally {sql(`UPDATE books SET admin_hold=false WHERE id=${promoted}`);}
   for(const slot of ['home_featured','book_detail_related','chapter_end_free']){
-   await page.goto(base+PAGE);const form=page.locator('[data-editorial-create]');
+   await page.goto(base+PAGE);await openCreate(page);const form=page.locator('[data-editorial-create]');
    await form.getByLabel('ID книги',{exact:true}).fill(String(promoted));await form.locator('select[name="slot"]').selectOption(slot);
-   await form.getByLabel('Начало (UTC)',{exact:true}).fill(startInput);await form.getByLabel('Окончание (UTC)',{exact:true}).fill(endInput);
+   await form.getByLabel('Начало (МСК)',{exact:true}).fill(startInput);await form.getByLabel('Окончание (МСК)',{exact:true}).fill(endInput);
    await form.getByLabel('Приоритет (0–100)',{exact:true}).fill('20');await submit(page,form);
    const campaign=Number(new URL(page.url()).searchParams.get('changed'));assert.ok(campaign>0);campaigns.push(campaign);
    const card=page.locator(`[data-editorial-management="${campaign}"]`);
@@ -341,11 +348,12 @@ async function observedCard(page,card,campaign,before,response,events){
   // PROMO-P1a: the same native admin form can control the fourth placement.
   // It replaces the original home shelf while active, without adding an overlay.
   await page.goto(base+PAGE);
+  await openCreate(page);
   const stripForm=page.locator('[data-editorial-create]');
   await stripForm.getByLabel('ID книги',{exact:true}).fill(String(promoted));
   await stripForm.locator('select[name="slot"]').selectOption('home_promo_strip');
-  await stripForm.getByLabel('Начало (UTC)',{exact:true}).fill(startInput);
-  await stripForm.getByLabel('Окончание (UTC)',{exact:true}).fill(endInput);
+  await stripForm.getByLabel('Начало (МСК)',{exact:true}).fill(startInput);
+  await stripForm.getByLabel('Окончание (МСК)',{exact:true}).fill(endInput);
   await stripForm.getByLabel('Приоритет (0–100)',{exact:true}).fill('90');
   await stripForm.getByLabel('Цель наблюдений за 24 часа',{exact:true}).fill('500');
   await submit(page,stripForm);
@@ -364,11 +372,12 @@ async function observedCard(page,card,campaign,before,response,events){
   const otherStripCampaigns=[];
   for(const book of [host,stripExtra]){
     await page.goto(base+PAGE);
+    await openCreate(page);
     const form=page.locator('[data-editorial-create]');
     await form.getByLabel('ID книги',{exact:true}).fill(String(book));
     await form.locator('select[name="slot"]').selectOption('home_promo_strip');
-    await form.getByLabel('Начало (UTC)',{exact:true}).fill(startInput);
-    await form.getByLabel('Окончание (UTC)',{exact:true}).fill(endInput);
+    await form.getByLabel('Начало (МСК)',{exact:true}).fill(startInput);
+    await form.getByLabel('Окончание (МСК)',{exact:true}).fill(endInput);
     await form.getByLabel('Приоритет (0–100)',{exact:true}).fill('80');
     await submit(page,form);
     const campaign=Number(new URL(page.url()).searchParams.get('changed'));

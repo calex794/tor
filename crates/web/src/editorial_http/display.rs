@@ -369,12 +369,25 @@ impl DisplayRuntime {
             if !self.store.has_live_candidates(slot, host).await.ok()? {
                 return None;
             }
+            // Read the same F-owned, revisioned policy as the organic shelf.
+            // Failure or explicit zero suppresses editorial output only.
+            let limit = if slot == PromotionSlot::ChapterEndFree {
+                usize::from(self.previews.shelf_share_policy().await.ok()?.policy.editorial_limit())
+            } else {
+                4
+            };
+            if limit == 0 {
+                return None;
+            }
             let viewer = self.viewer(headers).await?;
             Editorial::new(&self.store)
                 .cards(viewer.as_ref(), slot, host)
                 .await
                 .ok()
-                .map(|cards| (cards, viewer))
+                .map(|mut cards| {
+                    cards.truncate(limit);
+                    (cards, viewer)
+                })
         };
         // The 400 ms reader budget belongs to the core editorial selection.
         // Once eligible cards exist, optional metadata can never erase them.

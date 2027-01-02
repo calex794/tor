@@ -22,6 +22,9 @@ use tor_contracts::auth::{AccountRole, UserId};
 use tor_reading::repositories::PgReader;
 use tower::ServiceExt;
 
+#[path = "moderation_books_pg/control_admin_cases.rs"]
+mod control_admin_cases;
+
 const ORIGIN: &str = "http://127.0.0.1:3098";
 
 fn pg(url: &str, sql: &str) -> String {
@@ -515,8 +518,30 @@ async fn moderator_can_hold_and_release_book_without_publication_or_admin_privil
         )
         .await
         .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let blocked_form = format!("{blocked_form}&reason=Verified%20restriction");
+    assert_eq!(
+        request(
+            &app,
+            "POST",
+            &visibility_action,
+            &admin_cookie,
+            ORIGIN,
+            &blocked_form
+        )
+        .await
+        .status(),
         StatusCode::SEE_OTHER
     );
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT reason FROM moderation_book_visibility_events WHERE book_id={book} AND after_status='blocked'"),
+        ),
+        "Verified restriction"
+    );
+
     assert!(PgReader::new(pool.clone())
         .public_book_page(u64::try_from(book).unwrap(), 10, None)
         .await
@@ -578,6 +603,7 @@ async fn moderator_can_hold_and_release_book_without_publication_or_admin_privil
         ),
     );
     assert_eq!(events, format!("{moderator}:0:1\n{admin}:1:0"));
+    control_admin_cases::restriction_and_return(&app, &url, book, &admin_cookie, &csrf).await;
     // Saving an ordinary free chapter does not open a pending registration.
     // The Book owner cannot approve it.
     let author = PgAuthoring::new(pool.clone());
@@ -600,6 +626,18 @@ async fn moderator_can_hold_and_release_book_without_publication_or_admin_privil
         .await
         .unwrap();
     assert!(fresh > 0);
+    control_admin_cases::registry(
+        &app,
+        &accounts,
+        &url,
+        nonce,
+        fresh,
+        book_owner,
+        &admin_token,
+        &moderator_token,
+        &admin_cookie,
+    )
+    .await;
     assert_eq!(
         pg(
             &url,

@@ -7,8 +7,26 @@ use std::fmt::Write as _;
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
 use tor_social::services::follow::PgCreatorFollows;
 
+pub(super) mod admin_preview;
 pub(super) mod owner_preview;
 mod owner_toc;
+
+/// The ordinary owner experience is unchanged; only an otherwise inaccessible
+/// Book may fall back to the independently authorized admin metadata mode.
+pub(super) async fn private_book_response(
+    state: &crate::AppState,
+    headers: &HeaderMap,
+    id: u64,
+    uri: &axum::http::Uri,
+    query: &crate::TocQuery,
+) -> Option<axum::response::Response> {
+    if let Some(response) =
+        owner_preview::private_book_response(state, headers, id, uri, query).await
+    {
+        return Some(response);
+    }
+    admin_preview::response(state, headers, id, uri, query).await
+}
 
 #[derive(Clone)]
 pub(super) struct FollowBookControl {

@@ -42,11 +42,10 @@ pub(super) async fn book_detail(
         {
             Ok(Some(book)) => book,
             Ok(None) => {
-                if let Some(response) =
-                    super::book_follow_page::owner_preview::private_book_response(
-                        &state, &headers, id, &uri, &query,
-                    )
-                    .await
+                if let Some(response) = super::book_follow_page::private_book_response(
+                    &state, &headers, id, &uri, &query,
+                )
+                .await
                 {
                     return response;
                 }
@@ -55,11 +54,10 @@ pub(super) async fn book_detail(
             Err(error) => {
                 let status = reading_status(error);
                 if matches!(status, StatusCode::NOT_FOUND | StatusCode::FORBIDDEN)
-                    && let Some(response) =
-                        super::book_follow_page::owner_preview::private_book_response(
-                            &state, &headers, id, &uri, &query,
-                        )
-                        .await
+                    && let Some(response) = super::book_follow_page::private_book_response(
+                        &state, &headers, id, &uri, &query,
+                    )
+                    .await
                 {
                     return response;
                 }

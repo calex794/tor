@@ -8,11 +8,14 @@ use axum::{
     routing::{get, post},
     Router,
 };
+use pages::admin_shell::queue_card::{self, QueueDecision};
 use serde::Deserialize;
 use std::{collections::HashMap, fmt::Write as _};
 use tor_accounts::{
     repositories::{
-        moderation_books::ModerationBooksError, moderation_queue_age::ModerationQueueAgeSummary,
+        moderation_books::ModerationBooksError,
+        moderation_card_info::{ModerationCardInfos, ModerationCardKind},
+        moderation_queue_age::ModerationQueueAgeSummary,
         moderation_registration::RegistrationCandidate,
     },
     services::security::session_token_digest,
@@ -55,6 +58,8 @@ fn error_code(e: ModerationBooksError) -> StatusCode {
 }
 
 struct RegistrationQueueFilters<'a> {
+    administrator: bool,
+    infos: &'a ModerationCardInfos,
     search: Option<&'a str>,
     level: Option<&'a str>,
     wait: Option<&'a str>,
@@ -99,7 +104,21 @@ fn render(
     filters: RegistrationQueueFilters<'_>,
     age: &ModerationQueueAgeSummary,
 ) -> String {
-    let age_summary = render_age_summary(age);
+    let age_summary = if filters.administrator {
+        String::new()
+    } else {
+        render_age_summary(age)
+    };
+    let legacy_note = if filters.administrator {
+        ""
+    } else {
+        "<p>Одобрение регистрации не публикует авторский черновик,\n               а новые главы не проходят отдельную модерацию.</p>"
+    };
+    let legacy_control = if filters.administrator {
+        ""
+    } else {
+        r#"<p><a href="/moderation/books/control">Контроль и удержания книг</a></p>"#
+    };
     let token = pages::escape_html(csrf);
     let search = pages::escape_html(filters.search.unwrap_or(""));
     let level = filters.level.unwrap_or("");
@@ -129,6 +148,37 @@ fn render(
             ),
             None => r#"<div class="registration-cover registration-cover--empty"><span>Нет обложки</span></div>"#.to_owned(),
         };
+        if filters.administrator {
+            let note = if item.can_review {
+                ""
+            } else {
+                "<p>Заявку должен рассмотреть другой модератор.</p>"
+            };
+            let meta = queue_card::metadata(
+                filters
+                    .infos
+                    .get(&(item.book_id, item.revision))
+                    .map(Into::into),
+                item.owner_user_id,
+                "Владелец",
+            );
+            let body = format!(
+                r#"<div class="registration-card-head"><a href="/books/{book}" aria-label="Открыть книгу">{cover}</a><div class="registration-card-copy">
+                <h2><a href="/books/{book}">{title}</a></h2><p>Книга #{book} · Ревизия {rev}</p>{meta}
+                <p><a href="/moderation/books/{book}/history">История решений</a></p>{note}</div></div>"#,
+                book = item.book_id,
+                rev = item.revision,
+            );
+            cards.push_str(&queue_card::render(
+                &body,
+                item.can_review.then_some(QueueDecision::Registration {
+                    book: item.book_id,
+                    revision: item.revision,
+                }),
+                csrf,
+            ));
+            continue;
+        }
         write!(
             cards,
             r#"<article class="admin-record">
@@ -220,10 +270,9 @@ fn render(
               </div><button class="ui-button" type="submit">Найти</button>
               <a class="ui-button ui-button--ghost" href="/moderation/books/registrations">Сбросить</a>
             </form>
-            <p>Одобрение регистрации не публикует авторский черновик,
-               а новые главы не проходят отдельную модерацию.</p>
+            {legacy_note}
             {cards}
-            <p><a href="/moderation/books/control">Контроль и удержания книг</a></p>
+            {legacy_control}
             </div></section>"#
     )
 }
@@ -268,9 +317,13 @@ pub(super) async fn queue(
         Ok(count) => count,
         Err(e) => return deny(error_code(e)),
     };
-    let age_summary = match state.accounts.moderation_queue_age_summary(&digest).await {
-        Ok(summary) => summary,
-        Err(error) => return deny(error_code(error)),
+    let age_summary = if administrator {
+        ModerationQueueAgeSummary::default()
+    } else {
+        match state.accounts.moderation_queue_age_summary(&digest).await {
+            Ok(summary) => summary,
+            Err(error) => return deny(error_code(error)),
+        }
     };
     let rows = match state
         .accounts
@@ -285,6 +338,19 @@ pub(super) async fn queue(
     {
         Ok(rows) => rows,
         Err(e) => return deny(error_code(e)),
+    };
+    let infos = if administrator {
+        let keys: Vec<_> = rows.iter().map(|row| (row.book_id, row.revision)).collect();
+        match state
+            .accounts
+            .admin_moderation_card_infos(&digest, ModerationCardKind::Registration, &keys)
+            .await
+        {
+            Ok(infos) => infos,
+            Err(error) => return deny(error_code(error)),
+        }
+    } else {
+        ModerationCardInfos::new()
     };
     let covers = if state.cover_preview_storage.is_some() {
         let ids: Vec<_> = rows.iter().map(|row| row.book_id).collect();
@@ -303,6 +369,8 @@ pub(super) async fn queue(
         covers_count,
         deletions_count,
         RegistrationQueueFilters {
+            administrator,
+            infos: &infos,
             search: query.q.as_deref(),
             level: query.level.as_deref(),
             wait: query.wait.as_deref(),
@@ -448,6 +516,8 @@ mod tests {
             2,
             3,
             RegistrationQueueFilters {
+                administrator: false,
+                infos: &ModerationCardInfos::new(),
                 search: None,
                 level: None,
                 wait: None,

@@ -2,7 +2,7 @@
 //! A site moderator can review Book registration, not chapter or share reports.
 use super::{deny, status, ShareState};
 use axum::{
-    extract::{Form, Path, State},
+    extract::{Form, OriginalUri, Path, State},
     http::{HeaderMap, StatusCode},
     response::{Redirect, Response},
 };
@@ -82,6 +82,7 @@ pub(super) async fn queue(State(s): State<ShareState>, headers: HeaderMap) -> Re
 pub(super) async fn decide(
     State(s): State<ShareState>,
     Path(share_id): Path<i64>,
+    OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
     Form(form): Form<ReviewForm>,
 ) -> Response {
@@ -96,11 +97,15 @@ pub(super) async fn decide(
         .decide(&digest, share_id, &form.decision, &form.note)
         .await
     {
-        Ok(()) => deny_redirect(),
+        Ok(()) => deny_redirect(super::review_inbox::decision_destination(
+            &uri,
+            "/odmen/recommendation-reports",
+            false,
+        )),
         Err(error) => deny(status(error)),
     }
 }
 
-fn deny_redirect() -> Response {
-    super::private_response(Redirect::to("/odmen/recommendation-reports"), &[])
+fn deny_redirect(destination: &str) -> Response {
+    super::private_response(Redirect::to(destination), &[])
 }

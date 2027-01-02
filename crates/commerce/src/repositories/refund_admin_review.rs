@@ -4,6 +4,9 @@
 //! entitlement changes are possible through this repository.
 use sqlx::{PgPool, Row};
 
+mod history;
+pub use history::{FinanceHistoryCursor, FinanceHistoryPage, FinanceHistoryRow};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AdminRefundRequest {
     pub id: i64,
@@ -21,6 +24,18 @@ pub struct AdminRefundRequest {
     pub created_utc: String,
     pub first_exposed: bool,
     pub revoked: bool,
+    pub support_conversation_id: Option<i64>,
+    pub support_owned: bool,
+    pub decision_actor_id: Option<i64>,
+    pub decision_reason: Option<String>,
+    pub decided_utc: Option<String>,
+}
+
+#[derive(Debug)]
+pub struct AdminRefundPage {
+    pub requests: Vec<AdminRefundRequest>,
+    pub has_more: bool,
+    pub has_previous: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,12 +63,43 @@ impl PgRefundAdminReview {
         session_digest: &[u8; 32],
         before: Option<i64>,
     ) -> Result<Vec<AdminRefundRequest>, RefundAdminViewError> {
-        if before.is_some_and(|id| id <= 0) {
+        Ok(self
+            .filtered(session_digest, before, None, None, None)
+            .await?
+            .requests)
+    }
+
+    /// The filters are applied before the bounded keyset page. The old
+    /// unfiltered recent() contract and immutable read audit remain intact.
+    pub async fn filtered(
+        &self,
+        session_digest: &[u8; 32],
+        before: Option<i64>,
+        state: Option<&str>,
+        purchase_id: Option<i64>,
+        after: Option<i64>,
+    ) -> Result<AdminRefundPage, RefundAdminViewError> {
+        if (before.is_some() && after.is_some())
+            || before.is_some_and(|id| id <= 0)
+            || after.is_some_and(|id| id <= 0)
+            || purchase_id.is_some_and(|id| id <= 0)
+            || state.is_some_and(|value| {
+                !matches!(value, "pending" | "processing" | "approved" | "rejected")
+            })
+        {
             return Err(RefundAdminViewError::InvalidCursor);
         }
         let mut tx = self
             .pool
             .begin()
+            .await
+            .map_err(|_| RefundAdminViewError::Unavailable)?;
+        sqlx::query("SET LOCAL statement_timeout = '1500ms'")
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| RefundAdminViewError::Unavailable)?;
+        sqlx::query("SET LOCAL lock_timeout = '250ms'")
+            .execute(&mut *tx)
             .await
             .map_err(|_| RefundAdminViewError::Unavailable)?;
         let administrator: Option<i64> = sqlx::query_scalar(
@@ -72,10 +118,12 @@ impl PgRefundAdminReview {
         .map_err(|_| RefundAdminViewError::Unavailable)?;
         let administrator = administrator.ok_or(RefundAdminViewError::NotFound)?;
 
-        // Exactly 30 newest rows; never export the user's email or auth state.
-        // These flags are observations, NOT an approval eligibility decision.
-        let rows = sqlx::query(
-            "SELECT q.id,q.purchase_id,q.user_id AS buyer_user_id,
+        // At most 30 returned rows; one extra establishes the next page.
+        // Observations are NOT an approval eligibility decision.
+        macro_rules! page_sql {
+            ($order:literal) => {
+                concat!(
+                    "SELECT q.id,q.purchase_id,q.user_id AS buyer_user_id,
                     u.display_name AS buyer_name,b.title AS book_title,
                     c.title AS chapter_title,p.amount_minor,
                     q.reason,q.state,q.revision,p.refund_policy_version,
@@ -86,20 +134,54 @@ impl PgRefundAdminReview {
                     EXISTS(SELECT 1 FROM chapter_purchase_first_exposures e
                            WHERE e.purchase_id=q.purchase_id) AS first_exposed,
                     EXISTS(SELECT 1 FROM chapter_purchase_revocations v
-                           WHERE v.purchase_id=q.purchase_id) AS revoked
+                           WHERE v.purchase_id=q.purchase_id) AS revoked,
+                    si.support_conversation_id,
+                    COALESCE(si.admin_user_id=$4,FALSE) AS support_owned,
+                    q.decision_actor_id,q.decision_reason,
+                    to_char(q.decided_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI')
+                        AS decided_utc
              FROM finance_direct_refund_requests q
              JOIN chapter_purchase_facts p ON p.id=q.purchase_id AND p.user_id=q.user_id
              JOIN users u ON u.id=q.user_id
              JOIN chapters c ON c.id=p.chapter_id
              JOIN books b ON b.id=c.book_id
+             LEFT JOIN finance_support_refund_intents si
+               ON si.request_id=q.id AND si.purchase_id=q.purchase_id
+                AND si.buyer_user_id=q.user_id
              WHERE ($1::bigint IS NULL OR q.id<$1)
-             ORDER BY q.id DESC LIMIT 30",
-        )
+               AND ($2::text IS NULL OR q.state=$2)
+               AND ($3::bigint IS NULL OR q.purchase_id=$3)
+               AND ($5::bigint IS NULL OR q.id>$5)",
+                    $order
+                )
+            };
+        }
+        let sql = if after.is_some() {
+            page_sql!(" ORDER BY q.id ASC LIMIT 31")
+        } else {
+            page_sql!(" ORDER BY q.id DESC LIMIT 31")
+        };
+        let mut rows = sqlx::query(sql)
         .bind(before)
+        .bind(state)
+        .bind(purchase_id)
+        .bind(administrator)
+        .bind(after)
         .fetch_all(&mut *tx)
         .await
         .map_err(|_| RefundAdminViewError::Unavailable)?;
 
+        let lookahead = rows.len() > 30;
+        let has_more = after.is_some() || lookahead;
+        let has_previous = if after.is_some() {
+            lookahead
+        } else {
+            before.is_some()
+        };
+        rows.truncate(30);
+        if after.is_some() {
+            rows.reverse();
+        }
         let requests: Vec<AdminRefundRequest> = rows
             .into_iter()
             .map(|row| {
@@ -149,6 +231,21 @@ impl PgRefundAdminReview {
                     revoked: row
                         .try_get("revoked")
                         .map_err(|_| RefundAdminViewError::Unavailable)?,
+                    support_conversation_id: row
+                        .try_get("support_conversation_id")
+                        .map_err(|_| RefundAdminViewError::Unavailable)?,
+                    support_owned: row
+                        .try_get("support_owned")
+                        .map_err(|_| RefundAdminViewError::Unavailable)?,
+                    decision_actor_id: row
+                        .try_get("decision_actor_id")
+                        .map_err(|_| RefundAdminViewError::Unavailable)?,
+                    decision_reason: row
+                        .try_get("decision_reason")
+                        .map_err(|_| RefundAdminViewError::Unavailable)?,
+                    decided_utc: row
+                        .try_get("decided_utc")
+                        .map_err(|_| RefundAdminViewError::Unavailable)?,
                 })
             })
             .collect::<Result<_, _>>()?;
@@ -167,6 +264,10 @@ impl PgRefundAdminReview {
         tx.commit()
             .await
             .map_err(|_| RefundAdminViewError::Unavailable)?;
-        Ok(requests)
+        Ok(AdminRefundPage {
+            requests,
+            has_more,
+            has_previous,
+        })
     }
 }

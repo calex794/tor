@@ -1,7 +1,7 @@
 //! S049: complaint about a published Book, separate from shared recommendations.
 use super::{deny, page, session_user, status, ShareState};
 use axum::{
-    extract::{Form, Path, Query, State},
+    extract::{Form, OriginalUri, Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{Redirect, Response},
 };
@@ -24,11 +24,6 @@ pub(super) struct ReportForm {
     comment_id: Option<i64>,
     reason: String,
     details: String,
-}
-#[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct HistoryQuery {
-    history_before: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -140,13 +135,16 @@ pub(super) async fn submit(
 
 pub(super) async fn queue(
     State(s): State<ShareState>,
-    Query(query): Query<HistoryQuery>,
+    Query(query): Query<super::review_inbox::ReviewQuery>,
     headers: HeaderMap,
 ) -> Response {
     let digest = match session_user(&s, &headers).await {
         Ok(digest) => digest,
         Err(error) => return deny(error),
     };
+    if query.has_unified_fields() {
+        return super::review_inbox::queue(&s, &headers, &digest, query).await;
+    }
     let reports = match store(&s).pending(&digest, 50).await {
         Ok(reports) => reports,
         Err(error) => return deny(status(error)),
@@ -247,6 +245,7 @@ pub(super) async fn queue(
 pub(super) async fn decide(
     State(s): State<ShareState>,
     Path(report_id): Path<i64>,
+    OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
     Form(form): Form<DecisionForm>,
 ) -> Response {
@@ -261,7 +260,14 @@ pub(super) async fn decide(
         .decide(&digest, report_id, &form.decision, &form.note)
         .await
     {
-        Ok(()) => super::private_response(Redirect::to("/odmen/book-reports"), &[]),
+        Ok(()) => super::private_response(
+            Redirect::to(super::review_inbox::decision_destination(
+                &uri,
+                "/odmen/book-reports",
+                false,
+            )),
+            &[],
+        ),
         Err(error) => deny(status(error)),
     }
 }

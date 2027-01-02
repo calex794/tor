@@ -173,6 +173,19 @@ pub(super) async fn check(
     assert!(!pending_html.contains(BODY));
     assert!(!pending_html.contains("S049 paid private comment"));
 
+    let unified_path = format!("/odmen/book-reports?tab=appeals&kind=8&q={appeal_id}");
+    let response = read_page(app, &unified_path, Some(&reviewer_cookie)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let unified = String::from_utf8(
+        to_bytes(response.into_body(), 256 * 1024)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(unified.contains(&format!("id=\"review-8-{appeal_id}\"")));
+    assert!(unified.contains("value=\"restored\""));
+    assert!(!unified.contains(BODY));
     eprintln!("S049_PAID_APPEAL reviewer queue passed");
     let url_decision = format!("{admin_path}/{appeal_id}/decision");
     let admin_form =

@@ -10,7 +10,7 @@ use axum::{
 use serde::Deserialize;
 use std::time::Duration;
 use tor_ads::{
-    domain::editorial::{Action, CampaignSpec, Command},
+    domain::editorial::{Action, CampaignBookLookup, CampaignBookMatches, CampaignFilter, CampaignSpec, Command},
     services::editorial::Editorial,
 };
 
@@ -19,6 +19,10 @@ use tor_ads::{
 pub(super) struct PageQuery {
     after: Option<String>,
     changed: Option<String>,
+    status: Option<String>,
+    book_id: Option<String>,
+    book_search: Option<String>,
+    create_book: Option<String>,
 }
 fn positive(value: &str) -> Result<i64, StatusCode> {
     if value.is_empty() || value.starts_with('0') || !value.bytes().all(|b| b.is_ascii_digit()) {
@@ -30,6 +34,35 @@ fn positive(value: &str) -> Result<i64, StatusCode> {
         .filter(|id| *id > 0)
         .ok_or(StatusCode::BAD_REQUEST)
 }
+fn book_lookup(raw: &str) -> Result<CampaignBookLookup<'_>, StatusCode> {
+    let value = raw.trim();
+    let lookup = if value.bytes().all(|byte| byte.is_ascii_digit()) {
+        CampaignBookLookup::Id(positive(value)?)
+    } else {
+        CampaignBookLookup::Title(value)
+    };
+    lookup.validate().map_err(|_| StatusCode::BAD_REQUEST)?;
+    Ok(lookup)
+}
+
+impl PageQuery {
+    fn filter(&self) -> Result<CampaignFilter<'_>, StatusCode> {
+        let filter = CampaignFilter {
+            after: self.after.as_deref().map(positive).transpose()?,
+            status: match self.status.as_deref() {
+                None | Some("all") => None,
+                Some(value) => Some(value),
+            },
+            book_id: match self.book_id.as_deref().map(str::trim) {
+                None | Some("") => None,
+                Some(value) => Some(positive(value)?),
+            },
+        };
+        filter.validate().map_err(|_| StatusCode::BAD_REQUEST)?;
+        Ok(filter)
+    }
+}
+
 pub(super) async fn page(
     State(state): State<Runtime>,
     headers: HeaderMap,
@@ -38,16 +71,37 @@ pub(super) async fn page(
     let operation = async {
         administrator(&state, &headers).await?;
         let Query(query) = query.map_err(|_| StatusCode::BAD_REQUEST)?;
-        let after = query.after.as_deref().map(positive).transpose()?;
+        let filter = query.filter()?;
         let changed = query.changed.as_deref().map(positive).transpose()?;
+        if query.create_book.is_some() && query.book_search.is_some() {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+        let selected = query.create_book.as_deref().map(positive).transpose()?;
+        let term = query.book_search.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        let lookup = match selected {
+            Some(id) => Some(CampaignBookLookup::Id(id)),
+            None => term.map(book_lookup).transpose()?,
+        };
+        let mut matches = CampaignBookMatches::default();
+        if let Some(lookup) = lookup {
+            matches = state.store.campaign_books(lookup).await.map_err(status)?;
+        }
+        if selected.is_some() && matches.items.is_empty() {
+            return Err(StatusCode::NOT_FOUND);
+        }
         let report = Editorial::new(&state.store)
-            .campaigns(after)
+            .filtered_campaigns(filter)
             .await
             .map_err(status)?;
         administrator(&state, &headers).await?;
         let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+        let picker = render::BookPicker {
+            term,
+            selected: selected.and_then(|_| matches.items.first()),
+            matches: &matches,
+        };
         Ok::<_, StatusCode>(secure(
-            render::page(&report, &csrf, state.enabled, changed),
+            render::page(&report, &csrf, state.enabled, changed, filter, picker),
             &cookies,
         ))
     };
@@ -72,11 +126,13 @@ pub(super) struct CommandForm {
     ends_at: Option<String>,
     starts_at_utc: Option<String>,
     ends_at_utc: Option<String>,
+    starts_at_msk: Option<String>,
+    ends_at_msk: Option<String>,
     priority: Option<i16>,
     daily_view_target: Option<String>,
 }
-// HTML datetime-local has no offset. Only the explicitly UTC-named fields
-// may use it; the existing RFC3339 representation stays accepted unchanged.
+// HTML datetime-local has no offset. Interpret it only through the explicit
+// UTC/MSK field names; the existing RFC3339 representation is still accepted.
 fn utc_input(value: &str) -> Result<String, StatusCode> {
     if !matches!(value.len(), 16 | 19)
         || !value.bytes().enumerate().all(|(index, byte)| match index {
@@ -95,6 +151,14 @@ fn utc_input(value: &str) -> Result<String, StatusCode> {
     })
 }
 
+fn msk_input(value: &str) -> Result<String, StatusCode> {
+    let utc_shaped = utc_input(value)?;
+    let local = utc_shaped
+        .strip_suffix('Z')
+        .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+    Ok(format!("{local}+03:00"))
+}
+
 fn optional_target(value: Option<&str>) -> Result<Option<i64>, StatusCode> {
     match value {
         None | Some("") => Ok(None),
@@ -111,9 +175,18 @@ impl CommandForm {
             self.ends_at.as_ref(),
             self.starts_at_utc.as_deref(),
             self.ends_at_utc.as_deref(),
+            self.starts_at_msk.as_deref(),
+            self.ends_at_msk.as_deref(),
         ) {
-            (Some(start), Some(end), None, None) => Ok((start.clone(), end.clone())),
-            (None, None, Some(start), Some(end)) => Ok((utc_input(start)?, utc_input(end)?)),
+            (Some(start), Some(end), None, None, None, None) => {
+                Ok((start.clone(), end.clone()))
+            }
+            (None, None, Some(start), Some(end), None, None) => {
+                Ok((utc_input(start)?, utc_input(end)?))
+            }
+            (None, None, None, None, Some(start), Some(end)) => {
+                Ok((msk_input(start)?, msk_input(end)?))
+            }
             _ => Err(StatusCode::UNPROCESSABLE_ENTITY),
         }
     }
@@ -145,6 +218,8 @@ impl CommandForm {
                 || self.ends_at.is_some()
                 || self.starts_at_utc.is_some()
                 || self.ends_at_utc.is_some()
+                || self.starts_at_msk.is_some()
+                || self.ends_at_msk.is_some()
                 || self.priority.is_some()
                 || self.daily_view_target.is_some()
             {
@@ -232,6 +307,55 @@ mod tests {
         ] {
             assert_eq!(utc_input(bad), Err(StatusCode::UNPROCESSABLE_ENTITY));
         }
+    }
+
+    #[test]
+    fn moscow_input_preserves_seconds_and_normalizes_to_same_instant() {
+        use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+        assert_eq!(
+            msk_input("2027-01-02T02:59:59").unwrap(),
+            "2027-01-02T02:59:59+03:00"
+        );
+        let value = msk_input("2027-01-02T00:01").unwrap();
+        assert_eq!(
+            OffsetDateTime::parse(&value, &Rfc3339).unwrap(),
+            OffsetDateTime::parse("2027-01-01T21:01:00Z", &Rfc3339).unwrap()
+        );
+        assert!(msk_input("2027-01-02T02:59:59Z").is_err());
+        assert!(msk_input("2027-01-02T02:59:59+03:00").is_err());
+    }
+
+    #[test]
+    fn book_lookup_is_literal_and_bounded() {
+        assert_eq!(book_lookup(" 42 "), Ok(CampaignBookLookup::Id(42)));
+        assert_eq!(
+            book_lookup("  Книга_%  "),
+            Ok(CampaignBookLookup::Title("Книга_%"))
+        );
+        for value in ["", "0", "01", "9223372036854775808", "a", "a\nb"] {
+            assert!(book_lookup(value).is_err());
+        }
+        assert!(book_lookup(&"x".repeat(101)).is_err());
+    }
+
+    #[test]
+    fn query_rejects_unknown_status_and_nonpositive_ids() {
+        let query = PageQuery {
+            status: Some("active".into()),
+            book_id: Some("123".into()),
+            ..Default::default()
+        };
+        let filter = query.filter().unwrap();
+        assert_eq!(filter.status, Some("active"));
+        assert_eq!(filter.book_id, Some(123));
+        assert!(PageQuery {
+            status: Some("invalid".into()),
+            ..Default::default()
+        }.filter().is_err());
+        assert!(PageQuery {
+            book_id: Some("0".into()),
+            ..Default::default()
+        }.filter().is_err());
     }
 
     #[test]

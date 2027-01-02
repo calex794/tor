@@ -20,6 +20,21 @@ pub struct PayoutAdminRow {
     pub created_utc: String,
 }
 
+#[derive(Debug)]
+pub struct PayoutQueueRow {
+    pub request: PayoutAdminRow,
+    pub decision_actor_id: Option<i64>,
+    pub decision_reason: Option<String>,
+    pub decided_utc: Option<String>,
+}
+
+#[derive(Debug)]
+pub struct PayoutQueuePage {
+    pub rows: Vec<PayoutQueueRow>,
+    pub has_more: bool,
+    pub has_previous: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PayoutRejectReceipt {
     pub request_id: i64,
@@ -70,7 +85,31 @@ impl PgCreatorPayoutAdmin {
         session_digest: &[u8; 32],
         before: Option<i64>,
     ) -> Result<Vec<PayoutAdminRow>, PayoutAdminError> {
-        if before.is_some_and(|id| id <= 0) {
+        Ok(self
+            .filtered(session_digest, before, None, None, None)
+            .await?
+            .rows
+            .into_iter()
+            .map(|row| row.request)
+            .collect())
+    }
+
+    /// The original list remains compatible. Filters apply before LIMIT and
+    /// decisions are read from the canonical request, not reconstructed.
+    pub async fn filtered(
+        &self,
+        session_digest: &[u8; 32],
+        before: Option<i64>,
+        state: Option<&str>,
+        user_id: Option<i64>,
+        after: Option<i64>,
+    ) -> Result<PayoutQueuePage, PayoutAdminError> {
+        if (before.is_some() && after.is_some())
+            || before.is_some_and(|id| id <= 0)
+            || after.is_some_and(|id| id <= 0)
+            || user_id.is_some_and(|id| id <= 0)
+            || state.is_some_and(|value| !matches!(value, "pending" | "posted" | "rejected"))
+        {
             return Err(PayoutAdminError::Invalid);
         }
         let mut tx = self
@@ -78,15 +117,44 @@ impl PgCreatorPayoutAdmin {
             .begin()
             .await
             .map_err(|_| PayoutAdminError::Unavailable)?;
+        sqlx::query("SET LOCAL statement_timeout = '1500ms'")
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| PayoutAdminError::Unavailable)?;
+        sqlx::query("SET LOCAL lock_timeout = '250ms'")
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| PayoutAdminError::Unavailable)?;
         let admin = Self::active_administrator(&mut tx, session_digest).await?;
-        let rows: Vec<(i64, i64, i64, String, String)> = sqlx::query_as(
-            "SELECT id,user_id,amount_minor,state,
-                    to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI')
+        macro_rules! page_sql {
+            ($order:literal) => {
+                concat!(
+                    "SELECT id,user_id,amount_minor,state,
+                    to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI'),
+                    decision_actor_id,decision_reason,
+                    to_char(decided_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI')
              FROM finance_creator_payout_requests
              WHERE ($1::bigint IS NULL OR id<$1)
-             ORDER BY id DESC LIMIT 30",
-        )
+               AND ($2::text IS NULL OR state=$2)
+               AND ($3::bigint IS NULL OR user_id=$3)
+               AND ($4::bigint IS NULL OR id>$4)",
+                    $order
+                )
+            };
+        }
+        let sql = if after.is_some() {
+            page_sql!(" ORDER BY id ASC LIMIT 31")
+        } else {
+            page_sql!(" ORDER BY id DESC LIMIT 31")
+        };
+        let mut rows = sqlx::query_as::<
+            _,
+            (i64, i64, i64, String, String, Option<i64>, Option<String>, Option<String>),
+        >(sql)
         .bind(before)
+        .bind(state)
+        .bind(user_id)
+        .bind(after)
         .fetch_all(&mut *tx)
         .await
         .map_err(|_| PayoutAdminError::Unavailable)?;
@@ -101,18 +169,40 @@ impl PgCreatorPayoutAdmin {
         tx.commit()
             .await
             .map_err(|_| PayoutAdminError::Unavailable)?;
-        Ok(rows
-            .into_iter()
-            .map(
-                |(id, user_id, amount_minor, state, created_utc)| PayoutAdminRow {
-                    id,
-                    user_id,
-                    amount_minor,
-                    state,
-                    created_utc,
-                },
-            )
-            .collect())
+        let lookahead = rows.len() > 30;
+        let has_more = after.is_some() || lookahead;
+        let has_previous = if after.is_some() {
+            lookahead
+        } else {
+            before.is_some()
+        };
+        rows.truncate(30);
+        if after.is_some() {
+            rows.reverse();
+        }
+        Ok(PayoutQueuePage {
+            rows: rows
+                .into_iter()
+                .map(
+                    |(id, user_id, amount_minor, state, created_utc, actor, reason, decided)| {
+                        PayoutQueueRow {
+                            request: PayoutAdminRow {
+                                id,
+                                user_id,
+                                amount_minor,
+                                state,
+                                created_utc,
+                            },
+                            decision_actor_id: actor,
+                            decision_reason: reason,
+                            decided_utc: decided,
+                        }
+                    },
+                )
+                .collect(),
+            has_more,
+            has_previous,
+        })
     }
 
     /// Audited exact request snapshot for a password-confirmed posting.

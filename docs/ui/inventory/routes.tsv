@@ -216,6 +216,7 @@ GET	/odmen/mail/groups	crates/web/src/auth/admin_mail_routes.rs	admin_mail::grou
 GET	/odmen/mail/groups/{id}	crates/web/src/auth/admin_mail_routes.rs	admin_mail::group	screen	GET /odmen/mail/groups/{id}
 GET	/odmen/mail/users/{user_id}	crates/web/src/auth/admin_mail_routes.rs	admin_mail::user	screen	GET /odmen/mail/users/{user_id}
 GET	/odmen/mail/{id}	crates/web/src/auth/admin_mail_routes.rs	admin_mail::conversation	screen	GET /odmen/mail/{id}
+GET	/odmen/moderation/cover-preview/{kind}/{id}/{revision}/{slot}	crates/web/src/auth/book_cover_preview.rs	admin_current_preview	image	
 GET	/odmen/paid-comment-appeals	crates/web/src/auth/book_shares.rs	paid_comment_appeals::queue	screen	GET /odmen/paid-comment-appeals
 GET	/odmen/paid-comment-reports	crates/web/src/auth/book_shares.rs	paid_comment_reviews::queue	screen	GET /odmen/paid-comment-reports
 GET	/odmen/promotion/editorial	crates/web/src/editorial_http/mod.rs	admin::page	screen	GET /odmen/promotion/editorial
@@ -521,4 +522,4 @@ POST	/me/teams/{id}/applications	crates/web/src/auth/teams.rs	applications::save
 GET	/teams	crates/web/src/auth/teams.rs	directory::show	screen	GET /teams
 POST	/me/teams/{id}/settings	crates/web/src/auth/teams.rs	settings::save	action_review	
 POST	/internal/panda/v1/inbox/claim	crates/web/src/panda_inbox_http.rs	claim	service	
-POST	/internal/panda/v1/inbox/commit	crates/web/src/panda_inbox_http.rs	commit	service	
+POST	/internal/panda/v1/inbox/commit	crates/web/src/panda_inbox_http.rs	commit	service

@@ -10,23 +10,25 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
-use std::fmt::Write as _;
 #[path = "moderation_decision_errors.rs"]
 mod decision_errors;
 pub(super) use decision_errors::decision_error;
+mod card_metadata;
+mod control;
 #[path = "moderation_deletion_queue_render.rs"]
 mod deletion_queue_render;
 #[path = "moderation_book_history.rs"]
 mod history;
+mod legacy_control;
 pub(super) use history::format_decision_time;
 #[path = "moderation_overdue_inbox.rs"]
 mod overdue_inbox;
 use deletion_queue_render::{render_deletion_queue, DeletionQueueFilters};
+use tor_accounts::repositories::moderation_card_info::{ModerationCardInfos, ModerationCardKind};
 #[path = "moderation_registration.rs"]
 mod registration;
 use tor_accounts::{
-    repositories::moderation_books::{ModerationBook, ModerationBooksError},
-    services::security::session_token_digest,
+    repositories::moderation_books::ModerationBooksError, services::security::session_token_digest,
 };
 
 #[derive(Default, Deserialize)]
@@ -44,6 +46,7 @@ pub(super) struct HoldForm {
     csrf_token: String,
     expected_hold: bool,
     new_hold: bool,
+    reason: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -54,6 +57,7 @@ pub(super) struct VisibilityForm {
     expected_revision: i64,
     new_status: String,
     confirmed: Option<String>,
+    reason: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -90,120 +94,6 @@ pub(super) fn error_code(error: ModerationBooksError) -> StatusCode {
     }
 }
 
-fn render(rows: &[ModerationBook], csrf: &str) -> String {
-    let mut list = String::new();
-    for row in rows {
-        let title = pages::escape_html(&row.title);
-        let visibility = match row.visibility.as_str() {
-            "public" => "Публикация включена",
-            "draft" => "Черновик",
-            _ => "Состояние публикации неизвестно",
-        };
-        let current = if row.admin_hold {
-            "Удерживается модерацией"
-        } else {
-            "Без удержания"
-        };
-        let action = if row.admin_hold {
-            "Снять удержание"
-        } else {
-            "Удержать"
-        };
-        let next = !row.admin_hold;
-        let owner = row
-            .owner_user_id
-            .map_or_else(|| "—".to_owned(), |id| id.to_string());
-        let registration_reviewer = match (row.approved_by_user_id, row.approved_by_name.as_deref())
-        {
-            (Some(id), Some(name)) => format!(
-                "Первичную регистрацию одобрил {} (#{id})",
-                pages::escape_html(name)
-            ),
-            _ => "Первоначальное решение не установлено".to_owned(),
-        };
-        write!(
-            list,
-            r#"<article class="admin-record moderation-control__record">
-               <h2>{title}</h2><div class="admin-record__meta">
-               <p>{visibility} · {current}</p><p>Книга #{id} · Владелец #{owner}</p></div>
-               <p class="moderation-control__reviewer">{registration_reviewer}</p>
-               <nav class="moderation-control__links" aria-label="История и обложка книги">
-                 <a class="ui-button ui-button--ghost ui-button--small" href="/moderation/books/{id}/registration-history">История регистрации</a>
-                 <a class="ui-button ui-button--ghost ui-button--small" href="/moderation/books/{id}/history">Все решения</a>
-                 <a class="ui-button ui-button--ghost ui-button--small" href="/moderation/books/{id}/cover-history">Обложка / история</a></nav>
-               <form method="post" action="/moderation/books/{id}/hold" class="admin-form moderation-control__hold">
-               <input type="hidden" name="csrf_token" value="{csrf}">
-               <input type="hidden" name="expected_hold" value="{held}">
-               <input type="hidden" name="new_hold" value="{next}">
-               <button class="ui-button ui-button--ghost" type="submit">{action}</button>
-               </form>"#,
-            id = row.id,
-            held = row.admin_hold,
-        )
-        .expect("String");
-        let mut choices = String::new();
-        for (value, label) in [
-            ("active", "Активна"),
-            ("hidden", "Скрыта"),
-            ("pending_moderation", "На модерации"),
-            ("blocked", "Заблокирована"),
-        ] {
-            let selected = if row.visibility_status == value {
-                " selected"
-            } else {
-                ""
-            };
-            write!(
-                choices,
-                r#"<option value="{value}"{selected}>{label}</option>"#
-            )
-            .expect("String");
-        }
-        write!(
-            list,
-            r#"<form method="post" action="/moderation/books/{id}/visibility" class="admin-form moderation-control__visibility">
-               <input type="hidden" name="csrf_token" value="{csrf}">
-               <input type="hidden" name="expected_status" value="{current}">
-               <input type="hidden" name="expected_revision" value="{revision}">
-               <label for="visibility-status-{id}">Видимость на сайте</label>
-               <select class="ui-select" id="visibility-status-{id}" name="new_status">{choices}</select>
-               <label class="moderation-control__confirm"><input type="checkbox" name="confirmed" value="yes"><span>Подтверждаю блокировку книги (только при выборе блокировки)</span></label>
-               <button class="ui-button" type="submit">Сохранить видимость</button></form></article>"#,
-            id = row.id,
-            current = pages::escape_html(&row.visibility_status),
-            revision = row.visibility_status_revision,
-        )
-        .expect("String");
-    }
-    if rows.is_empty() {
-        list.push_str(r#"<p class="admin-report-empty">Книги отсутствуют.</p>"#);
-    }
-    if rows.len() == 40
-        && let Some(last) = rows.last()
-    {
-        write!(
-            list,
-            r#"<a class="ui-button ui-button--ghost" href="/moderation/books/control?before={}">Следующая страница</a>"#,
-            last.id
-        )
-        .expect("String");
-    }
-    let nav = pages::admin_shell::moderation_navigation(
-        "/moderation/books/control",
-        &pages::admin_shell::AttentionCounts::default(),
-        false,
-    );
-    format!(
-        r#"<section class="me-page moderation-workspace moderation-control"><div class="container">
-              <h1>Контроль книг модератором</h1>
-              {nav}
-              <p class="moderation-control__help">Контроль видимости и удержаний — не подтверждение заявки.
-              Удержание не меняет авторскую публикацию и не создаёт
-              административное право на платные главы.</p>
-              {list}</div></section>"#
-    )
-}
-
 /// Open the workbench on real requests, never on emergency controls.
 /// Gate the redirect itself by a live site-moderator session.
 pub(super) async fn home(State(state): State<AuthState>, headers: HeaderMap) -> Response {
@@ -232,7 +122,7 @@ pub(super) async fn home(State(state): State<AuthState>, headers: HeaderMap) -> 
 pub(super) async fn page(
     State(state): State<AuthState>,
     headers: HeaderMap,
-    Query(query): Query<PageQuery>,
+    Query(query): Query<control::ControlQuery>,
 ) -> Response {
     let Some(token) = state.cookies.session_token(&headers) else {
         return deny(StatusCode::UNAUTHORIZED);
@@ -244,12 +134,28 @@ pub(super) async fn page(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    let rows = match state.accounts.moderation_books(&digest, query.before).await {
-        Ok(rows) => rows,
-        Err(error) => return deny(error_code(error)),
-    };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    let content = render(&rows, &pages::escape_html(&csrf));
+    let content = if administrator {
+        let filters = match query.filters() {
+            Ok(filters) => filters,
+            Err(error) => return deny(error_code(error)),
+        };
+        let page = match state
+            .accounts
+            .administrator_book_control(&digest, filters)
+            .await
+        {
+            Ok(page) => page,
+            Err(error) => return deny(error_code(error)),
+        };
+        control::render(&page, &query, &csrf, state.cover_preview_storage.is_some())
+    } else {
+        let rows = match state.accounts.moderation_books(&digest, query.before).await {
+            Ok(rows) => rows,
+            Err(error) => return deny(error_code(error)),
+        };
+        legacy_control::render(&rows, &pages::escape_html(&csrf))
+    };
     let mut response = private_response(
         pages::admin_shell::moderation_layout(
             administrator,
@@ -271,6 +177,7 @@ pub(super) async fn submit(
     State(state): State<AuthState>,
     Path(id): Path<i64>,
     headers: HeaderMap,
+    Query(query): Query<control::ControlQuery>,
     Form(form): Form<HoldForm>,
 ) -> Response {
     if !state.cookies.same_origin(&headers) || !state.cookies.valid_csrf(&headers, &form.csrf_token)
@@ -281,18 +188,32 @@ pub(super) async fn submit(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
-    match state.accounts.session_actor(&digest).await {
-        Ok(Some(actor)) if actor.moderator || actor.administrator => {}
+    let administrator = match state.accounts.session_actor(&digest).await {
+        Ok(Some(actor)) if actor.moderator || actor.administrator => actor.administrator,
         Ok(Some(_)) => return deny(StatusCode::FORBIDDEN),
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
+    };
+    let return_path = if administrator {
+        match query.return_path(id) {
+            Ok(path) => path,
+            Err(error) => return deny(error_code(error)),
+        }
+    } else {
+        "/moderation/books/control".to_owned()
+    };
     match state
         .accounts
-        .moderate_book_hold(&digest, id, form.expected_hold, form.new_hold)
+        .moderate_book_hold_with_reason(
+            &digest,
+            id,
+            form.expected_hold,
+            form.new_hold,
+            form.reason.as_deref(),
+        )
         .await
     {
-        Ok(()) => private_response(Redirect::to("/moderation/books/control"), &[]),
+        Ok(()) => private_response(Redirect::to(&return_path), &[]),
         Err(error) => deny(error_code(error)),
     }
 }
@@ -301,6 +222,7 @@ pub(super) async fn submit_visibility(
     State(state): State<AuthState>,
     Path(id): Path<i64>,
     headers: HeaderMap,
+    Query(query): Query<control::ControlQuery>,
     Form(form): Form<VisibilityForm>,
 ) -> Response {
     if !state.cookies.same_origin(&headers) || !state.cookies.valid_csrf(&headers, &form.csrf_token)
@@ -311,12 +233,20 @@ pub(super) async fn submit_visibility(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
-    match state.accounts.session_actor(&digest).await {
-        Ok(Some(actor)) if actor.moderator || actor.administrator => {}
+    let administrator = match state.accounts.session_actor(&digest).await {
+        Ok(Some(actor)) if actor.moderator || actor.administrator => actor.administrator,
         Ok(Some(_)) => return deny(StatusCode::FORBIDDEN),
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
+    };
+    let return_path = if administrator {
+        match query.return_path(id) {
+            Ok(path) => path,
+            Err(error) => return deny(error_code(error)),
+        }
+    } else {
+        "/moderation/books/control".to_owned()
+    };
     if form.new_status == "blocked"
         && super::moderation_confirm::require_confirmation(form.confirmed.as_deref()).is_err()
     {
@@ -324,16 +254,17 @@ pub(super) async fn submit_visibility(
     }
     match state
         .accounts
-        .moderate_book_visibility(
+        .moderate_book_visibility_with_reason(
             &digest,
             id,
             form.expected_revision,
             &form.expected_status,
             &form.new_status,
+            form.reason.as_deref(),
         )
         .await
     {
-        Ok(_) => private_response(Redirect::to("/moderation/books/control"), &[]),
+        Ok(_) => private_response(Redirect::to(&return_path), &[]),
         Err(error) => deny(error_code(error)),
     }
 }
@@ -392,6 +323,22 @@ pub(super) async fn deletion_queue(
         Ok(rows) => rows,
         Err(error) => return deny(error_code(error)),
     };
+    let infos = if administrator {
+        let keys: Vec<_> = rows
+            .iter()
+            .map(|row| (row.book_id, row.request_revision))
+            .collect();
+        match state
+            .accounts
+            .admin_moderation_card_infos(&digest, ModerationCardKind::Deletion, &keys)
+            .await
+        {
+            Ok(infos) => infos,
+            Err(error) => return deny(error_code(error)),
+        }
+    } else {
+        ModerationCardInfos::new()
+    };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let content = render_deletion_queue(
         &rows,
@@ -400,6 +347,9 @@ pub(super) async fn deletion_queue(
         cover_count,
         deletion_count,
         DeletionQueueFilters {
+            administrator,
+            infos: &infos,
+            preview_available: state.cover_preview_storage.is_some(),
             search: query.q.as_deref(),
             level: query.level.as_deref(),
             wait: query.wait.as_deref(),
@@ -469,7 +419,9 @@ pub(super) async fn review_deletion(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::legacy_control::render;
+    use tor_accounts::repositories::moderation_books::ModerationBook;
+
     #[test]
     fn moderation_list_escapes_private_titles_and_keeps_author_publication() {
         let rows = vec![ModerationBook {
@@ -524,6 +476,9 @@ mod deletion_queue_tests {
             2,
             3,
             DeletionQueueFilters {
+                administrator: false,
+                infos: &ModerationCardInfos::new(),
+                preview_available: false,
                 search: None,
                 level: None,
                 wait: None,

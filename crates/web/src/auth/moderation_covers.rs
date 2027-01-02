@@ -12,7 +12,12 @@ use axum::{
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
-use tor_accounts::services::security::session_token_digest;
+use tor_accounts::{
+    repositories::moderation_card_info::{ModerationCardInfos, ModerationCardKind},
+    services::security::session_token_digest,
+};
+
+mod admin_card;
 use tor_books::repositories::cover_review::{CoverReviewError, PendingCoverReview, PgCoverReview};
 
 #[derive(Default, Deserialize)]
@@ -27,6 +32,9 @@ pub(super) struct CoverQueueQuery {
 
 /// Keep search and the three independent queue filters together.
 struct CoverQueueFilters<'a> {
+    administrator: bool,
+    infos: &'a ModerationCardInfos,
+    preview_available: bool,
     search: Option<&'a str>,
     kind: Option<&'a str>,
     level: Option<&'a str>,
@@ -80,6 +88,12 @@ fn queue_body(
     deletion_count: i64,
     filters: CoverQueueFilters<'_>,
 ) -> String {
+    let escaped_csrf = pages::escape_html(csrf);
+    let legacy_note = if filters.administrator {
+        ""
+    } else {
+        "<p>Обработанное изображение не становится публичным без отдельного решения.</p>"
+    };
     let search = pages::escape_html(filters.search.unwrap_or(""));
     let kind = filters.kind.unwrap_or("");
     let level = filters.level.unwrap_or("");
@@ -110,6 +124,15 @@ fn queue_body(
             "Замена обложки"
         };
         let title = pages::escape_html(&item.title);
+        if filters.administrator {
+            cards.push_str(&admin_card::render(
+                item,
+                filters.infos.get(&(item.id, item.expected_slot_revision)),
+                csrf,
+                filters.preview_available,
+            ));
+            continue;
+        }
         if !item.can_review {
             write!(
                 cards,
@@ -129,7 +152,7 @@ fn queue_body(
                 alt="Приватный предпросмотр кандидата">
             <p>Одобрение заменит публичную обложку; отказ оставит прежнюю версию.</p>
             <form method="post" action="/moderation/covers/{review}/decision" class="admin-form">
-              <input type="hidden" name="csrf_token" value="{csrf}">
+              <input type="hidden" name="csrf_token" value="{escaped_csrf}">
               <input type="hidden" name="expected_slot_revision" value="{rev}">
               <input type="hidden" name="confirmed" value="yes">
               <div class="moderation-review-actions"><button class="ui-button" type="submit" name="action" value="approve" formnovalidate>Одобрить обложку</button></div>
@@ -209,7 +232,7 @@ fn queue_body(
                 </div><button class="ui-button" type="submit">Найти</button>
                 <a class="ui-button ui-button--ghost" href="/moderation/covers">Сбросить</a>
               </form>
-              <p>Обработанное изображение не становится публичным без отдельного решения.</p>
+              {legacy_note}
               {cards}</div></section>"#
     )
 }
@@ -263,14 +286,33 @@ pub(super) async fn page(
         Ok(items) => items,
         Err(error) => return deny(error_code(error)),
     };
+    let infos = if administrator {
+        let keys: Vec<_> = items
+            .iter()
+            .map(|row| (row.id, row.expected_slot_revision))
+            .collect();
+        match state
+            .accounts
+            .admin_moderation_card_infos(&digest, ModerationCardKind::Cover, &keys)
+            .await
+        {
+            Ok(infos) => infos,
+            Err(error) => return deny(super::moderation_books::error_code(error)),
+        }
+    } else {
+        ModerationCardInfos::new()
+    };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let content = queue_body(
         &items,
         count,
-        &pages::escape_html(&csrf),
+        &csrf,
         registration_count,
         deletion_count,
         CoverQueueFilters {
+            administrator,
+            infos: &infos,
+            preview_available: state.cover_preview_storage.is_some(),
             search: query.q.as_deref(),
             kind: query.kind.as_deref(),
             level: query.level.as_deref(),

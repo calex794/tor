@@ -1,8 +1,13 @@
 //! Site registration moderation has a separate review, not visibility bypass.
 use super::*;
+use tor_accounts::repositories::{
+    moderation_books::ModerationBooksError, moderation_card_info::ModerationCardKind,
+};
 
 #[path = "registration_cases/activation.rs"]
 mod activation;
+#[path = "registration_cases/admin_preview.rs"]
+mod admin_preview;
 
 #[tokio::test]
 #[ignore = "requires isolated PostgreSQL 18 tor_ci"]
@@ -100,14 +105,7 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     assert!(closed_html.contains("noindex, nofollow"));
     assert!(!closed_html.contains("Опубликовать книгу"));
     assert!(!closed_html.contains("В библиотеку"));
-    for cookie in ["", admin_cookie.as_str()] {
-        assert_eq!(
-            request(&app, "GET", &canonical, cookie, ORIGIN, "")
-                .await
-                .status(),
-            StatusCode::NOT_FOUND
-        );
-    }
+    admin_preview::verify(&app, &accounts, &url, nonce, book, admin, &admin_cookie).await;
 
     assert_eq!(
         request(&app, "GET", queue_path, "", ORIGIN, "")
@@ -158,6 +156,18 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     assert_eq!(own_queue.status(), StatusCode::OK);
     let own_card = html(own_queue).await;
     assert!(own_card.contains("Заявку должен рассмотреть другой модератор"));
+    assert!(own_card.contains("Контроль времени ожидания"));
+    assert!(!own_card.contains("admin-queue-card__body"));
+    assert!(matches!(
+        accounts
+            .admin_moderation_card_infos(
+                &session_token_digest(&owner_token),
+                ModerationCardKind::Registration,
+                &[(book, 1)],
+            )
+            .await,
+        Err(ModerationBooksError::Denied)
+    ));
     assert!(!own_card.contains(&format!("action=\"{decision_path}\"")));
     assert_eq!(
         request(
@@ -209,7 +219,43 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     assert!(content.contains("&lt;script&gt;Await review&lt;/script&gt;"));
     assert!(!content.contains("<script>Await review</script>"));
     assert!(content.contains("Регистрация ("));
-    assert!(content.contains(&decision_path));
+    assert!(content.contains("admin-queue-card__body"));
+    assert!(content.contains(&format!(r#"href="/books/{book}""#)));
+    assert!(content.contains(&format!(r#"href="/odmen/users?q={owner}""#)));
+    assert!(content.contains(&format!("Book Owner (#{owner})")));
+    assert!(content.contains("Возраст: Без ограничений"));
+    assert!(!content.contains("Контроль времени ожидания"));
+    let infos = accounts
+        .admin_moderation_card_infos(
+            &session_token_digest(&admin_token),
+            ModerationCardKind::Registration,
+            &[(book, 1), (book, 2)],
+        )
+        .await
+        .unwrap();
+    assert_eq!(infos.len(), 1);
+    let info = infos.get(&(book, 1)).unwrap();
+    assert_eq!(info.actor_id, Some(owner));
+    assert!(info.actor_exists);
+    assert_eq!(info.actor_label.as_deref(), Some("Book Owner"));
+    assert_eq!(info.access_level.as_deref(), Some("basic"));
+    assert!(!infos.contains_key(&(book, 2)));
+    assert!(matches!(
+        accounts
+            .admin_moderation_card_infos(
+                &session_token_digest(&admin_token),
+                ModerationCardKind::Registration,
+                &[(book, 1); 41],
+            )
+            .await,
+        Err(ModerationBooksError::Invalid)
+    ));
+    assert_eq!(
+        content
+            .matches(&format!("action=\"{decision_path}\""))
+            .count(),
+        2
+    );
 
     // Search is scoped to all pending Book requests before LIMIT 40, not a
     // client-side filter over the first 40 returned cards.
@@ -346,9 +392,10 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     assert_eq!(aged.status(), StatusCode::OK);
     let aged_html = html(aged).await;
     assert!(aged_html.contains(&decision_path));
-    assert!(aged_html.contains("Контроль времени ожидания"));
-    assert!(aged_html.contains("/moderation/covers?wait=gte72"));
-    assert!(aged_html.contains("/moderation/books/deletions?wait=gte24"));
+    assert!(!aged_html.contains("Контроль времени ожидания"));
+    assert!(aged_html.contains("/moderation/books/alerts"));
+    assert!(aged_html.contains("name=\"wait\""));
+    assert!(aged_html.contains("Ожидание: 5 д."));
     let young_only = request(
         &app,
         "GET",
@@ -640,12 +687,12 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     assert!(held_status.contains("Текущая видимость книги: скрыта"));
     assert!(held_status.contains("административное удержание"));
     assert!(!held_status.contains("Site Moderator"));
-    assert_eq!(
-        request(&app, "GET", &status_path, &admin_cookie, ORIGIN, "")
-            .await
-            .status(),
-        StatusCode::NOT_FOUND
-    );
+    let held_admin = request(&app, "GET", &status_path, &admin_cookie, ORIGIN, "").await;
+    assert_eq!(held_admin.status(), StatusCode::OK);
+    let held_admin = html(held_admin).await;
+    assert!(held_admin.contains("Административный просмотр"));
+    assert!(held_admin.contains("административное удержание"));
+    assert!(!held_admin.contains("book-hero-actions__follow"));
     assert_eq!(
         pg(
             &url,

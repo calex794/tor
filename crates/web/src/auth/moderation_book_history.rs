@@ -52,6 +52,22 @@ pub(in crate::auth) fn format_decision_time(timestamp: i64) -> String {
         )
 }
 
+fn format_admin_decision_time(timestamp: i64) -> String {
+    time::OffsetDateTime::from_unix_timestamp(timestamp)
+        .ok()
+        .and_then(|date| {
+            date.to_offset(time::macros::offset!(+3))
+                .format(time::macros::format_description!(
+                    "[day].[month].[year] [hour]:[minute]:[second]"
+                ))
+                .ok()
+        })
+        .map_or_else(
+            || format!("Время Unix: {timestamp}"),
+            |value| format!("{value} МСК"),
+        )
+}
+
 fn reason_markup(reason: &str) -> String {
     if reason.trim().is_empty() {
         String::new()
@@ -219,6 +235,7 @@ pub(super) async fn reviewed_index(
 fn render_book_history(
     book_id: i64,
     rows: &[tor_accounts::repositories::moderation_book_history::BookModerationHistoryEntry],
+    administrator: bool,
 ) -> String {
     let mut entries = String::new();
     for item in rows {
@@ -226,15 +243,28 @@ fn render_book_history(
             "registration" => "Регистрация",
             "cover" => "Обложка",
             "deletion" => "Удаление",
+            "hold" => "Удержание",
+            "visibility" => "Видимость",
             _ => "Неизвестное решение",
         };
         let outcome = match item.outcome.as_str() {
             "approved" => "Одобрено",
             "rejected" => "Отклонено",
+            "held" => "Установлено",
+            "released" => "Снято",
+            "active" => "Активна",
+            "hidden" => "Скрыта",
+            "pending_moderation" => "На модерации",
+            "blocked" => "Заблокирована",
             _ => "Неизвестный результат",
         };
         let reviewer = pages::escape_html(&item.reviewer_name);
-        let reason = reason_markup(&item.reason);
+        let reason =
+            if matches!(item.kind.as_str(), "hold" | "visibility") && item.reason.is_empty() {
+                "<p>Причина не зафиксирована</p>".to_owned()
+            } else {
+                reason_markup(&item.reason)
+            };
         let decision_ref = pages::escape_html(&item.decision_ref);
         write!(
             entries,
@@ -242,16 +272,25 @@ fn render_book_history(
              <div class=\"admin-record__meta\"><p>Модератор: {reviewer} (#{reviewer_id})</p>\
              <p>{timestamp} · Заявка/решение #{decision_ref}</p>{reason}</div></li>",
             reviewer_id = item.reviewer_user_id,
-            timestamp = format_decision_time(item.decided_unix),
+            timestamp = if administrator {
+                format_admin_decision_time(item.decided_unix)
+            } else {
+                format_decision_time(item.decided_unix)
+            },
         )
         .expect("String");
     }
     if entries.is_empty() {
         entries.push_str(r#"<li class="admin-report-empty">Подтверждённых решений пока нет.</li>"#);
     }
+    let scope = if administrator {
+        "Регистрация, обложки, удаление, видимость и удержания."
+    } else {
+        "Регистрация, первичная и заменённые обложки, удаление."
+    };
     format!(
         "<h1>Системная история книги #{book_id}</h1>\
-             <p>Регистрация, первичная и заменённые обложки, удаление. \
+             <p>{scope} \
              История не влияет на права чтения и покупки.</p>\
              <ol class=\"admin-record-list\">{entries}</ol>\
              <p><a href=\"/moderation/books/registrations\">Регистрация</a> \
@@ -289,7 +328,7 @@ pub(super) async fn book_history(
             "/moderation/books/reviews",
             "История решений модерации",
             "Сведения доступны только модераторам сайта и администраторам.",
-            &render_book_history(id, &rows),
+            &render_book_history(id, &rows, administrator),
         ),
         &[],
     );
@@ -389,6 +428,7 @@ mod moderation_history_tests {
                     decision_ref: "2".into(),
                 },
             ],
+            false,
         );
         assert!(html.contains("Системная история книги #83"));
         assert!(html.contains("Регистрация: Одобрено"));
@@ -399,5 +439,26 @@ mod moderation_history_tests {
         assert!(!html.contains("<img src=x>"));
         assert!(html.contains("Регистрация"));
         assert!(html.contains("Обложки"));
+    }
+
+    #[test]
+    fn restriction_history_shows_reason_and_moscow_time() {
+        let html = render_book_history(
+            9,
+            &[BookModerationHistoryEntry {
+                kind: "visibility".into(),
+                outcome: "blocked".into(),
+                reviewer_user_id: 17,
+                reviewer_name: "Administrator".into(),
+                reason: "<script>reason</script>".into(),
+                decided_unix: 0,
+                decision_ref: "1".into(),
+            }],
+            true,
+        );
+        assert!(html.contains("Видимость: Заблокирована"));
+        assert!(html.contains("&lt;script&gt;reason&lt;/script&gt;"));
+        assert!(!html.contains("<script>"));
+        assert!(html.contains("01.01.1970 03:00:00 МСК"));
     }
 }

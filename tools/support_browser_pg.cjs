@@ -178,12 +178,12 @@ module.exports = async (browser, base, out) => {
       await register(operator,base,email,'Поддержка оператор ' + name);
       administrator(email);
       await operator.goto(base + '/odmen/support');
-      assert.equal(await operator.locator('.admin-shell__nav [aria-current]').getAttribute('href'),'/odmen/support');
+      assert.equal(await operator.locator('.admin-shell__nav [aria-current]').getAttribute('href'),'/odmen/users');
       await captureManualReview(operator, out, `support-admin-index-${name}.png`, { fullPage: true });
       await checkTraffic(admin, other, base, out, name, width);
       await operator.getByRole('link',{name:'Поддержка читатель ' + name,exact:true}).click();
       assert((await operator.locator('#support-messages').innerText()).includes(marker));
-      assert.equal(await operator.locator('.admin-shell__nav [aria-current]').getAttribute('href'),'/odmen/support');
+      assert.equal(await operator.locator('.admin-shell__nav [aria-current]').getAttribute('href'),'/odmen/users');
       const supportPath = new URL(operator.url()).pathname;
       const sidebar = operator.locator('.support-workspace > .mail-conversation-list');
       assert.equal(await sidebar.locator('[aria-current="page"]').getAttribute('href'),supportPath);
@@ -202,11 +202,21 @@ module.exports = async (browser, base, out) => {
       await operator.getByRole('button',{name:'Повторно открыть обращение',exact:true}).click();
       await operator.waitForURL(/\/odmen\/support\/\d+$/);
       assert((await operator.locator('[data-support-status]').innerText()).includes('открыто'));
+      const attentionBefore = await (await operator.request.get(base + '/odmen/support?attention=true')).json();
+      assert(attentionBefore.awaiting_reply >= 1);
       await operator.getByLabel('Ваше сообщение',{exact:true}).fill('Ответ поддержки ' + name);
       await operator.getByRole('button',{name:'Отправить сообщение',exact:true}).click();
       await operator.locator('#support-messages').getByText('Ответ поддержки ' + name,{exact:true}).waitFor();
       await operator.waitForURL(/\/odmen\/support\/\d+$/);
       await messageDirection(operator,'Ответ поддержки ' + name,true);
+      const attentionAfter = await (await operator.request.get(base + '/odmen/support?attention=true')).json();
+      assert.equal(attentionAfter.awaiting_reply,attentionBefore.awaiting_reply-1);
+      await operator.waitForFunction(count => {
+        const badges = [...document.querySelectorAll('[data-support-count]')];
+        return badges.length === 2 && badges.every(b => count === 0
+          ? b.hidden && b.textContent === ''
+          : !b.hidden && b.textContent === String(count));
+      }, attentionAfter.awaiting_reply);
       const noJs = await browser.newContext({javaScriptEnabled:false,storageState:await admin.storageState(),viewport:{width,height:900}});
       try {
         const plain = await noJs.newPage();

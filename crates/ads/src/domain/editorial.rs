@@ -171,6 +171,66 @@ pub struct Campaign {
     pub revision: i64,
     pub discoverable: bool,
 }
+/// A read-only lookup over the same materializable books as campaign creation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CampaignBookLookup<'a> {
+    Id(i64),
+    Title(&'a str),
+}
+
+impl CampaignBookLookup<'_> {
+    pub fn validate(self) -> Result<(), EditorialError> {
+        let valid = match self {
+            Self::Id(id) => id > 0,
+            Self::Title(title) => {
+                let length = title.chars().count();
+                (2..=100).contains(&length)
+                    && !title.chars().any(char::is_control)
+                    && title == title.trim()
+            }
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(EditorialError::Invalid)
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct CampaignBook {
+    pub id: i64,
+    pub title: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct CampaignBookMatches {
+    pub items: Vec<CampaignBook>,
+    pub has_more: bool,
+}
+
+/// Read-only filters are applied before the bounded campaign page.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CampaignFilter<'a> {
+    pub after: Option<i64>,
+    pub status: Option<&'a str>,
+    pub book_id: Option<i64>,
+}
+
+impl CampaignFilter<'_> {
+    pub fn validate(self) -> Result<(), EditorialError> {
+        if self.after.is_some_and(|id| id <= 0)
+            || self.book_id.is_some_and(|id| id <= 0)
+            || self.status.is_some_and(|value| {
+                !matches!(value, "draft" | "active" | "paused" | "ended")
+            })
+        {
+            return Err(EditorialError::Invalid);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct CampaignPage {
     pub items: Vec<Campaign>,
@@ -217,6 +277,25 @@ mod tests {
             daily_view_target: None,
         }
     }
+    #[test]
+    fn campaign_filters_are_bounded_and_typed() {
+        for status in ["draft", "active", "paused", "ended"] {
+            assert!(CampaignFilter {
+                status: Some(status),
+                book_id: Some(5),
+                after: Some(10),
+            }.validate().is_ok());
+        }
+        assert!(CampaignFilter {
+            status: Some("invalid"),
+            ..Default::default()
+        }.validate().is_err());
+        assert!(CampaignFilter {
+            book_id: Some(0),
+            ..Default::default()
+        }.validate().is_err());
+    }
+
     #[test]
     fn action_labels_are_const_and_stable() {
         const LABELS: [&str; 5] = [

@@ -1,4 +1,5 @@
 pub mod admin_mail;
+pub mod admin_review_inbox;
 pub mod book_collections;
 pub mod book_comment_appeals;
 pub mod book_content_reports;

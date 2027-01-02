@@ -166,3 +166,115 @@ impl PgCoverSlots {
             .collect()
     }
 }
+
+/// The route may identify only an existing queue or control-registry item,
+/// never an arbitrary storage object. The row and approved slot are revision-bound.
+#[derive(Clone, Copy)]
+pub enum ModerationCurrentCover {
+    Replacement {
+        request: i64,
+        slot_revision: i64,
+    },
+    Deletion {
+        book: i64,
+        request_revision: i64,
+        slot_revision: i64,
+    },
+    Control {
+        book: i64,
+        visibility_revision: i64,
+        slot_revision: i64,
+    },
+}
+
+macro_rules! moderation_current_query {
+    ($scope:literal) => {
+        concat!(
+            "SELECT b.id AS book_id,j.id AS job_id,v.storage_key,v.content_sha256,
+                    v.size_bytes,false AS pending
+             FROM books b
+             JOIN book_cover_slots c ON c.book_id=b.id AND NOT c.is_withdrawn
+             JOIN cover_variant_jobs j ON j.id=c.job_id AND j.book_id=b.id
+             JOIN cover_variants v ON v.job_id=j.id AND v.variant_name='card'
+             WHERE NOT b.is_deleted AND j.status='done'
+               AND j.actor_user_id=b.owner_user_id AND c.revision=$4
+               AND EXISTS (
+                   SELECT 1 FROM sessions s
+                   JOIN users u ON u.id=s.user_id AND u.account_state='active'
+                   JOIN account_roles role ON role.user_id=u.id AND role.is_active
+                      AND role.role='administrator'
+                   WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now()
+               )",
+            $scope
+        )
+    };
+}
+
+const MODERATION_REPLACEMENT: &str = moderation_current_query!(
+    " AND EXISTS (
+        SELECT 1 FROM book_cover_review_requests r
+        WHERE r.id=$2 AND r.book_id=b.id AND r.state='pending'
+          AND r.expected_slot_revision=$3 AND r.expected_slot_revision=c.revision
+          AND r.job_id<>c.job_id
+    )"
+);
+
+const MODERATION_DELETION: &str = moderation_current_query!(
+    " AND b.id=$2 AND b.lifecycle_status='pending_deletion'
+      AND b.lifecycle_revision=$3 AND EXISTS (
+        SELECT 1 FROM book_ordinary_deletion_requests r
+        WHERE r.book_id=b.id AND r.request_revision=$3
+          AND NOT EXISTS (
+              SELECT 1 FROM book_ordinary_deletion_decisions d
+              WHERE d.book_id=r.book_id AND d.request_revision=r.request_revision
+          )
+    )"
+);
+
+const MODERATION_CONTROL: &str =
+    moderation_current_query!(" AND b.id=$2 AND b.visibility_status_revision=$3");
+
+impl PgCoverSlots {
+    /// Private approved variant for a live administrator and an exact registry
+    /// or pending queue row. Never use public visibility as an administrative ACL.
+    /// Call again after reading bytes to reject revoked/stale previews.
+    pub async fn moderation_current_preview(
+        &self,
+        session: &[u8; 32],
+        scope: ModerationCurrentCover,
+    ) -> Result<Option<PrivateBookCover>, sqlx::Error> {
+        let (query, id, revision, slot_revision) = match scope {
+            ModerationCurrentCover::Replacement {
+                request,
+                slot_revision,
+            } => (
+                MODERATION_REPLACEMENT,
+                request,
+                slot_revision,
+                slot_revision,
+            ),
+            ModerationCurrentCover::Deletion {
+                book,
+                request_revision,
+                slot_revision,
+            } => (MODERATION_DELETION, book, request_revision, slot_revision),
+            ModerationCurrentCover::Control {
+                book,
+                visibility_revision,
+                slot_revision,
+            } => (MODERATION_CONTROL, book, visibility_revision, slot_revision),
+        };
+        if id <= 0 || revision <= 0 || slot_revision <= 0 {
+            return Ok(None);
+        }
+        sqlx::query(query)
+            .bind(session.as_slice())
+            .bind(id)
+            .bind(revision)
+            .bind(slot_revision)
+            .fetch_optional(&self.pool)
+            .await?
+            .map(|row| decode(row).map(|(_, cover)| cover))
+            .transpose()
+    }
+}

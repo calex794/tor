@@ -1,6 +1,6 @@
 //! S039/MONEY-04: password-confirmed administrator HTTP posting.
 //! A successful response means a wallet debit, NEVER an external bank transfer.
-use super::{deny, session_user, shell, status, AuthState};
+use super::{AuthState, QueueKind, deny, navigation, session_user, shell, status};
 use axum::{
     extract::{rejection::FormRejection, Form, Path, State},
     http::{HeaderMap, StatusCode},
@@ -21,6 +21,7 @@ pub(super) struct PostingForm {
     csrf_token: String,
     reason: String,
     current_password: String,
+    queue_return: Option<String>,
 }
 
 // A distinct operator-only gate. Does NOT enable bank/provider transfers.
@@ -82,6 +83,11 @@ pub(super) async fn submit(
     {
         return deny(StatusCode::FORBIDDEN);
     }
+    let destination =
+        match navigation::return_path(QueueKind::Payout, form.queue_return.as_deref()) {
+            Ok(path) => path,
+            Err(code) => return deny(code),
+        };
     let reason = form.reason.trim();
     if id <= 0
         || reason.is_empty()
@@ -173,6 +179,7 @@ pub(super) async fn submit(
         .await;
     match result {
         Ok(receipt) => {
+            let destination = crate::pages::escape_html(&destination);
             let _ = state.accounts.clear_auth_attempt(&attempt_key).await;
             shell(
                 &format!(
@@ -180,7 +187,7 @@ pub(super) async fn submit(
                     на {} PC. Запись кошелька №{}.
                     {}</p><p><strong>Банковский перевод не выполнялся и не
                     подтверждён.</strong></p>
-                    <p><a href="/odmen/finance/payouts">К очереди заявок</a></p>"#,
+                    <p><a href="{destination}">К очереди заявок</a></p>"#,
                     receipt.request_id,
                     crate::pc_amount::amount(receipt.amount_minor),
                     receipt.wallet_entry_id,

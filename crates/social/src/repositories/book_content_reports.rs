@@ -39,7 +39,7 @@ fn valid_command_key(command: &str) -> bool {
 
 /// Only the global administrator reviews content reports; moderators handle
 /// Book registration rather than content/comments. Lock live role until commit.
-async fn administrator(
+pub(super) async fn administrator(
     tx: &mut Transaction<'_, Postgres>,
     digest: &[u8; 32],
 ) -> Result<i64, BookShareError> {

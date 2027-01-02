@@ -2,10 +2,16 @@
 //! Kept separate from the privileged decision handlers to enforce a bounded
 //! module size as filtering and accessible UI grow.
 use crate::pages;
+use crate::pages::admin_shell::queue_card::{self, QueueDecision};
 use std::fmt::Write as _;
-use tor_accounts::repositories::moderation_books::ModerationDeletionRequest;
+use tor_accounts::repositories::{
+    moderation_books::ModerationDeletionRequest, moderation_card_info::ModerationCardInfos,
+};
 
 pub(super) struct DeletionQueueFilters<'a> {
+    pub administrator: bool,
+    pub infos: &'a ModerationCardInfos,
+    pub preview_available: bool,
     pub search: Option<&'a str>,
     pub level: Option<&'a str>,
     pub wait: Option<&'a str>,
@@ -20,6 +26,16 @@ pub(super) fn render_deletion_queue(
     filters: DeletionQueueFilters<'_>,
 ) -> String {
     let token = pages::escape_html(csrf);
+    let legacy_note = if filters.administrator {
+        ""
+    } else {
+        "<p>Это решение не удаляет главы и не предоставляет платные права.\n                  После одобрения книга удаляется из публичного доступа сразу.\n                  Купленные и сохранённые главы остаются в личных библиотеках.</p>"
+    };
+    let legacy_control = if filters.administrator {
+        ""
+    } else {
+        r#"<p><a href="/moderation/books/control">Контроль и удержания книг</a></p>"#
+    };
     let search = pages::escape_html(filters.search.unwrap_or(""));
     let level = filters.level.unwrap_or("");
     let selected = |tier: &str| if level == tier { " selected" } else { "" };
@@ -37,6 +53,46 @@ pub(super) fn render_deletion_queue(
     let mut cards = String::new();
     for item in rows {
         let title = pages::escape_html(&item.title);
+        if filters.administrator {
+            let meta = queue_card::metadata(
+                filters
+                    .infos
+                    .get(&(item.book_id, item.request_revision))
+                    .map(Into::into),
+                Some(item.owner_user_id),
+                "Владелец",
+            );
+            let src = filters
+                .infos
+                .get(&(item.book_id, item.request_revision))
+                .filter(|info| {
+                    filters.preview_available && info.actor_id == Some(item.owner_user_id)
+                })
+                .and_then(|info| info.approved_cover_revision)
+                .map(|slot| {
+                    format!(
+                        "/odmen/moderation/cover-preview/deletion/{}/{}/{slot}",
+                        item.book_id, item.request_revision
+                    )
+                });
+            let cover = queue_card::cover_preview(src.as_deref(), "Обложка книги");
+            let body = format!(
+                r#"<div class="admin-queue-card__media">{cover}<div><h2><a href="/books/{book}">{title}</a></h2>
+                <p>Книга #{book} · Заявка #{revision}</p>{meta}
+                <p><a href="/moderation/books/{book}/history">История решений</a></p></div></div>"#,
+                book = item.book_id,
+                revision = item.request_revision,
+            );
+            cards.push_str(&queue_card::render(
+                &body,
+                Some(QueueDecision::Deletion {
+                    book: item.book_id,
+                    revision: item.request_revision,
+                }),
+                csrf,
+            ));
+            continue;
+        }
         write!(
             cards,
             r#"<article class="admin-record"><h2>{title}</h2>
@@ -113,10 +169,95 @@ pub(super) fn render_deletion_queue(
                  </div><button class="ui-button" type="submit">Найти</button>
                  <a class="ui-button ui-button--ghost" href="/moderation/books/deletions">Сбросить</a>
                </form>
-               <p>Это решение не удаляет главы и не предоставляет платные права.
-                  После одобрения книга удаляется из публичного доступа сразу.
-                  Купленные и сохранённые главы остаются в личных библиотеках.</p>
-               {cards}<p><a href="/moderation/books/control">Контроль и удержания книг</a></p>
+               {legacy_note}
+               {cards}{legacy_control}
                </div></section>"#
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn administrator_deletion_uses_explicit_independent_decisions() {
+        let rows = [ModerationDeletionRequest {
+            book_id: 42,
+            title: "<script>private</script>".into(),
+            owner_user_id: 7,
+            request_revision: 2,
+        }];
+        let html = render_deletion_queue(
+            &rows,
+            "token",
+            1,
+            2,
+            3,
+            DeletionQueueFilters {
+                administrator: true,
+                infos: &ModerationCardInfos::new(),
+                preview_available: false,
+                search: None,
+                level: None,
+                wait: None,
+            },
+        );
+        assert!(html.contains("admin-queue-card__body"));
+        assert!(html.contains("&lt;script&gt;private&lt;/script&gt;"));
+        assert!(!html.contains("<script>"));
+        assert_eq!(
+            html.matches(r#"action="/moderation/books/42/deletion""#)
+                .count(),
+            2
+        );
+        assert_eq!(
+            html.matches(r#"type="checkbox" name="confirmed" value="yes" required"#)
+                .count(),
+            2
+        );
+        assert!(html.contains(r#"name="decision" value="approve""#));
+        assert!(html.contains(r#"name="decision" value="reject""#));
+        assert!(!html.contains("Рассмотреть удаление книги #42"));
+    }
+
+    #[test]
+    fn deletion_cover_is_bound_to_both_revisions() {
+        use tor_accounts::repositories::moderation_card_info::ModerationCardInfo;
+
+        let rows = [ModerationDeletionRequest {
+            book_id: 42,
+            title: "Test".into(),
+            owner_user_id: 7,
+            request_revision: 2,
+        }];
+        let infos = ModerationCardInfos::from([(
+            (42, 2),
+            ModerationCardInfo {
+                actor_id: Some(7),
+                actor_exists: true,
+                actor_label: Some("Owner".into()),
+                access_level: Some("adult".into()),
+                waiting_seconds: 61,
+                approved_cover_revision: Some(5),
+            },
+        )]);
+        let html = render_deletion_queue(
+            &rows,
+            "token",
+            1,
+            2,
+            3,
+            DeletionQueueFilters {
+                administrator: true,
+                infos: &infos,
+                preview_available: true,
+                search: None,
+                level: None,
+                wait: None,
+            },
+        );
+        assert!(html.contains("/odmen/moderation/cover-preview/deletion/42/2/5"));
+        assert!(!html.contains("/covers/42/card.webp"));
+        assert!(!html.contains("staging/covers/"));
+    }
 }

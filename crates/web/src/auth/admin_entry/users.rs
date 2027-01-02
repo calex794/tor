@@ -12,17 +12,25 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
-use std::fmt::Write as _;
 use tor_accounts::{
-    repositories::book_creation_permission::BookCreationPermissionError,
+    repositories::{
+        admin_users::AdminUsersError, book_creation_permission::BookCreationPermissionError,
+    },
     services::security::session_token_digest,
 };
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Lookup {
-    q: Option<String>,
-}
+#[path = "users/books.rs"]
+mod books;
+#[path = "users/finance.rs"]
+mod finance;
+#[path = "users/history.rs"]
+mod history;
+#[path = "users/messages.rs"]
+mod messages;
+#[path = "users/registry.rs"]
+pub(super) mod registry;
+#[path = "users/support.rs"]
+mod support;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -58,12 +66,12 @@ async fn administrator(state: &AuthState, headers: &HeaderMap) -> Result<[u8; 32
     Ok(digest)
 }
 
-fn shell(body: &str, cookies: &[String]) -> Response {
+fn shell(body: &str, cookies: &[String], attention: Option<i64>) -> Response {
     let mut response = private_response(
         pages::layout(
             "Пользователи",
-            "Управление разрешением на создание книг.",
-            &pages::admin_shell::render("/odmen/users", body),
+            "Администрирование пользователей.",
+            &pages::admin_shell::render_support_workspace("/odmen/users", body, attention),
         ),
         cookies,
     );
@@ -77,95 +85,119 @@ fn shell(body: &str, cookies: &[String]) -> Response {
 async fn page(
     State(state): State<AuthState>,
     headers: HeaderMap,
-    Query(query): Query<Lookup>,
+    Query(query): Query<registry::Lookup>,
 ) -> Response {
     let digest = match administrator(&state, &headers).await {
         Ok(value) => value,
         Err(status) => return deny(status),
     };
-    let q = query.q.as_deref().unwrap_or("").trim();
-    if q.chars().count() > 80 {
-        return deny(StatusCode::BAD_REQUEST);
-    }
-    let mut body = format!(
-        r#"<header class="ui-page-header"><div class="ui-page-header__content">
-        <h1 class="ui-page-header__title">Пользователи</h1>
-        <p class="ui-page-header__text">Пользователям разрешение на создание новых книг выдаётся индивидуально. Администраторы имеют его автоматически.</p>
-        </div></header>
-        <form class="admin-form ui-form-panel" method="get" action="/odmen/users">
-        <label>ID или точный ник пользователя
-        <input class="ui-input" type="search" name="q" value="{}" maxlength="80" required></label>
-        <button class="ui-button" type="submit">Найти</button></form>"#,
-        pages::escape_html(q),
-    );
-    if q.is_empty() {
-        return shell(&body, &[]);
-    }
-    let accounts = match state
-        .accounts
-        .search_book_creation_accounts(&digest, q)
-        .await
-    {
-        Ok(accounts) => accounts,
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    let tab = match query.tab() {
+        Ok(tab) => tab,
+        Err(status) => return deny(status),
     };
+    let filters = match query.filters() {
+        Ok(filters) => filters,
+        Err(status) => return deny(status),
+    };
+    let result = match state.accounts.administrator_users(&digest, filters).await {
+        Ok(result) => result,
+        Err(AdminUsersError::Invalid) => return deny(StatusCode::BAD_REQUEST),
+        Err(AdminUsersError::Denied) => return deny(StatusCode::FORBIDDEN),
+        Err(AdminUsersError::Unavailable) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    if tab == "list" {
+        let attention = support::attention(&state, &digest).await;
+        if let Err(status) = administrator(&state, &headers).await {
+            return deny(status);
+        }
+        return shell(&registry::render_list(&result, &query), &[], attention);
+    }
+    let Some(row) = result.rows.first() else {
+        return deny(StatusCode::NOT_FOUND);
+    };
+    let target = row.id;
+    let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+    let mut attention = None;
+    let tab_content = match tab {
+        "books" => {
+            let (before, after) = match query.book_cursors() {
+                Ok(cursors) => cursors,
+                Err(status) => return deny(status),
+            };
+            let books = match state
+                .accounts
+                .administrator_owned_books(&digest, target, before, after)
+                .await
+            {
+                Ok(books) => books,
+                Err(AdminUsersError::Invalid) => return deny(StatusCode::BAD_REQUEST),
+                Err(AdminUsersError::Denied) => return deny(StatusCode::FORBIDDEN),
+                Err(AdminUsersError::Unavailable) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+            };
+            books::render(&books, &query, target)
+        }
+        "messages" => {
+            match messages::render(&state, &digest, &query, target).await {
+                Ok(content) => content,
+                Err(status) => return deny(status),
+            }
+        }
+        "finance" => {
+            match finance::render(&state, &digest, &query, target, &csrf).await {
+                Ok(content) => content,
+                Err(status) => return deny(status),
+            }
+        }
+        "history" => {
+            match history::render(&state, &digest, &query, target).await {
+                Ok(content) => content,
+                Err(status) => return deny(status),
+            }
+        }
+        "support" => {
+            match support::account_inbox(&state, &digest, target).await {
+                Ok((content, count)) => {
+                    attention = Some(count);
+                    content
+                }
+                Err(status) => return deny(status),
+            }
+        }
+        "sessions" if target == result.actor => {
+            r#"<p>Собственные сеансы доступны в <a href="/me/security/sessions">настройках аккаунта</a>.</p>"#.to_owned()
+        }
+        "sessions" => {
+            let overview = match state
+                .accounts
+                .administrator_session_overview(&digest, target)
+                .await
+            {
+                Ok(Some(overview)) => overview,
+                Ok(None) => return deny(StatusCode::NOT_FOUND),
+                Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+            };
+            let action = query.session_action(target);
+            super::sessions::render_account_sessions(target, &overview, &csrf, &action)
+        }
+        _ => String::new(),
+    };
+    if attention.is_none() {
+        attention = support::attention(&state, &digest).await;
+    }
     if let Err(status) = administrator(&state, &headers).await {
         return deny(status);
     }
-    if accounts.is_empty() {
-        body.push_str(r#"<p class="admin-report-empty">Пользователи не найдены.</p>"#);
-        return shell(&body, &[]);
-    }
-    let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    let csrf = pages::escape_html(&csrf);
-    for account in accounts {
-        if account.administrator {
-            write!(
-                body,
-                r#"<article class="admin-record"><h2>{} · ID {}</h2>
-                <p>Создание книг: разрешено администратору автоматически.
-                Состояние аккаунта: {}</p></article>"#,
-                pages::escape_html(&account.display_name),
-                account.id,
-                pages::escape_html(&account.account_state),
-            )
-            .expect("String");
-            continue;
-        }
-        let checked = if account.can_create_books {
-            " checked"
-        } else {
-            ""
-        };
-        let status = if account.can_create_books {
-            "Разрешено"
-        } else {
-            "Запрещено"
-        };
-        write!(
-            body,
-            r#"<article class="admin-record"><h2>{name} · ID {id}</h2>
-            <p>Создание книг: {status} · Состояние аккаунта: {state}</p>
-            <form class="admin-form ui-form-panel" method="post" action="/odmen/users">
-            <input type="hidden" name="csrf_token" value="{csrf}">
-            <input type="hidden" name="user_id" value="{id}">
-            <input type="hidden" name="expected" value="{expected}">
-            <label class="ui-check-row"><input type="checkbox" name="enabled" value="1"{checked}>
-            <span>Разрешить создание книг</span></label>
-            <button class="ui-button" type="submit">Сохранить</button></form></article>"#,
-            name = pages::escape_html(&account.display_name),
-            id = account.id,
-            state = pages::escape_html(&account.account_state),
-            expected = account.can_create_books,
-        )
-        .expect("String");
-    }
-    shell(&body, &cookies)
+    shell(
+        &registry::render_account(row, &query, tab, &csrf, &tab_content),
+        &cookies,
+        attention,
+    )
 }
 
 async fn save(
     State(state): State<AuthState>,
     headers: HeaderMap,
+    Query(query): Query<registry::Lookup>,
     Form(form): Form<PermissionForm>,
 ) -> Response {
     let digest = match administrator(&state, &headers).await {
@@ -184,15 +216,16 @@ async fn save(
     if form.user_id <= 0 {
         return deny(StatusCode::BAD_REQUEST);
     }
+    let destination = match query.permission_return(form.user_id) {
+        Ok(destination) => destination,
+        Err(status) => return deny(status),
+    };
     match state
         .accounts
         .set_book_creation_permission(&digest, form.user_id, form.expected, enabled)
         .await
     {
-        Ok(()) => private_response(
-            Redirect::to(&format!("/odmen/users?q={}", form.user_id)),
-            &[],
-        ),
+        Ok(()) => private_response(Redirect::to(&destination), &[]),
         Err(BookCreationPermissionError::Denied) => deny(StatusCode::FORBIDDEN),
         Err(BookCreationPermissionError::Missing) => deny(StatusCode::NOT_FOUND),
         Err(BookCreationPermissionError::Conflict) => deny(StatusCode::CONFLICT),

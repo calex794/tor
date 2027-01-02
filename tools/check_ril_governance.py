@@ -97,6 +97,7 @@ SCOPE_CALLS = {
     "manageable_access_level", "verified_upgrade_book_access_level",
     "moderation_books", "moderation_overdue_inbox",
     "moderate_book_hold", "moderate_book_visibility",
+    "moderate_book_hold_with_reason", "moderate_book_visibility_with_reason",
     "moderation_pending_deletions", "moderation_pending_deletions_filtered",
     "moderation_pending_deletions_with_access_level",
     "moderation_pending_deletions_with_wait_age", "moderate_ordinary_deletion",
@@ -1111,11 +1112,14 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             "Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE)",
             "if !verified.administrator",
             "return deny(StatusCode::NOT_FOUND)",
-            "let mut response = private_response(body(counts, security.ok().as_deref()), &[])",
+            "let mut response = private_response(html, &[])",
+            "body_with_support(counts, security.as_deref(), support)",
+            "body(counts, security.as_deref())",
             "covers.pending_count(&digest)",
             ".moderation_registration_pending_count(&digest)",
             ".moderation_pending_deletion_count(&digest)",
             "tokio::time::timeout(budget, super::admin_traffic::overview())",
+            "support.admin_attention(&digest)",
             "Ok(Some(actor)) if actor.administrator => {}",
             '"x-robots-tag"',
             "noindex, nofollow",
@@ -1126,15 +1130,17 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             ".moderation_registration_pending_count(&digest)",
             ".moderation_pending_deletion_count(&digest)",
             "tokio::time::timeout(budget, super::admin_traffic::overview())",
+            "support.admin_attention(&digest)",
         ))
         and max(body.index(token) for token in (
             "covers.pending_count(&digest)",
             ".moderation_registration_pending_count(&digest)",
             ".moderation_pending_deletion_count(&digest)",
             "tokio::time::timeout(budget, super::admin_traffic::overview())",
+            "support.admin_attention(&digest)",
         )) < body.rindex("session_actor(&digest)")
         < body.index("Ok(Some(actor)) if actor.administrator => {}")
-        < body.index("private_response(body(counts, security.ok().as_deref()), &[])")
+        < body.index("private_response(html, &[])")
     )
     contextual = (entry["source"] == "crates/web/src/recommendation_http/mod.rs"
                   and entry["handler"] in {"admin::contextual::page", "admin::contextual::status",
@@ -1428,7 +1434,28 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 ):
                     errors.append(f"{label}: home policy write requires actor, origin and CSRF before command")
         else:
-            operation = ".campaigns(after)" if entry["method"] == "GET" else ".execute(&actor, &form.command_key, &command)"
+            operation = ".filtered_campaigns(filter)" if entry["method"] == "GET" else ".execute(&actor, &form.command_key, &command)"
+            if entry["method"] == "GET":
+                campaign_read = _production((root / "crates/ads/src/repositories/editorial/report.rs").read_text(encoding="utf-8"))
+                if not all(marker in campaign_read for marker in (
+                    "filter.validate()?", "limits(&mut tx, true).await?",
+                    "AND ($2::text IS NULL OR c.status=$2)",
+                    "AND ($3::bigint IS NULL OR c.book_id=$3)",
+                    "ORDER BY c.id DESC LIMIT 51", ".bind(filter.status)",
+                    ".bind(filter.book_id)", "tx.commit().await?",
+                )):
+                    errors.append(f"{label}: campaign filters must be typed, bounded and bound before LIMIT")
+                if not (
+                    "state.store.campaign_books(lookup)" in body
+                    and body.index("administrator(&state, &headers)") < body.index("state.store.campaign_books(lookup)")
+                    and body.rindex("administrator(&state, &headers)") > body.index("state.store.campaign_books(lookup)")
+                    and all(marker in campaign_read for marker in (
+                        "lookup.validate()?", "JOIN rec_materializable_books p ON p.id=b.id",
+                        "FROM rec_materializable_books WHERE id=$1 LIMIT 1",
+                        ".bind(term)", ".bind(id)", "b.id DESC LIMIT 21", ".take(20)",
+                    ))
+                ):
+                    errors.append(f"{label}: campaign book lookup must be live-role guarded, eligible and bounded")
         if not (audited_editorial and all(marker in body for marker in required)
                 and operation in body and "session_actor(&digest)" in evidence
                 and "!actor.administrator" in evidence and "StatusCode::FORBIDDEN" in evidence):
@@ -1442,7 +1469,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         and admin_key in SUPPORT_ADMIN_HANDLERS
     )
     refund_view_handlers = {
-        ("GET", "/odmen/finance/refunds", "page"): "recent",
+        ("GET", "/odmen/finance/refunds", "page"): "filtered",
         ("GET", "/odmen/finance/refunds/user/{id}", "buyer"): "user_purchases",
     }
     audited_refund = (policy == "admin_refund"
@@ -1462,7 +1489,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
     )
     rejected_refund = rejection_route and policy == "admin_refund_reject"
     payout_admin_ops = {
-        ("GET", "/odmen/finance/payouts", "queue"): "list",
+        ("GET", "/odmen/finance/payouts", "queue"): "filtered",
         ("POST", "/odmen/finance/payouts/{id}/reject", "reject"): "reject_once",
         ("GET", "/odmen/finance/payouts/{id}/quote", "quote"): "approval_readiness",
         ("POST", "/odmen/finance/payouts/{id}/post", "posting::submit"): "posting_intent",
@@ -1737,7 +1764,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             ))
         )
         operation = (
-            ".search_book_creation_accounts(&digest, q)" if entry["method"] == "GET"
+            ".administrator_users(&digest, filters)" if entry["method"] == "GET"
             else ".set_book_creation_permission(&digest, form.user_id, form.expected, enabled)"
         )
         write_guard = entry["method"] == "GET" or all(marker in body for marker in (
@@ -1750,6 +1777,116 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             "UPDATE users SET can_create_books=$2 WHERE id=$1",
             "INSERT INTO account_book_creation_events", "tx.commit().await?",
         ))
+        if entry["method"] == "GET":
+            registry = _production((root / "crates/accounts/src/repositories/admin_users.rs")
+                                   .read_text(encoding="utf-8"))
+            registry_sql_match = re.search(r'const REGISTRY_SQL: &str = r#"([\s\S]*?)"#;', registry)
+            registry_sql = registry_sql_match.group(1) if registry_sql_match else ""
+            store_guard = store_guard and all(marker in registry for marker in (
+                "filters.validate()?", "statement_timeout", "lock_timeout",
+                "s.token_hash=$1 AND s.revoked_at IS NULL", "s.expires_at>now()",
+                "u.account_state='active'", "r.role='administrator' AND r.is_active",
+                "FOR SHARE OF s,u,r", "INSERT INTO social_mail_admin_access_audit",
+                "'search_mail_users'", "tx.commit().await?",
+            )) and registry.index("FOR SHARE OF s,u,r") < registry.index(".fetch_all(&mut *tx)")
+            store_guard = store_guard and registry.index(".fetch_all(&mut *tx)") < registry.index(
+                "INSERT INTO social_mail_admin_access_audit"
+            ) < registry.index("tx.commit().await?")
+            store_guard = store_guard and all(marker in registry_sql for marker in (
+                "LIMIT $12", "FROM page p", "social_conversations",
+            )) and all(marker not in registry_sql for marker in (
+                "password_hash", "verified_ip", "social_messages", "token_hash",
+            ))
+            books_read = registry.split("pub async fn administrator_owned_books(", 1)
+            session_repo = _production((root / "crates/accounts/src/repositories/admin_sessions.rs")
+                                       .read_text(encoding="utf-8"))
+            store_guard = store_guard and len(books_read) == 2 and all(
+                marker in books_read[1] for marker in (
+                    "lock_administrator(&mut tx, digest).await?",
+                    "WHERE owner_user_id=$1 AND NOT is_deleted",
+                    "LIMIT 21", ".bind(owner)", "tx.commit().await?",
+                )
+            ) and "lock_administrator(&mut tx, digest).await?" in books_read[0]
+            store_guard = store_guard and all(marker in body for marker in (
+                "let target = row.id;",
+                ".administrator_owned_books(&digest, target, before, after)",
+                ".administrator_session_overview(&digest, target)",
+                '"sessions" if target == result.actor',
+            )) and all(marker in session_repo for marker in (
+                "requester.token_hash=$1", "target.id=$2",
+                "target.id<>administrator.id", "requester.revoked_at IS NULL",
+                "requester.expires_at>now()", "administrator.account_state='active'",
+                "role.role='administrator' AND role.is_active", "LIMIT 50",
+            ))
+            mail_view = _production((root / "crates/web/src/auth/admin_entry/users/messages.rs")
+                                    .read_text(encoding="utf-8"))
+            mail_repo = _production((root / "crates/social/src/repositories/admin_mail.rs")
+                                    .read_text(encoding="utf-8"))
+            account_mail = _production((root / "crates/social/src/repositories/admin_mail/account.rs")
+                                       .read_text(encoding="utf-8"))
+            store_guard = store_guard and all(marker in body for marker in (
+                "messages::render(&state, &digest, &query, target).await",
+            )) and all(marker in mail_view for marker in (
+                "PgAdminMail::new", ".mailbox(digest, target, mail_before, 50)",
+                ".account_messages(digest, target, id, message_before, 50)",
+                "escape_html(&row.body)",
+            )) and all(marker in mail_repo for marker in (
+                "FOR SHARE OF s,u,r", "r.role='administrator' AND r.is_active",
+                "s.revoked_at IS NULL", "s.expires_at>now()",
+                "INSERT INTO social_mail_admin_access_audit", "list_user_mailbox",
+            )) and all(marker in account_mail for marker in (
+                "authorize(&mut tx, digest).await?",
+                "WHERE id=$1 AND $2 IN (user_low,user_high) FOR SHARE",
+                ".bind(user_id)", "WHERE m.conversation_id=$1",
+                '"read_direct_conversation"', "tx.commit().await",
+            ))
+            support_view = _production((root / "crates/web/src/auth/admin_entry/users/support.rs")
+                                       .read_text(encoding="utf-8"))
+            support_repo = _production((root / "crates/support/src/repositories/attention.rs")
+                                       .read_text(encoding="utf-8"))
+            finance_view = _production((root / "crates/web/src/auth/admin_entry/users/finance.rs")
+                                       .read_text(encoding="utf-8"))
+            finance_repo = _production((root / "crates/commerce/src/repositories/admin_support_refunds.rs")
+                                       .read_text(encoding="utf-8"))
+            history_view = _production((root / "crates/web/src/auth/admin_entry/users/history.rs")
+                                       .read_text(encoding="utf-8"))
+            history_repo = _production((root / "crates/accounts/src/repositories/admin_account_history.rs")
+                                       .read_text(encoding="utf-8"))
+            purchase_read = finance_repo.split("pub async fn user_purchases(", 1)
+            store_guard = store_guard and all(marker in body for marker in (
+                "finance::render(&state, &digest, &query, target, &csrf).await",
+                "history::render(&state, &digest, &query, target).await",
+            )) and all(marker in finance_view for marker in (
+                ".user_purchases(digest, target, before)", "detail.user.id != target",
+                "account_purchase_cards",
+            )) and len(purchase_read) == 2 and all(marker in finance_repo for marker in (
+                "FOR SHARE OF s,u,a", "a.role='administrator'",
+                "s.revoked_at IS NULL", "s.expires_at>clock_timestamp()",
+                "finance_direct_refund_admin_access_audit",
+            )) and all(marker in purchase_read[1] for marker in (
+                "Self::administrator(&mut tx, digest).await?",
+                "WHERE p.user_id=$1", ".bind(user_id)", "LIMIT 30",
+                '"view_purchases"', "tx.commit()",
+            ))
+            store_guard = store_guard and ".administrator_account_history(digest, target, before)" in history_view
+            store_guard = store_guard and all(marker in history_repo for marker in (
+                "lock_administrator(&mut tx, digest).await?", "statement_timeout",
+                "FROM account_role_events WHERE user_id=$1",
+                "FROM account_book_creation_events WHERE user_id=$1",
+                "FROM account_admin_session_revocation_events WHERE target_user_id=$1",
+                ".bind(target)", "LIMIT 31", "tx.commit().await?",
+            ))
+            store_guard = store_guard and "support::account_inbox(&state, &digest, target).await" in body
+            store_guard = store_guard and all(marker in support_view for marker in (
+                ".admin_inbox(digest, Some(target), None, \"all\", 20)",
+                ".admin_attention(digest)", "row.chat.requester_id != Some(target)",
+                "escape_html(&row.chat.last_message_preview)",
+            )) and all(marker in support_repo for marker in (
+                "authorized(&mut tx, digest).await?", "FOR SHARE OF s,u,r",
+                "r.role='administrator' AND r.is_active",
+                "($1::bigint IS NULL OR requester_user_id=$1)", ".bind(requester)",
+                "tx.commit().await",
+            ))
         if not (creation_permission_route and guarded and write_guard and store_guard
                 and operation in body
                 and body.index("administrator(&state, &headers).await") < body.index(operation)):
@@ -1898,12 +2035,59 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             and body.index("if !verified.administrator") < body.index(".stats_report(None, cursor)")
         ))
     )
+    current_cover_route = (
+        entry["source"] == "crates/web/src/auth/book_cover_preview.rs"
+        and admin_key == ("GET", "/odmen/moderation/cover-preview/{kind}/{id}/{revision}/{slot}",
+                          "admin_current_preview")
+    )
+    audited_current_cover = False
+    if current_cover_route:
+        cover_repo = _production((root / "crates/books/src/repositories/cover_slots/private_preview.rs")
+                                 .read_text(encoding="utf-8"))
+        cover_read = functions.get("read", "")
+        cover_image = functions.get("image", "")
+        lookup = ".moderation_current_preview(&digest, scope)"
+        audited_current_cover = (
+            policy == "scoped"
+            and all(marker in body for marker in (
+                "state.cookies.session_token(&headers)", "session_token_digest(&token)",
+                "state.accounts.session_actor(&digest)", "Ok(Some(actor)) if actor.administrator",
+                "StatusCode::FORBIDDEN", "StatusCode::UNAUTHORIZED",
+                "ModerationCurrentCover::Replacement", "ModerationCurrentCover::Deletion",
+                "ModerationCurrentCover::Control",
+                "read(&state, &cover)", "!= Some(&cover)", "image(bytes)",
+            ))
+            and body.count(lookup) == 2
+            and body.index("actor.administrator") < body.index(lookup)
+            < body.index("read(&state, &cover)") < body.rindex(lookup) < body.index("image(bytes)")
+            and all(marker in cover_repo for marker in (
+                "role.role='administrator'", "role.is_active", "u.account_state='active'",
+                "s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now()",
+                "NOT c.is_withdrawn", "NOT b.is_deleted", "c.revision=$4",
+                "j.actor_user_id=b.owner_user_id", "j.status='done'",
+                "r.id=$2 AND r.book_id=b.id AND r.state='pending'",
+                "r.expected_slot_revision=$3 AND r.expected_slot_revision=c.revision",
+                "r.job_id<>c.job_id", "b.lifecycle_status='pending_deletion'",
+                "b.lifecycle_revision=$3", "r.request_revision=$3",
+                "book_ordinary_deletion_decisions",
+                "b.id=$2 AND b.visibility_status_revision=$3",
+            ))
+            and all(marker in cover_read for marker in (
+                "get_bounded", "8 * 1024 * 1024", "Sha256::digest", "candidate.sha256",
+                "candidate.size_bytes",
+            ))
+            and all(marker in cover_image for marker in (
+                "private_response", "image/webp", "nosniff", "same-origin",
+            ))
+        )
+        if not audited_current_cover:
+            errors.append(f"{label}: approved cover preview lacks live role, exact queue/slot scope, verified bytes or recheck")
     if entry["template"].startswith(("/odmen", "/internal")) and policy != "deny" and not (
             audited_admin or audited_support or audited_refund or prepared_refund or approved_refund or rejected_refund or audited_payout
             or audited_s049 or audited_s049_book_admin or audited_s049_appeal_admin
             or audited_s049_paid_review or audited_s049_paid_appeal_admin
             or audited_s049_free_review or audited_s049_free_appeal_admin or audited_audience or audited_g09 or audited_surprises or audited_exposure or audited_editorial
-            or audited_ratio_admin or audited_rec_admin_pages or audited_continuation_admin or admin_entry_proof or audited_s3_connection or audited_admin_sessions or audited_traffic or audited_book_creation):
+            or audited_ratio_admin or audited_rec_admin_pages or audited_continuation_admin or admin_entry_proof or audited_s3_connection or audited_admin_sessions or audited_traffic or audited_book_creation or audited_current_cover):
         errors.append(f"{label}: admin/internal route requires separately reviewed role policy")
     if policy == "admin_free_comment_appeals":
         repo = _production((ROOT / "crates/social/src/repositories/free_comment_appeals.rs")
@@ -2163,6 +2347,23 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 "FOR UPDATE", "INSERT INTO social_book_content_review_events",
                 "UPDATE social_book_content_reports SET state=$2",
             ))
+        if operation == "pending" and "review_inbox::queue" in body:
+            unified = _production((root / "crates/web/src/auth/book_shares/review_inbox.rs")
+                                  .read_text(encoding="utf-8"))
+            inbox = _production((root / "crates/social/src/repositories/admin_review_inbox.rs")
+                                .read_text(encoding="utf-8"))
+            guarded = guarded and all(marker in body for marker in (
+                "if query.has_unified_fields()",
+                "review_inbox::queue(&s, &headers, &digest, query).await",
+            )) and body.index("session_user(&s, &headers)") < body.index("review_inbox::queue")
+            guarded = guarded and all(marker in unified for marker in (
+                "PgAdminReviewInbox::new", ".page(digest, filters)", "Err(error) => return deny(status(error))",
+                "super::private_page(", "render_review_workspace",
+            )) and all(marker in inbox for marker in (
+                "book_content_reports::administrator", "filters.validate()?",
+                "administrator(&mut tx, digest).await?", "statement_timeout",
+                "lock_timeout", "REPEATABLE READ", "tx.commit().await?",
+            )) and inbox.index("administrator(&mut tx, digest)") < inbox.index("sqlx::query_as(COUNTS)")
         if not guarded:
             errors.append(f"{label}: S049 administrator-only complaint review lacks live role, audit or CSRF")
     if policy == "admin_share_reports":
@@ -2215,6 +2416,11 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             and "session_token_digest(&token)" in evidence
             and all(marker in repo for marker in required_repo)
         )
+        if operation == "filtered":
+            guarded = guarded and all(marker in repo for marker in (
+                "INSERT INTO finance_creator_payout_admin_audit",
+                "ORDER BY id DESC LIMIT 31", "ORDER BY id ASC LIMIT 31", "tx.commit()",
+            ))
         if operation == "reject_once":
             guarded = guarded and all(marker in evidence for marker in (
                 "!rejection_enabled()",
@@ -2285,8 +2491,45 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         operation = refund_view_handlers.get(admin_key) if audited_refund else None
         guarded = ("session_user(&state, &headers)" in evidence
                    and "session_digest_from(&state, &headers)" in evidence)
-        if operation == "recent":
-            guarded = guarded and "PgRefundAdminReview::new" in evidence
+        if operation == "filtered":
+            repo = _production((root / "crates/commerce/src/repositories/refund_admin_review.rs")
+                               .read_text(encoding="utf-8"))
+            search_repo = _production((root / "crates/commerce/src/repositories/admin_support_refunds.rs")
+                                      .read_text(encoding="utf-8"))
+            guarded = guarded and all(marker in body for marker in (
+                "PgRefundAdminReview::new", ".filtered(",
+                "PgSupportRefunds::new", ".search(&digest, term)",
+                "queue::render(&state, &headers, filter, page)",
+            )) and bool(re.search(
+                r"\.filtered\(\s*&digest,\s*query\.before,\s*filter\.state\(\),\s*filter\.purchase_id,\s*query\.after,?\s*\)",
+                body,
+            )) and all(marker in repo for marker in (
+                "s.revoked_at IS NULL", "s.expires_at>clock_timestamp()",
+                "u.account_state='active'", "a.role='administrator' AND a.is_active",
+                "FOR SHARE OF s,u,a", ".bind(session_digest.as_slice())",
+                "INSERT INTO finance_direct_refund_admin_access_audit",
+                "tx.commit()", "ORDER BY q.id DESC LIMIT 31", "ORDER BY q.id ASC LIMIT 31",
+            )) and all(marker in search_repo for marker in (
+                "FOR SHARE OF s,u,a", "INSERT INTO finance_direct_refund_admin_access_audit",
+            ))
+            history_repo = _production((root / "crates/commerce/src/repositories/refund_admin_review/history.rs")
+                                        .read_text(encoding="utf-8"))
+            guarded = guarded and all(marker in body for marker in (
+                'Some("history")', "history::Filter::parse(&query)",
+                ".history(",
+                "return history::render(filter, page)",
+            )) and bool(re.search(
+                r"\.history\(\s*&digest,\s*filter\.kind,\s*filter\.user_id,\s*filter\.before,\s*filter\.after,?\s*\)",
+                body,
+            )) and all(marker in history_repo for marker in (
+                "s.revoked_at IS NULL", "s.expires_at>clock_timestamp()",
+                "u.account_state='active'", "a.role='administrator' AND a.is_active",
+                "FOR SHARE OF s,u,a", ".bind(session_digest.as_slice())",
+                "INSERT INTO finance_direct_refund_admin_access_audit",
+                "INSERT INTO finance_creator_payout_admin_audit",
+                "ORDER BY micros DESC,kind DESC,id DESC LIMIT 31",
+                "ORDER BY micros ASC,kind ASC,id ASC LIMIT 31", "tx.commit()",
+            ))
         elif operation == "user_purchases":
             guarded = guarded and "PgSupportRefunds::new" in evidence
             guarded = guarded and ".user_purchases(&digest, user_id, cursor.before)" in evidence
@@ -2382,7 +2625,22 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "if !actor.administrator" in evidence
                 and "StatusCode::FORBIDDEN" in evidence):
             errors.append(f"{label}: missing live support administrator role guard")
-        if not _contains_scoped_call(evidence, {"admin_chats", "admin_messages", "admin_send", "admin_mark_read", "admin_set_closed"}):
+        if entry["handler"] == "index" and entry["source"] == "crates/web/src/auth/support_admin.rs":
+            projection = _production((root / "crates/support/src/repositories/attention.rs")
+                                     .read_text(encoding="utf-8"))
+            guarded_inbox = all(marker in body for marker in (
+                "administrator(&state, &headers).await",
+                "state.cookies.session_token(&headers)", "session_token_digest(&token)",
+                ".admin_attention(&digest)", ".admin_inbox(&digest, None, query.before, filter, 100)",
+            )) and all(marker in projection for marker in (
+                "s.token_hash=$1", "s.revoked_at IS NULL", "s.expires_at>now()",
+                "u.account_state='active'", "r.role='administrator' AND r.is_active",
+                "FOR SHARE OF s,u,r", "authorized(&mut tx, digest).await?",
+                "statement_timeout", "tx.commit().await",
+            ))
+            if not guarded_inbox:
+                errors.append(f"{label}: missing actor-bound support administrator operation")
+        elif not _contains_scoped_call(evidence, {"admin_chats", "admin_messages", "admin_send", "admin_mark_read", "admin_set_closed"}):
             errors.append(f"{label}: missing actor-bound support administrator operation")
     if policy == "support_requester":
         allowed = (entry["source"] == "crates/web/src/auth/support.rs"
@@ -2712,6 +2970,8 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                     "AND (author_user_id=$3 OR $3=$4)",
                 ))
             )
+        elif current_cover_route:
+            scoped = audited_current_cover
         elif (entry["source"] == "crates/web/src/auth/book_cover_preview.rs"
               and entry["template"] == "/moderation/books/{id}/cover/card.webp"):
             repo = _production((root / "crates/books/src/repositories/cover_slots/private_preview.rs")
@@ -2889,8 +3149,8 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             operation = {
                 "home": "moderation_registration_pending_count",
                 "page": "moderation_books",
-                "submit": "moderate_book_hold",
-                "submit_visibility": "moderate_book_visibility",
+                "submit": "moderate_book_hold_with_reason",
+                "submit_visibility": "moderate_book_visibility_with_reason",
                 "deletion_queue": "moderation_pending_deletions_with_wait_age",
                 "review_deletion": "moderate_ordinary_deletion",
 
@@ -2900,6 +3160,23 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "session_token_digest(&token)" in evidence
                 and "session_actor(&digest)" in evidence
             )
+            if entry["handler"] in {"submit", "submit_visibility"}:
+                decision_repo = _production((root / "crates/accounts/src/repositories/moderation_books/control_decisions.rs")
+                                            .read_text(encoding="utf-8"))
+                expected_reason = (
+                    "checked_reason(reason, administrator && new_hold)?"
+                    if entry["handler"] == "submit"
+                    else 'checked_reason(reason, administrator && requested_status != "active")?'
+                )
+                scoped = scoped and all(marker in body for marker in (
+                    "state.cookies.same_origin(&headers)", "state.cookies.valid_csrf(&headers, &form.csrf_token)",
+                    "form.reason.as_deref()", "query.return_path(id)",
+                )) and all(marker in decision_repo for marker in (
+                    "current_site_reviewer(&mut tx, session).await?", expected_reason,
+                    "FOR UPDATE", ".bind(reason)", "tx.commit()",
+                    "INSERT INTO moderation_book_hold_events",
+                    "INSERT INTO moderation_book_visibility_events",
+                ))
         elif (entry["source"] == "crates/web/src/auth/teams.rs"
               and entry["handler"] == "settings::save"
               and entry["template"] == "/me/teams/{id}/settings"):
@@ -3900,7 +4177,9 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 "csrf(&state, &headers, &form.csrf_token)",
                 "form.shares()",
                 "session_token_digest(&token)",
-                ".set_shelf_share_policy(",
+                ".set_shelf_share_policy_with_limit(",
+                "form.editorial_limit()",
+                "selected.editorial_limit()",
                 "form.expected_revision",
                 "share_status",
             )

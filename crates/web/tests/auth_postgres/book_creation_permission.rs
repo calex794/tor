@@ -1,4 +1,6 @@
 //! Creation permission: real live administrator POST, same-session grant/revoke.
+#[path = "book_creation_permission/account_tabs.rs"]
+mod account_tabs;
 #[path = "../support/book_creation_fixture.rs"]
 mod book_creation_fixture;
 use super::*;
@@ -93,6 +95,74 @@ pub(super) async fn grant_and_verify(
     );
     let admin_session = format!("tor-dev-session={admin_token}");
     assert!(lookup.book_creation_allowed(admin).await.unwrap());
+
+    // Default list, partial case-insensitive search, exact ID and live ACL.
+    for (cookies, status) in [
+        ("", StatusCode::UNAUTHORIZED),
+        (session, StatusCode::FORBIDDEN),
+    ] {
+        let response = send(app, request("GET", "/odmen/users", "", cookies, ORIGIN)).await;
+        assert_eq!(response.status(), status);
+    }
+    let response = send(
+        app,
+        request("GET", "/odmen/users", "", &admin_session, ORIGIN),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let table = body_of(response).await;
+    assert!(table.contains("admin-users-table"));
+    assert!(table.contains(r#"href="/odmen/mail/groups""#));
+    assert!(table.contains(r#"href="/odmen/mail/book-rooms""#));
+    assert!(table.contains(&format!(r#"data-user-id="{admin}""#)));
+    assert!(table.contains("Последний вход (МСК)"));
+    assert!(!table.contains("name=\"enabled\""));
+    assert!(!table.contains(&format!("creation-admin-{target}@example.test")));
+
+    let response = send(
+        app,
+        request(
+            "GET",
+            "/odmen/users?q=PERMISSION%20ADMIN&role=administrator&creation=yes&size=20",
+            "",
+            &admin_session,
+            ORIGIN,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let filtered = body_of(response).await;
+    assert!(filtered.contains(&format!(r#"data-user-id="{admin}""#)));
+    assert!(!filtered.contains(&format!(r#"data-user-id="{target}""#)));
+
+    let list_path = format!("/odmen/users?q={target}&size=20");
+    let response = send(app, request("GET", &list_path, "", &admin_session, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let table = body_of(response).await;
+    assert!(table.contains(&format!(r#"data-user-id="{target}""#)));
+    assert!(!table.contains(&format!(r#"data-user-id="{admin}""#)));
+    assert!(!table.contains("name=\"enabled\""));
+
+    let main_path = format!("/odmen/users?user_id={target}&tab=main&q={target}&size=50");
+    let response = send(app, request("GET", &main_path, "", &admin_session, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let main = body_of(response).await;
+    assert!(main.contains("admin-user-facts"));
+    assert!(main.contains(&format!("/odmen/users?q={target}&amp;size=50")));
+    assert!(!main.contains("name=\"enabled\""));
+    assert_eq!(
+        book_creation_fixture::sql(
+            &url,
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM social_mail_admin_access_audit
+                 WHERE admin_user_id={admin} AND action='search_mail_users'
+                   AND result_count=1)"
+            ),
+        ),
+        "t"
+    );
+
     let page = send(
         app,
         request(
@@ -125,11 +195,22 @@ pub(super) async fn grant_and_verify(
         .status(),
         StatusCode::FORBIDDEN
     );
+    let rights_path = format!("/odmen/users?q={target}&size=50&user_id={target}&tab=rights");
+    let response = send(
+        app,
+        request(
+            "POST",
+            &rights_path,
+            &format!("user_id={target}&expected=false&enabled=1&csrf_token={csrf}"),
+            &admin_cookies,
+            ORIGIN,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
     assert_eq!(
-        change(app, &admin_cookies, target, csrf, false, true, ORIGIN)
-            .await
-            .status(),
-        StatusCode::SEE_OTHER
+        response.headers()[header::LOCATION].to_str().unwrap(),
+        rights_path
     );
     assert!(lookup.book_creation_allowed(target).await.unwrap());
     assert_eq!(
@@ -164,9 +245,48 @@ pub(super) async fn grant_and_verify(
         &format!("SELECT string_agg(enabled::text, ',' ORDER BY id) FROM account_book_creation_events WHERE user_id={target} AND changed_by={admin}"),
     );
     assert_eq!(audit, "true,false,true");
+    let history_path = format!("/odmen/users?user_id={target}&tab=history");
+    let response = send(app, request("GET", &history_path, "", &admin_cookies, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let history = body_of(response).await;
+    assert!(history.contains("admin-user-history"));
+    assert!(history.contains("Создание книг разрешено"));
+    assert!(history.contains("Создание книг запрещено"));
+    assert!(history.contains("Время (МСК)"));
+    assert_eq!(
+        send(app, request("GET", &history_path, "", session, ORIGIN)).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    let invalid = format!("{history_path}&history_before=1.9.1");
+    assert_eq!(
+        send(app, request("GET", &invalid, "", &admin_cookies, ORIGIN)).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    account_tabs::verify(
+        app,
+        lookup,
+        &url,
+        admin,
+        &admin_digest,
+        &admin_cookies,
+        csrf,
+    )
+    .await;
     // This isolated bootstrap must not affect later administrator fixtures.
     book_creation_fixture::sql(
         &url,
         &format!("UPDATE account_roles SET is_active=false WHERE user_id={admin} AND role='administrator'"),
     );
+    let denied = send(
+        app,
+        request("GET", "/odmen/users", "", &admin_session, ORIGIN),
+    )
+    .await;
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    let denied = send(
+        app,
+        request("GET", &history_path, "", &admin_session, ORIGIN),
+    )
+    .await;
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
 }

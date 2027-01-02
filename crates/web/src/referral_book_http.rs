@@ -39,7 +39,12 @@ pub(super) async fn capture(
     // The repository must never see hidden, missing or non-canonical book
     // links: the existing book_detail ACL is the sole visibility authority.
     let response = next.run(request).await;
-    if response.status() != StatusCode::OK {
+    if response.status() != StatusCode::OK
+        || response
+            .extensions()
+            .get::<crate::book_follow_page::admin_preview::AdministrativePreview>()
+            .is_some()
+    {
         return response;
     }
     let Some(code) = code else {

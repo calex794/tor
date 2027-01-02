@@ -2,7 +2,7 @@
 //! Displays the reported E comment, never the private chapter itself.
 use super::{deny, session_user, status, ShareState};
 use axum::{
-    extract::{Form, Path, Query, State},
+    extract::{Form, OriginalUri, Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{Redirect, Response},
 };
@@ -128,6 +128,7 @@ pub(super) async fn queue(
 pub(super) async fn decide(
     State(s): State<ShareState>,
     Path(report_id): Path<i64>,
+    OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
     Form(form): Form<DecisionForm>,
 ) -> Response {
@@ -142,7 +143,14 @@ pub(super) async fn decide(
         .decide(&digest, report_id, &form.decision, &form.note)
         .await
     {
-        Ok(()) => super::private_response(Redirect::to("/odmen/paid-comment-reports"), &[]),
+        Ok(()) => super::private_response(
+            Redirect::to(super::review_inbox::decision_destination(
+                &uri,
+                "/odmen/paid-comment-reports",
+                false,
+            )),
+            &[],
+        ),
         Err(error) => deny(status(error)),
     }
 }

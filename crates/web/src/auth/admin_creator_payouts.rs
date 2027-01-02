@@ -1,7 +1,11 @@
 //! S039/D-09: closed administrator payout queue and rejection-only action.
 //! Internal wallet posting is separately opt-in; no external bank settlement.
 mod posting;
-use super::{deny, session_user, AuthState};
+use super::{
+    AuthState,
+    admin_refund_review::navigation::{self, QueueKind},
+    deny, session_user,
+};
 use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{rejection::FormRejection, DefaultBodyLimit, Form, Path, Query, State},
@@ -21,6 +25,84 @@ use tor_commerce::repositories::creator_payout_admin::{
 #[serde(deny_unknown_fields)]
 struct QueueQuery {
     before: Option<i64>,
+    after: Option<i64>,
+    status: Option<String>,
+    user_id: Option<String>,
+}
+
+struct QueueFilter {
+    status: &'static str,
+    user_id: Option<i64>,
+    before: Option<i64>,
+    after: Option<i64>,
+}
+
+const FILTERS: &[(&str, &str)] = &[
+    ("pending", "Ожидающие решения"),
+    ("posted", "Внутренняя проводка"),
+    ("rejected", "Отклонённые"),
+    ("all", "Все заявки"),
+];
+
+impl QueueFilter {
+    fn parse(query: &QueueQuery) -> Result<Self, StatusCode> {
+        navigation::validate_cursors(query.before, query.after)?;
+        let status = match query.status.as_deref().unwrap_or("pending") {
+            "pending" => "pending",
+            "posted" => "posted",
+            "rejected" => "rejected",
+            "all" => "all",
+            _ => return Err(StatusCode::BAD_REQUEST),
+        };
+        let user_id = match query.user_id.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(raw) => Some(
+                raw.parse::<i64>()
+                    .ok()
+                    .filter(|id| *id > 0 && raw.bytes().all(|b| b.is_ascii_digit()))
+                    .ok_or(StatusCode::BAD_REQUEST)?,
+            ),
+        };
+        Ok(Self {
+            status,
+            user_id,
+            before: query.before,
+            after: query.after,
+        })
+    }
+
+    fn state(&self) -> Option<&'static str> {
+        (self.status != "all").then_some(self.status)
+    }
+
+    fn form(&self) -> String {
+        let mut html = String::from(
+            r#"<form method="get" action="/odmen/finance/payouts" class="admin-form ui-form-panel">
+            <label for="payout-status">Статус заявки</label>
+            <select class="ui-input" name="status" id="payout-status">"#,
+        );
+        for &(value, label) in FILTERS {
+            let selected = if self.status == value { " selected" } else { "" };
+            write!(html, r#"<option value="{value}"{selected}>{label}</option>"#)
+                .expect("payout status");
+        }
+        write!(
+            html,
+            r#"</select>
+            <label for="payout-user">Точный ID получателя</label>
+            <input id="payout-user" class="ui-input" name="user_id" inputmode="numeric"
+                   maxlength="19" pattern="[0-9]+" value="{}">
+            <button type="submit" class="ui-button">Применить</button>
+            <a href="/odmen/finance/payouts">Сбросить</a></form>"#,
+            self.user_id.map_or_else(String::new, |id| id.to_string()),
+        )
+        .expect("payout user filter");
+        html
+    }
+
+    fn path(&self, before: Option<i64>, after: Option<i64>) -> String {
+        navigation::queue_path(QueueKind::Payout, self.status, self.user_id, before, after)
+    }
 }
 
 #[derive(Deserialize)]
@@ -28,6 +110,13 @@ struct QueueQuery {
 struct RejectionForm {
     csrf_token: String,
     reason: String,
+    queue_return: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct QuoteQuery {
+    queue_return: Option<String>,
 }
 
 // Independent of the author request gate: operators may need to release
@@ -96,6 +185,7 @@ fn render_request(
     csrf: &str,
     allow_reject: bool,
     allow_post: bool,
+    return_field: &str,
 ) -> String {
     let label = if row.state == "pending" {
         "Ожидает решения (не перечислена)"
@@ -107,21 +197,23 @@ fn render_request(
         "Неизвестное состояние"
     };
     let mut html = format!(
-        r#"<article class="me-now-card">
+        r#"<article class="admin-record" id="payout-{}">
         <h2>Заявка №{} — {}</h2>
-        <p>Получатель №{} · {} PC · UTC {}</p>"#,
+        <p><a href="/odmen/users?user_id={}&amp;tab=finance">Получатель №{}</a> · {} PC · {}</p>"#,
+        row.id,
         row.id,
         label,
         row.user_id,
+        row.user_id,
         crate::pc_amount::amount(row.amount_minor),
-        pages::escape_html(&row.created_utc),
+        pages::escape_html(&super::admin_refund_review::purchase_time_msk(&row.created_utc)),
     );
     if allow_reject && row.state == "pending" {
         write!(
             html,
             r#"<form method="post" action="/odmen/finance/payouts/{}/reject"
                 class="admin-form" autocomplete="off">
-              <input type="hidden" name="csrf_token" value="{}">
+              <input type="hidden" name="csrf_token" value="{}">{return_field}
               <label>Мотивировка отклонения
                 <textarea class="ui-textarea" name="reason" maxlength="500" required></textarea>
               </label>
@@ -137,7 +229,7 @@ fn render_request(
             html,
             r#"<form method="post" action="/odmen/finance/payouts/{}/post"
                 class="admin-form" autocomplete="off">
-              <input type="hidden" name="csrf_token" value="{}">
+              <input type="hidden" name="csrf_token" value="{}">{return_field}
               <label>Основание внутреннего списания
                 <textarea class="ui-textarea" name="reason" maxlength="500" required></textarea>
               </label>
@@ -172,11 +264,21 @@ async fn queue(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
-    let rows = match PgCreatorPayoutAdmin::new(state.accounts.pool().clone())
-        .list(&digest, query.before)
+    let filter = match QueueFilter::parse(&query) {
+        Ok(filter) => filter,
+        Err(code) => return deny(code),
+    };
+    let page = match PgCreatorPayoutAdmin::new(state.accounts.pool().clone())
+        .filtered(
+            &digest,
+            query.before,
+            filter.state(),
+            filter.user_id,
+            query.after,
+        )
         .await
     {
-        Ok(rows) => rows,
+        Ok(page) => page,
         Err(error) => return deny(status(error)),
     };
     let enabled = rejection_enabled();
@@ -186,36 +288,67 @@ async fn queue(
     } else {
         (String::new(), Vec::new())
     };
-    let mut body = String::new();
+    let mut body = filter.form();
     if !enabled {
         body.push_str("<p>Административное отклонение пока отключено.</p>");
     }
-    if rows.is_empty() {
-        body.push_str("<p>Заявок пока нет.</p>");
+    if !can_post {
+        body.push_str("<p>Внутреннее списание пока отключено.</p>");
     }
-    for row in &rows {
-        body.push_str(&render_request(row, &csrf, enabled, can_post));
+    if page.rows.is_empty() {
+        body.push_str(r#"<p class="admin-report-empty">Заявок по выбранным условиям нет.</p>"#);
+    }
+    let token = navigation::return_token(
+        filter.status, filter.user_id, filter.before, filter.after,
+    );
+    let return_field = navigation::return_field(&token);
+    for item in &page.rows {
+        let row = &item.request;
+        let mut card = render_request(row, &csrf, enabled, can_post, &return_field);
+        // Add decision metadata and reserve link inside the same card.
+        let mut metadata = String::new();
+        if let (Some(actor), Some(reason), Some(stamp)) =
+            (item.decision_actor_id, &item.decision_reason, &item.decided_utc)
+        {
+            write!(
+                metadata,
+                "<p>Решение: администратор #{actor} · {} · {}</p>",
+                pages::escape_html(&super::admin_refund_review::purchase_time_msk(stamp)),
+                pages::escape_html(reason),
+            )
+            .expect("payout decision");
+        }
         if quote_enabled() && row.state == "pending" {
             write!(
-                body,
-                r#"<p><a href="/odmen/finance/payouts/{}/quote">
+                metadata,
+                r#"<p><a href="/odmen/finance/payouts/{}/quote?queue_return={}">
                 Проверить резерв (без перевода)</a></p>"#,
-                row.id
+                row.id,
+                pages::escape_html(&token)
             )
             .expect("bounded quote link");
         }
+        if card.ends_with("</article>") {
+            card.truncate(card.len() - "</article>".len());
+            card.push_str(&metadata);
+            card.push_str("</article>");
+        }
+        body.push_str(&card);
     }
-    if rows.len() == 30
-        && let Some(last) = rows.last()
-    {
-        write!(
-            body,
-            r#"<p><a href="/odmen/finance/payouts?before={}">
-                Предыдущие заявки</a></p>"#,
-            last.id
-        )
-        .expect("bounded payout cursor");
-    }
+    let previous = page.rows
+        .first()
+        .filter(|_| page.has_previous)
+        .map(|first| filter.path(None, Some(first.request.id)));
+    let next = page.rows
+        .last()
+        .filter(|_| page.has_more)
+        .map(|last| filter.path(Some(last.request.id), None));
+    body.push_str(&navigation::pagination(
+        &filter.path(None, None),
+        previous.as_deref(),
+        next.as_deref(),
+        filter.before.is_some() || filter.after.is_some(),
+    ));
     shell(&body, &cookies)
 }
 
@@ -223,6 +356,7 @@ async fn quote(
     State(state): State<AuthState>,
     Path(id): Path<i64>,
     headers: HeaderMap,
+    Query(query): Query<QuoteQuery>,
 ) -> Response {
     if !quote_enabled() {
         return deny(StatusCode::NOT_FOUND);
@@ -236,6 +370,11 @@ async fn quote(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
+    let destination =
+        match navigation::return_path(QueueKind::Payout, query.queue_return.as_deref()) {
+            Ok(path) => pages::escape_html(&path),
+            Err(code) => return deny(code),
+        };
     let q = match PgCreatorPayoutAdmin::new(state.accounts.pool().clone())
         .approval_readiness(&digest, id)
         .await
@@ -259,7 +398,7 @@ async fn quote(
         перевод. При финансовом решении сервер обязан повторить проверку
         и записать все изменения в одной транзакции.</p>
         </article>
-        <p><a href="/odmen/finance/payouts">К очереди заявок</a></p>"#,
+        <p><a href="{destination}">К очереди заявок</a></p>"#,
         q.request_id,
         q.user_id,
         crate::pc_amount::amount(q.amount_minor),
@@ -294,11 +433,16 @@ async fn reject(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
+    let destination =
+        match navigation::return_path(QueueKind::Payout, form.queue_return.as_deref()) {
+            Ok(path) => path,
+            Err(code) => return deny(code),
+        };
     match PgCreatorPayoutAdmin::new(state.accounts.pool().clone())
         .reject_once(&digest, id, &form.reason)
         .await
     {
-        Ok(_) => private_response(Redirect::to("/odmen/finance/payouts"), &[]).into_response(),
+        Ok(_) => private_response(Redirect::to(&destination), &[]).into_response(),
         Err(error) => deny(status(error)),
     }
 }
@@ -315,24 +459,24 @@ mod tests {
             state: "pending".into(),
             created_utc: "2026-11-10 00:00".into(),
         };
-        let html = render_request(&row, "csrf", true, false);
+        let html = render_request(&row, "csrf", true, false, "");
         assert!(html.contains("action=\"/odmen/finance/payouts/9/reject\""));
         assert!(html.contains("name=\"csrf_token\""));
         assert!(!html.contains("name=\"amount_minor\""));
         assert!(!html.contains("Подтвердить выплату"));
         row.state = "rejected".into();
-        assert!(!render_request(&row, "csrf", true, false).contains("<form"));
+        assert!(!render_request(&row, "csrf", true, false, "").contains("<form"));
         row.state = "posted".into();
-        let posted = render_request(&row, "csrf", true, false);
+        let posted = render_request(&row, "csrf", true, false, "");
         assert!(posted.contains("Внутренняя проводка создана"));
         assert!(posted.contains("банковский перевод не подтверждён"));
         assert!(!posted.contains("<form"));
         row.state = "pending".into();
-        assert!(!render_request(&row, "csrf", false, false).contains("<form"));
+        assert!(!render_request(&row, "csrf", false, false, "").contains("<form"));
         row.created_utc = "<script>bad</script>".into();
-        assert!(!render_request(&row, "csrf", true, false).contains("<script>"));
+        assert!(!render_request(&row, "csrf", true, false, "").contains("<script>"));
         row.created_utc = "2026-11-10 00:00".into();
-        let post_form = render_request(&row, "csrf", false, true);
+        let post_form = render_request(&row, "csrf", false, true, "");
         assert!(post_form.contains("action=\"/odmen/finance/payouts/9/post\""));
         assert!(post_form.contains("name=\"current_password\""));
         assert!(post_form.contains("class=\"admin-form\""));
@@ -343,6 +487,6 @@ mod tests {
         assert!(!post_form.contains("name=\"amount_minor\""));
         assert!(post_form.contains("Банковский перевод не выполняется"));
         row.state = "posted".into();
-        assert!(!render_request(&row, "csrf", false, true).contains("<form"));
+        assert!(!render_request(&row, "csrf", false, true, "").contains("<form"));
     }
 }

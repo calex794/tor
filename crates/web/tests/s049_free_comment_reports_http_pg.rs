@@ -369,6 +369,20 @@ async fn s049_free_comment_exact_published_version_live_age_csrf_idempotency() {
     )
     .parse()
     .unwrap();
+    let unified_path = format!("/odmen/book-reports?tab=reports&kind=3&q={report_id}");
+    let response = request(&app, "GET", &unified_path, &admin_cookie, ORIGIN, "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let unified = String::from_utf8(
+        to_bytes(response.into_body(), 256 * 1024)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(unified.contains(&format!("id=\"review-3-{report_id}\"")));
+    assert!(unified.contains("E public free comment"));
+    assert!(unified.contains("value=\"hide_comment\""));
+    assert!(!unified.contains("S049_FREE_CHAPTER_BODY_NOT_REPORT"));
     eprintln!("S049_FREE_ADMIN admin queue rendered");
     let review_route = format!("{admin_queue}/{report_id}/decision");
     let review_form =
