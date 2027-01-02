@@ -66,6 +66,20 @@
     const bulk = root.querySelector("[data-owner-bulk]");
     if (!controls || !page || !bar || !counter || !allButton || !clearButton) return;
 
+    function updateCadence() {
+      if (!bulk) return;
+      const fields = bulk.querySelector("[data-owner-cadence]");
+      if (!fields) return;
+      const editing = bulk.elements.enabled.value === "cadence";
+      fields.hidden = !editing;
+      bulk.elements.interval_days.disabled = !editing;
+      bulk.elements.publication_times.disabled = !editing;
+    }
+    if (bulk) {
+      bulk.elements.enabled.addEventListener("change", updateCadence);
+      updateCadence();
+    }
+
     function read() {
       try { return JSON.parse(sessionStorage.getItem(KEY) || "null"); }
       catch (_) { return null; }
@@ -126,6 +140,7 @@
       const saved = read();
       if (saved) state = restore(total, token, saved);
       anchor = null;
+      updateCadence();
       draw();
     });
     controls.hidden = false;

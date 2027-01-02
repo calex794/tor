@@ -33,6 +33,16 @@ async function assertOwnerBookCards(page, width) {
     assert.equal(await bar.locator('input[name="mode"]').inputValue(),'explicit');
     assert.equal(await bar.locator('input[name="ids"]').inputValue(),
       await boxes.first().getAttribute('data-owner-select-id'));
+    const operation=bar.locator('select[name="enabled"]');
+    const cadence=bar.locator('[data-owner-cadence]');
+    assert(await cadence.isHidden(), 'toggle must not submit cadence fields');
+    await operation.selectOption('cadence');
+    assert(await cadence.isVisible(), 'cadence action must reveal fields');
+    assert(await cadence.locator('[name="interval_days"]').isEnabled());
+    await operation.selectOption('0');
+    assert(await cadence.isHidden());
+    assert(await cadence.locator('[name="interval_days"]').isDisabled());
+    await operation.selectOption('1');
     await selection.locator('[data-owner-select-all]').click();
     assert.equal(await bar.locator('input[name="mode"]').inputValue(),'all_except');
     assert.equal(await bar.locator('input[name="ids"]').inputValue(),'');

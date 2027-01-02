@@ -563,7 +563,13 @@ async fn bulk_schedule_toggle(
         .unwrap();
     let refresh = send(
         app,
-        request("GET", &format!("/me/books?q={book}&refresh=1"), "", session, ORIGIN),
+        request(
+            "GET",
+            &format!("/me/books?q={book}&refresh=1"),
+            "",
+            session,
+            ORIGIN,
+        ),
     )
     .await;
     assert_eq!(refresh.status(), StatusCode::SEE_OTHER);
@@ -578,16 +584,31 @@ async fn bulk_schedule_toggle(
     let html = body_of(page).await;
     let csrf = csrf_token(&html);
     let cookies = format!("{session}; {csrf_cookie}");
-    let snapshot = html.split("name=\"snapshot\" value=\"").nth(1).unwrap()
-        .split('"').next().unwrap();
+    let snapshot = html
+        .split("name=\"snapshot\" value=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
     let target = "/me/books/bulk-schedule";
-    let form = |enabled| format!(
+    let form = |enabled| {
+        format!(
         "action=preview&snapshot={snapshot}&mode=explicit&ids={book}&enabled={enabled}&csrf_token={csrf}"
-    );
+    )
+    };
     for (invalid, origin, status) in [
         (form(1), "https://evil.example", StatusCode::FORBIDDEN),
-        (form(1).replace(csrf, "invalid"), ORIGIN, StatusCode::FORBIDDEN),
-        (form(1).replace(&format!("ids={book}"), "ids=9223372036854775807"), ORIGIN, StatusCode::BAD_REQUEST),
+        (
+            form(1).replace(csrf, "invalid"),
+            ORIGIN,
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            form(1).replace(&format!("ids={book}"), "ids=9223372036854775807"),
+            ORIGIN,
+            StatusCode::BAD_REQUEST,
+        ),
     ] {
         let response = send(app, request("POST", target, &invalid, &cookies, origin)).await;
         assert_eq!(response.status(), status);
@@ -596,14 +617,24 @@ async fn bulk_schedule_toggle(
     assert_eq!(preview.status(), StatusCode::OK);
     let preview = body_of(preview).await;
     assert!(preview.contains("Будет изменено: 1"));
-    assert_eq!(repo.get_book_delayed_schedule(owner, book).await.unwrap(), initial);
+    assert_eq!(
+        repo.get_book_delayed_schedule(owner, book).await.unwrap(),
+        initial
+    );
     fn plan(html: &str) -> &str {
-        html.split("name=\"plan\" value=\"").nth(1).unwrap().split('"').next().unwrap()
+        html.split("name=\"plan\" value=\"")
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap()
     }
     let apply = format!("action=apply&plan={}&csrf_token={csrf}", plan(&preview));
     let response = send(app, request("POST", target, &apply, &cookies, ORIGIN)).await;
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(body_of(response).await.contains("Успешно: 1. Пропущено: 0. Ошибок: 0."));
+    assert!(body_of(response)
+        .await
+        .contains("Успешно: 1. Пропущено: 0. Ошибок: 0."));
     let enabled = repo.get_book_delayed_schedule(owner, book).await.unwrap();
     assert!(enabled.enabled);
     assert_eq!(enabled.interval_days, 3);
@@ -611,35 +642,94 @@ async fn bulk_schedule_toggle(
     assert_eq!(enabled.schedule_revision, initial.schedule_revision + 1);
     let replay = send(app, request("POST", target, &apply, &cookies, ORIGIN)).await;
     assert_eq!(replay.status(), StatusCode::CONFLICT);
-    assert_eq!(repo.get_book_delayed_schedule(owner, book).await.unwrap(), enabled);
+    assert_eq!(
+        repo.get_book_delayed_schedule(owner, book).await.unwrap(),
+        enabled
+    );
 
-    let preview = body_of(send(app, request("POST", target, &form(0), &cookies, ORIGIN)).await).await;
+    let preview =
+        body_of(send(app, request("POST", target, &form(0), &cookies, ORIGIN)).await).await;
     let stale = format!("action=apply&plan={}&csrf_token={csrf}", plan(&preview));
-    let changed = repo.replace_book_delayed_schedule_checked(owner, book, true, 4, &times, enabled.schedule_revision)
-        .await.unwrap();
+    let changed = repo
+        .replace_book_delayed_schedule_checked(
+            owner,
+            book,
+            true,
+            4,
+            &times,
+            enabled.schedule_revision,
+        )
+        .await
+        .unwrap();
     let response = send(app, request("POST", target, &stale, &cookies, ORIGIN)).await;
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(body_of(response).await.contains("Успешно: 0. Пропущено: 1. Ошибок: 0."));
-    assert_eq!(repo.get_book_delayed_schedule(owner, book).await.unwrap(), changed);
+    assert!(body_of(response)
+        .await
+        .contains("Успешно: 0. Пропущено: 1. Ошибок: 0."));
+    assert_eq!(
+        repo.get_book_delayed_schedule(owner, book).await.unwrap(),
+        changed
+    );
 
-    let preview = body_of(send(app, request("POST", target, &form(0), &cookies, ORIGIN)).await).await;
+    let preview =
+        body_of(send(app, request("POST", target, &form(0), &cookies, ORIGIN)).await).await;
     let revoked = format!("action=apply&plan={}&csrf_token={csrf}", plan(&preview));
     fixture_sql(&format!("UPDATE books SET admin_hold=true WHERE id={book}"));
     let response = send(app, request("POST", target, &revoked, &cookies, ORIGIN)).await;
-    fixture_sql(&format!("UPDATE books SET admin_hold=false WHERE id={book}"));
+    fixture_sql(&format!(
+        "UPDATE books SET admin_hold=false WHERE id={book}"
+    ));
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(body_of(response).await.contains("Успешно: 0. Пропущено: 1. Ошибок: 0."));
-    assert_eq!(repo.get_book_delayed_schedule(owner, book).await.unwrap(), changed);
+    assert!(body_of(response)
+        .await
+        .contains("Успешно: 0. Пропущено: 1. Ошибок: 0."));
+    assert_eq!(
+        repo.get_book_delayed_schedule(owner, book).await.unwrap(),
+        changed
+    );
 
-    let preview = body_of(send(app, request("POST", target, &form(0), &cookies, ORIGIN)).await).await;
+    let preview =
+        body_of(send(app, request("POST", target, &form(0), &cookies, ORIGIN)).await).await;
     let apply = format!("action=apply&plan={}&csrf_token={csrf}", plan(&preview));
     let response = send(app, request("POST", target, &apply, &cookies, ORIGIN)).await;
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(body_of(response).await.contains("Успешно: 1. Пропущено: 0. Ошибок: 0."));
+    assert!(body_of(response)
+        .await
+        .contains("Успешно: 1. Пропущено: 0. Ошибок: 0."));
     let final_schedule = repo.get_book_delayed_schedule(owner, book).await.unwrap();
     assert!(!final_schedule.enabled);
     assert_eq!(final_schedule.interval_days, 4);
     assert_eq!(final_schedule.publication_times, times);
+    let cadence = format!(
+        "action=preview&snapshot={snapshot}&mode=explicit&ids={book}&enabled=cadence&interval_days=5&publication_times=08%3A30%2C08%3A30&csrf_token={csrf}"
+    );
+    let invalid = cadence.replace("08%3A30%2C08%3A30", "12%3A00%2C08%3A30");
+    assert_eq!(
+        send(app, request("POST", target, &invalid, &cookies, ORIGIN))
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let preview =
+        body_of(send(app, request("POST", target, &cadence, &cookies, ORIGIN)).await).await;
+    assert!(preview.contains("Будет изменено: 1"));
+    assert!(preview.contains("08:30, 08:30"));
+    assert_eq!(
+        repo.get_book_delayed_schedule(owner, book).await.unwrap(),
+        final_schedule
+    );
+    let apply = format!("action=apply&plan={}&csrf_token={csrf}", plan(&preview));
+    let response = send(app, request("POST", target, &apply, &cookies, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let revised = repo.get_book_delayed_schedule(owner, book).await.unwrap();
+    assert!(!revised.enabled);
+    assert_eq!(revised.interval_days, 5);
+    assert_eq!(revised.publication_times, vec!["08:30", "08:30"]);
+    assert_eq!(revised.schedule_revision, final_schedule.schedule_revision + 1);
+    let unchanged =
+        body_of(send(app, request("POST", target, &cadence, &cookies, ORIGIN)).await).await;
+    assert!(unchanged.contains("Будет изменено: 0"));
+    assert!(!unchanged.contains("name=\"plan\""));
     println!("H_OWNER_SCHEDULE_BULK_PREVIEW_REPLAY_STALE_ACL_OK");
 }
 

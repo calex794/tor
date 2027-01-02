@@ -2634,7 +2634,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         if (entry["source"] == "crates/web/src/auth/layer_routes/owner_bulk_schedule.rs"
                 and entry["template"] == "/me/books/bulk-schedule"
                 and entry["handler"] == "submit" and policy == "owner"):
-            proof = {"preview_owner_schedule_toggle", "apply_owner_schedule_toggle"}
+            proof = {"preview_owner_schedule_change", "apply_owner_schedule_change"}
         if entry["source"] == "crates/web/src/auth/author_price_defaults.rs":
             proof = {"update_owned_chapter_price_default"} if (
                 policy == "owner" and entry["method"] == "POST"
@@ -3726,6 +3726,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 "lock_session(&mut tx, digest).await? != actor",
                 "require_manager(&mut tx, actor, book, true).await?",
                 "current.schedule_revision != expected_revision",
+                "change.validate()?",
                 "replace_with_expected_revision(",
             ))
         if not scoped:

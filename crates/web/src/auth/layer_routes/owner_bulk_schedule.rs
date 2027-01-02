@@ -20,6 +20,7 @@ use tor_books::{
     repositories::postgres::book_delayed_schedule::MAX_OWNER_SCHEDULE_BATCH,
     services::{
         authoring::AuthorError,
+        book_delayed_schedule::OwnerScheduleChange,
         owned_book_list::{
             resolve_owned_book_selection, OwnedBookSelectionMode, MAX_OWNER_SNAPSHOT_IDS,
         },
@@ -35,7 +36,7 @@ struct Plan {
     actor: i64,
     digest: [u8; 32],
     created: Instant,
-    enabled: bool,
+    change: OwnerScheduleChange,
     changes: Vec<(i64, i64)>,
     skipped: usize,
 }
@@ -82,6 +83,8 @@ struct BulkForm {
     mode: Option<String>,
     ids: Option<String>,
     enabled: Option<String>,
+    interval_days: Option<i32>,
+    publication_times: Option<String>,
     plan: Option<String>,
 }
 
@@ -109,6 +112,35 @@ fn parse_ids(raw: &str) -> Option<Vec<i64>> {
         })
         .collect::<Option<Vec<_>>>()?;
     (ids.len() <= MAX_OWNER_SNAPSHOT_IDS).then_some(ids)
+}
+
+fn schedule_change(form: &BulkForm) -> Option<OwnerScheduleChange> {
+    let change = match (
+        form.enabled.as_deref(),
+        form.interval_days,
+        form.publication_times.as_deref(),
+    ) {
+        (Some("1"), None, None) => OwnerScheduleChange::Toggle(true),
+        (Some("0"), None, None) => OwnerScheduleChange::Toggle(false),
+        (Some("cadence"), Some(interval_days), Some(raw)) if raw.len() <= 700 => {
+            OwnerScheduleChange::Cadence {
+                interval_days,
+                publication_times: raw.split(',').map(|time| time.trim().to_owned()).collect(),
+            }
+        }
+        _ => return None,
+    };
+    change.validate().ok()?;
+    Some(change)
+}
+
+fn cadence_label(enabled: bool, days: i32, times: &[String]) -> String {
+    let status = if enabled {
+        "Включено"
+    } else {
+        "Выключено"
+    };
+    format!("{status}; каждые {days} дн.; {} МСК", times.join(", "))
 }
 
 fn valid_key(key: &str) -> bool {
@@ -157,6 +189,8 @@ async fn submit(
             || form.mode.is_some()
             || form.ids.is_some()
             || form.enabled.is_some()
+            || form.interval_days.is_some()
+            || form.publication_times.is_some()
         {
             return deny(StatusCode::BAD_REQUEST);
         }
@@ -181,7 +215,7 @@ async fn submit(
         for (id, revision) in plan.changes {
             match state
                 .authoring
-                .apply_owner_schedule_toggle(actor, &digest, id, revision, plan.enabled)
+                .apply_owner_schedule_change(actor, &digest, id, revision, &plan.change)
                 .await
             {
                 Ok(true) => success += 1,
@@ -213,10 +247,8 @@ async fn submit(
         Some("all_except") => OwnedBookSelectionMode::AllExcept,
         _ => return deny(StatusCode::BAD_REQUEST),
     };
-    let enabled = match form.enabled.as_deref() {
-        Some("1") => true,
-        Some("0") => false,
-        _ => return deny(StatusCode::BAD_REQUEST),
+    let Some(change) = schedule_change(&form) else {
+        return deny(StatusCode::BAD_REQUEST);
     };
     let Some(ids) = form.ids.as_deref().and_then(parse_ids) else {
         return deny(StatusCode::BAD_REQUEST);
@@ -252,7 +284,7 @@ async fn submit(
     }
     let rows = match state
         .authoring
-        .preview_owner_schedule_toggle(actor, &selected)
+        .preview_owner_schedule_change(actor, &selected)
         .await
     {
         Ok(rows) => rows,
@@ -261,29 +293,33 @@ async fn submit(
     let mut changes = Vec::new();
     let mut list = String::new();
     for row in rows {
-        if row.configured && row.enabled != enabled && row.revision > 0 {
+        if !row.configured || row.revision <= 0 {
+            continue;
+        }
+        let Ok(current_times) = row.publication_times() else {
+            return deny(StatusCode::SERVICE_UNAVAILABLE);
+        };
+        let current = (row.enabled, row.interval_days, current_times.as_slice());
+        let target = change.target(current.0, current.1, current.2);
+        if current != target {
             changes.push((row.id, row.revision));
             write!(
                 list,
                 "<li>{}: {} → {}</li>",
                 pages::escape_html(&row.title),
-                if row.enabled {
-                    "Включено"
-                } else {
-                    "Выключено"
-                },
-                if enabled {
-                    "Включено"
-                } else {
-                    "Выключено"
-                }
+                pages::escape_html(&cadence_label(current.0, current.1, current.2)),
+                pages::escape_html(&cadence_label(target.0, target.1, target.2)),
             )
             .expect("String");
         }
     }
     let skipped = selected.len() - changes.len();
     let count = changes.len();
-    let mut body = format!("<p>Будет изменено: {count}. Пропущено: {skipped} (уже нужное состояние, нет настроенных слотов или нет права).</p><p>Интервал и время выпуска сохраняются. Включение разрешает дальнейшую работу фонового расписания. Главы не публикуются непосредственно этой командой.</p><ul>{list}</ul>");
+    let note = match &change {
+        OwnerScheduleChange::Toggle(_) => "Интервал и время выпуска сохраняются. Включение разрешает дальнейшую работу фонового расписания.",
+        OwnerScheduleChange::Cadence { .. } => "Включённость расписания каждой книги сохраняется. Будущие слоты пересчитываются по действующим правилам.",
+    };
+    let mut body = format!("<p>Будет изменено: {count}. Пропущено: {skipped} (уже нужные настройки, нет настроенных слотов или нет права).</p><p>{note} Главы не публикуются непосредственно этой командой.</p><ul>{list}</ul>");
     if !changes.is_empty() {
         let key = generate_session_token();
         let plan = Plan {
@@ -291,7 +327,7 @@ async fn submit(
             actor,
             digest,
             created: now,
-            enabled,
+            change,
             changes,
             skipped,
         };
@@ -317,7 +353,7 @@ mod tests {
                     actor: 7,
                     digest: [1; 32],
                     created: now,
-                    enabled: false,
+                    change: OwnerScheduleChange::Toggle(false),
                     changes: vec![(1, 2)],
                     skipped: 0,
                 })
@@ -334,7 +370,7 @@ mod tests {
                 actor: 7,
                 digest: [1; 32],
                 created: now,
-                enabled: true,
+                change: OwnerScheduleChange::Toggle(true),
                 changes: vec![(1, 2)],
                 skipped: 0,
             })

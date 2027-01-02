@@ -1,8 +1,11 @@
-//! Owner-only schedule toggles: reuse S058's locked cadence replacement.
+//! Owner-only schedule changes: reuse S058's locked cadence replacement.
 use super::{
     load_schedule, lock_session, replace_with_expected_revision, require_manager, PgAuthoring,
 };
-use crate::services::authoring::AuthorError;
+use crate::services::{
+    authoring::AuthorError,
+    book_delayed_schedule::{publication_time_text, OwnerScheduleChange},
+};
 use sqlx::FromRow;
 
 pub const MAX_OWNER_SCHEDULE_BATCH: usize = 100;
@@ -14,11 +17,23 @@ pub struct OwnerScheduleRow {
     pub revision: i64,
     pub enabled: bool,
     pub configured: bool,
+    pub interval_days: i32,
+    minutes: Vec<i32>,
+}
+
+impl OwnerScheduleRow {
+    pub fn publication_times(&self) -> Result<Vec<String>, AuthorError> {
+        self.minutes
+            .iter()
+            .copied()
+            .map(publication_time_text)
+            .collect()
+    }
 }
 
 impl PgAuthoring {
     /// One owner-scoped query, not one read transaction per book.
-    pub async fn preview_owner_schedule_toggle(
+    pub async fn preview_owner_schedule_change(
         &self,
         actor: i64,
         ids: &[i64],
@@ -33,9 +48,13 @@ impl PgAuthoring {
         sqlx::query_as::<_, OwnerScheduleRow>(
             "SELECT b.id,b.title,COALESCE(s.schedule_revision,0) AS revision,
                     COALESCE(s.enabled,false) AS enabled,
+                    COALESCE(s.interval_days,1) AS interval_days,
                     (s.schedule_revision IS NOT NULL AND EXISTS (
                         SELECT 1 FROM book_delayed_publication_slots sl WHERE sl.book_id=b.id
-                    )) AS configured
+                    )) AS configured,
+                    ARRAY(SELECT sl.minute_of_day::integer
+                          FROM book_delayed_publication_slots sl WHERE sl.book_id=b.id
+                          ORDER BY sl.slot_index LIMIT 101) AS minutes
              FROM unnest($2::BIGINT[]) WITH ORDINALITY AS wanted(id,ord)
              JOIN books b ON b.id=wanted.id
              LEFT JOIN book_delayed_publication_settings s ON s.book_id=b.id
@@ -56,17 +75,18 @@ impl PgAuthoring {
     /// Check the live session, lock the Book and membership, then recheck
     /// ownership, lifecycle and the exact reviewed schedule revision.
     /// No implicit configuration and no direct chapter release.
-    pub async fn apply_owner_schedule_toggle(
+    pub async fn apply_owner_schedule_change(
         &self,
         actor: i64,
         digest: &[u8; 32],
         book: i64,
         expected_revision: i64,
-        enabled: bool,
+        change: &OwnerScheduleChange,
     ) -> Result<bool, AuthorError> {
         if actor <= 0 || book <= 0 || expected_revision <= 0 {
             return Err(AuthorError::Invalid);
         }
+        change.validate()?;
         let mut tx = self
             .pool
             .begin()
@@ -105,7 +125,18 @@ impl PgAuthoring {
         if current.publication_times.is_empty() {
             return Err(AuthorError::Invalid);
         }
-        if current.enabled == enabled {
+        let (enabled, interval, times) = change.target(
+            current.enabled,
+            current.interval_days,
+            &current.publication_times,
+        );
+        if (enabled, interval, times)
+            == (
+                current.enabled,
+                current.interval_days,
+                current.publication_times.as_slice(),
+            )
+        {
             tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
             return Ok(false);
         }
@@ -114,8 +145,8 @@ impl PgAuthoring {
             actor,
             book,
             enabled,
-            current.interval_days,
-            &current.publication_times,
+            interval,
+            times,
             Some(expected_revision),
         )
         .await?;

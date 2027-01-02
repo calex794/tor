@@ -818,3 +818,8 @@
 .author-books-page .owner-schedule-bulk { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; }
 .author-books-page .owner-schedule-bulk label { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; }
 .author-books-page .owner-schedule-bulk select { max-width:100%; min-height:32px; }
+
+.author-books-page [data-owner-cadence] { display:flex; flex-wrap:wrap; align-items:center; gap:8px; max-width:100%; }
+.author-books-page [data-owner-cadence] input[type="number"] { width:7rem; }
+.author-books-page [data-owner-cadence] input[type="text"] { max-width:100%; }
+.author-books-page [data-owner-cadence][hidden] { display:none; }

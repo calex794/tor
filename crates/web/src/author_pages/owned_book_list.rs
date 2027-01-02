@@ -360,7 +360,12 @@ fn selection_list(list: &str, nav: &OwnedBookNavigation<'_>, csrf: &str) -> Stri
 <form class="owner-schedule-bulk" method="post" action="/me/books/bulk-schedule" data-owner-bulk>
 <input type="hidden" name="csrf_token" value="{}"><input type="hidden" name="action" value="preview">
 <input type="hidden" name="snapshot" value="{}"><input type="hidden" name="mode"><input type="hidden" name="ids">
-<label>Расписание <select name="enabled"><option value="1">Включить</option><option value="0">Выключить</option></select></label>
+<label>Расписание <select name="enabled"><option value="1">Включить</option><option value="0">Выключить</option><option value="cadence">Изменить параметры</option></select></label>
+<div data-owner-cadence hidden>
+<label>Каждые (дней) <input class="ui-input" type="number" name="interval_days" min="1" max="3650" step="1" disabled required></label>
+<label>Время (МСК) <input class="ui-input" type="text" name="publication_times" placeholder="06:00, 18:00" maxlength="700" disabled required></label>
+<span class="text-muted">От 1 до 100 времён по возрастанию; повторы допустимы.</span>
+</div>
 <button class="ui-button" type="submit">Предпросмотр</button></form>
 <button type="button" class="ui-button ui-button--ghost" data-owner-clear>Снять выделение</button>
 </div>
