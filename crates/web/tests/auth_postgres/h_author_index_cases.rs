@@ -1,6 +1,7 @@
 //! H/UI-08: owner list, shared navigation and consistent logout CSRF.
 use super::*;
 
+#[path = "h_author_index_cases/workspace_roles.rs"]
 mod workspace_roles;
 
 pub(super) fn editor_navigation(html: &str, target: &str, current: &str) {

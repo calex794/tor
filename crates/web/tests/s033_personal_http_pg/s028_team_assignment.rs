@@ -1,4 +1,5 @@
 //! TEAM-01/S028: one active Team, explicit owner moves and database race fence.
+#[path = "s028_team_assignment/bulk_opening.rs"]
 mod bulk_opening;
 use super::book_creation_fixture;
 use super::{body, cookie, csrf_from_page, send, signup, ORIGIN};
