@@ -61,3 +61,27 @@ raw Cargo-perf gating, or numeric performance claim. Findings do not
 fail the job; incomplete scan or invalid evidence does. The main release
 acceptance remains independent. A future blocking rule requires reviewed
 precision, regression fixtures and an explicit policy decision.
+
+## PERF-STATIC-20 — separate name collisions from structural evidence
+
+The pinned Cargo-perf async rule matches a method/function name suffix
+without resolving the module or receiver type. Its `bind`, `status` and
+`spawn` errors are not proof of blocking work. Preserve every raw diagnostic
+and its original severity in tor.stdout and summary.json.
+
+The same source snapshot now provides exact AST receiver and constructor
+ranges. Only a chain of bind calls rooted directly at an explicitly
+qualified sqlx::query/query_as/query_scalar is labeled sqlx_builder_bind.
+No import resolution, heuristic line-wide text match or suppression of
+the method name. Another receiver, awaited result, alias, unsupported
+syntax or missing match remains unresolved_async. Corroborated explicit
+std calls remain explicit_std_candidate; non-async rules remain
+other_candidate. Explicit test scope is a separate label. These are
+review priorities, not proof of runtime behavior or absence of defects.
+
+precision-findings.json retains one record per raw index; the unchanged
+raw artifact remains authoritative for full diagnostics and suggestions.
+precision-summary.json reports the full accounting, categories and
+method breakdown. The same pinned raw analyzer and AST scan must classify
+the checked-in positive/negative control at exact lines. No new required
+check, automatic code fix, blanket exclusion, or changed PR delta policy.

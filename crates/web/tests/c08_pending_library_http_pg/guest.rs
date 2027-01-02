@@ -76,9 +76,7 @@ pub(super) async fn verify(
     assert_eq!(
         pg(
             url,
-            &format!(
-                "SELECT count(*) FROM reader_saved_free_chapters WHERE chapter_id={free}"
-            )
+            &format!("SELECT count(*) FROM reader_saved_free_chapters WHERE chapter_id={free}")
         ),
         "0"
     );
