@@ -63,8 +63,9 @@ async function assertOwnerBookCards(page, width) {
     assert(await cadence.isHidden());
     assert(await cadence.locator('[name="interval_days"]').isDisabled());
     await operation.selectOption('1');
-    const allButton=selection.locator('[data-owner-select-all]');
-    if (await allButton.isEnabled()) await allButton.click();
+    // Even a single eligible owner selected explicitly must exercise all_except.
+    await clear.click();
+    await selection.locator('[data-owner-select-all]').click();
     for (const form of forms) {
       assert.equal(await form.locator('input[name="mode"]').inputValue(),'all_except');
       assert.equal(await form.locator('input[name="ids"]').inputValue(),'');
