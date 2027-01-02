@@ -151,6 +151,7 @@ pub(super) async fn handle(
     let response = tokio::time::timeout(PART_TIMEOUT, async {
         match (query.upload.as_deref(), query.index) {
             (Some("begin"), None) => begin(&state, actor_id, book, command, request).await,
+            (Some("abandon"), None) => abandon(&state, actor_id, book, command, request).await,
             (Some("part"), Some(index)) => {
                 if single_header(&headers, header::CONTENT_TYPE.as_str())
                     != Some("application/octet-stream")
@@ -249,6 +250,33 @@ async fn begin(
             &[],
         ),
         Ok(BeginUpload::Queued(id)) => queued_response(state, actor, book, id).await,
+        Err(error) => job_error(error),
+    }
+}
+
+async fn abandon(
+    state: &QueueState,
+    actor: i64,
+    book: i64,
+    command: &str,
+    request: Request,
+) -> Response {
+    let bytes = match body(request, MAX_BEGIN_BYTES).await {
+        Ok(bytes) => bytes,
+        Err(response) => return response,
+    };
+    let Some(spec) = serde_json::from_slice::<BeginInput>(&bytes)
+        .ok()
+        .and_then(spec)
+    else {
+        return fail(StatusCode::BAD_REQUEST, "Некорректный манифест импорта.");
+    };
+    match state
+        .uploads
+        .abandon_unadmitted(actor, book, command, &spec)
+        .await
+    {
+        Ok(()) => private_response(Json(serde_json::json!({"cancelled":true})), &[]),
         Err(error) => job_error(error),
     }
 }

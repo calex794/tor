@@ -13,6 +13,75 @@ pub enum UploadInspection {
 }
 
 impl PgImportUploads {
+    /// Cancel a command whose initial admission may have been lost. The
+    /// book lock serializes with begin. No current-TOC match is needed for
+    /// cancellation, and a tombstone cannot overwrite an admitted upload
+    /// or a job. No object was authorized by this missing command.
+    pub async fn abandon_unadmitted(
+        &self,
+        actor: i64,
+        book: i64,
+        command: &str,
+        spec: &UploadSpec,
+    ) -> Result<(), ImportJobsError> {
+        selected_root(actor, book, command).ok_or(ImportJobsError::Invalid)?;
+        if spec.reviewed.revision < 0
+            || spec.reviewed.highest < 0
+            || (spec.reviewed.reader_visible_book && !spec.reviewed.public_book)
+            || (spec.publish_now && !spec.reviewed.public_book)
+        {
+            return Err(ImportJobsError::Invalid);
+        }
+        let mut tx = self.pool.begin().await.map_err(db_error)?;
+        owner_header(&mut tx, actor, book).await?;
+        let has_job: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM chapter_import_jobs
+                           WHERE actor_user_id=$1 AND command_key=$2)",
+        )
+        .bind(actor)
+        .bind(command)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        if has_job {
+            return Err(ImportJobsError::Conflict);
+        }
+        if let Some(row) = lock_session(&mut tx, actor, command).await? {
+            if row.book_id != book || row.phase != "discarded" || row.spec()? != *spec {
+                return Err(ImportJobsError::Conflict);
+            }
+            tx.commit().await.map_err(db_error)?;
+            return Ok(());
+        }
+        let inserted = sqlx::query(
+            "INSERT INTO chapter_import_upload_sessions
+                (actor_user_id,book_id,command_key,manifest,fingerprint,
+                 reviewed_revision,reviewed_highest,public_book,reader_visible_book,
+                 publish_now,reviewed_digest,phase)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'discarded')
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(actor)
+        .bind(book)
+        .bind(command)
+        .bind(spec.manifest.encode())
+        .bind(spec.fingerprint.as_slice())
+        .bind(spec.reviewed.revision)
+        .bind(spec.reviewed.highest)
+        .bind(spec.reviewed.public_book)
+        .bind(spec.reviewed.reader_visible_book)
+        .bind(spec.publish_now)
+        .bind(spec.reviewed_digest.as_slice())
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        if inserted.rows_affected() != 1 {
+            return Err(ImportJobsError::Conflict);
+        }
+        tx.commit().await.map_err(db_error)?;
+        Ok(())
+    }
+
     pub async fn inspect(
         &self,
         actor: i64,

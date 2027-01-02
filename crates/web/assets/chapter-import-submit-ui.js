@@ -153,16 +153,13 @@ class LocalImportSubmission {
       }
       if (['uploading','expired','discarding'].includes(prior.status)) throw error;
       if (prior.status === 'missing') {
-        // Lost begin may still be in flight. Admit only the original
-        // metadata and cancel that exact command, never send a part.
-        const reopened = await this.client.begin(this.resumeApproval?.manifest || this.manifest);
-        if (reopened.status === 'uploading') {
-          const retry = await this.client.cancelUpload();
-          if (retry.cancelled !== true) throw error;
-          await this.finish('Загрузка отменена. Главы не сохранены.');
-          return;
-        }
-        this.job = importJobId(reopened);
+        // A missing begin might still be in flight. Tombstone its exact
+        // key under the same book lock without reopening an upload, even
+        // if the reviewed TOC has become stale in the meantime.
+        const abandoned = await this.client.abandon(this.resumeApproval?.manifest || this.manifest);
+        if (abandoned.cancelled !== true) throw error;
+        await this.finish('Загрузка отменена. Главы не сохранены.');
+        return;
       } else {
         this.job = importJobId(prior);
       }

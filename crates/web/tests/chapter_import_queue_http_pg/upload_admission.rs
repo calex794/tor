@@ -290,12 +290,29 @@ pub(super) async fn exercise(
         .await
         .unwrap();
     assert_eq!(request.begin(&spec).await.0, StatusCode::CONFLICT);
+    let absent_command = generate_session_token();
+    let absent = UploadRequest {
+        app,
+        book,
+        cookies: owner_cookie,
+        csrf,
+        command: &absent_command,
+    };
+    let metadata = serde_json::to_vec(&spec).unwrap();
+    // Cancellation must work despite stale TOC, before any successful
+    // admission, and must not reopen that command after the TOC is restored.
+    assert_eq!(absent.post("probe", Vec::new(), false).await.1["status"], "missing");
+    assert_eq!(absent.post("abandon", metadata.clone(), false).await.1["cancelled"], true);
+    assert_eq!(absent.post("abandon", metadata, false).await.1["cancelled"], true);
+    assert_eq!(absent.post("probe", Vec::new(), false).await.1["status"], "discarded");
+    assert!(store.0.lock().await.is_empty());
     sqlx::query("UPDATE chapters SET title=$2 WHERE book_id=$1 AND chapter_no=1")
         .bind(book)
         .bind(&original_title)
         .execute(pool)
         .await
         .unwrap();
+    assert_eq!(absent.begin(&spec).await.0, StatusCode::CONFLICT);
     assert_eq!(request.begin(&spec).await.0, StatusCode::OK);
     assert_eq!(request.part(0, &parts[0]).await.0, StatusCode::OK);
     let (status, queued) = request.finish().await;
