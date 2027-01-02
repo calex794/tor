@@ -1,6 +1,6 @@
 //! G-owned PostgreSQL queue. No chapter writes or S3 I/O occur in this repository.
 use crate::domain::{
-    structured_source::{MAX_MANIFEST_BYTES, MIN_MANIFEST_BYTES, SOURCE_FILENAME},
+    structured_source::{selected_root, MAX_MANIFEST_BYTES, MIN_MANIFEST_BYTES, SOURCE_FILENAME},
     ChapterImportClaim, ChapterImportStatus, ImportJobsError, TerminalImportSource,
 };
 use sqlx::{PgPool, Row};
@@ -179,10 +179,15 @@ impl PgImportJobs {
         published_append: bool,
     ) -> Result<(i64, bool), ImportJobsError> {
         let lower = filename.to_ascii_lowercase();
+        let correct_key = if filename == SOURCE_FILENAME {
+            selected_root(actor, book, command_key).as_deref() == Some(key)
+        } else {
+            key == format!("staging/chapters/{actor}/{book}/{command_key}")
+        };
         if actor <= 0
             || book <= 0
             || !valid_command_key(command_key)
-            || key != format!("staging/chapters/{actor}/{book}/{command_key}")
+            || !correct_key
             || key.contains("..")
             || key.len() < 32
             || key.len() > 512

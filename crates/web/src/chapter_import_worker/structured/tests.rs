@@ -60,7 +60,7 @@ fn selected(count: i32) -> Vec<ImportedChapter> {
 
 fn fixture(parts: &[&[ImportedChapter]]) -> (ChapterImportClaim, Store, SourceManifest) {
     let key = "a".repeat(43);
-    let source_key = format!("staging/chapters/7/42/{key}");
+    let source_key = format!("staging/chapters/7/42/{key}/selected");
     let mut store = Store::default();
     let mut descriptors = Vec::new();
     let chapters: Vec<_> = parts.iter().flat_map(|part| part.iter().cloned()).collect();

@@ -3,7 +3,9 @@
 //! worker. Lifecycle expiry remains the recovery path if private S3 is down.
 use super::ChapterImportObjectStore;
 use crate::domain::{
-    structured_source::{part_key, SourceManifest, MAX_MANIFEST_BYTES, MAX_PARTS, SOURCE_FILENAME},
+    structured_source::{
+        part_key, valid_legacy_root, SourceManifest, MAX_MANIFEST_BYTES, MAX_PARTS, SOURCE_FILENAME,
+    },
     TerminalImportSource,
 };
 use std::time::Duration;
@@ -15,7 +17,12 @@ pub async fn cleanup_terminal_source(
 ) {
     // All admitted roots use exactly the owner/book/command namespace.
     // Never derive paths from data inside the manifest.
-    if part_key(&source.key, 0).is_none() {
+    let valid = if source.filename == SOURCE_FILENAME {
+        part_key(&source.key, 0).is_some()
+    } else {
+        valid_legacy_root(&source.key)
+    };
+    if !valid {
         return;
     }
     let cleanup = async {

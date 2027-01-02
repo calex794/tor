@@ -103,7 +103,7 @@ impl SourceManifest {
 
 /// Validate the exact existing owner/book/command namespace. Part keys are
 /// derived on the server, never taken from a request or a stored manifest.
-fn valid_root(root: &str) -> bool {
+pub(crate) fn valid_legacy_root(root: &str) -> bool {
     let mut segments = root.split('/');
     if segments.next() != Some("staging") || segments.next() != Some("chapters") {
         return false;
@@ -127,6 +127,16 @@ fn valid_root(root: &str) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
         && segments.next().is_none()
+}
+
+fn valid_root(root: &str) -> bool {
+    root.strip_suffix("/selected").is_some_and(valid_legacy_root)
+}
+
+/// Separate namespace from legacy TXT staging even if a command key is reused.
+pub fn selected_root(actor: i64, book: i64, command: &str) -> Option<String> {
+    let root = format!("staging/chapters/{actor}/{book}/{command}/selected");
+    valid_root(&root).then_some(root)
 }
 
 pub fn part_key(root: &str, index: usize) -> Option<String> {
@@ -201,7 +211,9 @@ mod tests {
 
     #[test]
     fn only_deterministic_owner_command_part_keys_receive_larger_budget() {
-        let root = format!("staging/chapters/42/99/{}", "a".repeat(43));
+        let root = selected_root(42, 99, &"a".repeat(43)).unwrap();
+        assert!(part_key(root.trim_end_matches("/selected"), 0).is_none());
+        assert!(selected_root(0, 99, &"a".repeat(43)).is_none());
         let key = part_key(&root, 0).unwrap();
         assert_eq!(key, format!("{root}/part/00"));
         assert!(is_part_key(&key));

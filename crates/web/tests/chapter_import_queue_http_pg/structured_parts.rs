@@ -15,7 +15,7 @@ async fn stage(
     command: &str,
     chapters: &[ImportedChapter],
 ) -> (String, Vec<u8>, [u8; 32]) {
-    let root = format!("staging/chapters/{owner}/{book}/{command}");
+    let root = format!("staging/chapters/{owner}/{book}/{command}/selected");
     let mut parts = Vec::new();
     for (index, group) in chapters.chunks(400).enumerate() {
         let mut bytes = Vec::new();
@@ -228,7 +228,10 @@ pub(super) async fn cancelled_parts(
             .unwrap();
         let claim = jobs.claim_next().await.unwrap().unwrap();
         assert_eq!(claim.job_id, job);
-        let unrelated = format!("staging/chapters/{owner}/{book}/{}", generate_session_token());
+        let unrelated = format!(
+            "staging/chapters/{owner}/{book}/{}/selected",
+            generate_session_token()
+        );
         let unrelated_part = part_key(&unrelated, 0).unwrap();
         let unrelated_hash: [u8; 32] = Sha256::digest(b"keep").into();
         store
