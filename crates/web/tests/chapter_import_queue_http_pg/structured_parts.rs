@@ -244,12 +244,23 @@ pub(super) async fn cancelled_parts(
         let path = format!("/me/books/{book}/chapters/import-jobs/{job}/cancel");
         let payload = json!({"csrf_token": csrf});
         let (_, foreign) = call(app, &path, "POST", stranger_cookie, Some(payload.clone())).await;
-        assert_eq!(serde_json::from_str::<Value>(&foreign).unwrap()["cancelled"], false);
+        assert_eq!(
+            serde_json::from_str::<Value>(&foreign).unwrap()["cancelled"],
+            false
+        );
         assert!(store.0.lock().await.contains_key(&root));
-        assert!(store.0.lock().await.contains_key(&part_key(&root, 1).unwrap()));
-        let (status, cancelled) = call(app, &path, "POST", owner_cookie, Some(payload.clone())).await;
+        assert!(store
+            .0
+            .lock()
+            .await
+            .contains_key(&part_key(&root, 1).unwrap()));
+        let (status, cancelled) =
+            call(app, &path, "POST", owner_cookie, Some(payload.clone())).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(serde_json::from_str::<Value>(&cancelled).unwrap()["cancelled"], true);
+        assert_eq!(
+            serde_json::from_str::<Value>(&cancelled).unwrap()["cancelled"],
+            true
+        );
         {
             let objects = store.0.lock().await;
             assert_eq!(objects.len(), 1);
@@ -259,18 +270,29 @@ pub(super) async fn cancelled_parts(
             .fail_if_current(job, claim.epoch, false, "stale_worker")
             .await
             .unwrap());
-        assert_eq!(worker.run_one().await.unwrap(), ChapterImportWorkerResult::Idle);
+        assert_eq!(
+            worker.run_one().await.unwrap(),
+            ChapterImportWorkerResult::Idle
+        );
         let (_, replay) = call(app, &path, "POST", owner_cookie, Some(payload)).await;
-        assert_eq!(serde_json::from_str::<Value>(&replay).unwrap()["cancelled"], false);
-        let status = jobs.status_for_owner(owner, book, job).await.unwrap().unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&replay).unwrap()["cancelled"],
+            false
+        );
+        let status = jobs
+            .status_for_owner(owner, book, job)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(status.status, "cancelled");
         assert_eq!(status.saved_count, 0);
-        let unwanted: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM chapters WHERE book_id=$1 AND chapter_no>=1006")
-                .bind(book)
-                .fetch_one(pool)
-                .await
-                .unwrap();
+        let unwanted: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM chapters WHERE book_id=$1 AND chapter_no>=1006",
+        )
+        .bind(book)
+        .fetch_one(pool)
+        .await
+        .unwrap();
         assert_eq!(unwanted, 0);
         store.delete(&unrelated_part).await.unwrap();
     }

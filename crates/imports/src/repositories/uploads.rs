@@ -355,7 +355,11 @@ impl PgImportUploads {
         self.settle_part(lease, false).await
     }
 
-    async fn settle_part(&self, lease: &PartLease, verified: bool) -> Result<bool, ImportJobsError> {
+    async fn settle_part(
+        &self,
+        lease: &PartLease,
+        verified: bool,
+    ) -> Result<bool, ImportJobsError> {
         let result = sqlx::query(
             "UPDATE chapter_import_upload_sessions
              SET verified_mask=verified_mask | $6,lease_op=NULL,lease_until=NULL

@@ -62,11 +62,8 @@ impl ChapterImportWorker {
     pub async fn run_one(&self) -> Result<ChapterImportWorkerResult, &'static str> {
         // Expired unconfirmed uploads never become import jobs. Reap only
         // one bounded, fenced namespace per cycle, independent of job state.
-        crate::chapter_import_queue_http::reap_expired_upload(
-            &self.uploads,
-            self.storage.as_ref(),
-        )
-        .await;
+        crate::chapter_import_queue_http::reap_expired_upload(&self.uploads, self.storage.as_ref())
+            .await;
         let Some(claim) = self
             .jobs
             .claim_next()

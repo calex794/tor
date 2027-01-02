@@ -130,7 +130,8 @@ pub(crate) fn valid_legacy_root(root: &str) -> bool {
 }
 
 fn valid_root(root: &str) -> bool {
-    root.strip_suffix("/selected").is_some_and(valid_legacy_root)
+    root.strip_suffix("/selected")
+        .is_some_and(valid_legacy_root)
 }
 
 /// Separate namespace from legacy TXT staging even if a command key is reused.

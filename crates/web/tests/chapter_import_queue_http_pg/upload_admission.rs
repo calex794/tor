@@ -3,9 +3,7 @@
 //! authenticated browser cookies. No production service is contacted.
 use super::*;
 use sqlx::PgPool;
-use tor_books::services::chapter_file_import::{
-    structured::write_structured, ImportedChapter,
-};
+use tor_books::services::chapter_file_import::{structured::write_structured, ImportedChapter};
 use tor_imports::repositories::uploads::{PartClaim, PgImportUploads};
 
 struct UploadRequest<'a> {
@@ -19,7 +17,10 @@ struct UploadRequest<'a> {
 impl UploadRequest<'_> {
     async fn post(&self, action: &str, bytes: Vec<u8>, binary: bool) -> (StatusCode, Value) {
         let request = Request::builder()
-            .uri(format!("/me/books/{}/chapters/import-queue?upload={action}", self.book))
+            .uri(format!(
+                "/me/books/{}/chapters/import-queue?upload={action}",
+                self.book
+            ))
             .method("POST")
             .header(header::COOKIE, self.cookies)
             .header(header::ORIGIN, ORIGIN)
@@ -27,25 +28,30 @@ impl UploadRequest<'_> {
             .header("x-import-command", self.command)
             .header(
                 header::CONTENT_TYPE,
-                if binary { "application/octet-stream" } else { "application/json" },
+                if binary {
+                    "application/octet-stream"
+                } else {
+                    "application/json"
+                },
             )
             .body(Body::from(bytes))
             .unwrap();
         let response = self.app.clone().oneshot(request).await.unwrap();
         let status = response.status();
         let body = to_bytes(response.into_body(), 64 * 1024).await.unwrap();
-        let value = serde_json::from_slice(&body).unwrap_or_else(|_| {
-            Value::String(String::from_utf8_lossy(&body).into_owned())
-        });
+        let value = serde_json::from_slice(&body)
+            .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&body).into_owned()));
         (status, value)
     }
 
     async fn begin(&self, spec: &Value) -> (StatusCode, Value) {
-        self.post("begin", serde_json::to_vec(spec).unwrap(), false).await
+        self.post("begin", serde_json::to_vec(spec).unwrap(), false)
+            .await
     }
 
     async fn part(&self, index: usize, bytes: &[u8]) -> (StatusCode, Value) {
-        self.post(&format!("part&index={index}"), bytes.to_vec(), true).await
+        self.post(&format!("part&index={index}"), bytes.to_vec(), true)
+            .await
     }
 
     async fn finish(&self) -> (StatusCode, Value) {
@@ -53,11 +59,7 @@ impl UploadRequest<'_> {
     }
 }
 
-async fn build(
-    pool: &PgPool,
-    book: i64,
-    groups: &[&[ImportedChapter]],
-) -> (Value, Vec<Vec<u8>>) {
+async fn build(pool: &PgPool, book: i64, groups: &[&[ImportedChapter]]) -> (Value, Vec<Vec<u8>>) {
     let (revision, highest, public, visible): (i64, i32, bool, bool) = sqlx::query_as(
         "SELECT b.chapter_display_order_revision,
                 COALESCE((SELECT MAX(c.chapter_no) FROM chapters c WHERE c.book_id=b.id),0),
@@ -70,7 +72,10 @@ async fn build(
     .unwrap();
     let mut parts = Vec::new();
     let mut descriptors = Vec::new();
-    let chapters: Vec<_> = groups.iter().flat_map(|group| group.iter().cloned()).collect();
+    let chapters: Vec<_> = groups
+        .iter()
+        .flat_map(|group| group.iter().cloned())
+        .collect();
     for group in groups {
         let mut bytes = Vec::new();
         write_structured(&mut bytes, group).unwrap();
@@ -80,11 +85,7 @@ async fn build(
         }));
         parts.push(bytes);
     }
-    let fingerprint = fingerprint_for_mode(
-        ChapterImportMode::PublishedAppend,
-        book,
-        &chapters,
-    );
+    let fingerprint = fingerprint_for_mode(ChapterImportMode::PublishedAppend, book, &chapters);
     (
         json!({
             "fingerprint":fingerprint_hex(&fingerprint),
@@ -118,15 +119,30 @@ pub(super) async fn exercise(
         .map(|number| ImportedChapter {
             number,
             title: format!("Chapter {number}"),
-            body: format!("  Начало {number}\nГлава 999: ложная граница\n{}\n", "x".repeat(5000)),
+            body: format!(
+                "  Начало {number}\nГлава 999: ложная граница\n{}\n",
+                "x".repeat(5000)
+            ),
         })
         .collect();
     let (spec, parts) = build(pool, book, &[&chapters[..451], &chapters[451..]]).await;
     assert!(parts[0].len() > 2 * 1024 * 1024);
     let command = generate_session_token();
-    let request = UploadRequest { app, book, cookies: owner_cookie, csrf, command: &command };
-    let foreign = UploadRequest { cookies: stranger_cookie, ..request };
-    let bad_csrf = UploadRequest { csrf: "invalid", ..request };
+    let request = UploadRequest {
+        app,
+        book,
+        cookies: owner_cookie,
+        csrf,
+        command: &command,
+    };
+    let foreign = UploadRequest {
+        cookies: stranger_cookie,
+        ..request
+    };
+    let bad_csrf = UploadRequest {
+        csrf: "invalid",
+        ..request
+    };
     assert_eq!(bad_csrf.begin(&spec).await.0, StatusCode::FORBIDDEN);
     assert_eq!(foreign.begin(&spec).await.0, StatusCode::NOT_FOUND);
     assert_eq!(foreign.part(0, &parts[0]).await.0, StatusCode::NOT_FOUND);
@@ -137,9 +153,15 @@ pub(super) async fn exercise(
     assert_eq!(started["verified_mask"], 0);
     assert_eq!(started["parts"], 2);
     assert_eq!(request.begin(&spec).await.1, started);
-    assert!(store.0.lock().await.is_empty(), "manifest admission never stores text");
+    assert!(
+        store.0.lock().await.is_empty(),
+        "manifest admission never stores text"
+    );
     let other_command = generate_session_token();
-    let other = UploadRequest { command: &other_command, ..request };
+    let other = UploadRequest {
+        command: &other_command,
+        ..request
+    };
     assert_eq!(other.begin(&spec).await.0, StatusCode::CONFLICT);
     let mut changed = spec.clone();
     changed["fingerprint"] = json!("f".repeat(64));
@@ -148,14 +170,20 @@ pub(super) async fn exercise(
 
     let mut wrong = parts[0].clone();
     wrong[12] ^= 1;
-    assert_eq!(request.part(0, &wrong).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        request.part(0, &wrong).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
     assert!(store.0.lock().await.is_empty());
     assert_eq!(request.part(2, &parts[0]).await.0, StatusCode::BAD_REQUEST);
     let (status, receipt) = request.part(0, &parts[0]).await;
     assert_eq!(status, StatusCode::OK, "{receipt}");
     assert_eq!(receipt["received"], true);
     assert_eq!(request.part(0, &parts[0]).await.0, StatusCode::OK);
-    assert_eq!(request.part(0, &wrong).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        request.part(0, &wrong).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
     assert_eq!(request.begin(&spec).await.1["verified_mask"], 1);
     assert_eq!(store.0.lock().await.len(), 1);
     assert_eq!(request.finish().await.0, StatusCode::CONFLICT);
@@ -163,7 +191,8 @@ pub(super) async fn exercise(
     // Reclaim a lost in-flight request after its lease expires. The old
     // request cannot subsequently acknowledge its stale part ticket.
     let uploads = PgImportUploads::new(pool.clone());
-    let PartClaim::Acquired(stale) = uploads.claim_part(owner, book, &command, 1).await.unwrap() else {
+    let PartClaim::Acquired(stale) = uploads.claim_part(owner, book, &command, 1).await.unwrap()
+    else {
         panic!("missing part must acquire a lease");
     };
     assert_eq!(request.part(1, &parts[1]).await.0, StatusCode::CONFLICT);
@@ -185,15 +214,23 @@ pub(super) async fn exercise(
     let job = queued["job_id"].as_i64().unwrap();
     assert_eq!(request.finish().await.1["job_id"], job);
     assert_eq!(store.0.lock().await.len(), 3);
-    let before: i64 = sqlx::query_scalar("SELECT count(*) FROM chapters WHERE book_id=$1 AND chapter_no>=1006")
-        .bind(book)
-        .fetch_one(pool)
-        .await
-        .unwrap();
+    let before: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM chapters WHERE book_id=$1 AND chapter_no>=1006")
+            .bind(book)
+            .fetch_one(pool)
+            .await
+            .unwrap();
     assert_eq!(before, 0);
-    assert_eq!(worker.run_one().await.unwrap(), ChapterImportWorkerResult::Completed);
+    assert_eq!(
+        worker.run_one().await.unwrap(),
+        ChapterImportWorkerResult::Completed
+    );
     assert!(store.0.lock().await.is_empty());
-    let status = PgImportJobs::new(pool.clone()).status_for_owner(owner, book, job).await.unwrap().unwrap();
+    let status = PgImportJobs::new(pool.clone())
+        .status_for_owner(owner, book, job)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(status.saved_count, 501);
     let last: String = sqlx::query_scalar(
         "SELECT v.body_markdown FROM chapters c JOIN chapter_working_drafts d ON d.chapter_id=c.id
@@ -207,17 +244,28 @@ pub(super) async fn exercise(
     assert_eq!(last, chapters.last().unwrap().body);
     assert_eq!(request.finish().await.1["status"], "succeeded");
     assert_eq!(request.begin(&spec).await.1["job_id"], job);
-    assert!(store.0.lock().await.is_empty(), "terminal replay cannot restage data");
+    assert!(
+        store.0.lock().await.is_empty(),
+        "terminal replay cannot restage data"
+    );
 
     // Abandoned and explicitly cancelled uploads release their quota only
     // after fenced deletion. The same command cannot be resurrected.
     let next = [ImportedChapter {
-        number: 1507, title: "Next".into(), body: "body".into(),
+        number: 1507,
+        title: "Next".into(),
+        body: "body".into(),
     }];
     let (spec, parts) = build(pool, book, &[&next]).await;
     for expired in [false, true] {
         let command = generate_session_token();
-        let request = UploadRequest { app, book, cookies: owner_cookie, csrf, command: &command };
+        let request = UploadRequest {
+            app,
+            book,
+            cookies: owner_cookie,
+            csrf,
+            command: &command,
+        };
         assert_eq!(request.begin(&spec).await.0, StatusCode::OK);
         assert_eq!(request.part(0, &parts[0]).await.0, StatusCode::OK);
         if expired {
@@ -231,9 +279,15 @@ pub(super) async fn exercise(
             .execute(pool)
             .await
             .unwrap();
-            assert_eq!(worker.run_one().await.unwrap(), ChapterImportWorkerResult::Idle);
+            assert_eq!(
+                worker.run_one().await.unwrap(),
+                ChapterImportWorkerResult::Idle
+            );
         } else {
-            assert_eq!(request.post("cancel", Vec::new(), false).await.0, StatusCode::OK);
+            assert_eq!(
+                request.post("cancel", Vec::new(), false).await.0,
+                StatusCode::OK
+            );
         }
         assert!(store.0.lock().await.is_empty());
         assert_eq!(request.begin(&spec).await.0, StatusCode::CONFLICT);

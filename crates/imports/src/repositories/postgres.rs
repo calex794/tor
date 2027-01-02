@@ -418,12 +418,14 @@ impl PgImportJobs {
         .fetch_optional(&self.pool)
         .await
         .map_err(|_| ImportJobsError::Unavailable)?;
-        Ok(row.map(|(key, filename, sha256, bytes)| TerminalImportSource {
-            key,
-            filename,
-            sha256,
-            bytes,
-        }))
+        Ok(
+            row.map(|(key, filename, sha256, bytes)| TerminalImportSource {
+                key,
+                filename,
+                sha256,
+                bytes,
+            }),
+        )
     }
 
     pub async fn fail_if_current(

@@ -13,15 +13,16 @@ use sha2::{Digest, Sha256};
 use std::{sync::OnceLock, time::Duration};
 use tokio::sync::Semaphore;
 use tor_books::services::{
-    authoring::valid_command_key,
-    chapter_file_import::structured::read_structured,
+    authoring::valid_command_key, chapter_file_import::structured::read_structured,
 };
 use tor_imports::{
     domain::{
         structured_source::{part_key, SourceManifest, SourcePart, MAX_PART_BYTES},
         ImportJobsError,
     },
-    repositories::uploads::{BeginUpload, DiscardLease, PartClaim, PgImportUploads, ReviewedToc, UploadSpec},
+    repositories::uploads::{
+        BeginUpload, DiscardLease, PartClaim, PgImportUploads, ReviewedToc, UploadSpec,
+    },
     services::{ChapterImportObjectStore, ChapterImportStoreError},
 };
 
@@ -69,26 +70,43 @@ fn job_error(error: ImportJobsError) -> Response {
             "Импорт уже выполняется или оглавление изменилось. Проверьте состояние.",
         ),
         ImportJobsError::Missing => fail(StatusCode::NOT_FOUND, "Загрузка не найдена."),
-        ImportJobsError::Unavailable => fail(StatusCode::SERVICE_UNAVAILABLE, "Импорт временно недоступен."),
+        ImportJobsError::Unavailable => fail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Импорт временно недоступен.",
+        ),
     }
 }
 
 fn storage_error(error: ChapterImportStoreError) -> Response {
     match error {
-        ChapterImportStoreError::Invalid => fail(StatusCode::UNPROCESSABLE_ENTITY, "Часть не прошла проверку."),
-        ChapterImportStoreError::Conflict => fail(StatusCode::CONFLICT, "Часть уже содержит другие данные."),
-        _ => fail(StatusCode::SERVICE_UNAVAILABLE, "Закрытое хранилище временно недоступно."),
+        ChapterImportStoreError::Invalid => fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Часть не прошла проверку.",
+        ),
+        ChapterImportStoreError::Conflict => {
+            fail(StatusCode::CONFLICT, "Часть уже содержит другие данные.")
+        }
+        _ => fail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Закрытое хранилище временно недоступно.",
+        ),
     }
 }
 
 fn timeout_error() -> Response {
-    fail(StatusCode::SERVICE_UNAVAILABLE, "Запрос не завершён. Повторите с тем же ключом.")
+    fail(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Запрос не завершён. Повторите с тем же ключом.",
+    )
 }
 
 async fn body(request: Request, limit: usize) -> Result<Bytes, Response> {
-    to_bytes(request.into_body(), limit)
-        .await
-        .map_err(|_| fail(StatusCode::PAYLOAD_TOO_LARGE, "Недопустимый размер запроса."))
+    to_bytes(request.into_body(), limit).await.map_err(|_| {
+        fail(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Недопустимый размер запроса.",
+        )
+    })
 }
 
 pub(super) async fn handle(
@@ -124,14 +142,22 @@ pub(super) async fn handle(
     // Bound owned binary bodies and provider requests across all accounts.
     // The slot is acquired before reading bytes, not after JSON extraction.
     let Ok(_slot) = UPLOAD_SLOTS.get_or_init(|| Semaphore::new(2)).try_acquire() else {
-        return fail(StatusCode::TOO_MANY_REQUESTS, "Загрузка занята. Повторите запрос.");
+        return fail(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Загрузка занята. Повторите запрос.",
+        );
     };
     let response = tokio::time::timeout(PART_TIMEOUT, async {
         match (query.upload.as_deref(), query.index) {
             (Some("begin"), None) => begin(&state, actor_id, book, command, request).await,
             (Some("part"), Some(index)) => {
-                if single_header(&headers, header::CONTENT_TYPE.as_str()) != Some("application/octet-stream") {
-                    return fail(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Ожидается двоичная часть.");
+                if single_header(&headers, header::CONTENT_TYPE.as_str())
+                    != Some("application/octet-stream")
+                {
+                    return fail(
+                        StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                        "Ожидается двоичная часть.",
+                    );
                 }
                 receive_part(&state, actor_id, book, command, index, request).await
             }
@@ -199,7 +225,10 @@ async fn begin(
         Ok(bytes) => bytes,
         Err(response) => return response,
     };
-    let Some(spec) = serde_json::from_slice::<BeginInput>(&bytes).ok().and_then(spec) else {
+    let Some(spec) = serde_json::from_slice::<BeginInput>(&bytes)
+        .ok()
+        .and_then(spec)
+    else {
         return fail(StatusCode::BAD_REQUEST, "Некорректный манифест импорта.");
     };
     match state.uploads.begin(actor, book, command, &spec).await {
@@ -249,7 +278,8 @@ async fn receive_part(
             return None;
         }
         if verify_records
-            && !read_structured(bytes.as_ref()).is_ok_and(|rows| rows.len() == descriptor.chapters as usize)
+            && !read_structured(bytes.as_ref())
+                .is_ok_and(|rows| rows.len() == descriptor.chapters as usize)
         {
             return None;
         }
@@ -263,8 +293,13 @@ async fn receive_part(
                 let _ = state.uploads.release_part(lease).await;
             }
             return match result {
-                Ok(None) => fail(StatusCode::UNPROCESSABLE_ENTITY, "Размер, хеш или главы части не совпадают."),
-                Err(crate::cpu_work::CpuWorkError::Busy) => fail(StatusCode::TOO_MANY_REQUESTS, "Проверка занята."),
+                Ok(None) => fail(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "Размер, хеш или главы части не совпадают.",
+                ),
+                Err(crate::cpu_work::CpuWorkError::Busy) => {
+                    fail(StatusCode::TOO_MANY_REQUESTS, "Проверка занята.")
+                }
                 _ => timeout_error(),
             };
         }
@@ -281,7 +316,10 @@ async fn receive_part(
             Err(error) => return job_error(error),
         }
     }
-    private_response(Json(serde_json::json!({"received":true,"index":index})), &[])
+    private_response(
+        Json(serde_json::json!({"received":true,"index":index})),
+        &[],
+    )
 }
 
 async fn queued_response(state: &QueueState, actor: i64, book: i64, id: i64) -> Response {
@@ -325,7 +363,9 @@ async fn finish(
         Ok(id) => {
             let mut response = queued_response(state, actor, book, id).await;
             if trace.is_some() && response.status().is_success() {
-                response.extensions_mut().insert(crate::observability::CorrelatedJobEnqueued);
+                response
+                    .extensions_mut()
+                    .insert(crate::observability::CorrelatedJobEnqueued);
             }
             response
         }
