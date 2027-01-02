@@ -8,13 +8,18 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
-use std::{collections::{HashMap, HashSet}, time::Instant};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Instant,
+};
 use tor_accounts::services::security::session_token_digest;
 use tor_books::{
     repositories::cover_slots::PgCoverSlots,
     services::{
         authoring::AuthorError,
-        owned_book_list::{OwnedBookListSpec, OwnedBooksPage, WorkspaceRoleFilter, MAX_OWNER_SNAPSHOT_IDS},
+        owned_book_list::{
+            OwnedBookListSpec, OwnedBooksPage, WorkspaceRoleFilter, MAX_OWNER_SNAPSHOT_IDS,
+        },
     },
 };
 
@@ -374,7 +379,10 @@ pub(super) async fn author_index(
     let (own_covers, public_covers) = tokio::join!(
         async {
             if state.cover_upload_enabled && !owner_ids.is_empty() {
-                cover_repo.owner_cover_ids(actor, &owner_ids).await.unwrap_or_default()
+                cover_repo
+                    .owner_cover_ids(actor, &owner_ids)
+                    .await
+                    .unwrap_or_default()
             } else {
                 HashSet::new()
             }
@@ -394,7 +402,9 @@ pub(super) async fn author_index(
             state.authoring.workspace_book_card_facts(actor, &ids),
             reader.workspace_card_summaries(actor, &ids),
             finance.workspace_card_income(actor, &ids),
-            state.authoring.count_workspace_books(actor, WorkspaceRoleFilter::All),
+            state
+                .authoring
+                .count_workspace_books(actor, WorkspaceRoleFilter::All),
         )
     } else {
         tokio::join!(

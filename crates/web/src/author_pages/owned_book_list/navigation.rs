@@ -275,4 +275,3 @@ pub(super) fn selection_list(list: &str, nav: &OwnedBookNavigation<'_>, csrf: &s
         escape_html(nav.token),
     )
 }
-

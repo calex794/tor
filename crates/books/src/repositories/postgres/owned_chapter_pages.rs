@@ -251,8 +251,15 @@ impl PgAuthoring {
         after: Option<(OwnedChapterCursor, i64)>,
         page_size: u16,
     ) -> Result<OwnerTocPage, AuthorError> {
-        self.owner_toc_page(actor, book, session_digest, after, page_size, TocScope::PublicOwner)
-            .await
+        self.owner_toc_page(
+            actor,
+            book,
+            session_digest,
+            after,
+            page_size,
+            TocScope::PublicOwner,
+        )
+        .await
     }
 
     /// The closed-book author view uses the same bounded order and schedule
@@ -265,8 +272,15 @@ impl PgAuthoring {
         after: Option<(OwnedChapterCursor, i64)>,
         page_size: u16,
     ) -> Result<OwnerTocPage, AuthorError> {
-        self.owner_toc_page(actor, book, session_digest, after, page_size, TocScope::PrivateOwner)
-            .await
+        self.owner_toc_page(
+            actor,
+            book,
+            session_digest,
+            after,
+            page_size,
+            TocScope::PrivateOwner,
+        )
+        .await
     }
 
     /// Same bounded TOC read model, but collaborator authority is verified
@@ -279,8 +293,15 @@ impl PgAuthoring {
         after: Option<(OwnedChapterCursor, i64)>,
         page_size: u16,
     ) -> Result<OwnerTocPage, AuthorError> {
-        self.owner_toc_page(actor, book, session_digest, after, page_size, TocScope::PrivateParticipant)
-            .await
+        self.owner_toc_page(
+            actor,
+            book,
+            session_digest,
+            after,
+            page_size,
+            TocScope::PrivateParticipant,
+        )
+        .await
     }
 
     async fn owner_toc_page(

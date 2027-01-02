@@ -1,15 +1,23 @@
 //! H-04: the owner list is an operational list, not a second catalog.
 use crate::pages::{escape_html, private_account_layout as layout};
 use axum::response::Html;
-use std::{collections::{HashMap, HashSet}, fmt::Write};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt::Write,
+};
 use tor_books::repositories::postgres::book_delayed_schedule::OwnerBookCardFacts;
-use tor_books::services::owned_book_list::{OwnedBookListSpec, OwnedBookSort, OwnedBooksPage, WorkspaceRoleFilter};
+use tor_books::services::owned_book_list::{
+    OwnedBookListSpec, OwnedBookSort, OwnedBooksPage, WorkspaceRoleFilter,
+};
 use tor_contracts::access::BookRole;
 
 mod card_metrics;
 mod navigation;
-use navigation::{owned_book_filters, owned_book_pagination, selection_list, snapshot_filters, snapshot_pagination};
 pub(crate) use card_metrics::OwnerCardMetrics;
+use navigation::{
+    owned_book_filters, owned_book_pagination, selection_list, snapshot_filters,
+    snapshot_pagination,
+};
 
 pub fn index(
     page: &OwnedBooksPage,
@@ -88,7 +96,9 @@ fn render_index(
     } else {
         list.push_str(r#"<ul class="author-workspace__books">"#);
         for book in &page.books {
-            let role = snapshot.map_or(Some(BookRole::Owner), |nav| nav.roles.get(&book.id).copied());
+            let role = snapshot.map_or(Some(BookRole::Owner), |nav| {
+                nav.roles.get(&book.id).copied()
+            });
             let owner = role == Some(BookRole::Owner);
             let (role_value, role_label) = match role {
                 Some(BookRole::Owner) => ("owner", "Создатель"),
@@ -129,8 +139,15 @@ fn render_index(
             let title = escape_html(&book.title);
             // Closed workspace routes still recheck live membership; blocked
             // and deleting books do not get a participant preview link.
-            let heading = if owner || matches!(book.state.as_str(), "published" | "moderation" | "unpublished" | "rejected" | "hidden") {
-                format!(r#"<a class="author-book-link" href="/books/{}">{title}</a>"#, book.id)
+            let heading = if owner
+                || matches!(
+                    book.state.as_str(),
+                    "published" | "moderation" | "unpublished" | "rejected" | "hidden"
+                ) {
+                format!(
+                    r#"<a class="author-book-link" href="/books/{}">{title}</a>"#,
+                    book.id
+                )
             } else {
                 format!(r#"<span class="author-book-link">{title}</span>"#)
             };
@@ -186,21 +203,29 @@ fn render_index(
                 )
             });
             let queue = queue_badge(book.id, info, owner);
-            let add_actions = if !owner || matches!(book.state.as_str(), "deletion" | "blocked" | "unknown") {
-                String::new()
-            } else {
-                format!(
-                    r#"<a class="text-link" href="/me/books/{id}/chapters/new">+ Глава</a>
+            let add_actions =
+                if !owner || matches!(book.state.as_str(), "deletion" | "blocked" | "unknown") {
+                    String::new()
+                } else {
+                    format!(
+                        r#"<a class="text-link" href="/me/books/{id}/chapters/new">+ Глава</a>
 <a class="text-link" href="/me/books/{id}/chapters/import">Импорт</a>"#,
+                        id = book.id
+                    )
+                };
+            let gear = if owner {
+                format!(
+                    r#"<a class="owner-book-gear text-link" href="/me/books/{id}/settings" aria-label="Свойства книги" title="Свойства книги"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="7"/></svg></a>"#,
                     id = book.id
                 )
-            };
-            let gear = if owner {
-                format!(r#"<a class="owner-book-gear text-link" href="/me/books/{id}/settings" aria-label="Свойства книги" title="Свойства книги"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="7"/></svg></a>"#, id = book.id)
             } else {
                 String::new()
             };
-            let stats_path = if owner { "stats/reading?days=7" } else { "stats" };
+            let stats_path = if owner {
+                "stats/reading?days=7"
+            } else {
+                "stats"
+            };
             write!(
                 &mut list,
                 r#"<li class="author-workspace__book" data-book-role="{role_value}" data-book-id="{id}"><div class="author-workspace__book-summary">{cover}<div class="owner-book-copy">
@@ -313,7 +338,11 @@ fn queue_badge(id: i64, facts: Option<&OwnerBookCardFacts>, can_link: bool) -> S
     };
     let hint = escape_html(&hint);
     let tag = if can_link { "a" } else { "span" };
-    let href = if can_link { format!(r#" href="/me/books/{id}/settings/delayed-publication""#) } else { String::new() };
+    let href = if can_link {
+        format!(r#" href="/me/books/{id}/settings/delayed-publication""#)
+    } else {
+        String::new()
+    };
     format!(
         r#"<{tag} class="owner-book-queue {tone}"{href} title="{hint}" aria-label="Очередь: {text}. {hint}"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>{text}</{tag}>"#
     )

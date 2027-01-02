@@ -74,12 +74,16 @@ fn notice(book: i64, view: &OwnerBookView, retry: Option<i64>, csrf: &str, owner
     } else if view.visibility_status == "hidden" {
         ("Книга скрыта", "Произведение недоступно читателям.")
     } else {
-        ("Закрытый просмотр", "Страница доступна участникам перевода.")
+        (
+            "Закрытый просмотр",
+            "Страница доступна участникам перевода.",
+        )
     };
     let mut html = format!(
         r#"<section id="book-state" class="book-section-card" aria-label="Состояние книги"><h2 class="book-section-card__title">{label}</h2><p>{explanation}</p>"#
     );
-    if owner && view.registration == "rejected"
+    if owner
+        && view.registration == "rejected"
         && let Some(reason) = view.rejection_reason.as_deref()
     {
         write!(
@@ -179,9 +183,13 @@ pub(crate) async fn private_book_response(
     let can_manage = view.can_manage();
     let toc = if can_manage {
         let result = if owner {
-            authoring.private_owner_toc_page(actor, book, &digest, cursor, limit).await
+            authoring
+                .private_owner_toc_page(actor, book, &digest, cursor, limit)
+                .await
         } else {
-            authoring.private_participant_toc_page(actor, book, &digest, cursor, limit).await
+            authoring
+                .private_participant_toc_page(actor, book, &digest, cursor, limit)
+                .await
         };
         let page = match result {
             Ok(page) => page,
@@ -264,7 +272,10 @@ pub(crate) async fn private_book_response(
 }
 
 enum PreviewActions {
-    Owner { uploads_enabled: bool, retry: Option<i64> },
+    Owner {
+        uploads_enabled: bool,
+        retry: Option<i64>,
+    },
     Participant,
 }
 
@@ -277,7 +288,10 @@ fn render(
     csrf: &str,
 ) -> String {
     let (owner, uploads_enabled, retry) = match actions {
-        PreviewActions::Owner { uploads_enabled, retry } => (true, uploads_enabled, retry),
+        PreviewActions::Owner {
+            uploads_enabled,
+            retry,
+        } => (true, uploads_enabled, retry),
         PreviewActions::Participant => (false, false, None),
     };
     let has_cover = owner && has_cover;
@@ -343,22 +357,25 @@ fn render(
         "<!--BOOK_PUBLIC_SIDEBAR_START-->",
         "<!--BOOK_PUBLIC_SIDEBAR_END-->",
     );
-    body.replace("<!--BOOK_STATE_NOTICE-->", &notice(book, view, retry, csrf, owner))
-        .replace("<!--BOOK_TITLE-->", &title)
-        .replace("<!--BOOK_COVER-->", &cover)
-        .replace("<!--BOOK_AGE_BADGE-->", age)
-        .replace("<!--BOOK_CREDITS-->", &metadata)
-        .replace("<!--BOOK_DESCRIPTION-->", &description)
-        .replace("<!--BOOK_OWNER_ACTIONS-->", &owner_actions)
-        .replace("<!--BOOK_OWNER_CHAPTER_ACTIONS-->", "")
-        .replace("<!--BOOK_OWNER_EXTRA-->", "")
-        .replace("<!--BOOK_OWNER_COVER_START-->", "")
-        .replace("<!--BOOK_OWNER_COVER_END-->", "")
-        .replace("<!--BATCH_PURCHASE_ACTION-->", "")
-        .replace("<!--CHAPTERS-->", &chapters)
-        .replace("<!--DELAYED_CHAPTERS-->", "")
-        .replace("<!--BOOK_RELATED-->", "")
-        .replace("<!--BOOK_CREATOR_RANDOM-->", "")
+    body.replace(
+        "<!--BOOK_STATE_NOTICE-->",
+        &notice(book, view, retry, csrf, owner),
+    )
+    .replace("<!--BOOK_TITLE-->", &title)
+    .replace("<!--BOOK_COVER-->", &cover)
+    .replace("<!--BOOK_AGE_BADGE-->", age)
+    .replace("<!--BOOK_CREDITS-->", &metadata)
+    .replace("<!--BOOK_DESCRIPTION-->", &description)
+    .replace("<!--BOOK_OWNER_ACTIONS-->", &owner_actions)
+    .replace("<!--BOOK_OWNER_CHAPTER_ACTIONS-->", "")
+    .replace("<!--BOOK_OWNER_EXTRA-->", "")
+    .replace("<!--BOOK_OWNER_COVER_START-->", "")
+    .replace("<!--BOOK_OWNER_COVER_END-->", "")
+    .replace("<!--BATCH_PURCHASE_ACTION-->", "")
+    .replace("<!--CHAPTERS-->", &chapters)
+    .replace("<!--DELAYED_CHAPTERS-->", "")
+    .replace("<!--BOOK_RELATED-->", "")
+    .replace("<!--BOOK_CREATOR_RANDOM-->", "")
 }
 
 const COVER_START: &str = "<!--BOOK_OWNER_COVER_START-->";
@@ -465,7 +482,17 @@ mod tests {
     #[test]
     fn canonical_rejection_keeps_csrf_and_revision_without_reader_actions() {
         let view = rejected_book();
-        let html = render(42, &view, "", true, PreviewActions::Owner { uploads_enabled: true, retry: Some(7) }, "<csrf>");
+        let html = render(
+            42,
+            &view,
+            "",
+            true,
+            PreviewActions::Owner {
+                uploads_enabled: true,
+                retry: Some(7),
+            },
+            "<csrf>",
+        );
         assert!(html.contains("id=\"book-state\""));
         assert!(html.contains("Регистрация отклонена"));
         assert!(html.contains("&lt;script&gt;reason&lt;/script&gt;"));
@@ -490,7 +517,17 @@ mod tests {
         view.author_name.clear();
         view.original_title.clear();
         view.genres.clear();
-        let html = render(42, &view, "", false, PreviewActions::Owner { uploads_enabled: true, retry: Some(7) }, "csrf");
+        let html = render(
+            42,
+            &view,
+            "",
+            false,
+            PreviewActions::Owner {
+                uploads_enabled: true,
+                retry: Some(7),
+            },
+            "csrf",
+        );
         assert!(!html.contains("Язык перевода"));
         assert!(!html.contains("Язык: ru"));
         assert!(!html.contains("book-hero-card__credit-label"));
@@ -502,7 +539,14 @@ mod tests {
     #[test]
     fn participant_preview_never_inherits_owner_actions_or_rejection_reason() {
         let view = rejected_book();
-        let html = render(42, &view, "<p>Оглавление</p>", true, PreviewActions::Participant, "csrf");
+        let html = render(
+            42,
+            &view,
+            "<p>Оглавление</p>",
+            true,
+            PreviewActions::Participant,
+            "csrf",
+        );
         assert!(html.contains("Регистрация отклонена"));
         assert!(html.contains("Оглавление"));
         assert!(html.contains("/books/42/stats"));
@@ -527,7 +571,17 @@ mod tests {
         let mut view = rejected_book();
         view.visibility_status = "blocked".to_owned();
         view.held = true;
-        let html = render(42, &view, "", false, PreviewActions::Owner { uploads_enabled: true, retry: None }, "<csrf>");
+        let html = render(
+            42,
+            &view,
+            "",
+            false,
+            PreviewActions::Owner {
+                uploads_enabled: true,
+                retry: None,
+            },
+            "<csrf>",
+        );
         assert!(html.contains("Книга заблокирована"));
         assert!(!html.contains("description&lt;/script&gt;"));
         assert!(!html.contains("name=\"csrf_token\""));

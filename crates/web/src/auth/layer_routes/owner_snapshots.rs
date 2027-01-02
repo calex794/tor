@@ -29,7 +29,12 @@ pub(super) struct FrozenOrder {
 
 impl FrozenOrder {
     fn stored_ids(&self) -> usize {
-        self.ids.len() + if Arc::ptr_eq(&self.ids, &self.bulk_ids) { 0 } else { self.bulk_ids.len() }
+        self.ids.len()
+            + if Arc::ptr_eq(&self.ids, &self.bulk_ids) {
+                0
+            } else {
+                self.bulk_ids.len()
+            }
     }
 }
 
@@ -143,7 +148,11 @@ impl OwnerSnapshots {
         let bulk: HashSet<_> = bulk_ids.iter().copied().collect();
         if actor <= 0
             || bulk.len() != bulk_ids.len()
-            || ids.iter().copied().filter(|id| bulk.contains(id)).ne(bulk_ids.iter().copied())
+            || ids
+                .iter()
+                .copied()
+                .filter(|id| bulk.contains(id))
+                .ne(bulk_ids.iter().copied())
             || ids.len() > MAX_OWNER_SNAPSHOT_IDS
             || ids.iter().any(|id| *id <= 0)
             || ids.iter().copied().collect::<HashSet<_>>().len() != ids.len()
@@ -178,7 +187,11 @@ impl OwnerSnapshots {
         }
         let same = ids == bulk_ids;
         let ids: Arc<[i64]> = ids.into();
-        let bulk_ids = if same { Arc::clone(&ids) } else { bulk_ids.into() };
+        let bulk_ids = if same {
+            Arc::clone(&ids)
+        } else {
+            bulk_ids.into()
+        };
         let order = FrozenOrder {
             token: generate_session_token(),
             spec,
@@ -208,14 +221,35 @@ mod tests {
         let store = OwnerSnapshots::default();
         let now = Instant::now();
         let first = store
-            .insert(1, [1; 32], spec(), (vec![3, 1, 2], vec![3, 1, 2]), now, false)
+            .insert(
+                1,
+                [1; 32],
+                spec(),
+                (vec![3, 1, 2], vec![3, 1, 2]),
+                now,
+                false,
+            )
             .unwrap();
         let concurrent = store
-            .insert(1, [1; 32], spec(), (vec![4, 2, 1, 3], vec![4, 2, 1, 3]), now, false)
+            .insert(
+                1,
+                [1; 32],
+                spec(),
+                (vec![4, 2, 1, 3], vec![4, 2, 1, 3]),
+                now,
+                false,
+            )
             .unwrap();
         assert_eq!(concurrent.token, first.token);
         let refreshed = store
-            .insert(1, [1; 32], spec(), (vec![4, 2, 1, 3], vec![4, 2, 1, 3]), now, true)
+            .insert(
+                1,
+                [1; 32],
+                spec(),
+                (vec![4, 2, 1, 3], vec![4, 2, 1, 3]),
+                now,
+                true,
+            )
             .unwrap();
         assert_ne!(refreshed.token, first.token);
         let lookup = |actor, digest, at| {
@@ -280,7 +314,9 @@ mod tests {
         let store = OwnerSnapshots::default();
         let now = Instant::now();
         for ids in [vec![0], vec![1, 1], vec![1; MAX_OWNER_SNAPSHOT_IDS + 1]] {
-            assert!(store.insert(1, [1; 32], spec(), (ids, Vec::new()), now, true).is_err());
+            assert!(store
+                .insert(1, [1; 32], spec(), (ids, Vec::new()), now, true)
+                .is_err());
         }
         let first = store
             .insert(1, [1; 32], spec(), (vec![1], vec![1]), now, true)
@@ -296,14 +332,28 @@ mod tests {
             .is_none());
         for actor in 2..=(MAX_ENTRIES as i64 + 2) {
             store
-                .insert(actor, [1; 32], spec(), (vec![actor], vec![actor]), now, true)
+                .insert(
+                    actor,
+                    [1; 32],
+                    spec(),
+                    (vec![actor], vec![actor]),
+                    now,
+                    true,
+                )
                 .unwrap();
         }
         assert!(store.0.lock().unwrap().len() <= MAX_ENTRIES);
         let ids: Vec<_> = (1..=MAX_OWNER_SNAPSHOT_IDS as i64).collect();
         for actor in 1..=10 {
             store
-                .insert(actor, [1; 32], spec(), (ids.clone(), ids.clone()), now, true)
+                .insert(
+                    actor,
+                    [1; 32],
+                    spec(),
+                    (ids.clone(), ids.clone()),
+                    now,
+                    true,
+                )
                 .unwrap();
         }
         let entries = store.0.lock().unwrap();

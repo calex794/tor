@@ -110,7 +110,14 @@ pub(super) fn render(
     allow_release: bool,
     read_state: &BookReadState,
 ) -> String {
-    render_scoped(book, page, limit, has_previous, Some((paid_editor, allow_release)), read_state)
+    render_scoped(
+        book,
+        page,
+        limit,
+        has_previous,
+        Some((paid_editor, allow_release)),
+        read_state,
+    )
 }
 
 /// Closed participant TOC reuses the same row/status renderer without
@@ -121,7 +128,14 @@ pub(super) fn render_participant(
     limit: u16,
     has_previous: bool,
 ) -> String {
-    render_scoped(book, page, limit, has_previous, None, &BookReadState::default())
+    render_scoped(
+        book,
+        page,
+        limit,
+        has_previous,
+        None,
+        &BookReadState::default(),
+    )
 }
 
 fn render_scoped(
@@ -155,7 +169,8 @@ fn render_scoped(
             } else {
                 "chapter-toc__item"
             };
-            let editable = owner && (!paid || ((chapter.published || entry.republishing) && paid_editor));
+            let editable =
+                owner && (!paid || ((chapter.published || entry.republishing) && paid_editor));
             let read_href = if !owner {
                 None
             } else if paid {
@@ -168,7 +183,11 @@ fn render_scoped(
             } else {
                 None
             };
-            let row_class = if owner { format!("{row_class} owner-toc-row") } else { row_class.to_owned() };
+            let row_class = if owner {
+                format!("{row_class} owner-toc-row")
+            } else {
+                row_class.to_owned()
+            };
             write!(out, r#"<li class="{row_class}""#).expect("String");
             if owner && entry.reader_visible {
                 write!(out, r#" data-book-detail-chapter="{id}""#).expect("String");
@@ -404,8 +423,12 @@ mod tests {
         assert!(html.contains("Следующие главы"));
         assert!(html.contains("К первым главам"));
         for forbidden in [
-            "/me/books/", "/reader/", "/read/paid/", "owner-toc-select",
-            "data-book-detail-chapter", "Групповые действия",
+            "/me/books/",
+            "/reader/",
+            "/read/paid/",
+            "owner-toc-select",
+            "data-book-detail-chapter",
+            "Групповые действия",
         ] {
             assert!(!html.contains(forbidden), "{forbidden}");
         }

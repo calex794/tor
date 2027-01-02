@@ -19,7 +19,10 @@ pub(super) async fn apply(
     }
     let threshold = spec.reserve_threshold();
     if threshold.is_some() || spec.sort == OwnedBookSort::Reserve {
-        let values = state.authoring.workspace_queue_order_keys(actor, ids).await?;
+        let values = state
+            .authoring
+            .workspace_queue_order_keys(actor, ids)
+            .await?;
         if !rank_owned_book_metrics(
             ids,
             &values,
@@ -47,9 +50,14 @@ pub(super) async fn apply(
     // An active collaborator without a share or their own current earnings
     // has no income key. Unknown sorts last, never as fabricated zero.
     let values = if spec.sort == OwnedBookSort::MonthIncome {
-        ids.iter().map(|id| (*id, values.get(id).copied())).collect()
+        ids.iter()
+            .map(|id| (*id, values.get(id).copied()))
+            .collect()
     } else {
-        values.into_iter().map(|(id, value)| (id, Some(value))).collect()
+        values
+            .into_iter()
+            .map(|(id, value)| (id, Some(value)))
+            .collect()
     };
     if !rank_owned_book_metrics(ids, &values, spec.descending, None, true) {
         return Err(AuthorError::Unavailable);

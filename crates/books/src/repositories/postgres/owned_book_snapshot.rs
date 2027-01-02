@@ -336,8 +336,8 @@ impl PgAuthoring {
         };
         let rows = query
             .fetch_all(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         if rows.len() > MAX_OWNER_SNAPSHOT_IDS {
             return Err(AuthorError::Unavailable);

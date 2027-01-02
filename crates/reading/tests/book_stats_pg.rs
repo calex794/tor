@@ -184,17 +184,45 @@ async fn b_stats_pg_book_uniqueness_repeat_visibility_and_purchases() {
         .await
         .unwrap()
         .is_empty());
-    assert!(repo.workspace_card_summaries(second_user, &[book]).await.unwrap().is_empty());
-    sqlx::query("INSERT INTO book_members(book_id,user_id,role,is_active) VALUES($1,$2,'translator',true)")
-        .bind(book).bind(second_user).execute(&pool).await.unwrap();
-    let participant = repo.workspace_card_summaries(second_user, &[book]).await.unwrap();
+    assert!(repo
+        .workspace_card_summaries(second_user, &[book])
+        .await
+        .unwrap()
+        .is_empty());
+    sqlx::query(
+        "INSERT INTO book_members(book_id,user_id,role,is_active) VALUES($1,$2,'translator',true)",
+    )
+    .bind(book)
+    .bind(second_user)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let participant = repo
+        .workspace_card_summaries(second_user, &[book])
+        .await
+        .unwrap();
     assert_eq!(participant.get(&book), Some(card));
-    let rank = repo.workspace_order_opens(second_user, &[book]).await.unwrap();
+    let rank = repo
+        .workspace_order_opens(second_user, &[book])
+        .await
+        .unwrap();
     assert_eq!(rank.get(&book), Some(&card.opens_today));
-    assert!(repo.owner_card_summaries(second_user, &[book]).await.unwrap().is_empty());
+    assert!(repo
+        .owner_card_summaries(second_user, &[book])
+        .await
+        .unwrap()
+        .is_empty());
     sqlx::query("UPDATE book_members SET is_active=false WHERE book_id=$1 AND user_id=$2")
-        .bind(book).bind(second_user).execute(&pool).await.unwrap();
-    assert!(repo.workspace_card_summaries(second_user, &[book]).await.unwrap().is_empty());
+        .bind(book)
+        .bind(second_user)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(repo
+        .workspace_card_summaries(second_user, &[book])
+        .await
+        .unwrap()
+        .is_empty());
     assert_eq!(report.chapters[0].thanks, 2);
     assert_eq!(report.chapters[1].thanks, 1);
     assert_eq!(report.top_by_thanks.first().map(|row| row.count), Some(2));

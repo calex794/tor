@@ -99,9 +99,10 @@ pub(super) fn bottom_metrics(
     if !show_income {
         return views_html;
     }
-    views_html + &format!(
-        r#"<span class="owner-book-income" title="Ваши начисления за продажи глав за календарные сутки и месяц UTC, за вычетом возвратов и обменов по этим продажам; не остаток кошелька и не доступно к выплате">Доход: {today} PC/день · {month} PC/мес.</span>"#
-    )
+    views_html
+        + &format!(
+            r#"<span class="owner-book-income" title="Ваши начисления за продажи глав за календарные сутки и месяц UTC, за вычетом возвратов и обменов по этим продажам; не остаток кошелька и не доступно к выплате">Доход: {today} PC/день · {month} PC/мес.</span>"#
+        )
 }
 
 pub(super) fn relative_update(date: Option<&str>) -> String {
