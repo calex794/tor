@@ -5,10 +5,11 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const http = require("node:http");
 const { chromium } = require("playwright");
+const { createDecipheriv } = require("node:crypto");
 
 const SITE = "http://127.0.0.1:3098";
 const S3 = "http://127.0.0.1:9000";
-const f = JSON.parse(fs.readFileSync(0, "utf8"));
+const raw = JSON.parse(fs.readFileSync(0, "utf8"));
 let stage = "fixture";
 
 function mark(name) {
@@ -16,9 +17,59 @@ function mark(name) {
   console.log("PACK_DIRECT_BROWSER_STAGE " + name);
 }
 
-function fixtureValid() {
+// Normalize both disposable fixtures before handing anything to Chromium.
+function normalize(input) {
+  assert(input.mode === "catalog" || input.mode === "synthetic");
+  if (input.mode === "catalog") return input;
+  const u = new URL(input.url);
+  assert(input.method === "GET" && u.origin === S3 &&
+    !u.username && !u.password && !u.hash &&
+    /^\/tor-private-pack-browser-ci\/private\/encrypted-packs\/[0-9a-f-]{36}\.bin$/.test(u.pathname));
+  assert(input.headers.length === 1 &&
+    input.headers[0][0].toLowerCase() === "range" &&
+    input.headers[0][1] === input.range);
+  const hex = (value, size) => {
+    assert(typeof value === "string" && /^(?:[0-9a-f]{2})+$/.test(value));
+    const bytes = Buffer.from(value, "hex");
+    if (size !== undefined) assert(bytes.length === size);
+    return bytes;
+  };
+  // Only this synthetic fixture uses the fixed test KEK. Never pass it,
+  // wrapped DEK or storage credentials to the browser.
+  const wrapped = hex(input.wrapped_dek, 48);
+  const kek = Buffer.alloc(32, 61);
+  let dek;
+  try {
+    const unwrap = createDecipheriv("aes-256-gcm", kek, hex(input.wrap_nonce, 12));
+    unwrap.setAAD(hex(input.wrap_aad));
+    unwrap.setAuthTag(wrapped.subarray(32));
+    dek = Buffer.concat([unwrap.update(wrapped.subarray(0, 32)), unwrap.final()]);
+    assert(dek.length === 32);
+    return {
+      mode: input.mode, url: input.url, path: u.pathname,
+      range: input.range, neighbor_range: input.neighbor_range,
+      content_range: input.content_range, size: input.size,
+      chapter: input.chapter, version: input.version, object: input.object,
+      plaintext_sha256: input.plain_sha256, expected_text: input.text,
+      content: {
+        cipher: "AES-256-GCM", codec: "gzip",
+        object_sha256: input.cipher_sha256,
+        aad_b64u: hex(input.aad).toString("base64url"),
+        nonce_b64u: hex(input.nonce, 12).toString("base64url"),
+        dek_b64u: dek.toString("base64url")
+      }
+    };
+  } finally {
+    kek.fill(0);
+    if (dek) dek.fill(0);
+  }
+}
+
+function fixtureValid(f) {
   const u = new URL(f.url);
-  assert(u.origin === S3 && u.pathname === f.path);
+  assert(u.origin === S3 && u.pathname === f.path && !u.username && !u.password && !u.hash);
+  assert(typeof f.expected_text === "string" && f.expected_text.length > 0);
+  assert(/^bytes=\d+-\d+$/.test(f.neighbor_range) && f.neighbor_range !== f.range);
   assert(/^\/[a-z0-9-]+\/private\/encrypted-packs\/[a-f0-9-]+\.bin$/.test(u.pathname));
   assert(u.searchParams.get("X-Amz-SignedHeaders") === "host;range");
   assert(/^[1-9]\d*$/.test(f.chapter) && /^[1-9]\d*$/.test(f.version));
@@ -37,13 +88,16 @@ function fixtureValid() {
 }
 
 async function run() {
-  fixtureValid();
+  const f = normalize(raw);
+  fixtureValid(f);
   // This is the already configured MinIO CI CORS origin. No proxy, route
   // interception, CORS override, extra permissions, cookies or real chapters.
   const server = http.createServer((req, res) => {
+    if (req.method !== "GET" || req.url !== "/") { res.writeHead(404).end(); return; }
     res.writeHead(200, {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
+      "Content-Security-Policy": "default-src 'none'; connect-src " + S3,
       "Referrer-Policy": "no-referrer",
     });
     res.end("<!doctype html><meta charset=utf-8><title>PACK test</title>");
@@ -56,9 +110,9 @@ async function run() {
   try {
     mark("chromium");
     browser = await chromium.launch({headless: true});
-    const context = await browser.newContext();
+    const context = await browser.newContext({serviceWorkers: "block"});
     const page = await context.newPage();
-    await page.goto(SITE);
+    assert((await page.goto(SITE)).status() === 200);
     let externalGets = 0, wrong = false;
     page.on("request", r => {
       const u = new URL(r.url());
@@ -135,7 +189,7 @@ async function run() {
           signal:AbortSignal.timeout(15000), headers:{Range:fixture.range}};
         const response = await fetch(fixture.url, fetchOptions);
         const bytes = await verifyResponse(response, fixture);
-        check(await decode(bytes, fixture) === "PACK catalog member 2 😀", "wrong chapter");
+        check(await decode(bytes, fixture) === fixture.expected_text, "wrong chapter");
         // Exercise the same verification on malformed responses, with the
         // real downloaded ciphertext. These controls are not provider I/O.
         const h = {"Content-Range":fixture.content_range, "Content-Length":String(fixture.size)};
@@ -160,6 +214,9 @@ async function run() {
           await rejects(() => decode(bytes, meta));
         }
         await rejects(() => decode(bytes, {...fixture,version:fixture.version+"0"}));
+        await rejects(() => decode(bytes, {...fixture,plaintext_sha256:"00".repeat(32)}));
+        await rejects(() => decode(bytes, {...fixture,content:{...fixture.content,
+          object_sha256:"00".repeat(32)}}));
         return true;
       }, f),
     ]);
@@ -180,7 +237,7 @@ async function run() {
 
     mark("altered_requests");
     const denied = await page.evaluate(async fixture => {
-      for (const headers of [{}, {Range:"bytes=0-0"}]) {
+      for (const headers of [{}, {Range:fixture.neighbor_range}]) {
         let response;
         try {
           response = await fetch(fixture.url, {headers, mode:"cors", credentials:"omit",
@@ -194,6 +251,7 @@ async function run() {
     }, f);
     assert(denied && !wrong && externalGets === 3);
     await context.close();
+    console.log("PACK_DIRECT_BROWSER_EXACT get=1 head=0");
     console.log("PACK_DIRECT_BROWSER_PASS");
   } finally {
     if (browser) await browser.close();

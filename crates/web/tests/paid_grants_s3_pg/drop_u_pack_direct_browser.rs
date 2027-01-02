@@ -56,6 +56,9 @@ pub(super) async fn verify(
 
     let expected = "PACK catalog member 2 😀";
     let fixture = json!({
+        "mode": "catalog",
+        "expected_text": expected,
+        "neighbor_range": "bytes=0-0",
         "url": request.uri(),
         "path": format!("/{}/{}", frame.target().bucket(), frame.target().key()),
         "range": range,
@@ -102,4 +105,5 @@ pub(super) async fn verify(
     assert!(output.status.success(), "signed PACK Chromium witness failed");
     assert!(log.lines().any(|line| line == "PACK_DIRECT_BROWSER_PASS"));
     println!("PACK_DIRECT_BROWSER_PASS");
+    println!("PACK_DIRECT_BROWSER_CATALOG_OK");
 }
