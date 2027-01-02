@@ -316,6 +316,26 @@ async fn s049_book_report_http_live_age_visibility_csrf_admin_review_and_audit()
     );
     let q_csrf = field(&q_html, "csrf_token");
     let admin_cookies = format!("{admin}; {q_cookie}");
+    let unified = format!("/odmen/book-reports?tab=reports&kind=1&q={report}");
+    for (cookie, expected) in [
+        ("", StatusCode::UNAUTHORIZED),
+        (reader.as_str(), StatusCode::FORBIDDEN),
+        (moderator.as_str(), StatusCode::FORBIDDEN),
+    ] {
+        assert_eq!(send(&app, "GET", &unified, cookie, "").await.status(), expected);
+    }
+    let unified_response = send(&app, "GET", &unified, &admin_cookies, "").await;
+    assert_eq!(unified_response.status(), StatusCode::OK);
+    assert_eq!(unified_response.headers()[header::CACHE_CONTROL], "no-store");
+    let unified_html = html(unified_response).await;
+    assert!(unified_html.contains(&format!("id=\"review-1-{report}\"")));
+    assert!(unified_html.contains("BookComplaintFixture"));
+    assert!(unified_html.contains("data-queue-count="));
+    assert!(unified_html.contains("МСК"));
+    assert!(unified_html.contains("&lt;script&gt;unsafe()&lt;/script&gt;"));
+    assert!(!unified_html.contains("<script>unsafe()"));
+    assert!(!unified_html.contains("value=\"hide_comment\""));
+    assert!(unified_html.contains(&format!("/odmen/book-reports/{report}/decision?inbox=yes")));
     let decision_path = format!("/odmen/book-reports/{report}/decision");
     let decision = format!("decision=reviewed&note=Confirmed&csrf_token={q_csrf}");
     assert_eq!(
@@ -672,6 +692,15 @@ async fn s049_book_report_http_live_age_visibility_csrf_admin_review_and_audit()
     assert!(!history_html.contains("<script>alert(1)</script>"));
     assert!(!history_html.contains("BookComplaintFixture"));
     assert!(!history_html.contains("Reported comment body"));
+    let unified_history = format!("/odmen/book-reports?tab=history&kind=2&q={next_report}");
+    let response = send(&app, "GET", &unified_history, &admin_cookies, "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let unified_html = html(response).await;
+    assert!(unified_html.contains(&format!("id=\"review-2-{next_report}\"")));
+    assert!(unified_html.contains("Комментарий скрыт"));
+    assert!(unified_html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+    assert!(!unified_html.contains("Reported comment body"));
+    assert!(!unified_html.contains("value=\"hide_comment\""));
     assert_eq!(
         send(&app, "GET", admin_path, &mod_cookies, "")
             .await
