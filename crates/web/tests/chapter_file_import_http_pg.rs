@@ -7,6 +7,7 @@ use axum::{
     Router,
 };
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     io::Write,
     num::NonZeroU32,
@@ -357,6 +358,39 @@ async fn owner_preview_confirm_and_registration() {
     let second: Value = serde_json::from_str(&second_toc.1).unwrap();
     assert_eq!(second["entries"][0]["number"], 2);
     assert!(second["next"].is_null());
+    // Independently hash exactly what the browser received across pages,
+    // including Unicode and real display keys. Do not compare the SQL
+    // digest function to another invocation of itself.
+    let mut reviewed = Sha256::new();
+    reviewed.update(b"tor-import-toc-v1");
+    reviewed.update(id.to_be_bytes());
+    for page in [&first, &second] {
+        for entry in page["entries"].as_array().unwrap() {
+            let number = i32::try_from(entry["number"].as_i64().unwrap()).unwrap();
+            let order: i64 = entry["order_key"].as_str().unwrap().parse().unwrap();
+            let state = entry["state"].as_str().unwrap().as_bytes();
+            let mut row = Sha256::new();
+            row.update(number.to_be_bytes());
+            row.update(order.to_be_bytes());
+            row.update(i32::try_from(state.len()).unwrap().to_be_bytes());
+            row.update(state);
+            if let Some(title) = entry["title"].as_str() {
+                row.update(i32::try_from(title.len()).unwrap().to_be_bytes());
+                row.update(title.as_bytes());
+            } else {
+                row.update((-1_i32).to_be_bytes());
+            }
+            reviewed.update(row.finalize());
+        }
+    }
+    let sql_digest: Vec<u8> = sqlx::query_scalar("SELECT tor_import_toc_digest($1,$2)")
+        .bind(id)
+        .bind(owner)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let expected: [u8; 32] = reviewed.finalize().into();
+    assert_eq!(sql_digest, expected);
     // The B-owned PostgreSQL test separately verifies no first-release event.
     // This HTTP test also proves a guest still receives 404 on the book.
     assert_eq!(
