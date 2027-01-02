@@ -5,7 +5,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from check_ril_governance import _functions, _pending_free_state_guard, _strip_comments  # noqa: E402
+from check_ril_governance import (  # noqa: E402
+    _functions, _pending_free_state_guard, _private_reader_saved_state_guard, _strip_comments,
+)
 
 
 class FreeStateGuardTests(unittest.TestCase):
@@ -37,6 +39,34 @@ class FreeStateGuardTests(unittest.TestCase):
             with self.subTest(repo=before):
                 self.assertIn(before, repo)
                 self.assertFalse(_pending_free_state_guard(handler, repo.replace(before, after)))
+
+
+    def test_private_reader_binds_both_anchors_and_live_transport(self):
+        handler = _functions(
+            (ROOT / "crates/web/src/auth/private_reader.rs").read_text(encoding="utf-8")
+        )["page"]
+        repo = _strip_comments(
+            (ROOT / "crates/reading/src/repositories/sync.rs").read_text(encoding="utf-8")
+        )
+        self.assertTrue(_private_reader_saved_state_guard(handler, repo))
+        for before, after in (
+            ("saved_state(actor, chapter_id, version_id)",
+             "saved_state(chapter_id, version_id)"),
+            ("free_state_for_session(actor, chapter_id, Some(&digest))",
+             "free_state_for_session(1, chapter_id, Some(&digest))"),
+            ("free_state_for_session(actor, chapter_id, Some(&digest))",
+             "free_state_for_session(actor, chapter_id, None)"),
+            ("pending_chapter_with_transport_for_session(id, Some(&digest))",
+             "pending_chapter_with_transport_for_session(id, None)"),
+            ("p.chapter_id == chapter_id && p.version_id == version_id",
+             "p.chapter_id == chapter_id"),
+        ):
+            with self.subTest(before=before, after=after):
+                self.assertIn(before, handler)
+                self.assertFalse(_private_reader_saved_state_guard(handler.replace(before, after), repo))
+        self.assertFalse(_private_reader_saved_state_guard(
+            handler, repo.replace("pending_user.id=$1", "pending_user.id>0")
+        ))
 
 
 if __name__ == "__main__":

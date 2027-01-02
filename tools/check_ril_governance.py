@@ -139,9 +139,9 @@ def _production(source: str) -> str:
     return source.split("#[cfg(test)]", 1)[0]
 
 
-def _pending_free_state_guard(body: str, repo: str) -> bool:
-    # Only the existing GET /api/v1/me/progress/free route may use this
-    # specific session-bound port. Do not add a generic scope-call exception.
+def _session_bound_free_state_guard(body: str, repo: str) -> bool:
+    # Shared proof for the two explicitly reviewed current FREE read routes.
+    # Do not add a generic scope-call exception.
     if "pub async fn free_state_for_session(" not in repo:
         return False
     read = repo.split("pub async fn free_state_for_session(", 1)[1]
@@ -152,7 +152,6 @@ def _pending_free_state_guard(body: str, repo: str) -> bool:
             "session_user(&state, &headers)",
             "state.cookies.session_token(&headers)",
             "session_token_digest(&token)",
-            ".direct_chapter_for_session(reader_chapter_id, Some(&digest))",
         ))
         and all(marker in read for marker in (
             "WHERE saved.user_id = $1",
@@ -173,6 +172,30 @@ def _pending_free_state_guard(body: str, repo: str) -> bool:
             ".bind(actor)",
             ".bind(chapter_id)",
             ".bind(session_digest.map(|digest| digest.as_slice()))",
+        ))
+    )
+
+
+def _pending_free_state_guard(body: str, repo: str) -> bool:
+    return (
+        _session_bound_free_state_guard(body, repo)
+        and ".direct_chapter_for_session(reader_chapter_id, Some(&digest))" in body
+    )
+
+
+def _private_reader_saved_state_guard(body: str, repo: str) -> bool:
+    # Both the ordinary saved anchor and the pending cursor must stay
+    # actor-bound. An unrelated scoped call cannot satisfy this proof.
+    return (
+        _session_bound_free_state_guard(body, repo)
+        and bool(re.search(
+            r"\.saved_state\s*\(\s*actor\s*,\s*chapter_id\s*,\s*version_id\s*,?\s*\)",
+            body,
+        ))
+        and all(marker in body for marker in (
+            ".public_chapter_with_transport_for_session(id, Some(&digest))",
+            ".pending_chapter_with_transport_for_session(id, Some(&digest))",
+            "p.chapter_id == chapter_id && p.version_id == version_id",
         ))
     )
 
@@ -3526,6 +3549,13 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 (root / "crates/reading/src/repositories/sync.rs").read_text(encoding="utf-8")
             ))
             scoped = _pending_free_state_guard(body, repo)
+        elif (entry["source"] == "crates/web/src/auth.rs"
+              and (entry["method"], entry["template"], entry["handler"]) ==
+              ("GET", "/read/{id}", "private_reader::page")):
+            repo = _strip_comments(_production(
+                (root / "crates/reading/src/repositories/sync.rs").read_text(encoding="utf-8")
+            ))
+            scoped = _private_reader_saved_state_guard(body, repo)
         elif (entry["source"] == "crates/web/src/auth.rs"
               and (entry["method"], entry["template"], entry["handler"]) in {
                   ("POST", "/read/{id}/place", "save_place"),
