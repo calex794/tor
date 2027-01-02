@@ -49,6 +49,7 @@ main() {
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_fresh -f tests/postgres/migrations-smoke.sql
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_fresh -f tests/postgres/panda-inbox.sql
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_fresh -f tests/postgres/panda-delivery.sql
+  psql -X -v ON_ERROR_STOP=1 -d tor_migrations_fresh -f tests/postgres/panda-admin-test-delivery.sql
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_fresh -f tests/postgres/panda-identity.sql
 
   # Data installed before the remaining additive migrations must survive.
@@ -144,6 +145,7 @@ SQL
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_upgrade -f tests/postgres/migrations-smoke.sql
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_upgrade -f tests/postgres/panda-inbox.sql
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_upgrade -f tests/postgres/panda-delivery.sql
+  psql -X -v ON_ERROR_STOP=1 -d tor_migrations_upgrade -f tests/postgres/panda-admin-test-delivery.sql
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_upgrade -f tests/postgres/panda-identity.sql
 
   bash tests/postgres/verify-migration-modes.sh

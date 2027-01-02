@@ -56,6 +56,7 @@ if [[ "$CI_PG_SHARD" == "foundation" ]]; then
   cargo test -p tor-ingest --test outbox_pg -- --ignored --test-threads=1
   cargo test -p tor-web --test panda_inbox_http_pg -- --ignored --test-threads=1
   psql -X -v ON_ERROR_STOP=1 --dbname "$TEST_DATABASE_URL" -f tests/postgres/panda-delivery.sql
+  psql -X -v ON_ERROR_STOP=1 --dbname "$TEST_DATABASE_URL" -f tests/postgres/panda-admin-test-delivery.sql
   psql -X -v ON_ERROR_STOP=1 --dbname "$TEST_DATABASE_URL" -f tests/postgres/panda-identity.sql
   cargo test -p tor-ingest --test panda_consumer_pg -- --ignored --test-threads=1
   # Public deterministic encryption fixture, only for this disposable HTTP suite.
