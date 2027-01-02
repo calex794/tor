@@ -307,13 +307,14 @@ test("UI-H05: private overview uses server facts and bounded continuation links"
   const reader = read("crates/web/src/pages/account/overview_metrics.rs");
   const author = read("crates/web/src/pages/account/overview_author.rs");
   const resume = read("crates/web/src/pages/account/account_resume.rs");
+  const work = read("crates/web/src/pages/account/overview_work.rs");
   const css = read("crates/web/assets/account-ui.css");
-  for (const marker of ["<!--ACCOUNT_READER_METRICS-->", "<!--ACCOUNT_AUTHOR_METRICS-->"]) {
+  for (const marker of ["<!--ACCOUNT_READER_METRICS-->", "<!--ACCOUNT_AUTHOR_METRICS-->", "<!--ACCOUNT_WORK_METRICS-->"]) {
     assert.equal(home.split(marker).length,2);
     assert(handler.includes(marker));
   }
   for(const name of ["reader_wallet_balance", "navigation_counts", "home_unread_chapters",
-    "workspace_overview_opens", "overview_income"]) assert(handler.includes(name));
+    "workspace_overview_opens", "overview_income", "workspace_overview_queue", "open_issue_summary"]) assert(handler.includes(name));
   assert(handler.includes("sections.has_books"));
   assert(handler.includes("sections.has_income_history"));
   assert(handler.includes("tokio::join!"));
@@ -330,6 +331,11 @@ test("UI-H05: private overview uses server facts and bounded continuation links"
   assert(resume.includes("shown.insert"));
   assert(css.includes(".me-home-metrics"));
   assert(css.includes(".me-income-graph"));
+  for (const route of ["schedule=enabled&amp;refresh=1", "reserve=lt3&amp;sort=reserve", "status=moderation&amp;refresh=1", "/issues?status=open"]) assert(work.includes(route));
+  assert(work.includes("count > 0"));
+  assert(work.includes("escape_html(&book.title)"));
+  assert(work.includes('name="issues_before"'));
+  assert(css.includes(".me-home-work"));
 });
 
 // BUILD-AGE is covered by the same mandatory test entrypoint.

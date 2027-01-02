@@ -309,6 +309,8 @@ async fn e_12_pg_reader_submission_owner_queue_and_status_audit() {
             .unwrap(),
         StatusMutation::Changed
     );
+    assert_eq!(store.open_issue_summary(author, &digest, None).await.unwrap().unwrap().total, 0);
+    assert!(store.author_page(author, book, Some("open"), None).await.unwrap().unwrap().issues.is_empty());
     let resolved: Option<i64> =
         sqlx::query_scalar("SELECT resolved_version_id FROM text_issues WHERE id=$1")
             .bind(issue_id)

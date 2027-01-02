@@ -74,6 +74,15 @@ function collectOverviewViolations() {
       if (url.search === '?view=updates' && url.hash === '#updated-chapters' &&
           allowContext('updated-chapters')) continue;
     }
+    if (path === '/me/books' && !url.hash && link.closest('.me-home-work') &&
+        /^[1-9]\d*$/.test(link.dataset.workCount || '')) {
+      const expected = {
+        waiting: '?schedule=enabled&refresh=1',
+        reserve: '?reserve=lt3&sort=reserve&direction=asc&refresh=1',
+        moderation: '?status=moderation&refresh=1',
+      }[link.dataset.workMetric];
+      if (expected && url.search === expected && allowContext('work-'+link.dataset.workMetric)) continue;
+    }
     if (path === '/me/inbox' && !url.search && !url.hash && replies?.contains(link) &&
         hasReply && allowContext('reply-inbox')) continue;
     issues.push('duplicate-section-route');

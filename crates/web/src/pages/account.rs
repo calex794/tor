@@ -9,6 +9,8 @@ mod overview_metrics;
 pub(crate) use overview_metrics::OverviewReaderMetrics;
 mod overview_author;
 pub(crate) use overview_author::overview_author_metrics;
+mod overview_work;
+pub(crate) use overview_work::overview_work_metrics;
 pub(crate) mod section_tabs;
 mod workspace;
 pub use account_resume::account_resume_cards;

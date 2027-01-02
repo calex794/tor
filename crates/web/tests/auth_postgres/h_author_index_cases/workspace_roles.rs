@@ -35,6 +35,11 @@ pub(super) async fn mixed_workspace(
          VALUES ({own},{actor},'owner',true),({joined},{foreign_owner},'owner',true),
                 ({joined},{actor},'translator',true) ON CONFLICT DO NOTHING"
     ));
+    let home = send(app, request("GET", "/me", "", session, ORIGIN)).await;
+    assert_eq!(home.status(), StatusCode::OK);
+    let home = body_of(home).await;
+    assert!(home.contains("data-work-metric=\"moderation\""));
+    assert!(home.contains("href=\"/me/books?status=moderation&amp;refresh=1\""));
     let query = format!("/me/books?q=Workspace+role+fixture+{seed}");
     let response = send(app, request("GET", &query, "", session, ORIGIN)).await;
     assert_eq!(response.status(), StatusCode::OK);

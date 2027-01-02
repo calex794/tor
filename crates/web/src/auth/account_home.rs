@@ -4,6 +4,7 @@ use super::*;
 #[derive(Deserialize)]
 pub(super) struct OverviewQuery {
     income_days: Option<u16>,
+    issues_before: Option<i64>,
 }
 
 pub(super) async fn show(
@@ -24,7 +25,9 @@ pub(super) async fn show(
         return deny(StatusCode::BAD_REQUEST);
     };
     let income_days = query.income_days.unwrap_or(30);
-    if !matches!(income_days, 7 | 14 | 30 | 90) {
+    if !matches!(income_days, 7 | 14 | 30 | 90)
+        || query.issues_before.is_some_and(|id| id <= 0)
+    {
         return deny(StatusCode::BAD_REQUEST);
     }
     page(
@@ -33,6 +36,7 @@ pub(super) async fn show(
         verified.actor.user_id.get(),
         verified.administrator,
         income_days,
+        query.issues_before,
     )
     .await
 }
@@ -43,6 +47,7 @@ pub(super) async fn page(
     user_id: i64,
     _administrator: bool,
     income_days: u16,
+    issues_before: Option<i64>,
 ) -> Response {
     let name = match state.accounts.user_display_name(user_id).await {
         Ok(Some(value)) => value,
@@ -110,7 +115,10 @@ pub(super) async fn page(
     let budget = std::time::Duration::from_millis(250);
     let sections = crate::header_nav::account_sections();
     let stats = tor_reading::repositories::book_stats::PgBookStats::new(state.accounts.pool().clone());
-    let (wallet, library, unread_chapters, opens, income) = tokio::join!(
+    let issue_repo = tor_discussions::repositories::text_issues::PgTextIssues::new(
+        state.accounts.pool().clone(),
+    );
+    let (wallet, library, unread_chapters, opens, income, queue, issues) = tokio::join!(
         tokio::time::timeout(budget, finance.reader_wallet_balance(user_id, &digest)),
         tokio::time::timeout(budget, state.bookmarks.navigation_counts(user_id, &digest)),
         tokio::time::timeout(budget, state.bookmarks.home_unread_chapters(user_id, &digest)),
@@ -125,6 +133,22 @@ pub(super) async fn page(
         async {
             if sections.has_income_history {
                 tokio::time::timeout(budget, finance.overview_income(user_id, &digest, income_days))
+                    .await.ok().and_then(Result::ok).flatten()
+            } else {
+                None
+            }
+        },
+        async {
+            if sections.has_books {
+                tokio::time::timeout(budget, state.authoring.workspace_overview_queue(user_id, &digest))
+                    .await.ok().and_then(Result::ok).flatten()
+            } else {
+                None
+            }
+        },
+        async {
+            if sections.has_books {
+                tokio::time::timeout(budget, issue_repo.open_issue_summary(user_id, &digest, issues_before))
                     .await.ok().and_then(Result::ok).flatten()
             } else {
                 None
@@ -170,6 +194,10 @@ pub(super) async fn page(
         .replace(
             "<!--ACCOUNT_AUTHOR_METRICS-->",
             &pages::account::overview_author_metrics(opens, income.as_ref(), income_days),
+        )
+        .replace(
+            "<!--ACCOUNT_WORK_METRICS-->",
+            &pages::account::overview_work_metrics(queue.as_ref(), issues.as_ref(), income_days, issues_before),
         );
     let resume_cards = pages::account_resume_cards(&resumes, &paid_only);
     let resume_markup = if resume_cards.is_empty() {

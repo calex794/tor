@@ -626,6 +626,15 @@
 .me-home-metric dt { color:var(--text-secondary); }
 .me-home-metric dd { margin:0; color:var(--text-main); font-weight:600; font-variant-numeric:tabular-nums; }
 .me-home-author .me-home-metrics { border-block:0; }
+.me-home-work .me-home-metrics { border-block:0; }
+.me-work-filter { display:inline-flex; align-items:baseline; gap:4px 8px; flex-wrap:wrap; min-width:0; font-size:13px; }
+.me-work-count { font-weight:600; font-variant-numeric:tabular-nums; }
+.me-work-issues { margin-top:8px; }
+.me-work-issues h3 { margin:0 0 4px; font-size:14px; }
+.me-work-issues ul { list-style:none; margin:0; padding:0; }
+.me-work-issues li a { display:flex; justify-content:space-between; gap:12px; padding:8px 0; overflow-wrap:anywhere; }
+.me-work-issues li + li { border-top:1px solid var(--border-color); }
+.me-work-issues form { display:flex; flex-wrap:wrap; gap:4px; margin-top:8px; }
 .me-income-periods { display:flex; flex-wrap:wrap; gap:4px; }
 .me-income-periods .ui-button[aria-pressed="true"] { background:var(--bg-secondary); color:var(--text-main); }
 .me-income-graph { display:block; width:100%; max-height:180px; color:var(--text-secondary); }
