@@ -12,6 +12,7 @@ mod credentials;
 pub mod email_ownership;
 pub mod moderation_book_history;
 pub mod moderation_books;
+pub mod moderation_card_info;
 pub mod moderation_overdue_inbox;
 pub mod moderation_overdue_signals;
 pub mod moderation_queue_age;
