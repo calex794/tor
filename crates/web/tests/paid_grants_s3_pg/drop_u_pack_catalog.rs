@@ -2,12 +2,12 @@
 //! identity, become partial, overlap, or alter existing SINGLE references.
 use super::*;
 
+#[path = "drop_u_pack_direct_browser.rs"]
+mod pack_direct_browser;
 #[path = "drop_u_paid_asset_source.rs"]
 mod paid_asset_source;
 #[path = "drop_u_paid_source.rs"]
 mod paid_source;
-#[path = "drop_u_pack_direct_browser.rs"]
-mod pack_direct_browser;
 #[path = "drop_u_pack_source.rs"]
 mod selected_source;
 #[path = "drop_u_pack_selection.rs"]
