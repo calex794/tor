@@ -1,6 +1,8 @@
 //! Creation permission: real live administrator POST, same-session grant/revoke.
 #[path = "../support/book_creation_fixture.rs"]
 mod book_creation_fixture;
+#[path = "book_creation_permission/account_tabs.rs"]
+mod account_tabs;
 use super::*;
 use std::num::NonZeroU32;
 use tor_accounts::services::security::{
@@ -241,6 +243,7 @@ pub(super) async fn grant_and_verify(
         &format!("SELECT string_agg(enabled::text, ',' ORDER BY id) FROM account_book_creation_events WHERE user_id={target} AND changed_by={admin}"),
     );
     assert_eq!(audit, "true,false,true");
+    account_tabs::verify(app, lookup, &url, admin, &admin_digest, &admin_cookies, csrf).await;
     // This isolated bootstrap must not affect later administrator fixtures.
     book_creation_fixture::sql(
         &url,

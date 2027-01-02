@@ -552,4 +552,28 @@ mod tests {
         };
         assert!(invalid.filters().is_err());
     }
+
+    #[test]
+    fn embedded_session_return_cannot_switch_account() {
+        let query = Lookup {
+            user_id: Some(42),
+            tab: Some("sessions".into()),
+            size: Some(50),
+            ..Default::default()
+        };
+        assert_eq!(
+            query.session_return(42).unwrap().as_deref(),
+            Some("/odmen/users?size=50&user_id=42&tab=sessions")
+        );
+        assert!(query.session_return(43).is_err());
+        assert_eq!(Lookup::default().session_return(42).unwrap(), None);
+        let invalid = Lookup {
+            user_id: Some(42),
+            tab: Some("sessions".into()),
+            book_before: Some(1),
+            ..Default::default()
+        };
+        assert!(invalid.filters().is_err());
+    }
+
 }

@@ -27,7 +27,7 @@ pub(super) fn render(page: &AdminOwnedBooksPage, query: &Lookup, target: i64) ->
             let hold = if row.admin_hold { "Да" } else { "Нет" };
             let deletion = match row.lifecycle_status.as_str() {
                 "pending_deletion" => "Ожидает удаления",
-                "active" => "Нет заявки",
+                "in_progress" | "completed" | "abandoned" | "on_hiatus" => "Нет заявки",
                 _ => "Неизвестно",
             };
             let id = row.id;
