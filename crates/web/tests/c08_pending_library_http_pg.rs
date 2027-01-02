@@ -20,6 +20,9 @@ use tor_books::repositories::PgCatalog;
 use tor_reading::repositories::{PgLibrary, PgReader};
 use tower::ServiceExt;
 
+#[path = "c08_pending_library_http_pg/complete.rs"]
+mod complete;
+
 const ORIGIN: &str = "http://127.0.0.1:3098";
 
 fn pg(url: &str, sql: &str) -> String {
@@ -830,9 +833,11 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
     assert_eq!(window.headers()["x-robots-tag"], "noindex, nofollow");
     let window: serde_json::Value = serde_json::from_str(&body(window).await).unwrap();
     assert_eq!(window["total_chapters"], 2);
-    assert!(window["items"].as_array().unwrap().iter().all(|chapter| {
-        chapter["title"] != "UNRELEASED STATE02 TITLE"
-    }));
+    assert!(window["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|chapter| { chapter["title"] != "UNRELEASED STATE02 TITLE" }));
     let sync_path = format!("/api/v1/me/progress/free?chapter_id={free_chapter}");
     let progress = call(&app, "GET", &sync_path, &cookie, "").await;
     assert_eq!(progress.status(), StatusCode::OK);
@@ -873,9 +878,7 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
     assert_eq!(restored["char_offset"], 2);
 
     let manual_path = format!("/read/{free_chapter}/place");
-    let manual = format!(
-        "csrf_token={csrf}&version_id={free_version}&block_index=1&char_offset=4"
-    );
+    let manual = format!("csrf_token={csrf}&version_id={free_version}&block_index=1&char_offset=4");
     let response = call(&app, "POST", &manual_path, &cookie, &manual).await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
     let restored = call(&app, "GET", &sync_path, &cookie, "").await;
@@ -893,7 +896,11 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
     assert!(resumes.iter().any(|entry| {
         entry.book_id == book && entry.chapter_id == free_chapter && entry.block_index == 1
     }));
-    assert!(progress.continue_reading(reader_id).await.unwrap().is_empty());
+    assert!(progress
+        .continue_reading(reader_id)
+        .await
+        .unwrap()
+        .is_empty());
     assert!(progress
         .continue_reading_for_session(reader_id, Some(&session_token_digest(&owner_token)))
         .await
@@ -902,6 +909,13 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
     let home = call(&app, "GET", "/me", &cookie, "").await;
     assert_eq!(home.status(), StatusCode::OK);
     assert!(body(home).await.contains(&format!("/read/{free_chapter}")));
+    complete::verify(
+        &app,
+        &url,
+        (reader_id, free_chapter, free_version),
+        (&cookie, &csrf),
+    )
+    .await;
     assert_eq!(
         pg(
             &url,
@@ -933,11 +947,13 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
         );
     }
     assert_eq!(
-        app.clone().oneshot(save(5, 2)).await.unwrap().status(),
+        app.clone().oneshot(save(5, 3)).await.unwrap().status(),
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        call(&app, "POST", &manual_path, &cookie, &manual).await.status(),
+        call(&app, "POST", &manual_path, &cookie, &manual)
+            .await
+            .status(),
         StatusCode::NOT_FOUND
     );
     assert!(progress
