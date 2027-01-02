@@ -1819,12 +1819,57 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             and body.index("if !verified.administrator") < body.index(".stats_report(None, cursor)")
         ))
     )
+    current_cover_route = (
+        entry["source"] == "crates/web/src/auth/book_cover_preview.rs"
+        and admin_key == ("GET", "/odmen/moderation/cover-preview/{kind}/{id}/{revision}/{slot}",
+                          "admin_current_preview")
+    )
+    audited_current_cover = False
+    if current_cover_route:
+        cover_repo = _production((root / "crates/books/src/repositories/cover_slots/private_preview.rs")
+                                 .read_text(encoding="utf-8"))
+        cover_read = functions.get("read", "")
+        cover_image = functions.get("image", "")
+        lookup = ".moderation_current_preview(&digest, scope)"
+        audited_current_cover = (
+            policy == "scoped"
+            and all(marker in body for marker in (
+                "state.cookies.session_token(&headers)", "session_token_digest(&token)",
+                "state.accounts.session_actor(&digest)", "Ok(Some(actor)) if actor.administrator",
+                "StatusCode::FORBIDDEN", "StatusCode::UNAUTHORIZED",
+                "ModerationCurrentCover::Replacement", "ModerationCurrentCover::Deletion",
+                "read(&state, &cover)", "!= Some(&cover)", "image(bytes)",
+            ))
+            and body.count(lookup) == 2
+            and body.index("actor.administrator") < body.index(lookup)
+            < body.index("read(&state, &cover)") < body.rindex(lookup) < body.index("image(bytes)")
+            and all(marker in cover_repo for marker in (
+                "role.role='administrator'", "role.is_active", "u.account_state='active'",
+                "s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now()",
+                "NOT c.is_withdrawn", "NOT b.is_deleted", "c.revision=$4",
+                "j.actor_user_id=b.owner_user_id", "j.status='done'",
+                "r.id=$2 AND r.book_id=b.id AND r.state='pending'",
+                "r.expected_slot_revision=$3 AND r.expected_slot_revision=c.revision",
+                "r.job_id<>c.job_id", "b.lifecycle_status='pending_deletion'",
+                "b.lifecycle_revision=$3", "r.request_revision=$3",
+                "book_ordinary_deletion_decisions",
+            ))
+            and all(marker in cover_read for marker in (
+                "get_bounded", "8 * 1024 * 1024", "Sha256::digest", "candidate.sha256",
+                "candidate.size_bytes",
+            ))
+            and all(marker in cover_image for marker in (
+                "private_response", "image/webp", "nosniff", "same-origin",
+            ))
+        )
+        if not audited_current_cover:
+            errors.append(f"{label}: approved cover preview lacks live role, exact queue/slot scope, verified bytes or recheck")
     if entry["template"].startswith(("/odmen", "/internal")) and policy != "deny" and not (
             audited_admin or audited_support or audited_refund or prepared_refund or approved_refund or rejected_refund or audited_payout
             or audited_s049 or audited_s049_book_admin or audited_s049_appeal_admin
             or audited_s049_paid_review or audited_s049_paid_appeal_admin
             or audited_s049_free_review or audited_s049_free_appeal_admin or audited_audience or audited_g09 or audited_surprises or audited_exposure or audited_editorial
-            or audited_ratio_admin or audited_rec_admin_pages or audited_continuation_admin or admin_entry_proof or audited_s3_connection or audited_admin_sessions or audited_traffic or audited_book_creation):
+            or audited_ratio_admin or audited_rec_admin_pages or audited_continuation_admin or admin_entry_proof or audited_s3_connection or audited_admin_sessions or audited_traffic or audited_book_creation or audited_current_cover):
         errors.append(f"{label}: admin/internal route requires separately reviewed role policy")
     if policy == "admin_free_comment_appeals":
         repo = _production((ROOT / "crates/social/src/repositories/free_comment_appeals.rs")
@@ -2633,6 +2678,8 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                     "AND (author_user_id=$3 OR $3=$4)",
                 ))
             )
+        elif current_cover_route:
+            scoped = audited_current_cover
         elif (entry["source"] == "crates/web/src/auth/book_cover_preview.rs"
               and entry["template"] == "/moderation/books/{id}/cover/card.webp"):
             repo = _production((root / "crates/books/src/repositories/cover_slots/private_preview.rs")
