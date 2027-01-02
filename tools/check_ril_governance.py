@@ -1838,6 +1838,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 "state.accounts.session_actor(&digest)", "Ok(Some(actor)) if actor.administrator",
                 "StatusCode::FORBIDDEN", "StatusCode::UNAUTHORIZED",
                 "ModerationCurrentCover::Replacement", "ModerationCurrentCover::Deletion",
+                "ModerationCurrentCover::Control",
                 "read(&state, &cover)", "!= Some(&cover)", "image(bytes)",
             ))
             and body.count(lookup) == 2
@@ -1853,6 +1854,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 "r.job_id<>c.job_id", "b.lifecycle_status='pending_deletion'",
                 "b.lifecycle_revision=$3", "r.request_revision=$3",
                 "book_ordinary_deletion_decisions",
+                "b.id=$2 AND b.visibility_status_revision=$3",
             ))
             and all(marker in cover_read for marker in (
                 "get_bounded", "8 * 1024 * 1024", "Sha256::digest", "candidate.sha256",
