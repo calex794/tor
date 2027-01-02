@@ -411,10 +411,33 @@ async fn s049_comment_hide_appeal_requires_independent_admin_and_immutable_audit
         StatusCode::FORBIDDEN
     );
     let admin_cookies = format!("{second}; {admin_cookie}");
+    let unified = format!("/odmen/book-reports?tab=appeals&kind=6&q={appeal}");
+    let response = send(&app, "GET", &unified, &admin_cookies, "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let workspace = body(response).await;
+    assert!(workspace.contains(&format!("id=\"review-6-{appeal}\"")));
+    assert!(workspace.contains("Первоначальный проверяющий"));
+    assert!(workspace.contains("Причина скрытия"));
+    assert!(workspace.contains("value=\"restored\""));
+    let original = send(&app, "GET", &unified, &first, "").await;
+    assert_eq!(original.status(), StatusCode::OK);
+    let original = body(original).await;
+    assert!(original.contains("Апелляцию должен рассмотреть другой администратор"));
+    assert!(!original.contains("value=\"restored\""));
+    let unified_decision = format!("{decision_path}?inbox=yes");
     let (a, b) = tokio::join!(
-        send(&app, "POST", &decision_path, &admin_cookies, &decision),
-        send(&app, "POST", &decision_path, &admin_cookies, &decision)
+        send(&app, "POST", &unified_decision, &admin_cookies, &decision),
+        send(&app, "POST", &unified_decision, &admin_cookies, &decision)
     );
+    let success = if a.status() == StatusCode::SEE_OTHER { &a } else { &b };
+    assert_eq!(success.headers()[header::LOCATION], "/odmen/book-reports?tab=appeals");
+    let unified_history = format!("/odmen/book-reports?tab=history&kind=6&q={appeal}");
+    let response = send(&app, "GET", &unified_history, &admin_cookies, "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let workspace = body(response).await;
+    assert!(workspace.contains(&format!("id=\"review-6-{appeal}\"")));
+    assert!(workspace.contains("Комментарий восстановлен"));
+    assert!(workspace.contains("Second review"));
     let mut codes = [a.status().as_u16(), b.status().as_u16()];
     codes.sort_unstable();
     assert_eq!(
