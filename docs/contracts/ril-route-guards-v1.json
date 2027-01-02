@@ -3566,6 +3566,13 @@
       "policy": "scoped"
     },
     {
+      "method": "GET",
+      "template": "/odmen/moderation/cover-preview/{kind}/{id}/{revision}/{slot}",
+      "source": "crates/web/src/auth/book_cover_preview.rs",
+      "handler": "admin_current_preview",
+      "policy": "scoped"
+    },
+    {
       "method": "POST",
       "template": "/me/teams/{id}/media/{kind}",
       "source": "crates/web/src/author_cover_http.rs",
