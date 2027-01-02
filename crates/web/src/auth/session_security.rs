@@ -115,7 +115,7 @@ pub(super) async fn revoke(
             Ok(Some(_)) => {
                 crate::admission::forget_account(user);
                 crate::admission::verified(session_token_digest(&token), Some(user));
-                private_response(Redirect::to("/me/security/sessions"), &[])
+                private_response(Redirect::to("/me/settings?tab=security"), &[])
             }
             Ok(None) => private_response(StatusCode::NOT_FOUND, &[]),
             Err(_) => private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
@@ -137,7 +137,7 @@ pub(super) async fn revoke(
                 private_response(Redirect::to("/login"), &state.cookies.cleared_cookies())
             } else {
                 crate::admission::verified(session_token_digest(&token), Some(user));
-                private_response(Redirect::to("/me/security/sessions"), &[])
+                private_response(Redirect::to("/me/settings?tab=security"), &[])
             }
         }
         Ok(None) => private_response(StatusCode::NOT_FOUND, &[]),

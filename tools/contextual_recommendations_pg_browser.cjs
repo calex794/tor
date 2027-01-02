@@ -122,7 +122,7 @@ async function feed(context,seed){const response=await context.request.get(base+
   await controls.locator('summary').click();
   const choice=controls.locator('form').filter({has:page.locator(`input[name="book_id"][value="${manual}"]`)});
   assert.equal(await choice.count(),1,'manual recommendation must have an exact feedback command');
-  await choice.getByRole('button').click();await page.waitForURL('**/me/recommendations');
+  await choice.getByRole('button').click();await page.waitForURL(base+'/me/settings?tab=exclusions');
   assert.ok(!(await feed(admin,seed)).items.some(i=>Number(i.book_id)===manual));
   assert.ok((await feed(anonymous,seed)).items.some(i=>Number(i.book_id)===manual));
   // Removing a manual link is live; content may still qualify, but never with a stale manual reason.

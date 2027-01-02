@@ -46,7 +46,8 @@ pub(super) struct TopicsForm {
     excluded_owners: Option<String>,
 }
 
-pub(super) fn form(
+#[cfg(test)]
+fn form(
     settings: &TopicPreferences,
     csrf: &str,
     owner_labels: &[(i64, String)],
@@ -299,7 +300,7 @@ pub(super) async fn submit(
         Err(status) => return deny(status),
     };
     let destination = match form.return_tab.as_deref() {
-        None => "/me/recommendations",
+        None => "/me/settings?tab=recommendations",
         Some("recommendations") => "/me/settings?tab=recommendations",
         Some("exclusions") => "/me/settings?tab=exclusions",
         _ => return deny(axum::http::StatusCode::BAD_REQUEST),

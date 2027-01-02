@@ -154,9 +154,16 @@ async fn password_rotation_impl() {
     )
     .await;
     assert_eq!(no_auth.status(), StatusCode::SEE_OTHER);
-    let settings = send(
+    let legacy = send(
         &app,
         request("GET", "/me/settings/password", "", &first_session, ORIGIN),
+    ).await;
+    assert_eq!(legacy.status(), StatusCode::SEE_OTHER);
+    assert_eq!(legacy.headers()[header::LOCATION], "/me/settings?tab=security");
+    assert_eq!(legacy.headers()[header::CACHE_CONTROL], "no-store");
+    let settings = send(
+        &app,
+        request("GET", "/me/settings?tab=security", "", &first_session, ORIGIN),
     )
     .await;
     assert_eq!(settings.status(), StatusCode::OK);

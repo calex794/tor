@@ -126,7 +126,7 @@ fn panel_with_notice(
         }
         out.push_str("</div></article>");
     }
-    out.push_str("</div><p><a href=\"/me/recommendations\">Скрытые книги</a></p></div></section>");
+    out.push_str("</div><p><a href=\"/me/settings?tab=exclusions\">Скрытые книги</a></p></div></section>");
     out
 }
 
@@ -245,7 +245,7 @@ pub(super) fn book_detail_panel(
         String::new()
     } else {
         format!(
-            r#"<details class="book-detail-rec-preferences"><summary>Настроить рекомендации</summary>{preferences}<a href="/me/recommendations">Скрытые книги</a></details>"#
+            r#"<details class="book-detail-rec-preferences"><summary>Настроить рекомендации</summary>{preferences}<a href="/me/settings?tab=exclusions">Скрытые книги</a></details>"#
         )
     };
     format!(
@@ -316,10 +316,22 @@ pub(super) fn shelf_cards_with_previews(
 pub(super) async fn page(
     State(state): State<Runtime>,
     headers: HeaderMap,
-    Query(query): Query<PageQuery>,
+    query: Result<Query<PageQuery>, axum::extract::rejection::QueryRejection>,
 ) -> Response {
-    // Preserve the combined legacy GET while consumers migrate to the tabs.
-    settings_content(state, headers, query.after, None).await
+    let Ok(Query(query)) = query else {
+        return deny(StatusCode::BAD_REQUEST);
+    };
+    match actor(&state, &headers).await {
+        Ok(_) => {}
+        Err(StatusCode::UNAUTHORIZED) => return private_response(Redirect::to("/login"), &[]),
+        Err(status) => return deny(status),
+    }
+    let destination = match query.after {
+        Some(after) if after > 0 => format!("/me/settings?tab=exclusions&after={after}"),
+        Some(_) => return deny(StatusCode::BAD_REQUEST),
+        None => "/me/settings?tab=recommendations".to_owned(),
+    };
+    private_response(Redirect::to(&destination), &[])
 }
 
 pub(crate) async fn settings_page(
@@ -328,15 +340,7 @@ pub(crate) async fn settings_page(
     after: Option<i64>,
     tab: html::account::settings::SettingsTab,
 ) -> Response {
-    settings_content(state, headers, after, Some(tab)).await
-}
 
-async fn settings_content(
-    state: Runtime,
-    headers: HeaderMap,
-    after: Option<i64>,
-    tab: Option<html::account::settings::SettingsTab>,
-) -> Response {
     use html::account::settings::{self, SettingsTab};
     let (user_id, digest) = match actor(&state, &headers).await {
         Ok(value) => value,
@@ -355,36 +359,25 @@ async fn settings_content(
                 super::topics::owner_labels(&state, &preferences.excluded_owner_ids),
                 super::topics::catalogue_topics(&state),
             );
-            let form = match tab {
-                None => super::topics::form(&preferences, &csrf, &labels, &taxonomy),
-                Some(tab) => super::topics::tab_form(&preferences, &csrf, &labels, &taxonomy, tab),
-            };
+            let form = super::topics::tab_form(&preferences, &csrf, &labels, &taxonomy, tab);
             body.push_str(&form);
         }
         Ok(false) => {}
         Err(error) => return api::error(error),
     }
-    if tab != Some(SettingsTab::Recommendations) {
+    if tab == SettingsTab::Exclusions {
         let hidden = match state.store.hidden_books(user_id, after.unwrap_or(0)).await {
             Ok(value) => value,
             Err(error) => return api::error(error),
         };
-        body.push_str(r#"<section class="book-section-card" id="excluded-books"><h2>Скрытые книги</h2><p>«Не интересно» скрывает книгу только для вас на 30 дней. Вернуть книгу можно в списке ниже.</p>"#);
+        body.push_str(r#"<section class="book-section-card" id="excluded-books"><h2>Скрытые книги</h2><p>«Не интересно» скрывает книгу только для вас на 30 дней. Вернуть книгу можно в списке ниже. Это явный выбор в вашей учётной записи; он не включает учёт посещений и чтения.</p>"#);
         for book in &hidden {
             let _ = write!(
                 body,
                 r#"<article><a href="/books/{}">{}</a>{}</article>"#,
                 html::escape_html(&book.book_id),
                 html::escape_html(&book.title),
-                if tab == Some(SettingsTab::Exclusions) {
-                    choice_form(&book.book_id, book.revision, false, &csrf).replacen(
-                        "</form>",
-                        r#"<input type="hidden" name="return_tab" value="exclusions"></form>"#,
-                        1,
-                    )
-                } else {
-                    choice_form(&book.book_id, book.revision, false, &csrf)
-                }
+                choice_form(&book.book_id, book.revision, false, &csrf)
             );
         }
         if hidden.is_empty() {
@@ -393,11 +386,7 @@ async fn settings_content(
         if hidden.len() == 20
             && let Some(last) = hidden.last()
         {
-            let prefix = if tab.is_some() {
-                "/me/settings?tab=exclusions&amp;after="
-            } else {
-                "/me/recommendations?after="
-            };
+            let prefix = "/me/settings?tab=exclusions&amp;after=";
             let _ = write!(
                 body,
                 r#"<p><a href="{prefix}{}">Следующая страница</a></p>"#,
@@ -406,15 +395,15 @@ async fn settings_content(
         }
         body.push_str("</section>");
     }
-    // Only the historical page retains the feed, not the settings tabs.
-    if tab.is_none() && state.enabled
+    // Preserve the existing recommendation preview on its own tab.
+    if tab == SettingsTab::Recommendations && state.enabled
         && let Ok(feed) =
             api::load(&state, Some((user_id, digest)), Surface::Library, None, 10).await
     {
         body.push_str(&panel(&feed, &csrf));
     }
     secure_page(
-        settings::render(tab.unwrap_or(SettingsTab::Recommendations), &csrf, &body),
+        settings::render(tab, &csrf, &body),
         &cookies,
     )
 }
@@ -454,7 +443,7 @@ pub(super) async fn feedback(
         Err(status) => return deny(status),
     };
     let destination = match form.return_tab.as_deref() {
-        None => "/me/recommendations",
+        None => "/me/settings?tab=exclusions",
         Some("exclusions") => "/me/settings?tab=exclusions",
         _ => return deny(StatusCode::BAD_REQUEST),
     };

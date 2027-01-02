@@ -178,7 +178,7 @@ async fn a_03_bulk_session_revocation_preserves_current_and_foreign_http_pg() {
     assert!(visible[0].current, "current device must never be cut off");
     let page = send(
         &app,
-        request("GET", "/me/security/sessions", "", &current, ORIGIN),
+        request("GET", "/me/settings?tab=security", "", &current, ORIGIN),
     )
     .await;
     assert_eq!(page.status(), StatusCode::OK);
@@ -233,7 +233,7 @@ async fn a_03_bulk_session_revocation_preserves_current_and_foreign_http_pg() {
     )
     .await;
     assert_eq!(success.status(), StatusCode::SEE_OTHER);
-    assert_eq!(success.headers()[header::LOCATION], "/me/security/sessions");
+    assert_eq!(success.headers()[header::LOCATION], "/me/settings?tab=security");
     assert!(!success.headers().contains_key(header::SET_COOKIE));
     let remaining = accounts
         .list_active_sessions(user, &current_digest)
@@ -313,14 +313,21 @@ async fn run_case() {
 
     let anon = send(
         &app,
-        request("GET", "/me/security/sessions", "", "", ORIGIN),
+        request("GET", "/me/settings?tab=security", "", "", ORIGIN),
     )
     .await;
     assert_eq!(anon.status(), StatusCode::SEE_OTHER);
 
-    let shown = send(
+    let legacy = send(
         &app,
         request("GET", "/me/security/sessions", "", &first, ORIGIN),
+    ).await;
+    assert_eq!(legacy.status(), StatusCode::SEE_OTHER);
+    assert_eq!(legacy.headers()[header::LOCATION], "/me/settings?tab=security");
+    assert_eq!(legacy.headers()[header::CACHE_CONTROL], "no-store");
+    let shown = send(
+        &app,
+        request("GET", "/me/settings?tab=security", "", &first, ORIGIN),
     )
     .await;
     assert_eq!(shown.status(), StatusCode::OK);
@@ -424,7 +431,7 @@ async fn run_case() {
     )
     .await;
     assert_eq!(success.status(), StatusCode::SEE_OTHER);
-    assert_eq!(success.headers()[header::LOCATION], "/me/security/sessions");
+    assert_eq!(success.headers()[header::LOCATION], "/me/settings?tab=security");
     assert_eq!(
         send(&app, request("GET", "/me", "", &second, ORIGIN))
             .await
@@ -442,7 +449,7 @@ async fn run_case() {
 
     let history = send(
         &app,
-        request("GET", "/me/security/sessions", "", &first, ORIGIN),
+        request("GET", "/me/settings?tab=security", "", &first, ORIGIN),
     )
     .await;
     assert_eq!(history.status(), StatusCode::OK);
@@ -455,7 +462,7 @@ async fn run_case() {
     assert!(!history.contains(&second));
     let other_history = send(
         &app,
-        request("GET", "/me/security/sessions", "", &foreign, ORIGIN),
+        request("GET", "/me/settings?tab=security", "", &foreign, ORIGIN),
     )
     .await;
     assert_eq!(other_history.status(), StatusCode::OK);

@@ -43,6 +43,24 @@ async fn settings_page(
     }
 }
 
+async fn legacy_tab(state: &AuthState, headers: &HeaderMap, destination: &'static str) -> Response {
+    use crate::auth_cookies::private_response;
+    use axum::response::Redirect;
+    match super::session_user(state, headers).await {
+        Ok(Some(_)) => private_response(Redirect::to(destination), &[]),
+        Ok(None) => private_response(Redirect::to("/login"), &[]),
+        Err(status) => super::deny(status),
+    }
+}
+
+pub(super) async fn security_alias(State(state): State<AuthState>, headers: HeaderMap) -> Response {
+    legacy_tab(&state, &headers, "/me/settings?tab=security").await
+}
+
+async fn notification_alias(State(state): State<AuthState>, headers: HeaderMap) -> Response {
+    legacy_tab(&state, &headers, "/me/settings?tab=notifications").await
+}
+
 pub(super) fn router() -> Router<AuthState> {
     Router::new()
         .route("/assets/account-reset.js", get(password_reset::script))
@@ -60,7 +78,7 @@ pub(super) fn router() -> Router<AuthState> {
         )
         .route(
             "/me/security/sessions",
-            get(session_security::page).post(session_security::revoke),
+            get(security_alias).post(session_security::revoke),
         )
         .route("/api/v1/me/password", post(password_change::api_submit))
         .route(
@@ -81,7 +99,7 @@ pub(super) fn router() -> Router<AuthState> {
         )
         .route(
             "/me/notification-settings",
-            get(notification_settings::page).post(notification_settings::save),
+            get(notification_alias).post(notification_settings::save),
         )
         .route(
             "/me/notification-email/request",

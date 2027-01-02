@@ -92,7 +92,7 @@ pub(super) async fn save(
         .set_delivery_preference(actor, mode)
         .await
     {
-        Ok(()) => private_response(Redirect::to("/me/notification-settings"), &[]),
+        Ok(()) => private_response(Redirect::to("/me/settings?tab=notifications"), &[]),
         Err(PreferenceError::Invalid) => deny(StatusCode::BAD_REQUEST),
         Err(PreferenceError::Unavailable) => deny(StatusCode::SERVICE_UNAVAILABLE),
     }
@@ -160,7 +160,7 @@ pub(super) async fn request_email_proof(
         // Never echo a token, mailbox or transport diagnostics to the caller.
         return deny(StatusCode::SERVICE_UNAVAILABLE);
     }
-    private_response(Redirect::to("/me/notification-settings"), &[])
+    private_response(Redirect::to("/me/settings?tab=notifications"), &[])
 }
 
 pub(super) async fn confirm_email_proof(
@@ -190,7 +190,7 @@ pub(super) async fn confirm_email_proof(
         .confirm_opt_in(actor, &digest)
         .await
     {
-        Ok(true) => private_response(Redirect::to("/me/notification-settings"), &[]),
+        Ok(true) => private_response(Redirect::to("/me/settings?tab=notifications"), &[]),
         Ok(false) => deny(StatusCode::UNPROCESSABLE_ENTITY),
         Err(PreferenceError::Invalid) => deny(StatusCode::BAD_REQUEST),
         Err(PreferenceError::Unavailable) => deny(StatusCode::SERVICE_UNAVAILABLE),
@@ -219,7 +219,7 @@ pub(super) async fn revoke_email_consent(
         .revoke(actor)
         .await
     {
-        Ok(_) => private_response(Redirect::to("/me/notification-settings"), &[]),
+        Ok(_) => private_response(Redirect::to("/me/settings?tab=notifications"), &[]),
         Err(PreferenceError::Invalid) => deny(StatusCode::BAD_REQUEST),
         Err(PreferenceError::Unavailable) => deny(StatusCode::SERVICE_UNAVAILABLE),
     }

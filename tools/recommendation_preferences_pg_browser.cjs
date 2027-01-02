@@ -63,7 +63,7 @@ async function submit(page,form,endpoint) {
     form.getByRole('button').click(),
   ]);
   await privateResponse(response,303);
-  await page.waitForURL('**/me/recommendations');
+  await page.waitForURL(base+'/me/settings?tab=exclusions');
 }
 async function checkStorage(context,page) {
   for (const cookie of await context.cookies()) {
@@ -77,7 +77,7 @@ async function checkStorage(context,page) {
 }
 async function evidence(page,width) {
   await page.setViewportSize({width,height:900});
-  await privateResponse(await page.goto(base+'/me/recommendations'));
+  await privateResponse(await page.goto(base+'/me/settings?tab=exclusions'));
   await assertNoControls(page);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   assert.ok(await page.getByRole('heading',{name:'Скрытые книги',exact:true}).isVisible());
@@ -106,7 +106,7 @@ async function evidence(page,width) {
     const user=await register(page,email);
     users.push(user);
     noSubject(user);
-    await privateResponse(await page.goto(base+'/me/recommendations'));
+    await privateResponse(await page.goto(base+'/me/settings?tab=recommendations'));
     await assertNoControls(page);
     const visible=card(page,book);
     assert.equal(await visible.count(),1);
@@ -124,7 +124,7 @@ async function evidence(page,width) {
     assert.equal(saved.revision,1);
     const epoch=sql(`SELECT feedback_epoch FROM rec_preference_accounts WHERE user_id=${user}`);
     assert.equal(epoch,'0');
-    await privateResponse(await page.goto(base+'/me/recommendations'));
+    await privateResponse(await page.goto(base+'/me/settings?tab=exclusions'));
     assert.deepEqual(preference(user,book),saved,'GET must not extend preference expiry');
     noSubject(user);
     await checkStorage(context,page);
@@ -141,7 +141,7 @@ async function evidence(page,width) {
     assert.deepEqual(preference(user,book),saved);
     assert.deepEqual(command(user,hideKey),savedCommand);
     assert.equal(sql(`SELECT feedback_epoch FROM rec_preference_accounts WHERE user_id=${user}`),epoch);
-    await privateResponse(await page.goto(base+'/me/recommendations'));
+    await privateResponse(await page.goto(base+'/me/settings?tab=exclusions'));
     await assertNoControls(page);
     assert.equal(await clearForm(page,book).count(),1);
     assert.equal(await card(page,book).count(),0);
@@ -155,13 +155,14 @@ async function evidence(page,width) {
     });
     const plain=await noJs.newPage();
     await login(plain,email);
-    await privateResponse(await plain.goto(base+'/me/recommendations'));
+    await privateResponse(await plain.goto(base+'/me/settings?tab=exclusions'));
     assert.equal(await clearForm(plain,book).count(),1);
     await submit(plain,clearForm(plain,book),'/me/recommendations/feedback');
     const cleared=preference(user,book);
     assert.equal(cleared.hidden,false);
     assert.equal(cleared.revision,2);
     assert.equal(await clearForm(plain,book).count(),0);
+    await privateResponse(await plain.goto(base+'/me/settings?tab=recommendations'));
     assert.equal(await card(plain,book).count(),1);
     assert.equal(await card(plain,book).getAttribute('data-rec-ticket'),null);
     assert.deepEqual(optionalSnapshot(user),scope);

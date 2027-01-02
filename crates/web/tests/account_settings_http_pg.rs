@@ -217,6 +217,21 @@ async fn a_04_a_06_profile_http_rejects_guest_foreign_actor_csrf_and_stale_revis
         assert_eq!(response.status(), StatusCode::CONFLICT);
         assert_eq!(json(response).await["error"]["code"], "HANDLE_LOCKED");
     }
+    for (old, canonical) in [
+        ("/me/notification-settings", "/me/settings?tab=notifications"),
+        ("/me/recommendations", "/me/settings?tab=recommendations"),
+        ("/me/recommendations?after=17", "/me/settings?tab=exclusions&after=17"),
+    ] {
+        let response = call(&app, "GET", old, &cookies, ORIGIN, String::new()).await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(response.headers()[header::LOCATION], canonical);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    }
+    for invalid in ["/me/settings?tab=unknown", "/me/settings?tab=security&tab=profile", "/me/recommendations?after=-1"] {
+        let response = call(&app, "GET", invalid, &cookies, ORIGIN, String::new()).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    }
     let settings = call(&app, "GET", "/me/settings", &cookies, ORIGIN, String::new()).await;
     assert_eq!(settings.status(), StatusCode::OK);
     let html = to_bytes(settings.into_body(), 64 * 1024).await.unwrap();

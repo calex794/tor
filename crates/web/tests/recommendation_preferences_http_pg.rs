@@ -85,7 +85,7 @@ async fn explicit_choice_without_subject_has_real_replay_cas_and_actor_isolation
     assert_eq!(state["revision"], 1);
     h.assert_no_analytics_subject(actor);
 
-    let settings = h.get(actor, "/me/recommendations").await;
+    let settings = h.get(actor, "/me/settings?tab=exclusions").await;
     private(&settings, StatusCode::OK);
     let html = text(settings).await;
     assert!(html.contains("он не включает учёт посещений и чтения"));
@@ -218,7 +218,7 @@ async fn explicit_choice_survives_database_retirement_and_old_client_commands() 
     assert!(!contains_book(&feed(&h, actor).await, h.book));
     assert!(contains_book(&feed(&h, &h.other).await, h.book));
     h.assert_no_analytics_subject(&h.other);
-    let settings = text(h.get(actor, "/me/recommendations").await).await;
+    let settings = text(h.get(actor, "/me/settings?tab=exclusions").await).await;
     assert!(!settings.contains("data-flow-consent"));
     assert!(!settings.contains("/me/recommendations/consent"));
     assert!(!settings.contains("data-rec-ticket"));
@@ -277,7 +277,7 @@ async fn preferences_keep_origin_csrf_live_acl_and_work_with_operator_collection
         true,
     )
     .await;
-    let settings = h.get(actor, "/me/recommendations").await;
+    let settings = h.get(actor, "/me/settings?tab=exclusions").await;
     private(&settings, StatusCode::OK);
     assert!(text(settings).await.contains("Вернуть в рекомендации"));
     h.assert_no_analytics_subject(actor);
@@ -289,7 +289,7 @@ async fn preferences_keep_origin_csrf_live_acl_and_work_with_operator_collection
     let hidden = h.get(actor, FEEDBACK).await;
     private(&hidden, StatusCode::OK);
     assert_eq!(json(hidden).await, json!([]));
-    let settings = text(h.get(actor, "/me/recommendations").await).await;
+    let settings = text(h.get(actor, "/me/settings?tab=exclusions").await).await;
     assert!(!settings.contains("Preference &amp;"));
     private(
         &h.feedback(
@@ -351,7 +351,7 @@ async fn explicit_topic_form_is_private_and_exclusions_are_account_scoped() {
         "UPDATE books SET tags=ARRAY['home-blocked-topic'] WHERE id={}",
         h.book
     ));
-    let settings = h.get(actor, "/me/recommendations").await;
+    let settings = h.get(actor, "/me/settings?tab=recommendations").await;
     private(&settings, StatusCode::OK);
     let html = text(settings).await;
     assert!(html.contains("action=\"/me/recommendations/topics\""));
@@ -377,7 +377,7 @@ async fn explicit_topic_form_is_private_and_exclusions_are_account_scoped() {
     private(&h.form(actor, endpoint, &form).await, StatusCode::CONFLICT);
     assert!(!contains_book(&feed(&h, actor).await, h.book));
     assert!(contains_book(&feed(&h, &h.other).await, h.book));
-    let saved = h.get(actor, "/me/recommendations").await;
+    let saved = h.get(actor, "/me/settings?tab=exclusions").await;
     private(&saved, StatusCode::OK);
     let html = text(saved).await;
     assert!(html.contains(">Marvel</textarea>"));
@@ -395,7 +395,7 @@ async fn explicit_topic_form_is_private_and_exclusions_are_account_scoped() {
     assert!(exclusions.contains("<textarea hidden name=\"preferred_fandoms\">Marvel</textarea>"));
     assert!(exclusions.contains("id=\"excluded-books\""));
     assert!(!exclusions.contains("id=\"rec-preferred_fandoms\""));
-    assert!(!text(h.get(&h.other, "/me/recommendations").await)
+    assert!(!text(h.get(&h.other, "/me/settings?tab=exclusions").await)
         .await
         .contains(">home-blocked-topic</textarea>"));
 
@@ -425,7 +425,7 @@ async fn explicit_topic_form_is_private_and_exclusions_are_account_scoped() {
         )),
         format!("{{{}}}", h.other.id)
     );
-    let saved = text(h.get(actor, "/me/recommendations").await).await;
+    let saved = text(h.get(actor, "/me/settings?tab=exclusions").await).await;
     assert!(saved.contains(&format!(">id:{}</textarea>", h.other.id)));
     assert!(saved.contains(&format!("@{handle}")));
     let own_handle = format!("owner{}", actor.id);
@@ -468,7 +468,7 @@ async fn explicit_topic_form_is_private_and_exclusions_are_account_scoped() {
         )),
         format!("{{{},{}}}", ids[0], ids[1])
     );
-    let saved = text(h.get(actor, "/me/recommendations").await).await;
+    let saved = text(h.get(actor, "/me/settings?tab=exclusions").await).await;
     assert!(saved.contains(&format!("@{own_handle}")));
     assert!(saved.contains(&format!("@{handle}")));
     private(
@@ -506,7 +506,7 @@ async fn explicit_topic_form_is_private_and_exclusions_are_account_scoped() {
         "UPDATE books SET fandoms=ARRAY['FixtureFandom'] WHERE id={}",
         h.book
     ));
-    let html = text(h.get(actor, "/me/recommendations").await).await;
+    let html = text(h.get(actor, "/me/settings?tab=recommendations").await).await;
     assert!(html.contains("name=\"add_preferred_fandoms\""));
     let chosen = format!(
         "{}&add_preferred_fandoms=FixtureFandom",

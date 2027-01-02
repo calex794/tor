@@ -24,7 +24,14 @@ async function submit(page, action, fields, status, scope = page) {
   assert.ok(body.get('csrf_token') === csrf);
   for (const [name, value] of Object.entries(fields)) assert.ok(body.get(name) === value);
   await page.waitForLoadState('domcontentloaded');
-  assert.ok(!new URL(page.url()).search, 'unexpected query on ' + action);
+  const destination = new URL(page.url());
+  const expectedTab = {'/me/notification-settings':'notifications','/me/security/sessions':'security'}[action];
+  if (expectedTab) {
+    assert.equal(destination.pathname, '/me/settings');
+    assert.equal(destination.search, '?tab='+expectedTab);
+  } else {
+    assert.ok(!destination.search, 'unexpected query on ' + action);
+  }
 }
 
 module.exports = async function checkNativeAccount(page, base, password, nonce, originalEmail) {

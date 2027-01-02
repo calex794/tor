@@ -39,7 +39,7 @@ pub(super) struct ApiPasswordForm {
 }
 
 pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> Response {
-    super::session_security::page(State(state), headers).await
+    super::settings_routes::security_alias(State(state), headers).await
 }
 
 async fn rotate(
