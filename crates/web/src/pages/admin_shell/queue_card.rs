@@ -131,7 +131,7 @@ pub(crate) fn age_label(level: Option<&str>) -> &'static str {
     }
 }
 
-fn waiting_text(seconds: i64) -> String {
+pub(crate) fn waiting_text(seconds: i64) -> String {
     let minutes = seconds.max(0) / 60;
     if minutes == 0 {
         "Менее минуты".to_owned()
