@@ -84,5 +84,9 @@ fn administrator_cover_card_uses_candidate_preview_and_separate_decisions() {
         2
     );
     assert_eq!(html.matches(r#"value="&lt;&amp;""#).count(), 2);
-    assert_eq!(html.matches(r#"name="expected_slot_revision" value="4""#).count(), 2);
+    assert_eq!(
+        html.matches(r#"name="expected_slot_revision" value="4""#)
+            .count(),
+        2
+    );
 }
