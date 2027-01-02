@@ -148,7 +148,7 @@ pub(super) async fn get_free(
     };
     let chapter = match state
         .reader
-        .public_chapter_for_session(reader_chapter_id, Some(&digest))
+        .direct_chapter_for_session(reader_chapter_id, Some(&digest))
         .await
     {
         Ok(Some(chapter)) => chapter,
@@ -164,7 +164,11 @@ pub(super) async fn get_free(
     let Ok(version_id) = i64::try_from(chapter.version_id) else {
         return deny(StatusCode::NOT_FOUND);
     };
-    match state.sync.free_state(actor, chapter_id).await {
+    match state
+        .sync
+        .free_state_for_session(actor, chapter_id, Some(&digest))
+        .await
+    {
         Ok(saved) => private_response(Json(actual_state(chapter_id, version_id, saved)), &[]),
         Err(error) => {
             let code = status(error);
@@ -216,7 +220,7 @@ pub(super) async fn put_free(
     };
     let chapter = match state
         .reader
-        .public_chapter_for_session(reader_chapter_id, Some(&digest))
+        .direct_chapter_for_session(reader_chapter_id, Some(&digest))
         .await
     {
         Ok(Some(chapter)) => chapter,

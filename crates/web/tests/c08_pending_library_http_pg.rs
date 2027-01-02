@@ -819,6 +819,58 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
     let free_html = body(free_response).await;
     assert!(free_html.contains("Exact pending FREE text"));
     assert!(!free_html.contains("property=\"og:title\""));
+    assert!(free_html.contains("data-free-progress-csrf="));
+    let toc = format!("/api/v1/books/{book}/toc/window?around_chapter_id={free_chapter}&limit=2");
+    assert_eq!(
+        call(&app, "GET", &toc, "", "").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    let window = call(&app, "GET", &toc, &cookie, "").await;
+    assert_eq!(window.status(), StatusCode::OK);
+    assert_eq!(window.headers()["x-robots-tag"], "noindex, nofollow");
+    let window: serde_json::Value = serde_json::from_str(&body(window).await).unwrap();
+    assert_eq!(window["total_chapters"], 2);
+    assert!(window["items"].as_array().unwrap().iter().all(|chapter| {
+        chapter["title"] != "UNRELEASED STATE02 TITLE"
+    }));
+    let sync_path = format!("/api/v1/me/progress/free?chapter_id={free_chapter}");
+    let progress = call(&app, "GET", &sync_path, &cookie, "").await;
+    assert_eq!(progress.status(), StatusCode::OK);
+    let initial: serde_json::Value = serde_json::from_str(&body(progress).await).unwrap();
+    assert_eq!(initial["revision"], 0);
+    let save = |offset: i32, revision: i64| {
+        Request::builder()
+            .method("PUT")
+            .uri("/api/v1/me/progress/free")
+            .header(header::ORIGIN, ORIGIN)
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("x-csrf-token", &csrf)
+            .body(Body::from(
+                serde_json::json!({
+                    "chapter_id": free_chapter.to_string(),
+                    "version_id": free_version.to_string(),
+                    "block_id": 1,
+                    "char_offset": offset,
+                    "expected_revision": revision,
+                })
+                .to_string(),
+            ))
+            .unwrap()
+    };
+    let saved_position = app.clone().oneshot(save(2, 0)).await.unwrap();
+    assert_eq!(saved_position.status(), StatusCode::OK);
+    let stored: serde_json::Value = serde_json::from_str(&body(saved_position).await).unwrap();
+    assert_eq!(stored["revision"], 1);
+    assert_eq!(
+        app.clone().oneshot(save(3, 0)).await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
+    let restored = call(&app, "GET", &sync_path, &cookie, "").await;
+    assert_eq!(restored.status(), StatusCode::OK);
+    let restored: serde_json::Value = serde_json::from_str(&body(restored).await).unwrap();
+    assert_eq!(restored["revision"], 1);
+    assert_eq!(restored["char_offset"], 2);
     assert_eq!(
         pg(
             &url,
@@ -843,12 +895,16 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
         &url,
         &format!("UPDATE books SET visibility_status='blocked' WHERE id={book}"),
     );
-    for path in [&direct, &paid, &free] {
+    for path in [&direct, &paid, &free, &toc, &sync_path] {
         assert_eq!(
             call(&app, "GET", path, &cookie, "").await.status(),
             StatusCode::NOT_FOUND
         );
     }
+    assert_eq!(
+        app.clone().oneshot(save(3, 1)).await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
     pg(
         &url,
         &format!("UPDATE books SET visibility_status='active' WHERE id={book}"),
@@ -857,7 +913,11 @@ async fn state02_pending_book_and_paid_preview_are_not_public_discovery() {
         .revoke_session(&session_token_digest(&reader_token))
         .await
         .unwrap());
-    for path in [&direct, &paid, &free] {
+    assert_eq!(
+        call(&app, "GET", &sync_path, &cookie, "").await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    for path in [&direct, &paid, &free, &toc] {
         assert_eq!(
             call(&app, "GET", path, &cookie, "").await.status(),
             StatusCode::NOT_FOUND

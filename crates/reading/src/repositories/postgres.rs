@@ -415,6 +415,22 @@ impl PgReader {
             .map(|(chapter, _)| chapter))
     }
 
+    /// Authenticated direct progress uses the same edition scope as the reader.
+    /// Public API and SEO callers keep public_chapter_for_session.
+    pub async fn direct_chapter_for_session(
+        &self,
+        id: u64,
+        session_digest: Option<&[u8; 32]>,
+    ) -> Result<Option<PublicChapterPage>, ReadingError> {
+        if let Some(chapter) = self.public_chapter_for_session(id, session_digest).await? {
+            return Ok(Some(chapter));
+        }
+        Ok(self
+            .pending_chapter_with_transport_for_session(id, session_digest)
+            .await?
+            .map(|(chapter, _)| chapter))
+    }
+
     /// The transport flag comes from the same authorized full-text snapshot.
     /// No preflight query or client flag can grant full reading.
     pub async fn public_chapter_with_transport_for_session(
