@@ -387,6 +387,11 @@ fn snapshot_filters(nav: &OwnedBookNavigation<'_>) -> String {
     } else {
         ""
     };
+    let reserve = [
+        ("all", "Любой запас"),
+        ("lt3", "Запас менее 3 дней"),
+        ("lt7", "Запас менее 7 дней"),
+    ].into_iter().map(|(value, label)| option(value, label, spec.reserve == value)).collect::<String>();
     let reset = if spec.is_filtered() {
         format!(r#"<a class="text-link" href="/me/books?sort={}&amp;direction={}&amp;page_size={}&amp;refresh=1">Сбросить фильтры</a>"#,
             spec.sort.as_str(), if spec.descending { "desc" } else { "asc" }, spec.page_size)
@@ -398,6 +403,9 @@ fn snapshot_filters(nav: &OwnedBookNavigation<'_>) -> String {
         (OwnedBookSort::Title, "По названию"),
         (OwnedBookSort::Chapters, "По числу глав"),
         (OwnedBookSort::Release, "По последнему выпуску"),
+        (OwnedBookSort::DailyViews, "По просмотрам за день"),
+        (OwnedBookSort::MonthIncome, "По доходу за месяц"),
+        (OwnedBookSort::Reserve, "По запасу публикаций"),
     ]
     .into_iter()
     .map(|(sort, label)| option(sort.as_str(), label, spec.sort == sort))
@@ -417,6 +425,7 @@ fn snapshot_filters(nav: &OwnedBookNavigation<'_>) -> String {
 <select name="category" aria-label="Категория книги">{category}</select>
 <select name="schedule" aria-label="Расписание книги">{schedule}</select>
 <select name="team" aria-label="Команда книги">{team}</select>{teams_note}
+<select name="reserve" aria-label="Запас публикаций">{reserve}</select>
 <select name="sort" aria-label="Сортировка книг">{sorts}</select>
 <select name="direction" aria-label="Направление сортировки">{directions}</select>
 <select name="page_size" aria-label="Книг на странице">{sizes}</select>

@@ -28,6 +28,9 @@ pub enum OwnedBookSort {
     Title,
     Chapters,
     Release,
+    DailyViews,
+    MonthIncome,
+    Reserve,
 }
 
 impl OwnedBookSort {
@@ -37,8 +40,15 @@ impl OwnedBookSort {
             "title" => Self::Title,
             "chapters" => Self::Chapters,
             "release" => Self::Release,
+            "views" => Self::DailyViews,
+            "income" => Self::MonthIncome,
+            "reserve" => Self::Reserve,
             _ => return None,
         })
+    }
+
+    pub const fn is_metric(self) -> bool {
+        matches!(self, Self::DailyViews | Self::MonthIncome | Self::Reserve)
     }
 
     pub const fn as_str(self) -> &'static str {
@@ -47,6 +57,9 @@ impl OwnedBookSort {
             Self::Title => "title",
             Self::Chapters => "chapters",
             Self::Release => "release",
+            Self::DailyViews => "views",
+            Self::MonthIncome => "income",
+            Self::Reserve => "reserve",
         }
     }
 }
@@ -61,6 +74,7 @@ pub struct OwnedBookListSpec {
     pub schedule: String,
     /// None: all teams; Some(0): no active team; positive: exact team ID.
     pub team: Option<i64>,
+    pub reserve: String,
     pub sort: OwnedBookSort,
     pub descending: bool,
     pub page_size: u16,
@@ -100,6 +114,7 @@ impl OwnedBookListSpec {
             category: "all".into(),
             schedule: "all".into(),
             team: None,
+            reserve: "all".into(),
             sort: OwnedBookSort::parse(sort.unwrap_or("registered"))?,
             descending,
             page_size,
@@ -157,6 +172,23 @@ impl OwnedBookListSpec {
         }
     }
 
+    pub fn with_reserve_filter(mut self, raw: Option<&str>) -> Option<Self> {
+        let value = raw.unwrap_or("all");
+        if !matches!(value, "all" | "lt3" | "lt7") {
+            return None;
+        }
+        self.reserve = value.into();
+        Some(self)
+    }
+
+    pub fn reserve_threshold(&self) -> Option<i64> {
+        match self.reserve.as_str() {
+            "lt3" => Some(3),
+            "lt7" => Some(7),
+            _ => None,
+        }
+    }
+
     pub fn is_filtered(&self) -> bool {
         !self.search.is_empty()
             || self.filter != "all"
@@ -164,6 +196,7 @@ impl OwnedBookListSpec {
             || self.category != "all"
             || self.schedule != "all"
             || self.team.is_some()
+            || self.reserve != "all"
     }
 }
 
@@ -206,6 +239,36 @@ pub fn resolve_owned_book_selection(
     )
 }
 
+/// All IDs must have a current scoped metric row. An explicit None is an
+/// unavailable forecast (not zero); it sorts last in both directions.
+pub fn rank_owned_book_metrics(
+    ids: &mut Vec<i64>,
+    values: &std::collections::HashMap<i64, Option<i64>>,
+    descending: bool,
+    threshold: Option<i64>,
+    sort: bool,
+) -> bool {
+    if ids.iter().any(|id| !values.contains_key(id)) {
+        return false;
+    }
+    if let Some(threshold) = threshold {
+        ids.retain(|id| values[id].is_some_and(|value| value < threshold));
+    }
+    if sort {
+        ids.sort_unstable_by(|a, b| {
+            let order = match (values[a], values[b]) {
+                (Some(a), Some(b)) if descending => b.cmp(&a),
+                (Some(a), Some(b)) => a.cmp(&b),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => std::cmp::Ordering::Equal,
+            };
+            order.then_with(|| if descending { b.cmp(a) } else { a.cmp(b) })
+        });
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,6 +297,27 @@ mod tests {
         }
         assert!(OwnedBookListSpec::new(None, Some("deletion"), None, None, None)
             .unwrap().is_filtered());
+    }
+
+    #[test]
+    fn metric_order_is_total_and_unknown_never_becomes_zero() {
+        let values = [(1, Some(0)), (2, None), (3, Some(4)), (4, Some(4)), (5, Some(7))]
+            .into_iter().collect();
+        let mut ids = vec![2, 4, 1, 5, 3];
+        assert!(rank_owned_book_metrics(&mut ids, &values, true, None, true));
+        assert_eq!(ids, vec![5, 4, 3, 1, 2]);
+        assert!(rank_owned_book_metrics(&mut ids, &values, false, None, true));
+        assert_eq!(ids, vec![1, 3, 4, 5, 2]);
+        assert!(rank_owned_book_metrics(&mut ids, &values, false, Some(7), false));
+        assert_eq!(ids, vec![1, 3, 4]);
+        let mut foreign = vec![1, 99];
+        assert!(!rank_owned_book_metrics(&mut foreign, &values, true, None, true));
+        assert_eq!(foreign, vec![1, 99]);
+        let base = OwnedBookListSpec::new(None, None, Some("reserve"), None, None).unwrap();
+        assert!(base.sort.is_metric());
+        assert!(base.clone().with_reserve_filter(Some("invalid")).is_none());
+        let filtered = base.with_reserve_filter(Some("lt3")).unwrap();
+        assert_eq!(filtered.reserve_threshold(), Some(3));
     }
 
     #[test]

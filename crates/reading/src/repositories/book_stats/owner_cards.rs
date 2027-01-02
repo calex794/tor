@@ -3,6 +3,13 @@ use super::{PgBookStats, RatingStat};
 use sqlx::FromRow;
 use std::collections::{HashMap, HashSet};
 
+macro_rules! opens_today_sql {
+    () => {
+        "COALESCE((SELECT sum(d.opens) FROM book_chapter_open_daily d
+                 WHERE d.book_id=b.id AND d.day=(now() AT TIME ZONE 'UTC')::date),0)::bigint AS opens_today"
+    };
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OwnerCardReading {
     pub opens_today: i64,
@@ -23,6 +30,36 @@ struct SummaryRow {
 }
 
 impl PgBookStats {
+    /// One bounded full-candidate projection, only when creating a ranking.
+    pub async fn owner_order_opens(
+        &self,
+        actor: i64,
+        ids: &[i64],
+    ) -> Result<HashMap<i64, i64>, sqlx::Error> {
+        if actor <= 0 || ids.len() > 16_384 || ids.iter().any(|id| *id <= 0)
+            || ids.iter().copied().collect::<HashSet<_>>().len() != ids.len()
+            || ids.is_empty()
+        {
+            return Ok(HashMap::new());
+        }
+        let mut tx = self.pool.begin_with("BEGIN READ ONLY").await?;
+        sqlx::query(
+            "SELECT set_config('statement_timeout','2s',true),
+                    set_config('lock_timeout','75ms',true),
+                    set_config('transaction_timeout','2500ms',true)",
+        ).execute(&mut *tx).await?;
+        let rows = sqlx::query_as::<_, (i64, i64)>(concat!(
+            "SELECT b.id,", opens_today_sql!(),
+            " FROM books b
+             WHERE b.id=ANY($2::bigint[]) AND b.owner_user_id=$1
+               AND NOT b.is_deleted AND NOT b.admin_hold
+               AND EXISTS (SELECT 1 FROM book_members m WHERE m.book_id=b.id
+                 AND m.user_id=$1 AND m.is_active AND m.role='owner')"
+        )).bind(actor).bind(ids).fetch_all(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(rows.into_iter().collect())
+    }
+
     /// Use the same counters and UTC day as the detailed statistics page.
     /// No access to individual votes, reader identities or chapter text.
     pub async fn owner_card_summaries(
@@ -46,10 +83,8 @@ impl PgBookStats {
         )
         .execute(&mut *tx)
         .await?;
-        let rows = sqlx::query_as::<_, SummaryRow>(
-            "SELECT b.id,
-               COALESCE((SELECT sum(d.opens) FROM book_chapter_open_daily d
-                 WHERE d.book_id=b.id AND d.day=(now() AT TIME ZONE 'UTC')::date),0)::bigint AS opens_today,
+        let rows = sqlx::query_as::<_, SummaryRow>(concat!(
+            "SELECT b.id,", opens_today_sql!(), ",
                (SELECT count(*) FROM chapter_thanks t WHERE t.book_id=b.id) AS thanks,
                r.work_sum,r.work_votes,r.translation_sum,r.translation_votes
              FROM books b
@@ -64,7 +99,7 @@ impl PgBookStats {
                AND NOT b.is_deleted AND NOT b.admin_hold
                AND EXISTS (SELECT 1 FROM book_members m WHERE m.book_id=b.id
                  AND m.user_id=$1 AND m.is_active AND m.role='owner')",
-        )
+        ))
         .bind(actor)
         .bind(ids)
         .fetch_all(&mut *tx)

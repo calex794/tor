@@ -25,8 +25,28 @@ impl PgCreatorFinance {
         actor: i64,
         ids: &[i64],
     ) -> Result<HashMap<i64, OwnerCardIncome>, CreatorFinanceError> {
+        self.read_owner_income(actor, ids, false).await
+    }
+
+    /// Rank by the same net month income used by cards, in one query.
+    pub async fn owner_order_income(
+        &self,
+        actor: i64,
+        ids: &[i64],
+    ) -> Result<HashMap<i64, i64>, CreatorFinanceError> {
+        Ok(self.read_owner_income(actor, ids, true).await?
+            .into_iter().map(|(id, income)| (id, income.month_minor)).collect())
+    }
+
+    async fn read_owner_income(
+        &self,
+        actor: i64,
+        ids: &[i64],
+        ranking: bool,
+    ) -> Result<HashMap<i64, OwnerCardIncome>, CreatorFinanceError> {
+        let limit = if ranking { 16_384 } else { 100 };
         if actor <= 0
-            || ids.len() > 100
+            || ids.len() > limit
             || ids.iter().any(|id| *id <= 0)
             || ids.iter().copied().collect::<HashSet<_>>().len() != ids.len()
         {
@@ -38,10 +58,12 @@ impl PgCreatorFinance {
         let mut tx = self.pool.begin_with("BEGIN READ ONLY").await
             .map_err(|_| CreatorFinanceError::Unavailable)?;
         sqlx::query(
-            "SELECT set_config('statement_timeout','750ms',true),
+            "SELECT set_config('statement_timeout',$1,true),
                     set_config('lock_timeout','75ms',true),
-                    set_config('transaction_timeout','1s',true)",
+                    set_config('transaction_timeout',$2,true)",
         )
+        .bind(if ranking { "2s" } else { "750ms" })
+        .bind(if ranking { "2500ms" } else { "1s" })
         .execute(&mut *tx)
         .await
         .map_err(|_| CreatorFinanceError::Unavailable)?;

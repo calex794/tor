@@ -104,36 +104,29 @@ fn forecast(row: &CardRow) -> Option<Forecast> {
     })
 }
 
-impl PgAuthoring {
-    /// Two bounded reads per page, independent of the number of books.
-    /// No worker claims, per-book DB requests, or text/object downloads.
-    pub async fn owned_book_card_facts(
-        &self,
-        actor: i64,
-        ids: &[i64],
-    ) -> Result<HashMap<i64, OwnerBookCardFacts>, AuthorError> {
-        if actor <= 0 || ids.len() > 100 || ids.iter().any(|id| *id <= 0)
-            || ids.iter().copied().collect::<HashSet<_>>().len() != ids.len()
-        {
-            return Err(AuthorError::Invalid);
-        }
-        if ids.is_empty() {
-            return Ok(HashMap::new());
-        }
-        let mut tx = self.pool.begin().await.map_err(|_| AuthorError::Unavailable)?;
-        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .execute(&mut *tx).await.map_err(|_| AuthorError::Unavailable)?;
-        sqlx::query(
-            "SELECT set_config('statement_timeout','750ms',true),
-                    set_config('lock_timeout','75ms',true),
-                    set_config('transaction_timeout','1500ms',true)"
-        ).execute(&mut *tx).await.map_err(|_| AuthorError::Unavailable)?;
-        let rows = sqlx::query_as::<_, CardRow>(concat!(
-            "SELECT b.id,b.original_title,
-                    (SELECT a.value FROM unnest(b.alt_titles) WITH ORDINALITY AS a(value,ord)
-                     WHERE btrim(a.value)<>'' AND a.value<>b.title ORDER BY a.ord LIMIT 1) AS alternative_title,
-                    b.project_status,b.catalog_section,b.genres,b.tags,
-                    to_char(b.created_at AT TIME ZONE 'Europe/Moscow','DD.MM.YYYY') AS registered_date,
+fn reserve_key(row: &CardRow) -> Option<i64> {
+    if row.active && row.enabled && !row.blocked && row.waiting == 0
+        && row.project_status != "completed"
+    {
+        return Some(0);
+    }
+    forecast(row).map(|forecast| forecast.reserve)
+}
+
+async fn read_queue_rows(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    actor: i64,
+    ids: &[i64],
+    details: bool,
+) -> Result<Vec<CardRow>, AuthorError> {
+    sqlx::query_as::<_, CardRow>(concat!(
+            "SELECT b.id,CASE WHEN $3 THEN b.original_title ELSE '' END AS original_title,
+                    CASE WHEN $3 THEN (SELECT a.value FROM unnest(b.alt_titles) WITH ORDINALITY AS a(value,ord)
+                     WHERE btrim(a.value)<>'' AND a.value<>b.title ORDER BY a.ord LIMIT 1) END AS alternative_title,
+                    b.project_status,CASE WHEN $3 THEN b.catalog_section ELSE '' END AS catalog_section,
+                    CASE WHEN $3 THEN b.genres ELSE ARRAY[]::text[] END AS genres,
+                    CASE WHEN $3 THEN b.tags ELSE ARRAY[]::text[] END AS tags,
+                    CASE WHEN $3 THEN to_char(b.created_at AT TIME ZONE 'Europe/Moscow','DD.MM.YYYY') ELSE '' END AS registered_date,
                     (b.visibility='public' AND b.visibility_status='active'
                         AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')) AS active,
                     COALESCE(s.enabled,false) AS enabled,
@@ -162,8 +155,65 @@ impl PgAuthoring {
                AND EXISTS (SELECT 1 FROM book_members m WHERE m.book_id=b.id
                    AND m.user_id=$1 AND m.is_active AND m.role='owner')"
         ))
-        .bind(actor).bind(ids).fetch_all(&mut *tx).await
-        .map_err(|_| AuthorError::Unavailable)?;
+        .bind(actor).bind(ids).bind(details).fetch_all(&mut **tx).await
+        .map_err(|_| AuthorError::Unavailable)
+}
+
+impl PgAuthoring {
+    /// Exact same S058 forecast for the full frozen candidate set. Disabled,
+    /// paused and completed-empty queues have no comparable reserve. An
+    /// active unfinished empty queue has zero. No date formatting or text reads.
+    pub async fn owner_queue_order_keys(
+        &self,
+        actor: i64,
+        ids: &[i64],
+    ) -> Result<HashMap<i64, Option<i64>>, AuthorError> {
+        use crate::services::owned_book_list::MAX_OWNER_SNAPSHOT_IDS;
+        if actor <= 0 || ids.len() > MAX_OWNER_SNAPSHOT_IDS
+            || ids.iter().any(|id| *id <= 0)
+            || ids.iter().copied().collect::<HashSet<_>>().len() != ids.len()
+        {
+            return Err(AuthorError::Invalid);
+        }
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut tx = self.pool.begin_with("BEGIN READ ONLY")
+            .await.map_err(|_| AuthorError::Unavailable)?;
+        sqlx::query(
+            "SELECT set_config('statement_timeout','2s',true),
+                    set_config('lock_timeout','75ms',true),
+                    set_config('transaction_timeout','2500ms',true)",
+        ).execute(&mut *tx).await.map_err(|_| AuthorError::Unavailable)?;
+        let rows = read_queue_rows(&mut tx, actor, ids, false).await?;
+        tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+        Ok(rows.iter().map(|row| (row.id, reserve_key(row))).collect())
+    }
+
+    /// Two bounded reads per page, independent of the number of books.
+    /// No worker claims, per-book DB requests, or text/object downloads.
+    pub async fn owned_book_card_facts(
+        &self,
+        actor: i64,
+        ids: &[i64],
+    ) -> Result<HashMap<i64, OwnerBookCardFacts>, AuthorError> {
+        if actor <= 0 || ids.len() > 100 || ids.iter().any(|id| *id <= 0)
+            || ids.iter().copied().collect::<HashSet<_>>().len() != ids.len()
+        {
+            return Err(AuthorError::Invalid);
+        }
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut tx = self.pool.begin().await.map_err(|_| AuthorError::Unavailable)?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx).await.map_err(|_| AuthorError::Unavailable)?;
+        sqlx::query(
+            "SELECT set_config('statement_timeout','750ms',true),
+                    set_config('lock_timeout','75ms',true),
+                    set_config('transaction_timeout','1500ms',true)"
+        ).execute(&mut *tx).await.map_err(|_| AuthorError::Unavailable)?;
+        let rows = read_queue_rows(&mut tx, actor, ids, true).await?;
         let mut result = HashMap::with_capacity(rows.len());
         let (mut keys, mut first_days, mut first_minutes, mut last_days, mut last_minutes) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -247,6 +297,22 @@ mod tests {
         r.active = true;
         r.enabled = false;
         assert!(forecast(&r).is_none());
+    }
+
+    #[test]
+    fn reserve_order_excludes_non_comparable_queues() {
+        let mut r = row();
+        assert_eq!(reserve_key(&r), Some(4));
+        r.waiting = 0;
+        assert_eq!(reserve_key(&r), Some(0));
+        r.project_status = "completed".into();
+        assert_eq!(reserve_key(&r), None);
+        r.project_status = "ongoing".into();
+        r.blocked = true;
+        assert_eq!(reserve_key(&r), None);
+        r.blocked = false;
+        r.enabled = false;
+        assert_eq!(reserve_key(&r), None);
     }
 
     #[test]

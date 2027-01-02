@@ -78,6 +78,7 @@ impl PgAuthoring {
                 Some(&spec.translation), Some(&spec.category), Some(&spec.schedule)
             ))
             .and_then(|base| base.with_team_filter(Some(&spec.team_filter())))
+            .and_then(|base| base.with_reserve_filter(Some(&spec.reserve)))
             .as_ref()
                 != Some(spec)
         {
@@ -102,6 +103,8 @@ impl PgAuthoring {
             (OwnedBookSort::Release, true) => {
                 owner_order_sql!(chapter_join!(), "c.last_release", "DESC")
             }
+            // Cross-domain ranking is composed in web before snapshot insert.
+            _ => return Err(AuthorError::Invalid),
         };
         let mut tx = self
             .pool

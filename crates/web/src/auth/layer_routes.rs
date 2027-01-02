@@ -30,6 +30,7 @@ mod owner_bulk_plan;
 pub(super) mod owner_bulk_schedule;
 pub(super) mod owner_bulk_team;
 pub(super) mod owner_snapshots;
+mod owner_order_metrics;
 use owner_snapshots::FrozenOrder;
 
 pub(super) fn routes() -> Router<AuthState> {
@@ -64,6 +65,7 @@ pub(super) struct OwnerBooksQuery {
     category: Option<String>,
     schedule: Option<String>,
     team: Option<String>,
+    reserve: Option<String>,
     before: Option<i64>,
     sort: Option<String>,
     direction: Option<String>,
@@ -82,6 +84,7 @@ impl OwnerBooksQuery {
             || self.category.is_some()
             || self.schedule.is_some()
             || self.team.is_some()
+            || self.reserve.is_some()
     }
 
     fn spec(&self) -> Option<OwnedBookListSpec> {
@@ -97,7 +100,8 @@ impl OwnerBooksQuery {
             self.category.as_deref(),
             self.schedule.as_deref(),
         )?
-        .with_team_filter(self.team.as_deref())
+        .with_team_filter(self.team.as_deref())?
+        .with_reserve_filter(self.reserve.as_deref())
     }
 }
 
@@ -215,12 +219,19 @@ pub(super) async fn author_books(
         let order = match previous {
             Some(order) => order,
             None => {
-                let ids = match state.authoring.list_owned_book_order(actor, &spec).await {
+                let mut candidate_spec = spec.clone();
+                if spec.sort.is_metric() {
+                    candidate_spec.sort = tor_books::services::owned_book_list::OwnedBookSort::Registered;
+                }
+                let mut ids = match state.authoring.list_owned_book_order(actor, &candidate_spec).await {
                     Ok(ids) => ids,
                     Err(err) => return error(err),
                 };
                 if ids.len() > MAX_OWNER_SNAPSHOT_IDS {
                     return too_large();
+                }
+                if let Err(err) = owner_order_metrics::apply(&state, actor, &spec, &mut ids).await {
+                    return error(err);
                 }
                 match state.owner_snapshots.insert(
                     actor,
