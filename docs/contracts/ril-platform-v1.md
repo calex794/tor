@@ -20,6 +20,9 @@
 
 **Axum/I:** строить immutable registry routes + taxonomy/method overrides **один раз**, классифицировать по framework matched route template и HTTP method, не делать linear scan каждого запроса. Request context и trace содержат единственный паспорт. Не подставлять raw /book-slug, user_id, chapter_id, IP, UA, request_id или presigned query в Prometheus labels; bounded cardinality. Без данных RIL security authorization обязана продолжать безопасно работать.
 
+**RIL-02 — единый источник деклараций.** `crates/route_intelligence/route_registry/00-baseline.tsv` содержит прежний упорядоченный реестр; добавления из независимых областей — `NN-domain.tsv`. Семь полей: template, method, family, match kind, surface, area, cost. `build.rs` проверяет закрытый синтаксис, дубль method/template и допустимые метаданные; генерирует плотную таблицу и match-классификатор вместе, без runtime I/O, линейного обхода или ручных индексов. Порядок файлов детерминирован; индекс не является API, ключом БД или частью ACL. Python gates независимо читают те же декларации и сверяют Axum, policy inventory, edge. Rust roundtrip и codegen mutation tests доказывают точное соответствие таблицы и dispatch. Политики и версии паспорта не меняются. Перенос старых веток: перенести только их реальные новые/изменённые декларации, не возвращать старый classifier или ручные counts.
+
+
 **Граница:** RIL возвращает признаки. UnknownRoutePolicy, anti-bot enforcement, rate limit, SEO policy, доступ к платной главе, оплата, рейтинг и рекламный billing находятся вне core. Старый NEwBOO явно проверял этот раздел — см. [dependency boundary tests](https://github.com/HeisLuka/newboo/blob/17125ef/backend/tests/architecture/test_seo_ril_dependency_boundary.py) и [unknown-route policy](https://github.com/HeisLuka/newboo/blob/17125ef/backend/app/services/unknown_route_policy_service.py).
 
 ## 3. Behavior Sketch / Paths / retention — G/I

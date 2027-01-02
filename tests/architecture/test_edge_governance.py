@@ -7,14 +7,14 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from edge_governance import HTTP, PROXY, FALLBACK, LOCAL, candidate, snapshot, taxonomy, topology
+from edge_governance import HTTP, PROXY, FALLBACK, LOCAL, candidate, snapshot, topology
+from ril_route_registry import parse_rows, registry_rows
+from generate_edge_routes import public_pairs
 sys.path.insert(0, str(ROOT / "tests/deploy"))
 from edge_runtime import isolated_listeners, verify_delivery
 
-ROUTE = 'RouteRegistration::new("/books/{id}", "GET", "/books/", Prefix, Page, Reading, Read)'
-WRITE = 'RouteRegistration::new("/login", "POST", "/login/", Exact, Page, Auth, Write)'
-READ_MATCH = '(Some("/books/{id}"), "GET") => Some(0),'
-WRITE_MATCH = '(Some("/login"), "POST") => Some(1),'
+ROUTE = "/books/{id}\tGET\t/books/\tPrefix\tPage\tReading\tRead\n"
+WRITE = "/login\tPOST\t/login/\tExact\tPage\tAuth\tWrite\n"
 PROXY_ROOT = 'location / {'
 READINESS = 'location = /readyz {'
 CONTROL = 'allow 127.0.0.1;\n        deny all;'
@@ -24,36 +24,36 @@ class Dispatch(unittest.TestCase):
     def test_candidate_tracks_real_bindings_and_families(self):
         report = snapshot(candidate())
         self.assertEqual(report["findings"], [])
-        self.assertEqual((report["pairs"], report["bindings"], report["admitted"]), (520, 523, 514))
-        self.assertEqual(sum(report["costs"].values()), 520)
-        self.assertEqual(report["families"], 67)  # Includes the private Panda family.
+        policy = json.loads((ROOT / "docs/contracts/ril-route-guards-v1.json").read_text())
+        bindings = policy["routes"]
+        pairs = {(row["method"], row["template"]) for row in bindings}
+        self.assertEqual((report["pairs"], report["bindings"], report["admitted"]),
+                         (len(pairs), len(bindings), len(public_pairs(pairs))))
+        self.assertEqual(sum(report["costs"].values()), len(pairs))
+        self.assertEqual(report["families"], len({row[2] for row in registry_rows(ROOT)}))
         self.assertNotIn("/books/", json.dumps(report))
         self.assertNotIn("ssl_certificate", json.dumps(report))
 
     def test_registry_order_changes_fingerprint_input(self):
-        a = taxonomy(ROUTE + WRITE, READ_MATCH + WRITE_MATCH)
-        b = taxonomy(WRITE + ROUTE, READ_MATCH.replace("(0)", "(1)") + WRITE_MATCH.replace("(1)", "(0)"))
+        a = parse_rows(ROUTE + WRITE)
+        b = parse_rows(WRITE + ROUTE)
         self.assertEqual(a, list(reversed(b)))
         self.assertNotEqual(a, b)
 
-    def test_a_swapped_index_cannot_hide_behind_pair_set_equality(self):
-        with self.assertRaises(ValueError):
-            taxonomy(WRITE + ROUTE, READ_MATCH + WRITE_MATCH)
-
     def test_taxonomy_negative_cases(self):
-        for registry, dispatch in [
-            ("", ""), (ROUTE, ""), (ROUTE, WRITE_MATCH),
-            (ROUTE + ROUTE, READ_MATCH + READ_MATCH.replace("(0)", "(1)")),
-            (ROUTE, READ_MATCH.replace("(0)", "(8)")),
-            (ROUTE, READ_MATCH.replace("GET", "POST")),
-            (ROUTE.replace("/books/\"", "/books/{id}/\""), READ_MATCH),
-            (ROUTE.replace('"/books/"', '"/?id=private"'), READ_MATCH),
-            (ROUTE.replace('"/books/"', '""'), READ_MATCH),
-            (WRITE.replace(", Write)", ", Free)"), WRITE_MATCH.replace("(1)", "(0)")),
-            (ROUTE.replace(", Prefix", ""), READ_MATCH),
-        ]:
+        for registry in (
+            "", ROUTE + ROUTE, ROUTE + WRITE.replace("POST", "GET\tEXTRA"),
+            ROUTE.replace("/books/\t", "/books/{id}/\t"),
+            ROUTE.replace("/books/\t", "/?id=private\t"),
+            ROUTE.replace("/books/\t", "\t"),
+            WRITE.replace("\tWrite", "\tFree"),
+            ROUTE.replace("\tPrefix", ""),
+            ROUTE.replace("\tReading", "\tUnreviewed"),
+            ROUTE.replace("\tPage", "\tUnknown"),
+            ROUTE.replace("\tGET", "\tINVALID"),
+        ):
             with self.subTest(case=registry), self.assertRaises(ValueError):
-                taxonomy(registry, dispatch)
+                parse_rows(registry)
 
     def test_missing_explicit_file_cannot_fall_back_to_candidate(self):
         run = subprocess.run([sys.executable, str(ROOT / "tools/edge_governance.py"),
