@@ -12,6 +12,7 @@ use tor_web::cover_private_cleanup::PrivateCoverVariantCleanup;
 
 use super::{digest, pg_sql, BOOK_ID, BUCKET, SOURCE_KEY};
 
+#[path = "private_cleanup/admin_previews.rs"]
 mod admin_previews;
 
 // Execute the actual operator SQL inside the already disposable PG18 fixture.
