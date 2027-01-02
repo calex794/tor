@@ -1,5 +1,8 @@
 //! H-04: page-bounded owner-card facts and the S058 queue forecast.
-use super::{preview::{offset_slot, queue_facts_sql}, PgAuthoring};
+use super::{
+    preview::{offset_slot, queue_facts_sql},
+    PgAuthoring,
+};
 use crate::services::{authoring::AuthorError, book_delayed_schedule::on_cadence_day};
 use sqlx::FromRow;
 use std::collections::{HashMap, HashSet};
@@ -74,8 +77,12 @@ fn effective_cursor(row: &CardRow) -> Option<(i32, i32)> {
 }
 
 fn forecast(row: &CardRow) -> Option<Forecast> {
-    if !row.enabled || !row.active || row.blocked || row.waiting <= 0
-        || row.minutes.is_empty() || row.minutes.len() > 100
+    if !row.enabled
+        || !row.active
+        || row.blocked
+        || row.waiting <= 0
+        || row.minutes.is_empty()
+        || row.minutes.len() > 100
         || row.minutes.iter().any(|m| !(0..1440).contains(m))
         || row.minutes.windows(2).any(|p| p[0] > p[1])
     {
@@ -83,11 +90,16 @@ fn forecast(row: &CardRow) -> Option<Forecast> {
     }
     let (day, cursor) = effective_cursor(row)?;
     let (first_days, first_index) = offset_slot(
-        cursor, i64::from(row.first_gap), row.interval_days, row.minutes.len()
+        cursor,
+        i64::from(row.first_gap),
+        row.interval_days,
+        row.minutes.len(),
     )?;
     let (last_days, last_index) = offset_slot(
-        cursor, row.waiting.checked_sub(1)?.checked_add(row.total_gap)?,
-        row.interval_days, row.minutes.len()
+        cursor,
+        row.waiting.checked_sub(1)?.checked_add(row.total_gap)?,
+        row.interval_days,
+        row.minutes.len(),
     )?;
     let first_day = day.checked_add(first_days)?;
     let last_day = day.checked_add(last_days)?;
@@ -105,7 +117,10 @@ fn forecast(row: &CardRow) -> Option<Forecast> {
 }
 
 fn reserve_key(row: &CardRow) -> Option<i64> {
-    if row.active && row.enabled && !row.blocked && row.waiting == 0
+    if row.active
+        && row.enabled
+        && !row.blocked
+        && row.waiting == 0
         && row.project_status != "completed"
     {
         return Some(0);
@@ -169,7 +184,8 @@ impl PgAuthoring {
         ids: &[i64],
     ) -> Result<HashMap<i64, Option<i64>>, AuthorError> {
         use crate::services::owned_book_list::MAX_OWNER_SNAPSHOT_IDS;
-        if actor <= 0 || ids.len() > MAX_OWNER_SNAPSHOT_IDS
+        if actor <= 0
+            || ids.len() > MAX_OWNER_SNAPSHOT_IDS
             || ids.iter().any(|id| *id <= 0)
             || ids.iter().copied().collect::<HashSet<_>>().len() != ids.len()
         {
@@ -178,13 +194,19 @@ impl PgAuthoring {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let mut tx = self.pool.begin_with("BEGIN READ ONLY")
-            .await.map_err(|_| AuthorError::Unavailable)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN READ ONLY")
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
         sqlx::query(
             "SELECT set_config('statement_timeout','2s',true),
                     set_config('lock_timeout','75ms',true),
                     set_config('transaction_timeout','2500ms',true)",
-        ).execute(&mut *tx).await.map_err(|_| AuthorError::Unavailable)?;
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
         let rows = read_queue_rows(&mut tx, actor, ids, false).await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         Ok(rows.iter().map(|row| (row.id, reserve_key(row))).collect())
@@ -197,7 +219,9 @@ impl PgAuthoring {
         actor: i64,
         ids: &[i64],
     ) -> Result<HashMap<i64, OwnerBookCardFacts>, AuthorError> {
-        if actor <= 0 || ids.len() > 100 || ids.iter().any(|id| *id <= 0)
+        if actor <= 0
+            || ids.len() > 100
+            || ids.iter().any(|id| *id <= 0)
             || ids.iter().copied().collect::<HashSet<_>>().len() != ids.len()
         {
             return Err(AuthorError::Invalid);
@@ -205,14 +229,23 @@ impl PgAuthoring {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let mut tx = self.pool.begin().await.map_err(|_| AuthorError::Unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            .execute(&mut *tx).await.map_err(|_| AuthorError::Unavailable)?;
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
         sqlx::query(
             "SELECT set_config('statement_timeout','750ms',true),
                     set_config('lock_timeout','75ms',true),
-                    set_config('transaction_timeout','1500ms',true)"
-        ).execute(&mut *tx).await.map_err(|_| AuthorError::Unavailable)?;
+                    set_config('transaction_timeout','1500ms',true)",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
         let rows = read_queue_rows(&mut tx, actor, ids, true).await?;
         let mut result = HashMap::with_capacity(rows.len());
         let (mut keys, mut first_days, mut first_minutes, mut last_days, mut last_minutes) =
@@ -226,22 +259,25 @@ impl PgAuthoring {
                 last_days.push(f.last_day);
                 last_minutes.push(f.last_minute);
             }
-            result.insert(row.id, OwnerBookCardFacts {
-                id: row.id,
-                original_title: row.original_title,
-                alternative_title: row.alternative_title,
-                project_status: row.project_status,
-                catalog_section: row.catalog_section,
-                genres: row.genres,
-                tags: row.tags,
-                registered_date: row.registered_date,
-                enabled: row.enabled,
-                waiting: row.waiting,
-                blocked: row.blocked || !row.active,
-                reserve_days: prediction.map(|f| f.reserve),
-                next_moscow: None,
-                last_moscow: None,
-            });
+            result.insert(
+                row.id,
+                OwnerBookCardFacts {
+                    id: row.id,
+                    original_title: row.original_title,
+                    alternative_title: row.alternative_title,
+                    project_status: row.project_status,
+                    catalog_section: row.catalog_section,
+                    genres: row.genres,
+                    tags: row.tags,
+                    registered_date: row.registered_date,
+                    enabled: row.enabled,
+                    waiting: row.waiting,
+                    blocked: row.blocked || !row.active,
+                    reserve_days: prediction.map(|f| f.reserve),
+                    next_moscow: None,
+                    last_moscow: None,
+                },
+            );
         }
         if !keys.is_empty() {
             let dates: Vec<(i64, String, String)> = sqlx::query_as(
@@ -272,23 +308,44 @@ mod tests {
     use super::*;
     fn row() -> CardRow {
         CardRow {
-            id: 1, original_title: String::new(), alternative_title: None, project_status: String::new(),
-            catalog_section: String::new(), genres: vec![], tags: vec![],
-            registered_date: String::new(), active: true, enabled: true,
-            waiting: 4, blocked: false, first_gap: 1, total_gap: 2,
-            interval_days: 2, cursor_day: Some(20_000), cursor_index: Some(1),
-            anchor_day: Some(20_000), recover: false, today: 20_000,
-            now_seconds: 0, minutes: vec![360, 360, 1080],
+            id: 1,
+            original_title: String::new(),
+            alternative_title: None,
+            project_status: String::new(),
+            catalog_section: String::new(),
+            genres: vec![],
+            tags: vec![],
+            registered_date: String::new(),
+            active: true,
+            enabled: true,
+            waiting: 4,
+            blocked: false,
+            first_gap: 1,
+            total_gap: 2,
+            interval_days: 2,
+            cursor_day: Some(20_000),
+            cursor_index: Some(1),
+            anchor_day: Some(20_000),
+            recover: false,
+            today: 20_000,
+            now_seconds: 0,
+            minutes: vec![360, 360, 1080],
         }
     }
 
     #[test]
     fn reserve_uses_slots_and_gaps_not_average_frequency() {
         let mut r = row();
-        assert_eq!(forecast(&r), Some(Forecast {
-            first_day: 20_000, first_minute: 1080,
-            last_day: 20_004, last_minute: 360, reserve: 4,
-        }));
+        assert_eq!(
+            forecast(&r),
+            Some(Forecast {
+                first_day: 20_000,
+                first_minute: 1080,
+                last_day: 20_004,
+                last_minute: 360,
+                reserve: 4,
+            })
+        );
         r.blocked = true;
         assert!(forecast(&r).is_none());
         r.blocked = false;

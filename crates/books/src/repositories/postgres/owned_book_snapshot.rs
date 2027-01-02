@@ -74,9 +74,13 @@ impl PgAuthoring {
                 Some(if spec.descending { "desc" } else { "asc" }),
                 Some(spec.page_size),
             )
-            .and_then(|base| base.with_metadata_filters(
-                Some(&spec.translation), Some(&spec.category), Some(&spec.schedule)
-            ))
+            .and_then(|base| {
+                base.with_metadata_filters(
+                    Some(&spec.translation),
+                    Some(&spec.category),
+                    Some(&spec.schedule),
+                )
+            })
             .and_then(|base| base.with_team_filter(Some(&spec.team_filter())))
             .and_then(|base| base.with_reserve_filter(Some(&spec.reserve)))
             .as_ref()
@@ -144,13 +148,19 @@ impl PgAuthoring {
         if actor <= 0 {
             return Err(AuthorError::Forbidden);
         }
-        let mut tx = self.pool.begin_with("BEGIN READ ONLY")
-            .await.map_err(|_| AuthorError::Unavailable)?;
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN READ ONLY")
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
         sqlx::query(
             "SELECT set_config('statement_timeout','750ms',true),
                     set_config('lock_timeout','75ms',true),
                     set_config('transaction_timeout','1s',true)",
-        ).execute(&mut *tx).await.map_err(|_| AuthorError::Unavailable)?;
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
         let rows = sqlx::query_as::<_, (i64, String)>(concat!(
             "SELECT t.id,t.name FROM translation_teams t
              WHERE EXISTS (
@@ -159,8 +169,12 @@ impl PgAuthoring {
                  WHERE link.team_id=t.id AND link.is_active AND ",
             owner_scope!(),
             ") ORDER BY lower(t.name),t.id LIMIT $2"
-        )).bind(actor).bind((MAX_OWNER_SNAPSHOT_IDS + 1) as i64)
-            .fetch_all(&mut *tx).await.map_err(|_| AuthorError::Unavailable)?;
+        ))
+        .bind(actor)
+        .bind((MAX_OWNER_SNAPSHOT_IDS + 1) as i64)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         if rows.len() > MAX_OWNER_SNAPSHOT_IDS {
             return Err(AuthorError::Unavailable);

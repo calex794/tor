@@ -177,19 +177,19 @@ impl PgAuthoring {
         require_manager(&mut tx, actor, book, false).await?;
         let (schedule, _) = load_schedule(&mut tx, book).await?;
         let (waiting, legacy, blocked, first_gap, total_gap): (i64, i64, bool, i32, i64) =
-            sqlx::query_as(
-            concat!(
+            sqlx::query_as(concat!(
                 "SELECT facts.waiting,facts.legacy,facts.blocked,facts.first_gap,facts.total_gap
                  FROM books b CROSS JOIN LATERAL (",
-                queue_facts_sql!(" AND b.visibility='public' AND b.visibility_status='active'
-                  AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')"),
+                queue_facts_sql!(
+                    " AND b.visibility='public' AND b.visibility_status='active'
+                  AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')"
+                ),
                 ") facts WHERE b.id=$1"
-            ),
-        )
-        .bind(book)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
+            ))
+            .bind(book)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
         let mut preview = QueuePreview {
             schedule,
             waiting,

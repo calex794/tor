@@ -34,7 +34,11 @@ impl PgAuthoring {
         {
             return Err(AuthorError::Invalid);
         }
-        let mut tx = self.pool.begin().await.map_err(|_| AuthorError::Unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
         sqlx::query(
             "SELECT set_config('statement_timeout','2s',true),
                     set_config('lock_timeout','100ms',true),
@@ -83,7 +87,9 @@ impl PgAuthoring {
                 id: row.try_get("id").map_err(|_| AuthorError::Unavailable)?,
                 title: row.try_get("title").map_err(|_| AuthorError::Unavailable)?,
                 ownership_revision: row.try_get("epoch").map_err(|_| AuthorError::Unavailable)?,
-                revision: row.try_get("revision").map_err(|_| AuthorError::Unavailable)?,
+                revision: row
+                    .try_get("revision")
+                    .map_err(|_| AuthorError::Unavailable)?,
                 selection,
             });
         }
@@ -97,9 +103,12 @@ impl PgAuthoring {
         .map_err(|_| AuthorError::Unavailable)?
         .map(|row| {
             let cadence = PaidOpeningCadence::from_row(&row)?;
-            cadence.configuration().map_err(|_| AuthorError::Unavailable)?;
+            cadence
+                .configuration()
+                .map_err(|_| AuthorError::Unavailable)?;
             Ok::<_, AuthorError>((
-                row.try_get("revision").map_err(|_| AuthorError::Unavailable)?,
+                row.try_get("revision")
+                    .map_err(|_| AuthorError::Unavailable)?,
                 cadence,
             ))
         })

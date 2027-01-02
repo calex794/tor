@@ -34,8 +34,12 @@ impl PgCreatorFinance {
         actor: i64,
         ids: &[i64],
     ) -> Result<HashMap<i64, i64>, CreatorFinanceError> {
-        Ok(self.read_owner_income(actor, ids, true).await?
-            .into_iter().map(|(id, income)| (id, income.month_minor)).collect())
+        Ok(self
+            .read_owner_income(actor, ids, true)
+            .await?
+            .into_iter()
+            .map(|(id, income)| (id, income.month_minor))
+            .collect())
     }
 
     async fn read_owner_income(
@@ -55,7 +59,10 @@ impl PgCreatorFinance {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let mut tx = self.pool.begin_with("BEGIN READ ONLY").await
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN READ ONLY")
+            .await
             .map_err(|_| CreatorFinanceError::Unavailable)?;
         sqlx::query(
             "SELECT set_config('statement_timeout',$1,true),
@@ -103,13 +110,20 @@ impl PgCreatorFinance {
         .fetch_all(&mut *tx)
         .await
         .map_err(|_| CreatorFinanceError::Unavailable)?;
-        tx.commit().await.map_err(|_| CreatorFinanceError::Unavailable)?;
+        tx.commit()
+            .await
+            .map_err(|_| CreatorFinanceError::Unavailable)?;
         Ok(rows
             .into_iter()
-            .map(|r| (r.id, OwnerCardIncome {
-                today_minor: r.today_minor,
-                month_minor: r.month_minor,
-            }))
+            .map(|r| {
+                (
+                    r.id,
+                    OwnerCardIncome {
+                        today_minor: r.today_minor,
+                        month_minor: r.month_minor,
+                    },
+                )
+            })
             .collect())
     }
 }

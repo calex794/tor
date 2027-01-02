@@ -95,8 +95,14 @@ impl OwnedBookListSpec {
             || search.contains('\0')
             || !matches!(
                 filter,
-                "all" | "moderation" | "unpublished" | "published"
-                    | "rejected" | "hidden" | "blocked" | "deletion"
+                "all"
+                    | "moderation"
+                    | "unpublished"
+                    | "published"
+                    | "rejected"
+                    | "hidden"
+                    | "blocked"
+                    | "deletion"
             )
             || !matches!(page_size, 25 | 50 | 100)
         {
@@ -137,8 +143,12 @@ impl OwnedBookListSpec {
             "all" | "ongoing" | "completed" | "paused" | "abandoned"
         ) || !matches!(
             category,
-            "all" | "novels/chinese" | "novels/korean" | "novels/japanese"
-                | "novels/original" | "fanfic/translated"
+            "all"
+                | "novels/chinese"
+                | "novels/korean"
+                | "novels/japanese"
+                | "novels/original"
+                | "fanfic/translated"
         ) || !matches!(schedule, "all" | "enabled" | "disabled")
         {
             return None;
@@ -277,7 +287,8 @@ mod tests {
     fn metadata_filters_are_independent_validated_and_part_of_snapshot_identity() {
         let base = OwnedBookListSpec::new(None, None, None, None, None).unwrap();
         assert!(!base.is_filtered());
-        let filtered = base.clone()
+        let filtered = base
+            .clone()
             .with_metadata_filters(Some("paused"), Some("novels/chinese"), Some("disabled"))
             .unwrap();
         assert!(filtered.is_filtered());
@@ -291,27 +302,52 @@ mod tests {
             ("all", "unknown", "all"),
             ("all", "all", "unknown"),
         ] {
-            assert!(base.clone().with_metadata_filters(
-                Some(translation), Some(category), Some(schedule)
-            ).is_none());
+            assert!(base
+                .clone()
+                .with_metadata_filters(Some(translation), Some(category), Some(schedule))
+                .is_none());
         }
-        assert!(OwnedBookListSpec::new(None, Some("deletion"), None, None, None)
-            .unwrap().is_filtered());
+        assert!(
+            OwnedBookListSpec::new(None, Some("deletion"), None, None, None)
+                .unwrap()
+                .is_filtered()
+        );
     }
 
     #[test]
     fn metric_order_is_total_and_unknown_never_becomes_zero() {
-        let values = [(1, Some(0)), (2, None), (3, Some(4)), (4, Some(4)), (5, Some(7))]
-            .into_iter().collect();
+        let values = [
+            (1, Some(0)),
+            (2, None),
+            (3, Some(4)),
+            (4, Some(4)),
+            (5, Some(7)),
+        ]
+        .into_iter()
+        .collect();
         let mut ids = vec![2, 4, 1, 5, 3];
         assert!(rank_owned_book_metrics(&mut ids, &values, true, None, true));
         assert_eq!(ids, vec![5, 4, 3, 1, 2]);
-        assert!(rank_owned_book_metrics(&mut ids, &values, false, None, true));
+        assert!(rank_owned_book_metrics(
+            &mut ids, &values, false, None, true
+        ));
         assert_eq!(ids, vec![1, 3, 4, 5, 2]);
-        assert!(rank_owned_book_metrics(&mut ids, &values, false, Some(7), false));
+        assert!(rank_owned_book_metrics(
+            &mut ids,
+            &values,
+            false,
+            Some(7),
+            false
+        ));
         assert_eq!(ids, vec![1, 3, 4]);
         let mut foreign = vec![1, 99];
-        assert!(!rank_owned_book_metrics(&mut foreign, &values, true, None, true));
+        assert!(!rank_owned_book_metrics(
+            &mut foreign,
+            &values,
+            true,
+            None,
+            true
+        ));
         assert_eq!(foreign, vec![1, 99]);
         let base = OwnedBookListSpec::new(None, None, Some("reserve"), None, None).unwrap();
         assert!(base.sort.is_metric());
