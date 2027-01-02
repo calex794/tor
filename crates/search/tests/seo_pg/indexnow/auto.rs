@@ -135,7 +135,14 @@ pub(super) async fn check_uncertain_submission(
     .await
     .unwrap();
     assert!(restart.indexnow_acquire_sender().await.unwrap().is_none());
-    assert!(restart.indexnow_diagnostics().await.unwrap().sender_pause_seconds >= 259_190);
+    assert!(
+        restart
+            .indexnow_diagnostics()
+            .await
+            .unwrap()
+            .sender_pause_seconds
+            >= 259_190
+    );
 
     // Keep an actual received Retry-After in memory while its first SQL
     // receipt write waits behind another transaction. One provider call;

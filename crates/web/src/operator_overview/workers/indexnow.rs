@@ -36,13 +36,12 @@ pub(crate) fn summary(value: Option<&IndexNowDiagnostics>) -> String {
     } else {
         format!("{} с", value.sender_pause_seconds)
     };
-    let health = if value.pending_capped > 0
-        && value.failure_age_seconds.is_some_and(|age| age >= 86_400)
-    {
-        " Последовательность неуспешных попыток длится более суток; проверьте состояние."
-    } else {
-        ""
-    };
+    let health =
+        if value.pending_capped > 0 && value.failure_age_seconds.is_some_and(|age| age >= 86_400) {
+            " Последовательность неуспешных попыток длится более суток; проверьте состояние."
+        } else {
+            ""
+        };
     format!(
         "Все сохранённые типы URL, включая отключённые: ожидают {}; наступил срок {}; \
          самое старое наступившее задание: {}. Пауза отправителя: {}. \

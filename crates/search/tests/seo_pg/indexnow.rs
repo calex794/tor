@@ -1,4 +1,5 @@
 //! Real PG fixture: a never-public URL cannot enter the notification queue.
+#[path = "indexnow/auto.rs"]
 mod auto;
 
 use sqlx::PgPool;

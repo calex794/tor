@@ -136,9 +136,12 @@ async fn dispatch_leased(
         return Ok(report);
     }
     if tokio::time::Instant::now() >= preparation_deadline
-        || !tokio::time::timeout_at(preparation_deadline, search.indexnow_begin_submission(epoch))
-            .await
-            .map_err(|_| SearchError::Unavailable)??
+        || !tokio::time::timeout_at(
+            preparation_deadline,
+            search.indexnow_begin_submission(epoch),
+        )
+        .await
+        .map_err(|_| SearchError::Unavailable)??
     {
         return Err(SearchError::Unavailable);
     }
