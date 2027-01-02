@@ -460,9 +460,8 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
         .next()
         .unwrap();
     let route = "/me/books/bulk-team";
-    let selection = format!(
-        "snapshot={snapshot}&mode=explicit&ids={book}%2C{raced}&csrf_token={csrf}"
-    );
+    let selection =
+        format!("snapshot={snapshot}&mode=explicit&ids={book}%2C{raced}&csrf_token={csrf}");
     let choose = format!("action=choose&{selection}");
     let result = send(&app, "POST", route, &owner_cookies, &choose).await;
     assert_eq!(result.status(), StatusCode::OK);
@@ -492,7 +491,10 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
     assert!(reviewed.contains("Будет изменено: 2"));
     assert!(reviewed.contains("Переносов в другую команду: 1"));
     assert_eq!(current(book).await.unwrap().current_team_id, None);
-    assert_eq!(current(raced).await.unwrap().current_team_id, Some(previous));
+    assert_eq!(
+        current(raced).await.unwrap().current_team_id,
+        Some(previous)
+    );
 
     fn plan_token(html: &str) -> &str {
         html.split("name=\"plan\" value=\"")
@@ -527,11 +529,15 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
     let apply = format!("action=apply&plan={key}&csrf_token={csrf}");
     let result = send(&app, "POST", route, &owner_cookies, &apply).await;
     assert_eq!(result.status(), StatusCode::OK);
-    assert!(body(result).await.contains("Успешно: 1. Пропущено: 1. Ошибок: 0."));
+    assert!(body(result)
+        .await
+        .contains("Успешно: 1. Пропущено: 1. Ошибок: 0."));
     assert_eq!(current(book).await.unwrap().current_team_id, Some(target));
     assert_eq!(current(raced).await.unwrap().current_team_id, None);
     assert_eq!(
-        send(&app, "POST", route, &owner_cookies, &apply).await.status(),
+        send(&app, "POST", route, &owner_cookies, &apply)
+            .await
+            .status(),
         StatusCode::CONFLICT
     );
 
@@ -553,6 +559,9 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
             );
         }
     }
-    assert_eq!(members.active_role(owner_id, book).await.unwrap(), Some(BookRole::Owner));
+    assert_eq!(
+        members.active_role(owner_id, book).await.unwrap(),
+        Some(BookRole::Owner)
+    );
     assert_eq!(members.active_role(other_id, book).await.unwrap(), None);
 }

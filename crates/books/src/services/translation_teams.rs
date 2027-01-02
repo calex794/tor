@@ -231,7 +231,9 @@ impl TeamAssignmentService {
         ids: &[i64],
     ) -> Result<OwnedTeamBatchPreview, TeamError> {
         check_actor(actor)?;
-        self.repository.preview_owned_team_batch(actor, digest, ids).await
+        self.repository
+            .preview_owned_team_batch(actor, digest, ids)
+            .await
     }
 
     pub async fn save_owned_picker(

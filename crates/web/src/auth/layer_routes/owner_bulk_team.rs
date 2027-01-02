@@ -172,7 +172,11 @@ async fn submit(
         }
         // Carry only the already resolved, bounded set to the preview step.
         // Do not re-evaluate the current filter or include newly inserted books.
-        let ids = selected.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+        let ids = selected
+            .iter()
+            .map(i64::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
         let body = format!(
             r#"<p>Выбрано книг: {}. Укажите новую команду или снимите привязку.</p>
 <form class="auth-form" method="post" action="/me/books/bulk-team">

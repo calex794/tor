@@ -6,10 +6,7 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-use tor_books::services::{
-    authoring::AuthorError,
-    owned_book_list::MAX_OWNER_SNAPSHOT_IDS,
-};
+use tor_books::services::{authoring::AuthorError, owned_book_list::MAX_OWNER_SNAPSHOT_IDS};
 
 pub(super) const TTL: Duration = Duration::from_secs(300);
 const MAX_PLANS: usize = 128;
@@ -109,4 +106,3 @@ pub(super) fn page(title: &str, body: &str, status: StatusCode, cookies: &[Strin
         cookies,
     )
 }
-
