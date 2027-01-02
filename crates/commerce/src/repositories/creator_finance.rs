@@ -127,6 +127,30 @@ impl PgCreatorFinance {
         Self { pool }
     }
 
+    /// The reader's actual spendable wallet balance. An absent account has no
+    /// funds; an absent/inactive actor or database error is not a zero balance.
+    pub async fn reader_wallet_balance(
+        &self,
+        user_id: i64,
+        digest: &[u8; 32],
+    ) -> Result<Option<i64>, CreatorFinanceError> {
+        if user_id <= 0 {
+            return Err(CreatorFinanceError::Invalid);
+        }
+        sqlx::query_scalar(
+            "SELECT COALESCE(w.balance_minor,0)::bigint FROM users u
+             JOIN sessions s ON s.user_id=u.id
+               AND s.token_hash=$2 AND s.revoked_at IS NULL AND s.expires_at>now()
+             LEFT JOIN reader_wallet_accounts w ON w.user_id=u.id AND w.currency='RUB'
+             WHERE u.id=$1 AND u.account_state='active'",
+        )
+        .bind(user_id)
+        .bind(digest.as_slice())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|_| CreatorFinanceError::Unavailable)
+    }
+
     /// Historical author income, not wallet funding, balance or current shares.
     /// The immutable posting survives refunds, settlement and Book transfer.
     pub async fn has_book_earning_history(&self, user_id: i64) -> Result<bool, CreatorFinanceError> {

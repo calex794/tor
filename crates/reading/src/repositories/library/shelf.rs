@@ -321,6 +321,55 @@ impl PgLibrary {
         .transpose()
     }
 
+    /// Home backlog is the published, unfinished chapters in the actor's
+    /// eligible saved books. This is not a follow notification count or grant.
+    /// No row means the session is no longer live; query failures stay distinct
+    /// from a genuine zero.
+    pub async fn home_unread_chapters(
+        &self,
+        user_id: i64,
+        digest: &[u8; 32],
+    ) -> Result<Option<i64>, LibraryError> {
+        if user_id <= 0 {
+            return Err(LibraryError::Invalid);
+        }
+        let sql = concat!(
+            "WITH actor AS MATERIALIZED (
+                 SELECT u.id,u.adult_enabled FROM users u JOIN sessions s ON s.user_id=u.id
+                 WHERE u.id=$1 AND u.account_state='active'
+                   AND s.token_hash=$2::bytea AND s.revoked_at IS NULL AND s.expires_at>now()
+             )
+             SELECT (SELECT count(*) FROM reader_library_items li
+                 JOIN books b ON b.id=li.book_id
+                 JOIN chapters c ON c.book_id=b.id
+                 JOIN chapter_publications p ON p.chapter_id=c.id
+                 JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
+                 WHERE li.user_id=u.id AND b.visibility='public'
+                   AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+                   ",
+            shelf_eligibility!(),
+            "
+                   AND c.visibility='public' AND NOT c.admin_hold AND NOT c.is_deleted
+                   AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+                   AND NOT EXISTS (SELECT 1 FROM reader_chapter_completions done
+                       WHERE done.user_id=u.id AND done.book_id=b.id AND done.chapter_id=c.id))
+             FROM actor u"
+        );
+        let mut tx = self.pool.begin().await.map_err(|_| LibraryError::Unavailable)?;
+        sqlx::query("SET LOCAL statement_timeout = '150ms'")
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| LibraryError::Unavailable)?;
+        let count = sqlx::query_scalar(sql)
+            .bind(user_id)
+            .bind(digest.as_slice())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| LibraryError::Unavailable)?;
+        tx.commit().await.map_err(|_| LibraryError::Unavailable)?;
+        Ok(count)
+    }
+
     /// Current-page progress only, with the same live shelf and session gates.
     /// No historical/withdrawn chapter counts or chapter bodies are returned.
     pub async fn shelf_progress(

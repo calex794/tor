@@ -163,6 +163,9 @@ async fn c_08_bookmarks_are_private_bounded_and_never_grant_paid_text() {
     assert_eq!(progress[&92010].published, 0);
     assert_eq!(progress[&92010].completed, 0);
     assert!(progress[&1].published > 0);
+    let backlog = bookmarks.home_unread_chapters(92001, &digest).await.unwrap();
+    assert_eq!(backlog, Some(progress[&1].published - progress[&1].completed));
+    assert_eq!(bookmarks.home_unread_chapters(92002, &digest).await.unwrap(), None);
     assert!(bookmarks
         .shelf_progress(92002, &digest, &[92010])
         .await
@@ -181,6 +184,10 @@ async fn c_08_bookmarks_are_private_bounded_and_never_grant_paid_text() {
     .fetch_one(&pool)
     .await
     .unwrap();
+    assert_eq!(
+        bookmarks.home_unread_chapters(92001, &digest).await.unwrap(),
+        backlog.map(|count| count - 1)
+    );
     let history = bookmarks
         .reading_history(92001, &digest, None)
         .await

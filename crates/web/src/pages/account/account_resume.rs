@@ -9,7 +9,9 @@ pub fn account_resume_cards(
     paid_only: &[tor_reading::services::library::PurchasedOnlyBook],
 ) -> String {
     let mut links = String::new();
-    for item in items.iter().take(2) {
+    const HOME_RESUME_LIMIT: usize = 3;
+    let mut shown = std::collections::HashSet::new();
+    for item in items.iter().filter(|item| shown.insert(item.book_id)).take(HOME_RESUME_LIMIT) {
         let target = super::super::library::reading_destination(item);
         let book_title = escape_html(&item.book_title);
         let chapter_title = escape_html(&item.chapter_title);
@@ -33,7 +35,12 @@ pub fn account_resume_cards(
     }
     // This is not a paid cursor, a payment grant or a publication pointer.
     // The archive route performs its own live entitlement check on every GET.
-    for book in paid_only.iter().take(2) {
+    let remaining = HOME_RESUME_LIMIT.saturating_sub(shown.len()).min(2);
+    for book in paid_only
+        .iter()
+        .filter(|book| shown.insert(book.book_id))
+        .take(remaining)
+    {
         let title = escape_html(&book.title);
         let state = if book.ordinary_deleted {
             "Удалена · Купленные главы"
@@ -84,8 +91,17 @@ mod tests {
             },
             ContinueReading {
                 book_id: 9,
-                book_title: "No third Home card".into(),
+                book_title: "Третье продолжение".into(),
                 chapter_id: 90,
+                chapter_no: 1,
+                chapter_title: "Extra".into(),
+                block_index: 0,
+                archived_saved: false,
+            },
+            ContinueReading {
+                book_id: 10,
+                book_title: "No fourth Home card".into(),
+                chapter_id: 100,
                 chapter_no: 1,
                 chapter_title: "Extra".into(),
                 block_index: 0,
@@ -93,13 +109,14 @@ mod tests {
             },
         ];
         let cards = account_resume_cards(&books, &[]);
-        assert_eq!(cards.matches("data-ret-resume-book=").count(), 2);
+        assert_eq!(cards.matches("data-ret-resume-book=").count(), 3);
         assert!(cards.contains("href=\"/read/70#p-2\""));
         assert!(cards.contains("href=\"/me/library/saved/80#saved-resume\""));
         assert!(cards.contains("&lt;img src=x onerror=alert(1)&gt;"));
         assert!(cards.contains("&lt;script&gt;bad&lt;/script&gt;"));
         assert!(!cards.contains("<script>bad</script>"));
-        assert!(!cards.contains("No third Home card"));
+        assert!(cards.contains("Третье продолжение"));
+        assert!(!cards.contains("No fourth Home card"));
         assert_eq!(
             super::super::super::library::reading_destination(&ContinueReading {
                 block_index: 0,
@@ -152,5 +169,18 @@ mod tests {
         assert!(!html.contains("/read/paid/"));
         assert!(!html.contains("purchase_id="));
         assert!(account_resume_cards(&[], &[]).is_empty());
+        let recent = tor_reading::services::progress::ContinueReading {
+            book_id: 51,
+            book_title: "Recent".into(),
+            chapter_id: 511,
+            chapter_no: 1,
+            chapter_title: "Chapter".into(),
+            block_index: 0,
+            archived_saved: false,
+        };
+        let mixed = account_resume_cards(&[recent.clone(), recent], &purchased);
+        assert_eq!(mixed.matches("data-ret-resume-book=").count(), 1);
+        assert_eq!(mixed.matches("data-ret-purchased-book=").count(), 2);
+        assert!(!mixed.contains("data-ret-purchased-book=\"51\""));
     }
 }

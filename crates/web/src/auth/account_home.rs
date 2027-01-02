@@ -80,6 +80,30 @@ pub(super) async fn page(
     } else {
         Vec::new()
     };
+    // Optional overview facts are fetched in parallel and independently
+    // bounded. A slow aggregate must not hide the rest of the account.
+    let Some(session) = state.cookies.session_token(&headers) else {
+        return deny(StatusCode::UNAUTHORIZED);
+    };
+    let digest = session_token_digest(&session);
+    let finance = tor_commerce::repositories::creator_finance::PgCreatorFinance::new(
+        state.accounts.pool().clone(),
+    );
+    let budget = std::time::Duration::from_millis(250);
+    let (wallet, library, unread_chapters) = tokio::join!(
+        tokio::time::timeout(budget, finance.reader_wallet_balance(user_id, &digest)),
+        tokio::time::timeout(budget, state.bookmarks.navigation_counts(user_id, &digest)),
+        tokio::time::timeout(budget, state.bookmarks.home_unread_chapters(user_id, &digest)),
+    );
+    let metrics = pages::account::OverviewReaderMetrics {
+        wallet_minor: wallet.ok().and_then(Result::ok).flatten(),
+        library_books: library
+            .ok()
+            .and_then(Result::ok)
+            .flatten()
+            .map(|counts| counts.all_books),
+        unread_chapters: unread_chapters.ok().and_then(Result::ok).flatten(),
+    };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let mut page = pages::my_account_with_achievements_refunds_and_swap(
         &name,
@@ -105,7 +129,8 @@ pub(super) async fn page(
     };
     page.0 = page
         .0
-        .replace("<!--ACCOUNT_EMAIL_CONFIRMATION-->", &email_markup);
+        .replace("<!--ACCOUNT_EMAIL_CONFIRMATION-->", &email_markup)
+        .replace("<!--ACCOUNT_READER_METRICS-->", &metrics.render());
     let resume_cards = pages::account_resume_cards(&resumes, &paid_only);
     let resume_markup = if resume_cards.is_empty() {
         r#"<a class="me-now-item me-now-item--reading" href="/me/library"><span class="me-now-item__copy">Открыть библиотеку</span><span class="me-now-item__arrow" aria-hidden="true">→</span></a>"#

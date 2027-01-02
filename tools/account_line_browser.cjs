@@ -63,6 +63,10 @@ async function login(browser,mail,secret) {
 
 async function inspectAccountNavigation(page,width) {
   await assertAccountOverview(page);
+  const metrics=page.locator('.me-home-metrics');
+  assert.equal(await metrics.count(),1);
+  assert.deepEqual(await metrics.locator('[data-overview-metric]').evaluateAll(nodes=>nodes.map(n=>n.dataset.overviewMetric)),['wallet','library','unread']);
+  assert(await page.locator('.me-home-resume [data-ret-resume-book],.me-home-resume [data-ret-purchased-book]').count()<=3);
   const menu=page.locator('.account-sidebar .dashboard-nav');
   assert.equal(await menu.locator('a.dashboard-nav__item svg.account-nav-icon[aria-hidden="true"][focusable="false"]').count(),
     await menu.locator('a.dashboard-nav__item').count(),'one monochrome icon per account link');

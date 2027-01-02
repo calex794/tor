@@ -621,6 +621,10 @@
 .me-home-email #account-email-status { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; }
 .me-home-email p,.me-home-email form { margin:0; }
 .me-home-email:empty { display:none; }
+.me-home-metrics { display:flex; flex-wrap:wrap; align-items:center; gap:5px 16px; margin:0; padding:8px 0; border-block:1px solid var(--border-color); }
+.me-home-metric { display:flex; align-items:baseline; flex-wrap:wrap; gap:3px 8px; min-width:0; font-size:13px; }
+.me-home-metric dt { color:var(--text-secondary); }
+.me-home-metric dd { margin:0; color:var(--text-main); font-weight:600; font-variant-numeric:tabular-nums; }
 .me-home-columns { display:grid; grid-template-columns:minmax(0,1fr); align-items:start; gap:var(--tor-space-3); min-width:0; }
 .me-home-updates:not(:has(.me-now-item)) { display:none; }
 @media (min-width:1101px) {
