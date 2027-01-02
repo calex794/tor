@@ -1532,6 +1532,32 @@ img.home-spotlight-card__cover {
 .admin-shell .admin-control-card__links { margin-top:6px; font-size:var(--tor-type-label); }
 .admin-shell .admin-control-card__pagination { margin-block:12px; }
 .admin-shell .admin-control-card__pagination form { margin:0; }
+.admin-shell .admin-review-workspace { min-width:0; }
+.admin-shell .admin-review-workspace > h1 { margin:0 0 12px; }
+.admin-shell .admin-review-card {
+  display:grid; grid-template-columns:minmax(0,1fr) clamp(10rem,28%,15rem);
+  gap:12px 16px; padding:12px; margin-block:8px; min-width:0;
+}
+.admin-shell .admin-review-card > .admin-queue-card__body { grid-column:1; grid-row:auto; }
+.admin-shell .admin-review-card blockquote {
+  margin:8px 0; padding:8px 12px; border-inline-start:2px solid var(--border-color);
+  white-space:pre-wrap; overflow-wrap:anywhere; font-size:var(--tor-type-label);
+}
+.admin-shell .admin-review-card__actions { display:flex; flex-direction:column; gap:8px; min-width:0; }
+.admin-shell .admin-review-decision > summary {
+  display:flex; width:100%; min-width:0; justify-content:center; text-align:center;
+  white-space:normal; cursor:pointer; list-style:none;
+}
+.admin-shell .admin-review-decision > summary::-webkit-details-marker { display:none; }
+.admin-shell .admin-review-decision[open] > summary { margin-bottom:8px; }
+.admin-shell .admin-review-decision .admin-form { margin:0; min-width:0; max-width:none; }
+.admin-shell .admin-review-decision textarea { width:100%; min-width:0; }
+.admin-shell .admin-review-card:has(.admin-review-card__actions:empty) { grid-template-columns:minmax(0,1fr); }
+.admin-shell .admin-review-card__actions:empty { display:none; }
+@media (max-width:680px) {
+  .admin-shell .admin-review-card { grid-template-columns:minmax(0,1fr); }
+}
+
 @media (max-width:680px) {
   .admin-shell .moderation-workspace .admin-control-card { grid-template-columns:minmax(0,1fr); min-height:0; }
   .admin-shell .admin-control-card__actions { flex-direction:column; }
