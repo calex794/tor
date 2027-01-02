@@ -166,7 +166,8 @@ mod tests {
         fn issue(&self, card: CardObservation) -> Option<String> {
             assert_eq!(card.surface, ExposureSurface::Home);
             assert!(card.book_id > 0);
-            Some(format!("proof-{}", card.book_id))
+            // Match the real token shape; invalid proofs are intentionally filtered.
+            Some(format!("{:043}", card.book_id))
         }
     }
 

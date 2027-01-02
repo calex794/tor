@@ -125,7 +125,12 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
     let csrf = csrf_token(&page_body);
     assert!(page_body.contains("Создать учётную запись"));
     assert!(page_body.contains("action=\"/register\" autocomplete=\"on\" novalidate"));
-    assert!(page_body.contains("register-password-hint"));
+    // The limit is now in the real floating label, not a second hint.
+    assert!(page_body.contains("Пароль (8–128 символов)"));
+    assert!(page_body.contains(r#"id="register-password" name="password""#));
+    assert!(page_body.contains(r#"for="register-password""#));
+    assert!(page_body.contains(r#"minlength="8" maxlength="128""#));
+    assert!(!page_body.contains("register-password-hint"));
     h_account_cases::invalid_registration(&app, csrf, &csrf_cookie).await;
 
     let form = "email=tor_ci_account%40example.com&password=LongSecurePassword2026&confirm_password=LongSecurePassword2026&next=%2Fme%2Flibrary&csrf_token=".to_owned() + csrf;

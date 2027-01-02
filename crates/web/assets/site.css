@@ -229,6 +229,16 @@ button:disabled, input:disabled { cursor: not-allowed; }
 .auth-form.auth-form--floating > .auth-float-field > input:placeholder-shown:not(:focus) + label {
   top: 50%; transform: translateY(-50%); font-size: var(--tor-type-label);
 }
+/* The full optional-invite label can occupy two lines on narrow screens.
+   Reserve the same field height before and after focus; never cover input text. */
+@media (max-width: 400px) {
+  .auth-form.auth-form--floating > .auth-float-field > input[name="manual_invite_code"] {
+    min-height: 68px;
+  }
+  .auth-form.auth-form--floating > .auth-float-field > input[name="manual_invite_code"]:is(:focus, :not(:placeholder-shown)) {
+    padding-top: 38px;
+  }
+}
 .auth-card__footer { margin: 22px 0 0; font-size: var(--tor-type-hint); text-align: center; }
 .auth-card__footer a { color: #23633f; font-weight: 700; }
 .site-footer { border-top: 1px solid #e3e9e0; background: #fff; }
