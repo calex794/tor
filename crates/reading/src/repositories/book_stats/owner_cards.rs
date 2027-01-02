@@ -36,7 +36,9 @@ impl PgBookStats {
         actor: i64,
         ids: &[i64],
     ) -> Result<HashMap<i64, i64>, sqlx::Error> {
-        if actor <= 0 || ids.len() > 16_384 || ids.iter().any(|id| *id <= 0)
+        if actor <= 0
+            || ids.len() > 16_384
+            || ids.iter().any(|id| *id <= 0)
             || ids.iter().copied().collect::<HashSet<_>>().len() != ids.len()
             || ids.is_empty()
         {
@@ -47,15 +49,22 @@ impl PgBookStats {
             "SELECT set_config('statement_timeout','2s',true),
                     set_config('lock_timeout','75ms',true),
                     set_config('transaction_timeout','2500ms',true)",
-        ).execute(&mut *tx).await?;
+        )
+        .execute(&mut *tx)
+        .await?;
         let rows = sqlx::query_as::<_, (i64, i64)>(concat!(
-            "SELECT b.id,", opens_today_sql!(),
+            "SELECT b.id,",
+            opens_today_sql!(),
             " FROM books b
              WHERE b.id=ANY($2::bigint[]) AND b.owner_user_id=$1
                AND NOT b.is_deleted AND NOT b.admin_hold
                AND EXISTS (SELECT 1 FROM book_members m WHERE m.book_id=b.id
                  AND m.user_id=$1 AND m.is_active AND m.role='owner')"
-        )).bind(actor).bind(ids).fetch_all(&mut *tx).await?;
+        ))
+        .bind(actor)
+        .bind(ids)
+        .fetch_all(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(rows.into_iter().collect())
     }
@@ -113,8 +122,14 @@ impl PgBookStats {
                     OwnerCardReading {
                         opens_today: r.opens_today,
                         thanks: r.thanks,
-                        work: RatingStat { sum: r.work_sum, votes: r.work_votes },
-                        translation: RatingStat { sum: r.translation_sum, votes: r.translation_votes },
+                        work: RatingStat {
+                            sum: r.work_sum,
+                            votes: r.work_votes,
+                        },
+                        translation: RatingStat {
+                            sum: r.translation_sum,
+                            votes: r.translation_votes,
+                        },
                     },
                 )
             })

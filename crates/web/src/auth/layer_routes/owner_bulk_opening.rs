@@ -113,11 +113,23 @@ async fn submit(
         for (book, expected) in plan.changes {
             match state
                 .authoring
-                .apply_reviewed_paid_opening(actor, &digest, book, expected, plan.change.0, plan.change.1)
+                .apply_reviewed_paid_opening(
+                    actor,
+                    &digest,
+                    book,
+                    expected,
+                    plan.change.0,
+                    plan.change.1,
+                )
                 .await
             {
                 Ok(_) => success += 1,
-                Err(AuthorError::Missing | AuthorError::Forbidden | AuthorError::Conflict | AuthorError::Invalid) => skipped += 1,
+                Err(
+                    AuthorError::Missing
+                    | AuthorError::Forbidden
+                    | AuthorError::Conflict
+                    | AuthorError::Invalid,
+                ) => skipped += 1,
                 Err(AuthorError::Unavailable) => failed += 1,
             }
         }
@@ -145,7 +157,10 @@ async fn submit(
     let Some(ids) = form.ids.as_deref().and_then(parse_ids) else {
         return deny(StatusCode::BAD_REQUEST);
     };
-    let order = match state.owner_snapshots.find(actor, &digest, Some(snapshot), None, now) {
+    let order = match state
+        .owner_snapshots
+        .find(actor, &digest, Some(snapshot), None, now)
+    {
         Ok(Some(order)) => order,
         Ok(None) => return expired(),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
@@ -154,9 +169,18 @@ async fn submit(
         return deny(StatusCode::BAD_REQUEST);
     };
     if selected.is_empty() || selected.len() > MAX_OWNER_OPENING_BATCH {
-        return page("Выберите от 1 до 100 книг", "<p>Предел первой версии массовой команды — 100 книг за подтверждение.</p>", StatusCode::BAD_REQUEST, &[]);
+        return page(
+            "Выберите от 1 до 100 книг",
+            "<p>Предел первой версии массовой команды — 100 книг за подтверждение.</p>",
+            StatusCode::BAD_REQUEST,
+            &[],
+        );
     }
-    let preview = match state.authoring.preview_owned_paid_opening_batch(actor, &digest, &selected).await {
+    let preview = match state
+        .authoring
+        .preview_owned_paid_opening_batch(actor, &digest, &selected)
+        .await
+    {
         Ok(preview) => preview,
         Err(AuthorError::Invalid) => return deny(StatusCode::BAD_REQUEST),
         Err(AuthorError::Missing | AuthorError::Forbidden) => return deny(StatusCode::FORBIDDEN),
@@ -164,9 +188,20 @@ async fn submit(
     };
     let template = pages::escape_html(&author_opening_settings::template_summary(preview.author));
     if form.action == "choose" {
-        let ids = selected.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-        let fields = author_opening_settings::cadence_fields("bulk-opening", author_opening_settings::DEFAULT);
-        let inherit_disabled = if preview.author.is_some() { "" } else { " disabled" };
+        let ids = selected
+            .iter()
+            .map(i64::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        let fields = author_opening_settings::cadence_fields(
+            "bulk-opening",
+            author_opening_settings::DEFAULT,
+        );
+        let inherit_disabled = if preview.author.is_some() {
+            ""
+        } else {
+            " disabled"
+        };
         let body = format!(
             r#"<p>Выбрано книг: {}. {template}</p>
 <form class="auth-form" method="post" action="/me/books/bulk-opening">
@@ -190,7 +225,12 @@ async fn submit(
     };
     let account_revision = if selection == PaidOpeningWrite::Inherit {
         let Some((revision, _)) = preview.author else {
-            return page("Шаблон автора не задан", "<p>Сначала сохраните шаблон автооткрытия в настройках автора.</p>", StatusCode::CONFLICT, &[]);
+            return page(
+                "Шаблон автора не задан",
+                "<p>Сначала сохраните шаблон автооткрытия в настройках автора.</p>",
+                StatusCode::CONFLICT,
+                &[],
+            );
         };
         Some(revision)
     } else {
@@ -203,9 +243,14 @@ async fn submit(
             continue;
         }
         changes.push((row.id, (row.ownership_revision, row.revision)));
-        write!(list, "<li>{}: {} → {}</li>", pages::escape_html(&row.title),
-            pages::escape_html(&label(row.selection)), pages::escape_html(&label(selection)))
-            .expect("String");
+        write!(
+            list,
+            "<li>{}: {} → {}</li>",
+            pages::escape_html(&row.title),
+            pages::escape_html(&label(row.selection)),
+            pages::escape_html(&label(selection))
+        )
+        .expect("String");
     }
     let count = changes.len();
     let skipped = selected.len() - count;
@@ -214,10 +259,19 @@ async fn submit(
     );
     if count > 0 {
         let key = generate_session_token();
-        if state.owner_opening_plans.insert(Plan {
-            key: key.clone(), actor, digest, created: now,
-            change: (selection, account_revision), changes, skipped,
-        }).is_err() {
+        if state
+            .owner_opening_plans
+            .insert(Plan {
+                key: key.clone(),
+                actor,
+                digest,
+                created: now,
+                change: (selection, account_revision),
+                changes,
+                skipped,
+            })
+            .is_err()
+        {
             return deny(StatusCode::SERVICE_UNAVAILABLE);
         }
         write!(body, r#"<form method="post" action="/me/books/bulk-opening"><input type="hidden" name="action" value="apply"><input type="hidden" name="csrf_token" value="{}"><input type="hidden" name="plan" value="{}"><button class="ui-button" type="submit">Подтвердить изменение {count} книг</button></form>"#,
@@ -232,13 +286,25 @@ fn label(selection: PaidOpeningWrite) -> String {
         PaidOpeningWrite::Inherit => "Шаблон автора".to_owned(),
         PaidOpeningWrite::Override(c) => format!(
             "{}; глав за запуск: {}; каждые {} дн.; {:02}:{:02} МСК; исходный лимит: {}",
-            if c.enabled { "Разрешено настройкой" } else { "Выключено настройкой" },
-            c.chapters_per_slot, c.interval_days, c.moscow_minute / 60,
-            c.moscow_minute % 60, c.configured_cap
+            if c.enabled {
+                "Разрешено настройкой"
+            } else {
+                "Выключено настройкой"
+            },
+            c.chapters_per_slot,
+            c.interval_days,
+            c.moscow_minute / 60,
+            c.moscow_minute % 60,
+            c.configured_cap
         ),
     }
 }
 
 fn expired() -> Response {
-    page("Предпросмотр или список устарел", "<p>Обновите список и повторите выбор.</p>", StatusCode::CONFLICT, &[])
+    page(
+        "Предпросмотр или список устарел",
+        "<p>Обновите список и повторите выбор.</p>",
+        StatusCode::CONFLICT,
+        &[],
+    )
 }

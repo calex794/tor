@@ -228,17 +228,13 @@ mod tests {
         assert_eq!(saved.page, 1);
         assert!(store.remembered(2, &[1; 32], now).is_none());
         assert!(store.remembered(1, &[2; 32], now).is_none());
-        assert!(
-            store
-                .find(1, &[1; 32], Some(&order.token), None, now + TTL)
-                .unwrap()
-                .is_none()
-        );
-        assert!(
-            store
-                .remembered(1, &[1; 32], now + PREFERENCE_TTL)
-                .is_none()
-        );
+        assert!(store
+            .find(1, &[1; 32], Some(&order.token), None, now + TTL)
+            .unwrap()
+            .is_none());
+        assert!(store
+            .remembered(1, &[1; 32], now + PREFERENCE_TTL)
+            .is_none());
     }
 
     #[test]

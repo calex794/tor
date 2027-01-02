@@ -27,8 +27,8 @@ pub(super) mod owner_bulk_opening;
 mod owner_bulk_plan;
 pub(super) mod owner_bulk_schedule;
 pub(super) mod owner_bulk_team;
-pub(super) mod owner_snapshots;
 mod owner_order_metrics;
+pub(super) mod owner_snapshots;
 use owner_snapshots::FrozenOrder;
 
 pub(super) fn routes() -> Router<AuthState> {
@@ -181,7 +181,9 @@ pub(super) async fn author_books(
         && query.status.is_none()
         && !query.has_new_filters()
     {
-        state.owner_snapshots.remembered(actor, &digest, Instant::now())
+        state
+            .owner_snapshots
+            .remembered(actor, &digest, Instant::now())
     } else {
         None
     };
@@ -210,13 +212,10 @@ pub(super) async fn author_books(
         && let Some(saved) = remembered.as_ref()
     {
         page = saved.page;
-        match state.owner_snapshots.find(
-            actor,
-            &digest,
-            Some(&saved.token),
-            None,
-            Instant::now(),
-        ) {
+        match state
+            .owner_snapshots
+            .find(actor, &digest, Some(&saved.token), None, Instant::now())
+        {
             Ok(Some(order)) => order,
             Ok(None) => return expired(),
             Err(err) => return error(err),
@@ -245,9 +244,14 @@ pub(super) async fn author_books(
             None => {
                 let mut candidate_spec = spec.clone();
                 if spec.sort.is_metric() {
-                    candidate_spec.sort = tor_books::services::owned_book_list::OwnedBookSort::Registered;
+                    candidate_spec.sort =
+                        tor_books::services::owned_book_list::OwnedBookSort::Registered;
                 }
-                let mut ids = match state.authoring.list_owned_book_order(actor, &candidate_spec).await {
+                let mut ids = match state
+                    .authoring
+                    .list_owned_book_order(actor, &candidate_spec)
+                    .await
+                {
                     Ok(ids) => ids,
                     Err(err) => return error(err),
                 };
@@ -351,9 +355,8 @@ pub(super) async fn author_index(
         HashSet::new()
     };
     let ids: Vec<_> = books.iter().map(|book| book.id).collect();
-    let reader = tor_reading::repositories::book_stats::PgBookStats::new(
-        state.accounts.pool().clone(),
-    );
+    let reader =
+        tor_reading::repositories::book_stats::PgBookStats::new(state.accounts.pool().clone());
     let finance = tor_commerce::repositories::creator_finance::PgCreatorFinance::new(
         state.accounts.pool().clone(),
     );
