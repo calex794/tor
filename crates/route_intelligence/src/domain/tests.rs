@@ -25,8 +25,7 @@ fn registry_is_finite_and_classifies_each_declared_method() {
     // AUTH-04b adds two reviewed administrator session routes.
     // AUTH-UI-01 adds the integrity-pinned dialog asset; MAIL-01 adds four routes.
     // AUTH-PROFILE-04a plus two reviewed mail activation routes.
-    // Includes guest preference, mail resend, administrator traffic and refund rejection routes.
-    // CORE-003 adds the three private Panda delivery methods.
+    // Includes reviewed administrator, mail, guest, and CORE-003 private Panda routes.
     assert_eq!(unique.len(), 523);
 }
 #[path = "tests/route_guardrails.rs"]
