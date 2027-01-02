@@ -213,7 +213,12 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     assert!(content.contains("Регистрация ("));
     assert!(content.contains("admin-queue-card__body"));
     assert!(!content.contains("Контроль времени ожидания"));
-    assert_eq!(content.matches(&format!("action=\"{decision_path}\"")).count(), 2);
+    assert_eq!(
+        content
+            .matches(&format!("action=\"{decision_path}\""))
+            .count(),
+        2
+    );
 
     // Search is scoped to all pending Book requests before LIMIT 40, not a
     // client-side filter over the first 40 returned cards.
