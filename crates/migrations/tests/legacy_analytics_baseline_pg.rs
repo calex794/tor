@@ -11,7 +11,7 @@ use tor_migrations::repositories::MIGRATOR;
 // Includes the independent anonymous observation projection, not the barrier.
 const LEGACY_LAST_VERSION: i64 = 202611163827;
 const RETIREMENT_VERSION: i64 = 202611168903;
-const COMPATIBILITY_OVERLAY: [i64; 10] = [
+const COMPATIBILITY_OVERLAY: [i64; 11] = [
     202999100310,
     202999100311,
     202999100312,
@@ -19,7 +19,8 @@ const COMPATIBILITY_OVERLAY: [i64; 10] = [
     202999100834,
     202999219564,
     202999220207,
-    // STATE-02 current direct/free reader SQL dependencies; no analytics barrier.
+    // Current creator shelves and direct/free reader SQL; no analytics barrier.
+    202999230102,
     202999230103,
     202999230104,
     202999230105,
@@ -114,6 +115,7 @@ async fn prepare_explicit_legacy_analytics_baseline_with_sqlx_ledger() -> Result
     let invalid_baseline: bool = sqlx::query_scalar(
         "SELECT to_regclass('public.rec_analytics_invalidations') IS NULL
          OR to_regclass('public.book_related_directed_links') IS NULL
+         OR to_regclass('public.book_creator_promo') IS NULL
          OR to_regprocedure('public.rec_retire_analytics_batch(integer)') IS NOT NULL
          OR NOT EXISTS(SELECT 1 FROM pg_constraint
                        WHERE conname='books_guest_read_rollout_closed'
@@ -128,7 +130,7 @@ async fn prepare_explicit_legacy_analytics_baseline_with_sqlx_ledger() -> Result
         "legacy baseline requires the primitives and no installed barrier objects"
     );
     println!(
-        "TOR_LEGACY_ANALYTICS_SQLX_OK 192/192 compatibility_overlay=10/10 database=tor_ci_legacy_analytics barrier=absent"
+        "TOR_LEGACY_ANALYTICS_SQLX_OK 192/192 compatibility_overlay=11/11 database=tor_ci_legacy_analytics barrier=absent"
     );
     pool.close().await;
     Ok(())

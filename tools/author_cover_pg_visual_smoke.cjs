@@ -552,6 +552,13 @@ async function readyCover(page, bookId, viewport, scheme) {
           'S020: catalog section persists');
         // S020: a real member-scoped settings index, annotation and status roundtrip.
         await page.goto(base + '/me/books/' + bookId + '/settings');
+        const globalPicker = page.locator('[data-tor-appearance] summary');
+        await globalPicker.waitFor({state:'visible'});
+        await page.locator('[data-support-open]').waitFor({state:'visible'});
+        assert(await page.locator('[data-support-open]').count() === 1,
+          'GLOBAL-UI-01: owner properties must have exactly one support trigger');
+        assert(!await page.locator('[data-support-panel]').isVisible(),
+          'GLOBAL-UI-01: support must not open over owner forms');
         const mainForm = page.locator('#bp-main form[data-property-save-form]');
         const descriptionField = mainForm.getByLabel('Описание', { exact: true });
         assert(await descriptionField.isVisible(),

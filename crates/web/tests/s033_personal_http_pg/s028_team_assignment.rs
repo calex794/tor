@@ -372,10 +372,7 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
     let selection = format!("/me/teams/{a}/books/selection");
     let ordinary = send(&app, "GET", &storefront, &owner, "").await;
     assert_eq!(ordinary.status(), StatusCode::OK);
-    assert!(ordinary.headers()["content-security-policy"]
-        .to_str()
-        .unwrap()
-        .contains("script-src 'none'"));
+    super::global_ui_csp::assert_private_shell(&ordinary);
     let dialog = send(&app, "GET", &dialog_path, &owner, "").await;
     assert_eq!(dialog.status(), StatusCode::OK);
     assert_eq!(dialog.headers()["cache-control"], "no-store");

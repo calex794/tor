@@ -6,6 +6,8 @@ use axum::{Extension, Router};
 use tor_accounts::repositories::PgAccounts;
 
 pub(crate) mod mail;
+#[cfg(unix)]
+mod panda;
 pub mod scanner_guard;
 use mail::ManagedMail;
 use std::{net::SocketAddr, time::Duration};
@@ -83,6 +85,8 @@ impl Backgrounds {
     pub fn start(accounts: Option<PgAccounts>) -> Result<Self, &'static str> {
         let mail = ManagedMail::from_env(accounts.as_ref())?;
         let mut tasks = crate::flow_signal_worker::start(accounts.clone());
+        #[cfg(unix)]
+        tasks.extend(panda::from_env(accounts.as_ref()));
         tasks.extend(start_password_reset_handoff(accounts));
         Ok(Self { tasks, mail })
     }

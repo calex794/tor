@@ -203,6 +203,7 @@ async fn a_06_profile_revision_ownership_handle_uniqueness_and_adult_flag() {
 #[ignore = "requires disposable tor_ci PostgreSQL"]
 async fn a_06_claimed_handle_resolves_only_active_account() {
     let (accounts, user, _) = fixture("public-handle").await;
+    let (_, second, _) = fixture("public-handle-batch").await;
     let handle = format!("profile{user}");
     let update = ProfileUpdate {
         display_name: Some("Stable reader".into()),
@@ -223,6 +224,52 @@ async fn a_06_claimed_handle_resolves_only_active_account() {
         .await
         .unwrap()
         .is_none());
+    assert_eq!(
+        accounts
+            .public_profile_labels(&[second, user, second, i64::MAX])
+            .await
+            .unwrap(),
+        vec![
+            (second, "Reader".to_owned()),
+            (user, format!("@{handle}")),
+            (second, "Reader".to_owned()),
+        ]
+    );
+    let second_handle = format!("profile{second}");
+    accounts
+        .update_profile(
+            second,
+            &ProfileUpdate {
+                display_name: None,
+                handle: Some(second_handle.clone()),
+                adult_enabled: None,
+                expected_revision: 0,
+            },
+        )
+        .await
+        .unwrap();
+    let upper = handle.to_ascii_uppercase();
+    let missing = format!("missing{user}");
+    let handles = [
+        second_handle.as_str(),
+        upper.as_str(),
+        "private@example.invalid",
+        handle.as_str(),
+        "",
+        missing.as_str(),
+    ];
+    assert_eq!(
+        accounts
+            .public_profile_ids_by_handles(&handles)
+            .await
+            .unwrap(),
+        vec![Some(second), Some(user), None, Some(user), None, None]
+    );
+    assert!(accounts
+        .public_profile_ids_by_handles(&["abc"; 201])
+        .await
+        .is_err());
+    assert!(accounts.public_profile_labels(&[user; 201]).await.is_err());
     sqlx::query("UPDATE users SET account_state='suspended' WHERE id=$1")
         .bind(user)
         .execute(accounts.pool())
@@ -238,6 +285,20 @@ async fn a_06_claimed_handle_resolves_only_active_account() {
         .await
         .unwrap()
         .is_none());
+    assert_eq!(
+        accounts
+            .public_profile_ids_by_handles(&handles)
+            .await
+            .unwrap(),
+        vec![Some(second), None, None, None, None, None]
+    );
+    assert_eq!(
+        accounts
+            .public_profile_labels(&[user, second])
+            .await
+            .unwrap(),
+        vec![(second, format!("@{second_handle}"))]
+    );
 }
 
 /// Source display-name keys ignore case; ambiguous legacy keys must never

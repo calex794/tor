@@ -43,6 +43,9 @@ class RilExposureTests(unittest.TestCase):
             "docs/contracts/ril-route-guards-v1.json",
             "ops/tor-web.service.example",
             "crates/web/src/main.rs",
+            "crates/web/src/lib.rs",
+            "crates/web/src/panda_inbox_http.rs",
+            "crates/web/src/flow_runtime/panda.rs",
         ):
             source = ROOT / rel
             target = self.root / rel
@@ -58,13 +61,26 @@ class RilExposureTests(unittest.TestCase):
     def test_current_contract_is_loopback_and_off_by_default(self):
         self.assertEqual(check_repository(self.root), [])
         report = fingerprint(self.root)
-        self.assertEqual(report["route_bindings"], 523)  # Three extra bindings share existing route pairs.
-        self.assertEqual(report["route_pairs"], 520)
+        self.assertEqual(report["route_bindings"], 525)  # Three extra bindings share existing route pairs.
+        self.assertEqual(report["route_pairs"], 522)
         self.assertEqual(len(report["sha256"]), 64)
         audit, issues = run(self.root)
         self.assertEqual(issues, [])
         self.assertFalse(audit["nginx_config_reviewed"])
         self.assertFalse(audit["public_origin_reviewed"])
+
+    def test_panda_private_listener_cannot_be_replaced_with_tcp(self):
+        self.mutate("crates/web/src/flow_runtime/panda.rs",
+                    "UnixListener::bind(&path)", "TcpListener::bind(&path)")
+        self.assertTrue(any("Panda inbox must remain isolated" in issue
+                            for issue in check_repository(self.root)))
+
+    def test_panda_private_router_cannot_be_mounted_on_public_site(self):
+        file = self.root / "crates/web/src/lib.rs"
+        file.write_text("fn unsafe_mount() { private_router(service); }\n"
+                        + file.read_text(encoding="utf-8"), encoding="utf-8")
+        self.assertTrue(any("Panda inbox must remain isolated" in issue
+                            for issue in check_repository(self.root)))
 
     def test_home_policy_exposure_exceptions_are_exact(self):
         path = self.root / "docs/contracts/ril-route-guards-v1.json"

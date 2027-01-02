@@ -141,10 +141,11 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
   const expectedLinks = await readStableLinks();
   const bookResponse = await page.context().request.get(base + '/books/' + bookId);
   assert(bookResponse.status() === 200, where + ': book GET probe failed');
-  await assertPinnedPublicCsp(bookResponse, [], where);
+  await assertPinnedPublicCsp(bookResponse, [], where, true);
   const picker = page.locator('[data-tor-appearance]');
-  assert(await picker.isHidden(),
-    where + ': script-free real book shows a nonfunctional picker');
+  await picker.locator('summary').waitFor({state:'visible'});
+  assert(await picker.count() === 1, where + ': global picker duplicated');
+  await page.locator('[data-support-open]').waitFor({state:'visible'});
   // UI-12: native details must reveal all three distinct public actions,
   // work from keyboard without a UI script, and return to closed state.
   const more = page.locator('.book-hero-more');
@@ -168,19 +169,35 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
   await page.keyboard.press('Enter');
   assert(!(await more.evaluate(el => el.open)), where + ': Enter did not close details');
   const setAppearance = async (setting, value) => {
-    // Same cookie name and exact enum emitted by the public first-party picker.
-    const name = setting === 'style' ? 'tor-ui-style-v1' : 'tor-ui-theme-v1';
-    await page.context().addCookies([{name, value, url: base, sameSite: 'Lax'}]);
-    const response = await page.reload({waitUntil: 'networkidle'});
-    assert(response && response.status() === 200,
-      where + ': style cookie made protected book unavailable');
+    // Exercise the common preference UI and its persistence rather than
+    // injecting a style cookie that conflicts with browser-local preferences.
+    if (!await picker.evaluate(node => node.open)) await picker.locator('summary').click();
+    await picker.locator('button[data-tor-setting="' + setting + '"][data-tor-value="' + value + '"]').click();
     assert(await page.locator('html').getAttribute('data-tor-' + setting) === value,
+      where + ': common picker did not apply ' + setting + '=' + value);
+    await page.keyboard.press('Escape');
+    assert(!await picker.evaluate(node => node.open), where + ': picker did not close');
+    const response = await page.reload({waitUntil: 'load'});
+    assert(response && response.status() === 200,
+      where + ': preference made protected book unavailable');
+    const root = (await response.text()).match(/<html\b[^>]*>/i)?.[0] || '';
+    const rendered = root.match(new RegExp('data-tor-' + setting + '="([^"]*)"'))?.[1];
+    const fallback = setting === 'theme' ? 'system' : 'showcase';
+    assert((rendered || fallback) === value,
       where + ': real SSR did not honor ' + setting + '=' + value);
-    assert(await picker.isHidden(),
-      where + ': a disabled script-only picker appeared');
+    assert(await page.locator('html').getAttribute('data-tor-' + setting) === value,
+      where + ': preference lost across reload');
+    await picker.locator('summary').waitFor({state:'visible'});
+    assert(await page.locator('.book-v14-theme').isHidden(),
+      where + ': duplicate theme menu appeared');
+    await page.locator('[data-support-open]').waitFor({state:'visible'});
+    assert(await page.locator('[data-support-open]').count() === 1,
+      where + ': support duplicated');
+    assert(await page.locator('[data-support-panel]').isHidden(),
+      where + ': unsolicited support panel');
   };
   const theme = page.locator('.book-v14-theme');
-  assert(await theme.locator('summary').isVisible(), where + ': native theme control missing');
+  assert(await theme.isHidden(), where + ': duplicate native theme control');
   assert(await page.locator('.book-v14-footer__grid > *').count() === 3,
     where + ': approved three-column footer missing');
   const checkNativeHeader = async (target, role) => {
@@ -211,11 +228,13 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
       where + ': role switch moved the header search');
     assert(await guest.locator('.owner-toc-row').count() === 0,
       where + ': guest received owner controls');
-    await guest.locator('.book-v14-theme summary').click();
-    await guest.locator('.book-v14-theme').getByRole('link', {name:'Тёмная', exact:true}).click();
-    await guest.waitForURL(base + '/books/' + bookId);
+    await require('./site_theme_navigation.cjs').chooseSiteTheme(
+      guest, base, 'dark', '/books/' + bookId);
+    assert(await guest.locator('.book-v14-theme').isHidden(),
+      where + ': duplicate guest theme control');
+    await guest.reload({waitUntil:'load'});
     assert(await guest.locator('html').getAttribute('data-tor-theme') === 'dark',
-      where + ': script-free native dark theme did not persist');
+      where + ': global dark theme did not persist');
   } finally {
     await guest.close();
   }

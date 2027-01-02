@@ -8,6 +8,8 @@ on:
       - 'ops/fallback/**'
       - 'ops/edge/**'
       - 'tools/generate_edge_routes.py'
+      - 'tools/generate_fallback_brand.py'
+      - 'crates/web/assets/brand/pandaolate-header*.png'
       - 'tools/audit_seo_edge.py'
       - 'tests/architecture/test_seo_edge_header_policy.py'
       - 'tests/architecture/test_public_asset_url_cutover.py'
@@ -53,6 +55,7 @@ jobs:
       - name: Exact route registry and disposable Nginx perimeter
         run: |
           python3 tools/generate_edge_routes.py --check
+          python3 tools/generate_fallback_brand.py --check
           python3 tools/audit_seo_edge.py --check-candidate
           python3 tests/edge/route_perimeter_smoke.py
       - name: Real Nginx failures and Chromium acceptance
@@ -60,6 +63,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/fallback-shots"
           node --check ops/fallback/site/game.js
           node --check tests/edge/fallback_browser.cjs
+          node --check tests/edge/error_brand_browser.cjs
           TOR_FALLBACK_SHOTS="$RUNNER_TEMP/fallback-shots" python3 tests/edge/fallback_smoke.py
       - name: Signed adoption, HTTPS switch and real rollback
         run: |

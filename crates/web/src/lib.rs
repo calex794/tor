@@ -59,6 +59,7 @@ mod http_error_pages;
 mod layer_reader_assets;
 mod layer_reader_pages;
 pub mod package_cover_cleanup;
+pub mod panda_inbox_http;
 mod product_defaults;
 mod recommendation_http;
 pub mod recommendation_worker;
