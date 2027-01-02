@@ -1,5 +1,5 @@
 //! Unified administrative S049 workspace. Existing POST handlers own all decisions.
-use super::{deny, session_user, status, ShareState};
+use super::{deny, status, ShareState};
 use crate::pages::{self, admin_shell::queue_card};
 use axum::{http::{HeaderMap, StatusCode}, response::Response};
 use serde::Deserialize;
@@ -115,18 +115,19 @@ impl ReviewQuery {
     }
 }
 
-pub(super) async fn queue(s: &ShareState, headers: &HeaderMap, query: ReviewQuery) -> Response {
-    let digest = match session_user(s, headers).await {
-        Ok(digest) => digest,
-        Err(code) => return deny(code),
-    };
+pub(super) async fn queue(
+    s: &ShareState,
+    headers: &HeaderMap,
+    digest: &[u8; 32],
+    query: ReviewQuery,
+) -> Response {
     let filters = match query.filters() {
         Ok(filters) => filters,
         Err(code) => return deny(code),
     };
     let tab = filters.tab;
     let page = match PgAdminReviewInbox::new(s.accounts.pool().clone())
-        .page(&digest, filters)
+        .page(digest, filters)
         .await
     {
         Ok(page) => page,
@@ -164,7 +165,11 @@ fn filter_form(query: &ReviewQuery, tab: ReviewTab) -> String {
         }
     }
     let search = pages::escape_html(query.q.as_deref().unwrap_or(""));
-    let newest = query.sort.as_deref().map_or(tab == ReviewTab::History, |value| value == "newest");
+    let newest = query
+        .sort
+        .as_deref()
+        .filter(|value| !value.is_empty())
+        .map_or(tab == ReviewTab::History, |value| value == "newest");
     let sort = format!("{}{}", option("oldest", "Сначала старые", !newest),
         option("newest", "Сначала новые", newest));
     let sizes = [20, 50, 100].iter().map(|size| {
