@@ -43,6 +43,11 @@ jobs:
         env:
           FND_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: python3 tools/check_frozen_migrations.py --base-ref "$FND_BASE_SHA"
+      - name: Require new SQLx versions to append after the accepted history
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+        env:
+          FND_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: python3 tools/allocate_migrations.py check --base-ref "$FND_BASE_SHA"
       - name: Enforce TOR feature-first boundaries
         run: python3 tools/check_feature_layout.py
       - name: Enforce executable TOR roadmap coverage
