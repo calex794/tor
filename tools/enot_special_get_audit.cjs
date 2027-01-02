@@ -8,7 +8,7 @@ const path=require('node:path');
 const {assertStyledPostForms}=require('./enot_form_roles.cjs');
 const origin='http://127.0.0.1:3098';
 const allowed=new Set([
-  '/odmen/storage/g09', '/odmen/storage/s3',
+  '/odmen/storage/g09', '/odmen/storage/s3', '/odmen/telegram/admin-test',
   '/layers/{layer_id}', '/me/refunds/swap', '/odmen/finance/refunds/user/{id}',
   '/odmen/mail/{id}', '/odmen/mail/book-rooms/{id}', '/odmen/mail/groups/{id}',
   '/odmen/mail/users/{user_id}', '/reader/{chapter_id}/comments/{comment_id}/report',
@@ -127,7 +127,7 @@ async function main(){
   const browser=await chromium.launch({headless:true});
   try{
     const context=await browser.newContext({viewport:{width:1440,height:900}});
-    if(targets.every(([id])=>id.startsWith('/odmen/storage/'))){
+    if(targets.every(([id])=>id.startsWith('/odmen/storage/')||id==='/odmen/telegram/admin-test')){
       await context.route('**/*',route=>{
         const request=route.request(), url=new URL(request.url());
         return request.method()==='GET'&&url.origin===origin
@@ -150,6 +150,13 @@ async function main(){
             assert.equal(await page.locator('.site-header a[href="/login"]').count(),0);
             assert.equal(await page.locator('.site-header .site-account-menu__trigger').count(),1);
           }else assert.equal(await page.locator('input[type=password][name=access_key_id]').count(),1);
+          await assertSharedStyles(page);
+        }
+        if(id==='/odmen/telegram/admin-test'){
+          assert.match(response.headers()['cache-control']||'',/\bno-store\b/);
+          assert.equal(await page.locator('h1').count(),1);
+          assert.equal(await page.locator('[data-testid="panda-test-status"]').innerText(),'Ожидает отправки');
+          assert.equal(await page.locator('form[method="post"][action="/odmen/telegram/admin-test"] button[value="enqueue"]').count(),1);
           await assertSharedStyles(page);
         }
         if(id==='/reader/{chapter_id}/comments/{comment_id}/report'){

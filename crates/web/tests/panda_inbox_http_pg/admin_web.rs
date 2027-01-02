@@ -13,6 +13,9 @@ use tor_books::repositories::PgCatalog;
 use tor_reading::repositories::PgReader;
 use tower::ServiceExt;
 
+#[path = "../support/enot_visual_capture.rs"]
+mod enot_visual_capture;
+
 const ORIGIN: &str = "http://127.0.0.1:3098";
 const PAGE: &str = "/odmen/telegram/admin-test";
 const BOT: i64 = 10531;
@@ -228,6 +231,7 @@ async fn admin_test_web_checks_owner_csrf_revision_and_queue_state() {
     }
     let (_, html) = request(&app, Some(&token), &csrf, ORIGIN, None).await;
     assert!(html.contains("Ожидает отправки"));
+    capture_admin_test(&app, &token, &csrf).await;
     assert_eq!(
         pg(
             &url,
@@ -294,6 +298,28 @@ async fn admin_test_web_checks_owner_csrf_revision_and_queue_state() {
              DELETE FROM users WHERE id IN ({actor},{other});"
         ),
     );
+}
+
+// Reuse the current disposable PG router and authenticated fixture session.
+// No network access outside the loopback browser fixture, no real Telegram.
+async fn capture_admin_test(app: &Router, token: &str, csrf: &str) {
+    if !enot_visual_capture::enabled() {
+        return;
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:3098")
+        .await
+        .expect("disposable browser fixture listener");
+    let router = app.clone();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, router)
+            .await
+            .expect("disposable browser fixture server");
+    });
+    let cookie = format!("tor-dev-session={token}; tor-dev-csrf={csrf}");
+    let captured = enot_visual_capture::capture_existing(&cookie, &[(PAGE, PAGE)]).await;
+    server.abort();
+    let _ = server.await;
+    assert!(captured);
 }
 
 async fn enroll(
