@@ -395,8 +395,8 @@ pub(super) async fn my_library(
 /// enum label is substituted after exact matching.
 pub(super) fn apply_private_library_theme(html: &mut String, headers: &HeaderMap) {
     pages::site_theme::apply_cookie(html, headers);
-    // The canonical layout contains this asset for public pages, but the
-    // private library must not even request it under script-src 'none'.
+    // Active ordinary shells already omit the unrelated aggregate centrally.
+    // Retain the old direct-render fallback for isolated library callers.
     *html = html.replacen("<script src=\"/assets/appearance.js\"></script>", "", 1);
 }
 

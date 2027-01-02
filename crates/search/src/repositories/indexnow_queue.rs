@@ -8,6 +8,7 @@ use crate::domain::{
     indexnow::{IndexNowPath, IndexNowScope, MAX_BATCH},
     seo_urls::{BookUrl, CatalogTopic, ChapterUrl},
 };
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IndexNowClaim {
@@ -66,6 +67,24 @@ fn gate(path: &IndexNowPath, require_evidence: bool) -> Result<Gate, SearchError
             name: topic.name().to_owned(),
         })
     }
+}
+
+struct CurrentInput<'a> {
+    index: usize,
+    claim: &'a IndexNowClaim,
+    id: i64,
+    kind: String,
+    name: String,
+}
+
+fn valid_batch(claims: &[IndexNowClaim]) -> bool {
+    claims.len() <= MAX_BATCH
+        && claims
+            .iter()
+            .map(|claim| claim.path.as_str())
+            .collect::<BTreeSet<_>>()
+            .len()
+            == claims.len()
 }
 
 impl PgSearch {
@@ -207,79 +226,154 @@ impl PgSearch {
             .collect()
     }
 
-    /// A dispatcher must call this for each exact claim immediately before
-    /// submission, in addition to its global configured SEO scope checks.
+    /// Single-claim compatibility path shares the batch's live authority.
     pub async fn indexnow_claim_current(
         &self,
         claim: &IndexNowClaim,
         scope: IndexNowScope,
         sender_epoch: i64,
     ) -> Result<bool, SearchError> {
-        if self.viewer_digest.is_some() || sender_epoch <= 0 {
-            return Err(SearchError::Invalid);
-        }
-        if !scope.allows(&claim.path) {
-            return Ok(false);
-        }
-        // Only chapter paths use this generation in SQL; books and topics do not.
-        let generation = scope.chapter_generation().unwrap_or(1);
-        let gate = gate(&claim.path, claim.public)?;
-        let sql = format!(
-            "WITH input AS (
-                SELECT $1::text AS path,$2::bigint AS id,$3::bigint AS generation,
-                       $4::text AS kind,$5::text AS name
-             )
-             SELECT EXISTS(SELECT 1 FROM seo_indexnow_urls state,input
-                WHERE state.path=input.path AND state.revision=$6 AND state.lease_epoch=$7
-                  AND state.pending AND state.lease_until>clock_timestamp()
-                  AND (state.public_fingerprint IS NOT NULL)=$8
-                  AND EXISTS(SELECT 1 FROM seo_indexnow_sender
-                    WHERE singleton AND lease_epoch=$9 AND lease_until>clock_timestamp())
-                  AND ({})=$8)",
-            gate.sql
-        );
-        sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-            .bind(claim.path.as_str())
-            .bind(gate.id)
-            .bind(generation)
-            .bind(gate.kind)
-            .bind(gate.name)
-            .bind(claim.revision)
-            .bind(claim.lease_epoch)
-            .bind(claim.public)
-            .bind(sender_epoch)
-            .fetch_one(&self.pool)
-            .await
-            .map_err(|_| SearchError::Unavailable)
+        self.indexnow_claims_current(std::slice::from_ref(claim), scope, sender_epoch)
+            .await?
+            .pop()
+            .ok_or(SearchError::Unavailable)
     }
 
-    /// None means accepted by the provider, NOT indexed. Otherwise keep
-    /// pending with a bounded delay; stale completions cannot clear new work.
+    /// Check exact leased revisions immediately before submission. At most
+    /// four trusted SQL gate shapes (book, verified chapter, withdrawn
+    /// chapter, topic), independent of the number of claims in each group.
+    /// Results align with input order; a missing or out-of-scope row is false.
+    pub async fn indexnow_claims_current(
+        &self,
+        claims: &[IndexNowClaim],
+        scope: IndexNowScope,
+        sender_epoch: i64,
+    ) -> Result<Vec<bool>, SearchError> {
+        if self.viewer_digest.is_some() || sender_epoch <= 0 || !valid_batch(claims) {
+            return Err(SearchError::Invalid);
+        }
+        let mut groups: BTreeMap<String, Vec<CurrentInput<'_>>> = BTreeMap::new();
+        let mut current = vec![false; claims.len()];
+        for (index, claim) in claims.iter().enumerate() {
+            if !scope.allows(&claim.path) {
+                continue;
+            }
+            let gate = gate(&claim.path, claim.public)?;
+            groups.entry(gate.sql).or_default().push(CurrentInput {
+                index,
+                claim,
+                id: gate.id,
+                kind: gate.kind,
+                name: gate.name,
+            });
+        }
+        let generation = scope.chapter_generation().unwrap_or(1);
+        for (gate_sql, inputs) in groups {
+            let paths: Vec<_> = inputs.iter().map(|row| row.claim.path.as_str()).collect();
+            let ids: Vec<_> = inputs.iter().map(|row| row.id).collect();
+            let kinds: Vec<_> = inputs.iter().map(|row| row.kind.as_str()).collect();
+            let names: Vec<_> = inputs.iter().map(|row| row.name.as_str()).collect();
+            let revisions: Vec<_> = inputs.iter().map(|row| row.claim.revision).collect();
+            let epochs: Vec<_> = inputs.iter().map(|row| row.claim.lease_epoch).collect();
+            let public: Vec<_> = inputs.iter().map(|row| row.claim.public).collect();
+            // The SQL fragment comes only from gate(); every identity and
+            // fencing value remains a parameter, never interpolated text.
+            let sql = format!(
+                "WITH input AS (
+                    SELECT item.*,$8::bigint AS generation
+                    FROM unnest($1::text[],$2::bigint[],$3::text[],$4::text[],
+                                $5::bigint[],$6::bigint[],$7::boolean[]) WITH ORDINALITY
+                         AS item(path,id,kind,name,revision,lease_epoch,is_public,ordinal)
+                 )
+                 SELECT input.ordinal FROM input JOIN seo_indexnow_urls state
+                   ON state.path=input.path AND state.revision=input.revision
+                     AND state.lease_epoch=input.lease_epoch
+                 WHERE state.pending AND state.lease_until>clock_timestamp()
+                   AND (state.public_fingerprint IS NOT NULL)=input.is_public
+                   AND EXISTS(SELECT 1 FROM seo_indexnow_sender
+                     WHERE singleton AND lease_epoch=$9 AND lease_until>clock_timestamp())
+                   AND ({gate_sql})=input.is_public"
+            );
+            let ordinals: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+                .bind(&paths)
+                .bind(&ids)
+                .bind(&kinds)
+                .bind(&names)
+                .bind(&revisions)
+                .bind(&epochs)
+                .bind(&public)
+                .bind(generation)
+                .bind(sender_epoch)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|_| SearchError::Unavailable)?;
+            for ordinal in ordinals {
+                let input = ordinal
+                    .checked_sub(1)
+                    .and_then(|index| usize::try_from(index).ok())
+                    .and_then(|index| inputs.get(index))
+                    .ok_or(SearchError::Unavailable)?;
+                current[input.index] = true;
+            }
+        }
+        Ok(current)
+    }
+
+    /// None means accepted by the provider, NOT indexed.
     pub async fn indexnow_finish(
         &self,
         claim: &IndexNowClaim,
         retry_seconds: Option<i64>,
     ) -> Result<bool, SearchError> {
+        Ok(self
+            .indexnow_finish_batch(std::slice::from_ref(claim), retry_seconds)
+            .await?
+            == 1)
+    }
+
+    /// Atomically settle matching rows only. A stale revision/expired lease
+    /// cannot clear new work. The sender pause is committed independently
+    /// before the submitted batch is acknowledged.
+    pub async fn indexnow_finish_batch(
+        &self,
+        claims: &[IndexNowClaim],
+        retry_seconds: Option<i64>,
+    ) -> Result<usize, SearchError> {
         if self.viewer_digest.is_some()
             || retry_seconds.is_some_and(|seconds| !(60..=86_400).contains(&seconds))
+            || !valid_batch(claims)
         {
             return Err(SearchError::Invalid);
         }
+        if claims.is_empty() {
+            return Ok(0);
+        }
+        let paths: Vec<_> = claims.iter().map(|claim| claim.path.as_str()).collect();
+        let revisions: Vec<_> = claims.iter().map(|claim| claim.revision).collect();
+        let epochs: Vec<_> = claims.iter().map(|claim| claim.lease_epoch).collect();
         let result = sqlx::query(
-            "UPDATE seo_indexnow_urls
+            "UPDATE seo_indexnow_urls state
              SET pending=($4::bigint IS NOT NULL),lease_until=NULL,
                  next_attempt_at=clock_timestamp()+COALESCE($4,0)*interval '1 second',
                  accepted_at=CASE WHEN $4 IS NULL THEN clock_timestamp() ELSE accepted_at END
-             WHERE path=$1 AND revision=$2 AND lease_epoch=$3 AND pending
-               AND lease_until>clock_timestamp()",
+             FROM unnest($1::text[],$2::bigint[],$3::bigint[])
+                  AS input(path,revision,lease_epoch)
+             WHERE state.path=input.path AND state.revision=input.revision
+               AND state.lease_epoch=input.lease_epoch AND state.pending
+               AND state.lease_until>clock_timestamp()",
         )
-        .bind(claim.path.as_str())
-        .bind(claim.revision)
-        .bind(claim.lease_epoch)
+        .bind(&paths)
+        .bind(&revisions)
+        .bind(&epochs)
         .bind(retry_seconds)
         .execute(&self.pool)
         .await
         .map_err(|_| SearchError::Unavailable)?;
-        Ok(result.rows_affected() == 1)
+        let settled =
+            usize::try_from(result.rows_affected()).map_err(|_| SearchError::Unavailable)?;
+        if settled > claims.len() {
+            return Err(SearchError::Unavailable);
+        }
+        Ok(settled)
     }
 }

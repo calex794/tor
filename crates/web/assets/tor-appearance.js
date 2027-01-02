@@ -1,6 +1,10 @@
 /* UI-01: presentation preferences only; never reads book, wallet, or session data. */
 (function () {
   "use strict";
+  // The legacy aggregate may also run on pages that permit other enhancements.
+  // Global preferences must register handlers and mirror cookies only once.
+  if (window.__torAppearanceInitialized === true) return;
+  window.__torAppearanceInitialized = true;
   const KEY = "torAppearance.v1";
   const OPTIONS = Object.freeze({
     style: ["showcase", "library", "minimal"],
@@ -52,9 +56,8 @@
   let settings = load();
   const root = document.documentElement;
 
-  // UI-03A: the private library intentionally forbids all JavaScript.
-  // Mirror this non-sensitive enum to a first-party cookie so its server
-  // can choose the same color scheme without weakening the private CSP.
+  // Mirror only the presentation enum for script-free/server-rendered pages
+  // and the independent Nginx fallback; never copy account data into cookies.
   function mirrorThemeCookie() {
     try {
       const secure = window.location?.protocol === "https:" ? "; Secure" : "";

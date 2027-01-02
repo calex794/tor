@@ -94,10 +94,7 @@ async fn e_08_book_room_join_read_send_leave_private_and_csrf() {
     );
     let first = call(&app, "GET", &page, &cookies[0], "", &[]).await;
     assert_eq!(first.status(), StatusCode::OK);
-    assert!(first.headers()["content-security-policy"]
-        .to_str()
-        .unwrap()
-        .contains("script-src 'none'"));
+    super::global_ui_csp::assert_private_shell(&first);
     let html = text(first).await;
     assert!(html.contains("Вступить в чат"));
     assert!(html.contains("Room &lt;script&gt;title&lt;/script&gt;"));
