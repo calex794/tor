@@ -16,7 +16,7 @@ use serde::Deserialize;
 use std::fmt::Write;
 use tor_accounts::services::security::session_token_digest;
 use tor_commerce::repositories::admin_support_refunds::{
-    PgSupportRefunds, RefundPurchase, SupportRefundError,
+    PgSupportRefunds, RefundPurchase, RefundUserDetail, SupportRefundError,
 };
 use tor_commerce::repositories::refund_admin_review::{PgRefundAdminReview, RefundAdminViewError};
 
@@ -288,6 +288,26 @@ pub(super) async fn buyer(
         detail.user.id,
         pages::escape_html(detail.user.handle.as_deref().unwrap_or("не задано")),
     );
+    body.push_str(&account_purchase_cards(
+        &state,
+        &detail,
+        &csrf,
+        &format!("/odmen/finance/refunds/user/{user_id}?before="),
+    ));
+    page_shell(&body, &cookies)
+}
+
+/// Shared purchase presentation. Both callers obtain the detail through the
+/// audited exact-buyer repository; all decision forms retain their old gates.
+pub(super) fn account_purchase_cards(
+    state: &AuthState,
+    detail: &RefundUserDetail,
+    csrf: &str,
+    next_prefix: &str,
+) -> String {
+    let enabled = approval::enabled(state);
+    let rejection_enabled = rejection::enabled(state);
+    let mut body = String::new();
     if let Some(case_id) = detail.support_conversation_id {
         write!(
             body,
@@ -309,9 +329,9 @@ pub(super) async fn buyer(
     for purchase in &detail.purchases {
         body.push_str(&render_purchase(
             purchase,
-            user_id,
+            detail.user.id,
             detail.support_conversation_id,
-            &csrf,
+            csrf,
             enabled,
             rejection_enabled,
         ));
@@ -319,14 +339,14 @@ pub(super) async fn buyer(
     if count == 30
         && let Some(last) = next
     {
+        let path = pages::escape_html(&format!("{next_prefix}{last}"));
         write!(
-                body,
-                "<p class=\"admin-report-pagination\"><a href=\"/odmen/finance/refunds/user/{}?before={}\">Следующие покупки</a></p>",
-                user_id, last
-            )
-            .expect("purchase cursor");
+            body,
+            r#"<p class="admin-report-pagination"><a href="{path}">Следующие покупки</a></p>"#
+        )
+        .expect("purchase cursor");
     }
-    page_shell(&body, &cookies)
+    body
 }
 
 #[cfg(test)]
