@@ -294,20 +294,39 @@ async function reviewMatrix(page, width, surface, setting, modes, restore) {
       assert(searchBox && searchBox.width > 0, width + ": canonical header search missing");
       assert.equal(await page.locator(".book-v14-header-search").getAttribute("action"), "/catalog");
       assert.equal(await page.locator(".book-v14-footer__grid > *").count(), 3);
-      assert(!(await page.locator("[data-tor-appearance]").isVisible()),
-        width + ": global layout picker must not cover the canonical book");
+      const globalShell = await page.locator("body").getAttribute("data-tor-global-ui") !== null;
       const themeMenu = page.locator(".book-v14-theme");
-      assert(await themeMenu.locator("summary").isVisible(), width + ": native theme control missing");
-      for (const [label, value] of [["Светлая", "light"], ["Тёмная", "dark"], ["Системная", "system"]]) {
-        await themeMenu.locator("summary").click();
-        await themeMenu.getByRole("link", { name: label, exact: true }).click();
-        await page.waitForURL(base + detailHref);
-        assert.equal(await page.locator("html").getAttribute("data-tor-theme"), value,
-          width + ": native theme did not persist across reload");
-        const box = await page.locator(".book-v14-header-search").boundingBox();
-        assert(box && Math.abs(box.x - searchBox.x) < 1 && Math.abs(box.width - searchBox.width) < 1,
-          width + ": search moved when changing theme");
-        await noOverflow(page, width + ": native book theme " + value);
+      if (globalShell) {
+        assert(await page.locator("[data-tor-appearance] summary").isVisible(),
+          width + ": common picker missing on book");
+        assert(!(await themeMenu.isVisible()), width + ": duplicate theme control");
+        await page.locator("[data-support-open]").waitFor({state:"visible"});
+        for (const value of ["light", "dark", "system"]) {
+          await select(page, "theme", value);
+          await closeAppearancePicker(page, width + ": global book picker");
+          assert.equal(await page.locator("html").getAttribute("data-tor-theme"), value);
+          const box = await page.locator(".book-v14-header-search").boundingBox();
+          assert(box && Math.abs(box.x - searchBox.x) < 1 && Math.abs(box.width - searchBox.width) < 1,
+            width + ": search moved when changing theme");
+          await noOverflow(page, width + ": global book theme " + value);
+        }
+      } else {
+        // Demo and non-enhanced shells retain the native theme fallback.
+        assert(!(await page.locator("[data-tor-appearance]").isVisible()),
+          width + ": global layout picker must not cover the canonical book");
+        const themeMenu = page.locator(".book-v14-theme");
+        assert(await themeMenu.locator("summary").isVisible(), width + ": native theme control missing");
+        for (const [label, value] of [["Светлая", "light"], ["Тёмная", "dark"], ["Системная", "system"]]) {
+          await themeMenu.locator("summary").click();
+          await themeMenu.getByRole("link", { name: label, exact: true }).click();
+          await page.waitForURL(base + detailHref);
+          assert.equal(await page.locator("html").getAttribute("data-tor-theme"), value,
+            width + ": native theme did not persist across reload");
+          const box = await page.locator(".book-v14-header-search").boundingBox();
+          assert(box && Math.abs(box.x - searchBox.x) < 1 && Math.abs(box.width - searchBox.width) < 1,
+            width + ": search moved when changing theme");
+          await noOverflow(page, width + ": native book theme " + value);
+        }
       }
       await page.close();
     }

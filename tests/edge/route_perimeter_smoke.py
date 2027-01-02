@@ -483,6 +483,10 @@ http {{
             print(f"TOR_EDGE_PERIMETER registered_shapes={len(pairs)} "
                   f"forwarded_samples={len(admitted)} denied_no_upstream={len(denied)} "
                   f"local_fallback_checks=6 dry_run=PASS bounded_log=PASS", flush=True)
+            # Browser checks run after exact log-count assertions, without changing
+            # the observed denial matrix above.
+            subprocess.run(["node", str(ROOT / "tests/edge/error_brand_browser.cjs"),
+                            f"http://127.0.0.1:{port}"], cwd=ROOT, check=True, timeout=60)
             # A separate, throwaway instance exercises actual 429s with fresh
             # shared memory. The reviewed include stays in observation mode.
             process.terminate()
