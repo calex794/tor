@@ -27,6 +27,7 @@ use tor_storage::{
     services::free_chapter::{FreeChapterObject, FreeChapterStore},
 };
 
+mod direct_request;
 mod encrypted_asset;
 mod encrypted_single;
 mod encrypted_source;
@@ -200,7 +201,7 @@ async fn grant(
     let source = query.format.as_deref() == Some("source");
     if !source
         && state.store.cached_presign_enabled()
-        && !verified_grant::direct_allowed(&method, &headers, &state.cookies)
+        && !direct_request::direct_allowed(&method, &headers, &state.cookies)
     {
         return private_response(StatusCode::FORBIDDEN, &[]);
     }
