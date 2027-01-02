@@ -1,7 +1,7 @@
 //! Site-moderator-only read projection of immutable registration, cover and
 //! deletion decisions. No publishing, cover attachment or rights mutation.
 use super::{
-    moderation_books::{current_moderator, ModerationBooksError},
+    moderation_books::{current_site_reviewer, ModerationBooksError},
     PgAccounts,
 };
 use sqlx::Row;
@@ -35,7 +35,7 @@ impl PgAccounts {
             .begin()
             .await
             .map_err(|_| ModerationBooksError::Unavailable)?;
-        current_moderator(&mut tx, session).await?;
+        let (_, administrator) = current_site_reviewer(&mut tx, session).await?;
         let rows = sqlx::query(
             "SELECT kind,outcome,reviewer_user_id,reviewer_name,reason,
                     decided_unix,decision_ref
@@ -70,10 +70,31 @@ impl PgAccounts {
                 FROM book_ordinary_deletion_decisions d
                 LEFT JOIN users u ON u.id=d.moderator_user_id
                 WHERE d.book_id=$1
+                UNION ALL
+                SELECT 'hold'::text,
+                    CASE WHEN e.after_hold THEN 'held' ELSE 'released' END,
+                    e.actor_user_id,
+                    COALESCE(u.display_name,'Учётная запись удалена'),
+                    COALESCE(e.reason,'')::text,
+                    EXTRACT(EPOCH FROM e.created_at)::bigint,
+                    e.id::text
+                FROM moderation_book_hold_events e
+                LEFT JOIN users u ON u.id=e.actor_user_id
+                WHERE e.book_id=$1 AND $2::boolean
+                UNION ALL
+                SELECT 'visibility'::text,e.after_status,e.actor_user_id,
+                    COALESCE(u.display_name,'Учётная запись удалена'),
+                    COALESCE(e.reason,'')::text,
+                    EXTRACT(EPOCH FROM e.created_at)::bigint,
+                    e.id::text
+                FROM moderation_book_visibility_events e
+                LEFT JOIN users u ON u.id=e.actor_user_id
+                WHERE e.book_id=$1 AND $2::boolean
              ) AS decisions
              ORDER BY decided_unix DESC,kind,decision_ref DESC LIMIT 100",
         )
         .bind(book_id)
+        .bind(administrator)
         .fetch_all(&mut *tx)
         .await
         .map_err(|_| ModerationBooksError::Unavailable)?;
