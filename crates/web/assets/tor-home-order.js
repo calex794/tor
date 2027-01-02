@@ -226,7 +226,8 @@
       '[data-tor-home-blocks] .home-shelf__track, .tor-promo-strip__track, .home-group-track, .home-active-track, .home-continue-track'
     );
     for (const track of tracks) {
-      if (track.children.length < 3) continue;
+      // Mixed decorative shelves keep real cards first; use native scrolling only.
+      if (track.children.length < 3 || track.classList.contains('home-padded-track')) continue;
       let drag = null, frame = 0, speed = 0, suppressClick = false;
       const gap = () => parseFloat(getComputedStyle(track).columnGap) || 0;
       const stride = node => node.getBoundingClientRect().width + gap();

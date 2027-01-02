@@ -1,5 +1,5 @@
 //! Home-only chapter updates and optional book shelves.
-use super::{book_cards, escape_html, Observer, PublicBookCard};
+use super::{book_cards, cards::padded_home_cards, escape_html, Observer, PublicBookCard};
 use crate::pages::book_card_parts;
 use std::{collections::HashSet, fmt::Write};
 use tor_contracts::exposure::{ExposureSurface, ObservationIssuer};
@@ -48,12 +48,17 @@ pub(super) fn rising_section(
     covers: &HashSet<u64>,
     observer: Observer<'_>,
 ) -> String {
-    if books.is_empty() {
-        return String::new();
-    }
+    rising_markup(&padded_home_cards(
+        books,
+        "Книги с ростом числа читателей",
+        covers,
+        observer,
+    ))
+}
+
+fn rising_markup(cards: &str) -> String {
     format!(
-        "<section class=\"section home-rising-section\" aria-labelledby=\"home-rising\"><div class=\"container\"><div class=\"home-section-header-row\"><header class=\"ui-section-header\"><h2 id=\"home-rising\" class=\"ui-section-header__title\">Набирают читателей</h2></header></div>{}</div></section>",
-        book_cards(books, true, "Книги с ростом числа читателей", covers, observer)
+        r#"<section class="section home-rising-section" aria-labelledby="home-rising"><div class="container"><div class="home-section-header-row"><header class="ui-section-header"><h2 id="home-rising" class="ui-section-header__title">Набирают читателей</h2></header></div>{cards}</div></section>"#
     )
 }
 

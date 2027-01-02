@@ -193,7 +193,7 @@
 }
 [data-tor-home-blocks] .home-shelf__track::-webkit-scrollbar,
 .tor-promo-strip .tor-promo-strip__track::-webkit-scrollbar { display: none; }
-[data-tor-home-blocks] .home-shelf__track .book-mini-card--shelf,
+[data-tor-home-blocks] .home-shelf__track :is(.book-mini-card--shelf, .home-empty-book),
 .tor-promo-strip .tor-promo-strip__card {
   flex: 0 0 110.4px;
   width: 110.4px;
@@ -384,3 +384,43 @@
 .home-rec-actions summary::-webkit-details-marker { display: none; }
 .home-rec-actions form { margin-top: 3px; background: var(--bg-surface); border: 1px solid var(--border-color); border-radius: 5px; padding: 3px; }
 .home-rec-actions button { padding: 4px; font-size: 10px; white-space: normal; }
+
+/* Decorative slots follow the real shelf geometry but never behave as books. */
+.home-padded-track[aria-hidden="true"] { overflow: hidden; pointer-events: none; }
+.home-empty-book {
+  box-sizing: border-box;
+  min-width: 0;
+  pointer-events: none;
+  user-select: none;
+}
+.home-empty-cover {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--text-main) 7%, var(--bg-surface));
+}
+.home-empty-cover::before {
+  content: "";
+  width: 26%;
+  aspect-ratio: 3 / 4;
+  box-sizing: border-box;
+  border: 2px solid color-mix(in srgb, var(--text-main) 14%, transparent);
+  border-left-width: 5px;
+  border-radius: 3px;
+}
+.home-empty-copy {
+  display: grid;
+  gap: 6px;
+  padding-top: 10px;
+  min-width: 0;
+}
+.home-empty-copy span {
+  display: block;
+  width: 85%;
+  height: 7px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text-main) 9%, var(--bg-surface));
+}
+.home-empty-copy span + span { width: 55%; height: 5px; }

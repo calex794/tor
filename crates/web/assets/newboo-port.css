@@ -409,6 +409,13 @@ input.ui-file-input[type="file"] {
     height: 164px;
   }
 }
+/* Standalone authentication: keep one centered brand heading below the mascot. */
+.auth-card--newboo.auth-card--minimal { padding-top: 64px; }
+.auth-card--minimal .auth-card__header { text-align: center; }
+.auth-card--minimal .auth-card__title { color: var(--primary-color); }
+@media (max-width: 640px) {
+  .auth-card--newboo.auth-card--minimal { padding-top: 56px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .auth-panda__head,
   .auth-panda__eye--left,

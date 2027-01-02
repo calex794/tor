@@ -160,7 +160,7 @@
   display: grid; grid-template-columns: repeat(auto-fill,minmax(145px,1fr));
   gap: var(--tor-card-gap); overflow: visible;
 }
-:root[data-tor-style="library"] .home-shelf__track .book-mini-card--shelf {
+:root[data-tor-style="library"] .home-shelf__track :is(.book-mini-card--shelf, .home-empty-book) {
   flex: none; width: auto; min-width: 0;
 }
 :root[data-tor-style="library"] .home-spotlight-card__inner { min-height: 225px; }
@@ -171,17 +171,18 @@
   display: grid; grid-template-columns: repeat(2,minmax(0,1fr));
   gap: var(--tor-card-gap); overflow: visible;
 }
-:root[data-tor-style="minimal"] .home-shelf__track .book-mini-card--shelf {
+:root[data-tor-style="minimal"] .home-shelf__track :is(.book-mini-card--shelf, .home-empty-book) {
   flex: none; width: auto; min-width: 0;
 }
-:root[data-tor-style="minimal"] .home-shelf__track .book-mini-card__link {
+:root[data-tor-style="minimal"] .home-shelf__track :is(.book-mini-card__link, .home-empty-book) {
   display: flex; flex-direction: row; gap: 11px; align-items: center;
   min-height: 112px; padding: 9px;
 }
-:root[data-tor-style="minimal"] .home-shelf__track .book-mini-card__cover {
+:root[data-tor-style="minimal"] .home-shelf__track :is(.book-mini-card__cover, .home-empty-cover) {
   width: 60px; flex: 0 0 60px; border-radius: var(--radius-sm);
 }
-:root[data-tor-style="minimal"] .home-shelf__track .book-mini-card__body { padding-top: 0; }
+:root[data-tor-style="minimal"] .home-shelf__track :is(.book-mini-card__body, .home-empty-copy) { padding-top: 0; }
+:root[data-tor-style="minimal"] .home-empty-copy { flex: 1; }
 :root[data-tor-style="minimal"] .home-shelf__track .book-mini-card__title { font-size: 14px; }
 
 /* Catalog view is independent of the homepage style. */

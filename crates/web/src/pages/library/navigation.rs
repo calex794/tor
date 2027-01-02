@@ -1,6 +1,6 @@
-//! V10 sidebar: direct links to existing actor-local saved shelf filters.
+//! V10 sidebar: section navigation; saved-shelf filters stay in the results toolbar.
 use std::fmt::Write;
-use tor_reading::services::library::shelf::{LibraryNavigationCounts, ShelfFilter, ShelfState};
+use tor_reading::services::library::shelf::LibraryNavigationCounts;
 
 fn link(html: &mut String, query: &str, label: &str, key: &str, current: bool) {
     link_with_current(html, query, label, key, if current { "page" } else { "" });
@@ -27,10 +27,7 @@ fn group(html: &mut String, label: &str) {
     .expect("write library group");
 }
 
-pub(super) fn render(selected: &str, filter: Option<&ShelfFilter>) -> String {
-    let filter = filter.filter(|_| selected == "saved");
-    let state = filter.and_then(|filter| filter.state());
-    let favorite = filter.is_some_and(|filter| filter.favorite_only());
+pub(super) fn render(selected: &str) -> String {
     let mut html = String::new();
     group(&mut html, "Библиотека");
     link(&mut html, "view=all", "Все книги", "all", selected == "all");
@@ -43,22 +40,18 @@ pub(super) fn render(selected: &str, filter: Option<&ShelfFilter>) -> String {
     );
     let saved_current = if selected == "archive" {
         "location"
-    } else if selected == "saved" && state.is_some() == favorite {
+    } else if selected == "saved" {
         "page"
     } else {
         ""
     };
-    link_with_current(&mut html, "view=saved", "Сохранено", "saved", saved_current);
-    for choice in ShelfState::ALL {
-        let query = format!("view=saved&amp;shelf_state={}", choice.as_str());
-        link(
-            &mut html,
-            &query,
-            choice.label(),
-            choice.as_str(),
-            state == Some(choice) && !favorite,
-        );
-    }
+    link_with_current(
+        &mut html,
+        "view=saved",
+        "Сохранённые книги",
+        "saved",
+        saved_current,
+    );
     html.push_str("</div>");
     group(&mut html, "Отслеживание");
     link(
@@ -67,13 +60,6 @@ pub(super) fn render(selected: &str, filter: Option<&ShelfFilter>) -> String {
         "Новые главы",
         "updates",
         selected == "updates",
-    );
-    link(
-        &mut html,
-        "view=saved&amp;shelf_favorite=1",
-        "Избранное",
-        "favorite",
-        favorite && state.is_none(),
     );
     let current = if selected == "shared" {
         " aria-current=\"page\""
@@ -112,13 +98,7 @@ pub(crate) fn attach_counts(mut html: String, counts: Option<&LibraryNavigationC
         ("all", counts.map(|c| c.all_books)),
         ("continue", counts.map(|c| c.continuable)),
         ("saved", counts.map(|c| c.saved)),
-        ("reading", counts.map(|c| c.reading)),
-        ("planned", counts.map(|c| c.planned)),
-        ("read", counts.map(|c| c.read)),
-        ("paused", counts.map(|c| c.paused)),
-        ("dropped", counts.map(|c| c.dropped)),
         ("updates", counts.map(|c| c.unread_updates)),
-        ("favorite", counts.map(|c| c.favorite)),
         ("history", counts.map(|c| c.history)),
         ("purchased", counts.map(|c| c.purchased)),
     ];
@@ -168,20 +148,20 @@ mod tests {
             history: 78,
             purchased: 5,
         };
-        let html = attach_counts(render("saved", None), Some(&counts));
-        assert_eq!(html.matches("data-library-count=").count(), 12);
+        let html = attach_counts(render("saved"), Some(&counts));
+        assert_eq!(html.matches("data-library-count=").count(), 6);
         assert!(html
             .contains(r#"data-library-count="saved" aria-hidden="true" title="Всего">31</span>"#));
         assert!(html.contains(r#"data-library-count="updates" aria-hidden="true" title="Непрочитанные главы">99+</span>"#));
         assert!(!html.contains("<!--LIBRARY_NAV_COUNT:"));
-        let unavailable = attach_counts(render("saved", None), None);
+        let unavailable = attach_counts(render("saved"), None);
         assert!(!unavailable.contains("data-library-count="));
         assert!(!unavailable.contains("<!--LIBRARY_NAV_COUNT:"));
     }
 
     #[test]
     fn friends_inbox_is_an_active_library_section() {
-        let html = attach_counts(render("shared", None), None);
+        let html = attach_counts(render("shared"), None);
         assert!(html.contains("href=\"/library/shared\" aria-current=\"page\""));
         assert_eq!(html.matches("aria-current=\"page\"").count(), 1);
         assert!(!html.contains("data-library-count="));
@@ -190,7 +170,7 @@ mod tests {
 
     #[test]
     fn archive_highlights_saved_parent_not_a_fake_page_link() {
-        let html = attach_counts(render("archive", None), None);
+        let html = attach_counts(render("archive"), None);
         assert!(html.contains("href=\"/me/library?view=saved\" aria-current=\"location\""));
         assert_eq!(html.matches("aria-current=").count(), 1);
     }
@@ -198,26 +178,15 @@ mod tests {
     #[test]
     fn sidebar_selects_exactly_one_existing_projection() {
         for selected in ["all", "reading", "saved", "updates", "history", "purchased"] {
-            let html = render(selected, None);
+            let html = render(selected);
             assert_eq!(html.matches("aria-current=\"page\"").count(), 1);
             assert!(html.contains(&format!("view={selected}\" aria-current=\"page\"")));
             assert!(html.contains("Приобретения"));
-            assert!(html.contains("view=saved&amp;shelf_favorite=1"));
-            for state in ShelfState::ALL {
-                assert!(html.contains(&format!("view=saved&amp;shelf_state={}", state.as_str())));
-            }
+            assert!(html.contains("Сохранённые книги"));
+            assert!(!html.contains("shelf_state="));
+            assert!(!html.contains("shelf_favorite="));
+            assert!(!html.contains("<!--LIBRARY_NAV_COUNT:favorite-->"));
+            assert_eq!(html.matches("class=\"library-tab\"").count(), 7);
         }
-        let status = ShelfFilter::parse(None, Some("planned"), None).unwrap();
-        let html = render("saved", Some(&status));
-        assert_eq!(html.matches("aria-current=\"page\"").count(), 1);
-        assert!(html.contains("shelf_state=planned\" aria-current=\"page\""));
-        let favorite = ShelfFilter::parse(None, None, Some("1")).unwrap();
-        let html = render("saved", Some(&favorite));
-        assert_eq!(html.matches("aria-current=\"page\"").count(), 1);
-        assert!(html.contains("shelf_favorite=1\" aria-current=\"page\""));
-        let both = ShelfFilter::parse(None, Some("planned"), Some("1")).unwrap();
-        let html = render("saved", Some(&both));
-        assert_eq!(html.matches("aria-current=\"page\"").count(), 1);
-        assert!(html.contains("view=saved\" aria-current=\"page\""));
     }
 }

@@ -18,7 +18,7 @@ mod day_top;
 mod enriched_cards;
 mod extra_filters;
 mod home_shelves;
-use cards::{book_cards, catalog_cards};
+use cards::{book_cards, catalog_cards, padded_home_cards};
 pub(crate) use day_top::{
     discovery_section as low_exposure_section, section as day_popularity_section,
 };
@@ -158,10 +158,10 @@ fn home_body(
         )
         .replace(
             "<!--PUBLIC_BOOKS-->",
-            &if latest && books.is_empty() {
-                "<p class=\"ui-empty-state\">Других подходящих новинок пока нет.</p>".to_owned()
+            &if latest || books.is_empty() {
+                padded_home_cards(books, "Недавно добавленные книги", covers, observer)
             } else {
-                book_cards(books, latest, "Недавно добавленные книги", covers, observer)
+                book_cards(books, false, "Опубликованные книги", covers, observer)
             },
         )
         .replace(
@@ -170,7 +170,11 @@ fn home_body(
         )
         .replace(
             "<!--RISING_READERS-->",
-            &rising_section(rising, covers, observer),
+            &if latest || books.is_empty() {
+                rising_section(rising, covers, observer)
+            } else {
+                String::new()
+            },
         )
         .replace(
             "<!--GENRE_SHELVES-->",
@@ -503,7 +507,9 @@ mod home_tests {
     fn empty_recent_home_never_invents_featured_books() {
         let html = home_recent(&[]).0;
         assert!(!html.contains("home-spotlight-card"));
-        assert!(html.contains("Других подходящих новинок пока нет."));
+        assert_eq!(html.matches("class=\"home-empty-book\"").count(), 24);
+        assert!(!html.contains("href=\"/books/"));
+        assert!(!html.contains("data-flow-proof="));
     }
 
     #[test]
@@ -568,7 +574,10 @@ mod home_tests {
         assert!(page.contains("&lt;script&gt;bad&lt;/script&gt;"));
         assert!(!page.contains("<script>bad</script>"));
         let empty = home_recent_with_growth(&[book(2, "Новая")], &HashSet::new(), &[], &[]).0;
-        assert!(!empty.contains("home-rising-section"));
+        assert!(empty.contains("home-rising-section"));
+        assert_eq!(empty.matches("class=\"home-empty-book\"").count(), 23);
+        assert_eq!(empty.matches("href=\"/books/2\"").count(), 1);
+        assert_eq!(page.matches("class=\"home-empty-book\"").count(), 22);
     }
 
     #[test]
