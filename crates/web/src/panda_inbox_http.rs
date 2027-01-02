@@ -23,6 +23,13 @@ struct InboxState {
     permits: Arc<Semaphore>,
 }
 
+#[derive(Clone, Copy)]
+enum Route {
+    Claim,
+    Commit,
+    Delivery(Operation),
+}
+
 pub fn private_router(service: PandaInbox) -> Router {
     Router::new()
         .route("/internal/panda/v1/inbox/claim", post(claim))
@@ -54,13 +61,6 @@ async fn delivery_begin(State(state): State<InboxState>, request: Request) -> Re
 
 async fn delivery_record(State(state): State<InboxState>, request: Request) -> Response {
     handle(state, request, Route::Delivery(Operation::Record)).await
-}
-
-#[derive(Clone, Copy)]
-enum Route {
-    Claim,
-    Commit,
-    Delivery(Operation),
 }
 
 async fn handle(state: InboxState, request: Request, route: Route) -> Response {

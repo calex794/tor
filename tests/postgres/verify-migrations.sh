@@ -51,6 +51,7 @@ main() {
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_fresh -f tests/postgres/panda-delivery.sql
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_fresh -f tests/postgres/panda-admin-test-delivery.sql
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_fresh -f tests/postgres/panda-identity.sql
+  psql -X -v ON_ERROR_STOP=1 -d tor_migrations_fresh -f tests/postgres/panda-admin-test-link.sql
 
   # Data installed before the remaining additive migrations must survive.
   apply tor_migrations_upgrade "${migrations[@]:0:6}"
@@ -147,6 +148,7 @@ SQL
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_upgrade -f tests/postgres/panda-delivery.sql
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_upgrade -f tests/postgres/panda-admin-test-delivery.sql
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_upgrade -f tests/postgres/panda-identity.sql
+  psql -X -v ON_ERROR_STOP=1 -d tor_migrations_upgrade -f tests/postgres/panda-admin-test-link.sql
 
   bash tests/postgres/verify-migration-modes.sh
   echo 'PG18: fresh SQL migrations PASS, retained FREE S3-only V1/V2 + purchased PAID V1/V2 upgrade PASS, privacy/constraints PASS'

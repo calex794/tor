@@ -58,6 +58,8 @@ if [[ "$CI_PG_SHARD" == "foundation" ]]; then
   psql -X -v ON_ERROR_STOP=1 --dbname "$TEST_DATABASE_URL" -f tests/postgres/panda-delivery.sql
   psql -X -v ON_ERROR_STOP=1 --dbname "$TEST_DATABASE_URL" -f tests/postgres/panda-admin-test-delivery.sql
   psql -X -v ON_ERROR_STOP=1 --dbname "$TEST_DATABASE_URL" -f tests/postgres/panda-identity.sql
+  psql -X -v ON_ERROR_STOP=1 --dbname "$TEST_DATABASE_URL" -f tests/postgres/panda-admin-test-link.sql
+  cargo test -p tor-accounts --test panda_admin_link_pg -- --ignored --test-threads=1
   cargo test -p tor-ingest --test panda_consumer_pg -- --ignored --test-threads=1
   # Public deterministic encryption fixture, only for this disposable HTTP suite.
   TOR_POSTBOX_PROFILE_KEY_VERSION=1 TOR_POSTBOX_PROFILE_MASTER_KEY=BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc= cargo test -p tor-web --test admin_jobs_http_pg -- --ignored --test-threads=1
