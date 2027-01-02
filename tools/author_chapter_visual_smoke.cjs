@@ -1040,9 +1040,11 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.waitForURL('**/chapters/new');
       const chapterNumber = page.getByLabel('Номер главы');
       assert(await page.getByRole('checkbox', { name: 'Платная глава' }).isDisabled(),
-        viewport + ': paid publication must be visibly unavailable for a draft book');
-      assert(await page.getByText('Платные главы доступны после одобрения регистрации книги.').isVisible(),
+        viewport + ': paid publication must remain unavailable without the protected author writer');
+      assert(await page.getByText('Сохранение платных глав для этой книги сейчас недоступно.', {exact:true}).isVisible(),
         viewport + ': unavailable paid publication reason missing');
+      assert(await page.getByText('Платные главы доступны после одобрения регистрации книги.', {exact:true}).count() === 0,
+        viewport + ': registration review must not be presented as the cause of the disabled writer');
       assert(await chapterNumber.inputValue() === '1',
         viewport + ': first auto-number preview must be 1');
       assert(await chapterNumber.getAttribute('readonly') !== null,
