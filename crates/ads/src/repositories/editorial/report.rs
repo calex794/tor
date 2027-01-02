@@ -14,10 +14,11 @@ impl EditorialStore for PgEditorial {
     ) -> Result<Receipt, EditorialError> {
         commands::apply(self, administrator, key, command).await
     }
-    async fn campaigns(&self, after: Option<i64>) -> Result<CampaignPage, EditorialError> {
-        if after.is_some_and(|id| id <= 0) {
-            return Err(EditorialError::Invalid);
-        }
+    async fn filtered_campaigns(
+        &self,
+        filter: CampaignFilter<'_>,
+    ) -> Result<CampaignPage, EditorialError> {
+        filter.validate()?;
         let mut tx = self.pool.begin().await?;
         limits(&mut tx, true).await?;
         let rows=sqlx::query("SELECT c.id,c.book_id,b.title,c.slot,c.status,
@@ -25,8 +26,14 @@ impl EditorialStore for PgEditorial {
           to_char(c.ends_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS ends_at,
           c.priority,c.daily_view_target,c.revision,EXISTS(SELECT 1 FROM rec_materializable_books p WHERE p.id=c.book_id) AS discoverable
           FROM editorial_campaigns c JOIN books b ON b.id=c.book_id
-          WHERE ($1::bigint IS NULL OR c.id<$1) ORDER BY c.id DESC LIMIT 51")
-            .bind(after).fetch_all(&mut *tx).await?;
+          WHERE ($1::bigint IS NULL OR c.id<$1)
+            AND ($2::text IS NULL OR c.status=$2)
+            AND ($3::bigint IS NULL OR c.book_id=$3)
+          ORDER BY c.id DESC LIMIT 51")
+            .bind(filter.after)
+            .bind(filter.status)
+            .bind(filter.book_id)
+            .fetch_all(&mut *tx).await?;
         let mut items = rows
             .into_iter()
             .map(|row| {

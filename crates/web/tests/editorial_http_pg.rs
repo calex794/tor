@@ -310,6 +310,29 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
         .unwrap();
     let management = html(call(&app, "GET", PAGE, &cookie, ORIGIN, "").await).await;
     assert!(management.contains("Цель наблюдений за 24 часа: 500"));
+    assert!(management.contains("Начало (МСК)"));
+    assert!(management.contains(r#"name="starts_at_msk""#));
+    let drafts_path = format!("{PAGE}?status=draft&book_id={promoted}");
+    let drafts = call(&app, "GET", &drafts_path, &cookie, ORIGIN, "").await;
+    assert_eq!(drafts.status(), StatusCode::OK);
+    let drafts = html(drafts).await;
+    assert!(drafts.contains(&format!("data-editorial-management=\"{strip_id}\"")));
+    for campaign in &campaigns {
+        assert!(!drafts.contains(&format!("data-editorial-management=\"{campaign}\"")));
+    }
+    let active_path = format!("{PAGE}?status=active&book_id={promoted}");
+    let active = html(call(&app, "GET", &active_path, &cookie, ORIGIN, "").await).await;
+    for campaign in &campaigns {
+        assert!(active.contains(&format!("data-editorial-management=\"{campaign}\"")));
+    }
+    assert!(!active.contains(&format!("data-editorial-management=\"{strip_id}\"")));
+    let empty_path = format!("{PAGE}?status=all&book_id={host}");
+    let empty = html(call(&app, "GET", &empty_path, &cookie, ORIGIN, "").await).await;
+    assert!(empty.contains("data-testid=\"editorial-empty\""));
+    assert_eq!(
+        call(&app, "GET", &format!("{PAGE}?status=invalid"), &cookie, ORIGIN, "").await.status(),
+        StatusCode::BAD_REQUEST
+    );
     let enabled = call(
         &app,
         "POST",

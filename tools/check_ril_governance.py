@@ -1434,7 +1434,17 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 ):
                     errors.append(f"{label}: home policy write requires actor, origin and CSRF before command")
         else:
-            operation = ".campaigns(after)" if entry["method"] == "GET" else ".execute(&actor, &form.command_key, &command)"
+            operation = ".filtered_campaigns(filter)" if entry["method"] == "GET" else ".execute(&actor, &form.command_key, &command)"
+            if entry["method"] == "GET":
+                campaign_read = _production((root / "crates/ads/src/repositories/editorial/report.rs").read_text(encoding="utf-8"))
+                if not all(marker in campaign_read for marker in (
+                    "filter.validate()?", "limits(&mut tx, true).await?",
+                    "AND ($2::text IS NULL OR c.status=$2)",
+                    "AND ($3::bigint IS NULL OR c.book_id=$3)",
+                    "ORDER BY c.id DESC LIMIT 51", ".bind(filter.status)",
+                    ".bind(filter.book_id)", "tx.commit().await?",
+                )):
+                    errors.append(f"{label}: campaign filters must be typed, bounded and bound before LIMIT")
         if not (audited_editorial and all(marker in body for marker in required)
                 and operation in body and "session_actor(&digest)" in evidence
                 and "!actor.administrator" in evidence and "StatusCode::FORBIDDEN" in evidence):

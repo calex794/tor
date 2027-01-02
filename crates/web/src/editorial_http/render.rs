@@ -3,7 +3,8 @@ use crate::pages::{admin_shell, escape_html, layout};
 use axum::response::Html;
 use std::fmt::Write;
 use tor_accounts::services::security::generate_session_token;
-use tor_ads::domain::editorial::{Campaign, CampaignPage, EditorialCard};
+use tor_ads::domain::editorial::{Campaign, CampaignFilter, CampaignPage, EditorialCard};
+use time::{OffsetDateTime, UtcOffset, format_description::well_known::Rfc3339, macros::format_description};
 use tor_contracts::exposure::PromotionSlot;
 
 fn slot_label(slot: PromotionSlot) -> &'static str {
@@ -27,6 +28,20 @@ fn security(csrf: &str) -> String {
         hidden("command_key", &generate_session_token())
     )
 }
+fn msk_local(value: &str) -> Option<String> {
+    let utc = OffsetDateTime::parse(value, &Rfc3339).ok()?;
+    utc.to_offset(UtcOffset::from_hms(3, 0, 0).ok()?)
+        .format(format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]"))
+        .ok()
+}
+
+fn msk_label(value: &str) -> String {
+    msk_local(value).map_or_else(
+        || "Время недоступно".to_owned(),
+        |local| local.replace('T', " "),
+    )
+}
+
 fn dates(start: &str, end: &str, priority: i16, target: Option<i64>, show_target: bool) -> String {
     let target_input = if show_target {
         format!(
@@ -37,14 +52,10 @@ fn dates(start: &str, end: &str, priority: i16, target: Option<i64>, show_target
         String::new()
     };
     format!(
-        r#"<p class="promotion-hint">Все даты и время вводятся в UTC (на 3 часа раньше Москвы). Расписание действует до указанного окончания; интервал — не более 366 суток.</p><div class="promotion-form-grid"><label>Начало (UTC)<input class="ui-input" type="datetime-local" name="starts_at_utc" step="1" value="{}" required></label><label>Окончание (UTC)<input class="ui-input" type="datetime-local" name="ends_at_utc" step="1" value="{}" required></label></div><label>Приоритет (0–100)<input class="ui-input" type="number" name="priority" min="0" max="100" value="{priority}" required></label><p class="promotion-hint">Более высокий приоритет получает преимущество перед другими допустимыми назначениями.</p>{target_input}"#,
-        escape_html(start.strip_suffix('Z').unwrap_or("")),
-        escape_html(end.strip_suffix('Z').unwrap_or(""))
+        r#"<p class="promotion-hint">Время вводится по Москве (UTC+3), независимо от часового пояса браузера. Интервал — не более 366 суток.</p><div class="promotion-form-grid"><label>Начало (МСК)<input class="ui-input" type="datetime-local" name="starts_at_msk" step="1" value="{}" required></label><label>Окончание (МСК)<input class="ui-input" type="datetime-local" name="ends_at_msk" step="1" value="{}" required></label></div><label>Приоритет (0–100)<input class="ui-input" type="number" name="priority" min="0" max="100" value="{priority}" required></label><p class="promotion-hint">Более высокий приоритет получает преимущество перед другими допустимыми назначениями.</p>{target_input}"#,
+        escape_html(&msk_local(start).unwrap_or_default()),
+        escape_html(&msk_local(end).unwrap_or_default())
     )
-}
-
-fn utc_label(value: &str) -> String {
-    escape_html(&value.trim_end_matches('Z').replace('T', " "))
 }
 
 fn campaign(c: &Campaign, csrf: &str) -> String {
@@ -61,16 +72,16 @@ fn campaign(c: &Campaign, csrf: &str) -> String {
         "Книга сейчас недоступна для продвижения; выдача остановлена."
     };
     let mut body = format!(
-        r#"<article class="book-section-card promotion-record" data-editorial-management="{}" data-state="{}"><header class="promotion-record-header"><h2>{}</h2><span class="promotion-state">{status}</span></header><p>{} · Приоритет {}</p><dl class="promotion-meta"><dt>Начало (UTC)</dt><dd><time datetime="{}">{}</time></dd><dt>Окончание (UTC)</dt><dd><time datetime="{}">{}</time></dd></dl><p>{availability}</p><p><a href="/odmen/audience/exposure?source=editorial&amp;campaign={}&amp;days=7">Показы и переходы</a> · <a href="/odmen/audience/reading?days=7">Подтверждённое чтение книг</a></p><details class="promotion-details"><summary>Служебные сведения</summary><p>Назначение №{}; книга №{}; ревизия {}.</p></details>"#,
+        r#"<article class="book-section-card promotion-record" data-editorial-management="{}" data-state="{}"><header class="promotion-record-header"><h2>{}</h2><span class="promotion-state">{status}</span></header><p>{} · Приоритет {}</p><dl class="promotion-meta"><dt>Начало (МСК)</dt><dd><time datetime="{}">{}</time></dd><dt>Окончание (МСК)</dt><dd><time datetime="{}">{}</time></dd></dl><p>{availability}</p><p><a href="/odmen/audience/exposure?source=editorial&amp;campaign={}&amp;days=7">Показы и переходы</a> · <a href="/odmen/audience/reading?days=7">Подтверждённое чтение книг</a></p><details class="promotion-details"><summary>Служебные сведения</summary><p>Назначение №{}; книга №{}; ревизия {}.</p></details>"#,
         c.id,
         escape_html(&c.status),
         escape_html(&c.title),
         slot_label(c.slot),
         c.priority,
         escape_html(&c.starts_at),
-        utc_label(&c.starts_at),
+        escape_html(&msk_label(&c.starts_at)),
         escape_html(&c.ends_at),
-        utc_label(&c.ends_at),
+        escape_html(&msk_label(&c.ends_at)),
         c.id,
         c.id,
         c.book_id,
@@ -114,11 +125,44 @@ fn campaign(c: &Campaign, csrf: &str) -> String {
     body.push_str("</article>");
     body
 }
+const STATES: [(&str, &str); 5] = [
+    ("all", "Все статусы"),
+    ("draft", "Черновики"),
+    ("active", "Включённые"),
+    ("paused", "Приостановленные"),
+    ("ended", "Завершённые"),
+];
+
+fn filters(filter: CampaignFilter<'_>) -> String {
+    let mut html = format!(
+        r#"<form method="get" action="{PATH}" class="admin-form promotion-form"><label>Статус кампании<select class="ui-select" name="status">"#
+    );
+    for (value, label) in STATES {
+        let selected = if filter.status.unwrap_or("all") == value { " selected" } else { "" };
+        write!(html, r#"<option value="{value}"{selected}>{label}</option>"#).expect("status");
+    }
+    write!(
+        html,
+        r#"</select></label><label>Точный ID книги<input class="ui-input" name="book_id" inputmode="numeric" pattern="[1-9][0-9]*" maxlength="19" value="{}"></label><button class="ui-button" type="submit">Применить</button><a href="{PATH}">Сбросить</a></form>"#,
+        filter.book_id.map_or_else(String::new, |id| id.to_string()),
+    ).expect("book filter");
+    html
+}
+
+fn next_path(filter: CampaignFilter<'_>, after: i64) -> String {
+    let mut path = format!("{PATH}?after={after}&status={}", filter.status.unwrap_or("all"));
+    if let Some(book) = filter.book_id {
+        write!(path, "&book_id={book}").expect("book filter");
+    }
+    path
+}
+
 pub(super) fn page(
     report: &CampaignPage,
     csrf: &str,
     enabled: bool,
     changed: Option<i64>,
+    filter: CampaignFilter<'_>,
 ) -> Html<String> {
     let mut content = String::from(
         r#"<section class="section"><div class="container promotion-workspace"><header class="ui-page-header promotion-workspace__header"><h1 class="ui-page-header__title">Редакционное продвижение</h1></header><section class="book-section-card" data-testid="editorial-runtime-state"><h2>Состояние функции</h2>"#,
@@ -136,7 +180,7 @@ pub(super) fn page(
         )
         .unwrap();
     }
-    content.push_str("<section class=\"book-section-card\"><h2>Новое назначение</h2><p>Создайте черновик, затем проверьте его и отдельно включите выдачу.</p>");
+    content.push_str("<section class=\"book-section-card\"><details data-editorial-create-panel><summary>Создать кампанию</summary><p>Создайте черновик, затем проверьте его и отдельно включите выдачу.</p>");
     write!(content,"<form class=\"admin-form promotion-form\" method=\"post\" action=\"{PATH}\" data-editorial-create>{}{}{}<label>ID книги<input class=\"ui-input\" type=\"text\" inputmode=\"numeric\" name=\"book_id\" pattern=\"[1-9][0-9]*\" required></label><p>ID находится в адресе карточки книги: /books/123. После сохранения доступен предпросмотр; новый черновик ещё не показывается.</p><label>Место<select class=\"ui-select\" name=\"slot\">",security(csrf),hidden("action","create"),hidden("expected_revision","0")).unwrap();
     for slot in PromotionSlot::ALL {
         write!(
@@ -149,13 +193,14 @@ pub(super) fn page(
     }
     write!(
         content,
-        "</select></label>{}<button class=\"ui-button ui-button--primary\" type=\"submit\">Создать черновик</button></form></section>",
+        "</select></label>{}<button class=\"ui-button ui-button--primary\" type=\"submit\">Создать черновик</button></form></details></section>",
         dates("", "", 0, None, true)
     )
     .unwrap();
     content.push_str(r#"<section class="promotion-records" aria-label="Назначения"><h2>Назначения</h2><p>Показы и переходы измеряются отдельно от чтения. Чтение за период не доказывает эффект конкретного размещения.</p>"#);
+    content.push_str(&filters(filter));
     if report.items.is_empty() {
-        content.push_str(r#"<p data-testid="editorial-empty">Назначений пока нет.</p>"#);
+        content.push_str(r#"<p data-testid="editorial-empty">Назначений по выбранным условиям нет.</p>"#);
     }
     for item in &report.items {
         content.push_str(&campaign(item, csrf));
@@ -163,7 +208,8 @@ pub(super) fn page(
     if let Some(after) = report.next_cursor {
         write!(
             content,
-            "<p><a href=\"{PATH}?after={after}\">Следующие назначения</a></p>"
+            "<p><a href=\"{}\">Следующие назначения</a></p>",
+            escape_html(&next_path(filter, after))
         )
         .unwrap();
     }
@@ -173,4 +219,28 @@ pub(super) fn page(
         "Управление редакционными размещениями книг.",
         &admin_shell::render(PATH, &content),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn campaign_schedule_round_trips_moscow_midnight_and_preserves_filters() {
+        assert_eq!(
+            msk_local("2027-01-01T21:00:01Z").as_deref(),
+            Some("2027-01-02T00:00:01")
+        );
+        assert!(msk_local("<script>").is_none());
+        let filter = CampaignFilter {
+            after: Some(12),
+            status: Some("paused"),
+            book_id: Some(4),
+        };
+        assert_eq!(
+            next_path(filter, 9),
+            "/odmen/promotion/editorial?after=9&status=paused&book_id=4"
+        );
+        assert!(filters(filter).contains(r#"value="paused" selected"#));
+    }
 }

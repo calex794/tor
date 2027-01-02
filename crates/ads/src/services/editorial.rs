@@ -11,7 +11,16 @@ pub trait EditorialStore: Send + Sync {
         command_key: &str,
         command: &NormalizedCommand,
     ) -> Result<Receipt, EditorialError>;
-    async fn campaigns(&self, after: Option<i64>) -> Result<CampaignPage, EditorialError>;
+    async fn campaigns(&self, after: Option<i64>) -> Result<CampaignPage, EditorialError> {
+        self.filtered_campaigns(CampaignFilter {
+            after,
+            ..Default::default()
+        }).await
+    }
+    async fn filtered_campaigns(
+        &self,
+        filter: CampaignFilter<'_>,
+    ) -> Result<CampaignPage, EditorialError>;
     async fn cards(
         &self,
         viewer: Option<&Viewer>,
@@ -41,10 +50,17 @@ impl<'a> Editorial<'a> {
             .await
     }
     pub async fn campaigns(&self, after: Option<i64>) -> Result<CampaignPage, EditorialError> {
-        if after.is_some_and(|id| id <= 0) {
-            return Err(EditorialError::Invalid);
-        }
-        self.store.campaigns(after).await
+        self.filtered_campaigns(CampaignFilter {
+            after,
+            ..Default::default()
+        }).await
+    }
+    pub async fn filtered_campaigns(
+        &self,
+        filter: CampaignFilter<'_>,
+    ) -> Result<CampaignPage, EditorialError> {
+        filter.validate()?;
+        self.store.filtered_campaigns(filter).await
     }
     pub async fn cards(
         &self,

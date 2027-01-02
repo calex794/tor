@@ -35,11 +35,6 @@ pub(super) fn enabled(state: &AuthState) -> bool {
         && std::env::var("TOR_ADMIN_SUPPORT_REFUNDS_ENABLED").as_deref() == Ok("1")
 }
 
-#[cfg(test)]
-fn support_form(request: i64, revision: i64, csrf: &str) -> String {
-    support_form_with_return(request, revision, csrf, "")
-}
-
 pub(super) fn support_form_with_return(
     request: i64,
     revision: i64,
@@ -260,7 +255,7 @@ mod tests {
 
     #[test]
     fn s036_support_confirmation_is_scoped_to_request_and_revision() {
-        let markup = support_form(31, 2, "csrf");
+        let markup = support_form_with_return(31, 2, "csrf", "");
         assert!(markup.contains("name=\"request_id\" value=\"31\""));
         assert!(markup.contains("name=\"expected_revision\" value=\"2\""));
         assert!(markup.contains("name=\"current_password\""));

@@ -36,11 +36,6 @@ pub(super) fn enabled(state: &AuthState) -> bool {
         && std::env::var("TOR_REFUND_REJECTION_HTTP_ENABLED").as_deref() == Ok("1")
 }
 
-#[cfg(test)]
-fn form(request: i64, revision: i64, csrf: &str) -> String {
-    form_with_return(request, revision, csrf, "")
-}
-
 pub(super) fn form_with_return(
     request: i64,
     revision: i64,
@@ -258,7 +253,7 @@ mod tests {
 
     #[test]
     fn s036_rejection_form_binds_request_revision_and_requires_password() {
-        let markup = form(7, 3, "csrf");
+        let markup = form_with_return(7, 3, "csrf", "");
         assert!(markup.contains("action=\"/odmen/finance/refunds/reject\""));
         assert!(markup.contains("name=\"current_password\""));
         assert!(markup.contains("name=\"request_id\" value=\"7\""));
