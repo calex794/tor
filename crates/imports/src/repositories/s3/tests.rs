@@ -114,13 +114,16 @@ fn staging_read_size_is_checked_before_network_or_allocation() {
         (i64::MAX, 700_000),
     ] {
         assert_eq!(
-            S3ChapterImportStore::validated_read_size(size, limit),
+            S3ChapterImportStore::validated_read_size("staging/chapters/legacy", size, limit),
             Err(ChapterImportStoreError::Invalid)
         );
     }
-    assert_eq!(S3ChapterImportStore::validated_read_size(1, 1), Ok(1));
     assert_eq!(
-        S3ChapterImportStore::validated_read_size(700_000, 700_000),
+        S3ChapterImportStore::validated_read_size("staging/chapters/legacy", 1, 1),
+        Ok(1)
+    );
+    assert_eq!(
+        S3ChapterImportStore::validated_read_size("staging/chapters/legacy", 700_000, 700_000),
         Ok(700_000)
     );
 }
@@ -138,4 +141,25 @@ fn s3_import_store_rejects_unsafe_bucket_names() {
                 .is_err()
         );
     }
+}
+
+#[test]
+fn only_structured_part_keys_allow_the_new_bounded_object_size() {
+    use crate::domain::structured_source::{part_key, MAX_PART_BYTES};
+    let root = format!("staging/chapters/42/99/{}/selected", "a".repeat(43));
+    let part = part_key(&root, 0).unwrap();
+    assert_eq!(
+        S3ChapterImportStore::validated_read_size(&part, MAX_PART_BYTES as i64, MAX_PART_BYTES),
+        Ok(MAX_PART_BYTES)
+    );
+    for key in [&root, &format!("{root}/part/99")] {
+        assert_eq!(
+            S3ChapterImportStore::validated_read_size(key, 700_001, MAX_PART_BYTES),
+            Err(ChapterImportStoreError::Invalid)
+        );
+    }
+    assert_eq!(
+        S3ChapterImportStore::validated_read_size(&part, MAX_PART_BYTES as i64 + 1, MAX_PART_BYTES),
+        Err(ChapterImportStoreError::Invalid)
+    );
 }

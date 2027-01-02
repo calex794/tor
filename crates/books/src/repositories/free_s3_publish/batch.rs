@@ -4,7 +4,7 @@ use crate::services::{
     authoring::{valid_command_key, AuthorError},
     chapter_file_import::{
         fingerprint_for_mode, is_append_after, mode_for_fingerprint, ChapterImportMode,
-        ImportedChapter, MAX_IMPORT_CHAPTERS,
+        ImportedChapter,
     },
 };
 use sqlx::{PgConnection, Postgres, Row, Transaction};
@@ -31,7 +31,7 @@ impl PgFreeS3Publication {
         }
         let mut tx = self.pool.begin().await.map_err(write_error)?;
         let row=sqlx::query("SELECT status,lease_epoch,actor_user_id,book_id,command_key,
-            approved_fingerprint,expected_chapter_count,COALESCE(locked_until>now(),false) AS lease_valid
+            approved_fingerprint,expected_chapter_count,source_filename
             FROM chapter_import_jobs WHERE id=$1 FOR UPDATE")
             .bind(job_id).fetch_optional(&mut *tx).await.map_err(write_error)?.ok_or(AuthorError::Conflict)?;
         let status: String = row.try_get("status").map_err(write_error)?;
@@ -41,15 +41,20 @@ impl PgFreeS3Publication {
         let key: String = row.try_get("command_key").map_err(write_error)?;
         let hash: Vec<u8> = row.try_get("approved_fingerprint").map_err(write_error)?;
         let count: i32 = row.try_get("expected_chapter_count").map_err(write_error)?;
-        let valid: bool = row.try_get("lease_valid").map_err(write_error)?;
+        crate::repositories::postgres::import_job_fence::require_live(&mut tx, job_id, epoch)
+            .await?;
         let mode = mode_for_fingerprint(book, chapters, &hash).ok_or(AuthorError::Conflict)?;
         if status != "running"
             || current != epoch
-            || !valid
             || usize::try_from(count).ok() != Some(chapters.len())
         {
             return Err(AuthorError::Conflict);
         }
+        let source_filename: String = row.try_get("source_filename").map_err(write_error)?;
+        crate::repositories::postgres::import_toc::verify_reviewed_import(
+            &mut tx, job_id, actor, book, mode, &source_filename,
+        )
+        .await?;
         let saved = finish_transaction(
             &mut tx,
             ImportBatch {
@@ -66,8 +71,8 @@ impl PgFreeS3Publication {
         let saved_count = i32::try_from(saved).map_err(|_| AuthorError::Invalid)?;
         let changed = sqlx::query(
             "UPDATE chapter_import_jobs SET status='succeeded',locked_until=NULL,
-            saved_count=$3,last_error_code=NULL,updated_at=now(),finished_at=now()
-            WHERE id=$1 AND lease_epoch=$2 AND status='running' AND locked_until>now()",
+            saved_count=$3,last_error_code=NULL,updated_at=clock_timestamp(),finished_at=clock_timestamp()
+            WHERE id=$1 AND lease_epoch=$2 AND status='running'",
         )
         .bind(job_id)
         .bind(epoch)
@@ -181,7 +186,6 @@ async fn finish_transaction(
         || book <= 0
         || !valid_command_key(key)
         || chapters.is_empty()
-        || chapters.len() > MAX_IMPORT_CHAPTERS
         || chapters.len() != editions.len()
     {
         return Err(AuthorError::Invalid);

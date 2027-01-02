@@ -4,7 +4,7 @@ use crate::services::{
     authoring::{valid_command_key, AuthorError},
     chapter_file_import::{
         fingerprint_for_mode, is_append_after, mode_for_fingerprint, ChapterImportMode,
-        ImportedChapter, MAX_IMPORT_CHAPTERS,
+        ImportedChapter,
     },
 };
 use sha2::{Digest, Sha256};
@@ -17,12 +17,7 @@ pub(crate) fn validate_batch(
     command_key: &str,
     chapters: &[ImportedChapter],
 ) -> Result<(), AuthorError> {
-    if actor <= 0
-        || book_id <= 0
-        || !valid_command_key(command_key)
-        || chapters.is_empty()
-        || chapters.len() > MAX_IMPORT_CHAPTERS
-    {
+    if actor <= 0 || book_id <= 0 || !valid_command_key(command_key) || chapters.is_empty() {
         return Err(AuthorError::Invalid);
     }
     let mut seen = HashSet::new();
@@ -49,6 +44,7 @@ async fn import_batch_in_transaction(
     command_key: &str,
     chapters: &[ImportedChapter],
     mode: ChapterImportMode,
+    progress: &(dyn Fn() + Send + Sync),
 ) -> Result<usize, AuthorError> {
     let digest = fingerprint_for_mode(mode, book_id, chapters);
     // A single book lock excludes concurrent publication and other writers.
@@ -183,6 +179,7 @@ async fn import_batch_in_transaction(
             released.push(chapter_id);
             versions.push(version_id);
         }
+        progress();
     }
     if mode == ChapterImportMode::ImmediateAppend {
         super::chapter_outbox::enqueue_import_first_releases(
@@ -233,6 +230,7 @@ impl PgAuthoring {
             command_key,
             chapters,
             ChapterImportMode::DraftBook,
+            &|| {},
         )
         .await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
@@ -290,7 +288,7 @@ impl PgAuthoring {
             .await
             .map_err(|_| AuthorError::Unavailable)?;
         let saved =
-            import_batch_in_transaction(&mut tx, actor, book_id, command_key, chapters, mode)
+            import_batch_in_transaction(&mut tx, actor, book_id, command_key, chapters, mode, &|| {})
                 .await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         Ok(saved)
@@ -306,6 +304,19 @@ impl PgAuthoring {
         epoch: i64,
         chapters: &[ImportedChapter],
     ) -> Result<usize, AuthorError> {
+        self.complete_chapter_import_job_with_progress(job_id, epoch, chapters, &|| {})
+            .await
+    }
+
+    /// The callback only reports in-memory progress. It must not perform
+    /// network I/O or publish the uncommitted chapters to another caller.
+    pub async fn complete_chapter_import_job_with_progress(
+        &self,
+        job_id: i64,
+        epoch: i64,
+        chapters: &[ImportedChapter],
+        progress: &(dyn Fn() + Send + Sync),
+    ) -> Result<usize, AuthorError> {
         if job_id <= 0 || epoch <= 0 {
             return Err(AuthorError::Invalid);
         }
@@ -316,8 +327,7 @@ impl PgAuthoring {
             .map_err(|_| AuthorError::Unavailable)?;
         let row = sqlx::query(
             "SELECT status,lease_epoch,actor_user_id,book_id,command_key,
-                    approved_fingerprint,expected_chapter_count,
-                    COALESCE(locked_until > now(), FALSE) AS lease_valid
+                    approved_fingerprint,expected_chapter_count,source_filename
              FROM chapter_import_jobs WHERE id=$1 FOR UPDATE",
         )
         .bind(job_id)
@@ -346,25 +356,32 @@ impl PgAuthoring {
         let count: i32 = row
             .try_get("expected_chapter_count")
             .map_err(|_| AuthorError::Unavailable)?;
-        let lease_valid: bool = row
-            .try_get("lease_valid")
-            .map_err(|_| AuthorError::Unavailable)?;
+        super::import_job_fence::require_live(&mut tx, job_id, epoch).await?;
         validate_batch(actor, book, &command_key, chapters)?;
         let mode = mode_for_fingerprint(book, chapters, &approved).ok_or(AuthorError::Conflict)?;
         if status != "running"
             || current_epoch != epoch
             || usize::try_from(count).ok() != Some(chapters.len())
-            || !lease_valid
         {
             return Err(AuthorError::Conflict);
         }
 
+        let source_filename: String = row
+            .try_get("source_filename")
+            .map_err(|_| AuthorError::Unavailable)?;
+        super::import_toc::verify_reviewed_import(
+            &mut tx, job_id, actor, book, mode, &source_filename,
+        )
+        .await?;
         let saved =
-            import_batch_in_transaction(&mut tx, actor, book, &command_key, chapters, mode).await?;
+            import_batch_in_transaction(
+                &mut tx, actor, book, &command_key, chapters, mode, progress,
+            )
+            .await?;
         let updated = sqlx::query(
             "UPDATE chapter_import_jobs SET status='succeeded',locked_until=NULL,
-                    saved_count=$3,last_error_code=NULL,updated_at=now(),finished_at=now()
-             WHERE id=$1 AND lease_epoch=$2 AND status='running' AND locked_until>now()",
+                    saved_count=$3,last_error_code=NULL,updated_at=clock_timestamp(),finished_at=clock_timestamp()
+             WHERE id=$1 AND lease_epoch=$2 AND status='running'",
         )
         .bind(job_id)
         .bind(epoch)

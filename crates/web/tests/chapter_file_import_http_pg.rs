@@ -7,6 +7,7 @@ use axum::{
     Router,
 };
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     io::Write,
     num::NonZeroU32,
@@ -157,6 +158,57 @@ async fn owner_preview_confirm_and_registration() {
     let script = call(&app, "/assets/chapter-import.js", "GET", "", ORIGIN, None).await;
     assert_eq!(script.0, StatusCode::OK);
     assert!(script.1.contains("TextDecoder"));
+    let local_url = format!("{root}?view=local");
+    let local_page = call(&app, &local_url, "GET", &owner_cookie, ORIGIN, None).await;
+    assert_eq!(local_page.0, StatusCode::OK);
+    assert!(local_page.1.contains("data-local-preview=\"true\""));
+    assert!(local_page.1.contains("id=\"import-local-editor\""));
+    assert!(local_page.1.contains("/assets/chapter-import.js"));
+    assert!(local_page.2.unwrap().contains("worker-src 'self'"));
+    assert!(page.1.contains("data-local-preview=\"true\""));
+    assert!(page.1.contains("accept=\".txt,text/plain\""));
+    assert!(page.1.contains("id=\"chapter-import-format-switch\""));
+    let legacy_url = format!("{root}?view=legacy");
+    let legacy = call(&app, &legacy_url, "GET", &owner_cookie, ORIGIN, None).await;
+    assert_eq!(legacy.0, StatusCode::OK);
+    assert!(legacy.1.contains("data-local-preview=\"false\""));
+    assert!(legacy.1.contains("accept=\".md,.docx,.zip,"));
+    assert!(!legacy.1.contains("id=\"import-local-editor\""));
+    assert_eq!(
+        call(&app, &legacy_url, "GET", &other_cookie, ORIGIN, None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let worker_asset = call(
+        &app,
+        "/assets/chapter-import.js?part=worker-v2",
+        "GET",
+        "",
+        ORIGIN,
+        None,
+    )
+    .await;
+    assert_eq!(worker_asset.0, StatusCode::OK);
+    assert!(worker_asset.1.contains("async function scanSource"));
+    assert!(worker_asset.1.contains("class FinalImportToc"));
+    assert!(worker_asset.2.unwrap().contains("connect-src 'none'"));
+
+    let toc_url = format!("{root}?view=toc&limit=1");
+    assert_eq!(
+        call(&app, &toc_url, "GET", "", ORIGIN, None).await.0,
+        StatusCode::UNAUTHORIZED,
+    );
+    assert_eq!(
+        call(&app, &toc_url, "GET", &other_cookie, ORIGIN, None)
+            .await
+            .0,
+        StatusCode::NOT_FOUND,
+    );
+    let empty_toc = call(&app, &toc_url, "GET", &owner_cookie, ORIGIN, None).await;
+    assert_eq!(empty_toc.0, StatusCode::OK, "{}", empty_toc.1);
+    let empty: Value = serde_json::from_str(&empty_toc.1).unwrap();
+    assert_eq!(empty["entries"], json!([]));
+    assert_eq!(empty["highest_number"], 0);
+    assert!(empty["next"].is_null());
 
     let source = "Глава 1: Начало\nПервый текст\nГлава 2: Продолжение\nВторой текст";
     let key = generate_session_token();
@@ -304,6 +356,53 @@ async fn owner_preview_confirm_and_registration() {
     assert_eq!(saved_chapters.len(), 2);
     assert_eq!(saved_chapters[0].number, 1);
     assert_eq!(saved_chapters[1].number, 2);
+    let first_toc = call(&app, &toc_url, "GET", &owner_cookie, ORIGIN, None).await;
+    assert_eq!(first_toc.0, StatusCode::OK, "{}", first_toc.1);
+    let first: Value = serde_json::from_str(&first_toc.1).unwrap();
+    assert_eq!(first["entries"][0]["number"], 1);
+    assert_eq!(first["entries"][0]["state"], "awaiting_approval");
+    assert_eq!(first["highest_number"], 2);
+    assert!(!first_toc.1.contains("Первый текст"));
+    let old_cursor = first["next"].as_str().unwrap();
+    let next_toc_url = format!("{toc_url}&after={old_cursor}");
+    let second_toc = call(&app, &next_toc_url, "GET", &owner_cookie, ORIGIN, None).await;
+    assert_eq!(second_toc.0, StatusCode::OK, "{}", second_toc.1);
+    let second: Value = serde_json::from_str(&second_toc.1).unwrap();
+    assert_eq!(second["entries"][0]["number"], 2);
+    assert!(second["next"].is_null());
+    // Independently hash exactly what the browser received across pages,
+    // including Unicode and real display keys. Do not compare the SQL
+    // digest function to another invocation of itself.
+    let mut reviewed = Sha256::new();
+    reviewed.update(b"tor-import-toc-v1");
+    reviewed.update(id.to_be_bytes());
+    for page in [&first, &second] {
+        for entry in page["entries"].as_array().unwrap() {
+            let number = i32::try_from(entry["number"].as_i64().unwrap()).unwrap();
+            let order: i64 = entry["order_key"].as_str().unwrap().parse().unwrap();
+            let state = entry["state"].as_str().unwrap().as_bytes();
+            let mut row = Sha256::new();
+            row.update(number.to_be_bytes());
+            row.update(order.to_be_bytes());
+            row.update(i32::try_from(state.len()).unwrap().to_be_bytes());
+            row.update(state);
+            if let Some(title) = entry["title"].as_str() {
+                row.update(i32::try_from(title.len()).unwrap().to_be_bytes());
+                row.update(title.as_bytes());
+            } else {
+                row.update((-1_i32).to_be_bytes());
+            }
+            reviewed.update(row.finalize());
+        }
+    }
+    let sql_digest: Vec<u8> = sqlx::query_scalar("SELECT tor_import_toc_digest($1,$2)")
+        .bind(id)
+        .bind(owner)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let expected: [u8; 32] = reviewed.finalize().into();
+    assert_eq!(sql_digest, expected);
     // The B-owned PostgreSQL test separately verifies no first-release event.
     // This HTTP test also proves a guest still receives 404 on the book.
     assert_eq!(
@@ -530,6 +629,54 @@ async fn owner_preview_confirm_and_registration() {
             .collect::<Vec<_>>(),
         [(1, true), (2, true), (3, false), (4, false), (5, true)]
     );
+    assert_eq!(
+        call(&app, &next_toc_url, "GET", &owner_cookie, ORIGIN, None)
+            .await
+            .0,
+        StatusCode::CONFLICT,
+    );
+    let fresh = call(&app, &toc_url, "GET", &owner_cookie, ORIGIN, None).await;
+    assert_eq!(fresh.0, StatusCode::OK);
+    let fresh: Value = serde_json::from_str(&fresh.1).unwrap();
+    assert_eq!(fresh["entries"][0]["state"], "published");
+    let before_move = format!("{toc_url}&after={}", fresh["next"].as_str().unwrap());
+    let movement = author
+        .preview_owned_chapter_display_move_by_number(owner, id, 2, Some(1))
+        .await
+        .unwrap();
+    author
+        .apply_owned_chapter_display_move(owner, &session_token_digest(&owner_token), movement)
+        .await
+        .unwrap();
+    assert_eq!(
+        call(&app, &before_move, "GET", &owner_cookie, ORIGIN, None)
+            .await
+            .0,
+        StatusCode::CONFLICT,
+    );
+    let combined = call(
+        &app,
+        &format!("{root}?view=toc"),
+        "GET",
+        &owner_cookie,
+        ORIGIN,
+        None,
+    )
+    .await;
+    assert_eq!(combined.0, StatusCode::OK, "{}", combined.1);
+    assert!(!combined.1.contains("Приватный текст"));
+    let combined: Value = serde_json::from_str(&combined.1).unwrap();
+    let entries = combined["entries"].as_array().unwrap();
+    assert_eq!(
+        entries
+            .iter()
+            .map(|entry| entry["number"].as_i64().unwrap())
+            .collect::<Vec<_>>(),
+        [2, 1, 3, 4, 5]
+    );
+    assert_eq!(entries[2]["state"], "delayed");
+    assert_eq!(entries[3]["state"], "delayed");
+    assert_eq!(combined["highest_number"], 5);
     pool.close().await;
 
     // Closed disposable pool: fail before writing and give the author the

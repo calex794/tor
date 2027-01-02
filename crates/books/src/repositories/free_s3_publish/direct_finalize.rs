@@ -8,7 +8,7 @@ use crate::services::{
     authoring::{valid_command_key, AuthorError},
     chapter_file_import::{
         is_append_after, mode_for_fingerprint, ChapterImportMode, ImportedChapter,
-        MAX_IMPORT_CHAPTERS,
+        MAX_DIRECT_PACK_IMPORT_CHAPTERS,
     },
 };
 use sha2::{Digest, Sha256};
@@ -53,7 +53,7 @@ impl PgFreeS3Publication {
             || book <= 0
             || !valid_command_key(command_key)
             || chapters.is_empty()
-            || chapters.len() > MAX_IMPORT_CHAPTERS
+            || chapters.len() > MAX_DIRECT_PACK_IMPORT_CHAPTERS
             || receipt.frames.len() != chapters.len()
             || !target.pack_key.starts_with("private/free-packs/import/")
             || target.pack_sha256 == [0; 32]
@@ -98,8 +98,7 @@ impl PgFreeS3Publication {
         let mut tx = self.pool.begin().await.map_err(write_error)?;
         let job = sqlx::query(
             "SELECT actor_user_id,book_id,command_key,status,lease_epoch,
-                    approved_fingerprint,expected_chapter_count,
-                    locked_until>clock_timestamp() AS lease_valid
+                    approved_fingerprint,expected_chapter_count,source_filename
              FROM chapter_import_jobs WHERE id=$1 FOR UPDATE",
         )
         .bind(job_id)
@@ -213,9 +212,16 @@ impl PgFreeS3Publication {
                 Err(AuthorError::Conflict)
             };
         }
-        if status != "running" || !job.try_get::<bool, _>("lease_valid").map_err(write_error)? {
+        if status != "running" {
             return Err(AuthorError::Conflict);
         }
+        crate::repositories::postgres::import_job_fence::require_live(&mut tx, job_id, epoch)
+            .await?;
+        let source_filename: String = job.try_get("source_filename").map_err(write_error)?;
+        crate::repositories::postgres::import_toc::verify_reviewed_import(
+            &mut tx, job_id, actor, book, mode, &source_filename,
+        )
+        .await?;
         let visibility = match mode {
             ChapterImportMode::DraftBook => "draft",
             ChapterImportMode::PublishedAppend | ChapterImportMode::ImmediateAppend => "public",
@@ -456,8 +462,7 @@ impl PgFreeS3Publication {
             "UPDATE chapter_import_jobs SET status='succeeded',locked_until=NULL,
                     saved_count=$3,last_error_code=NULL,updated_at=clock_timestamp(),
                     finished_at=clock_timestamp()
-             WHERE id=$1 AND lease_epoch=$2 AND status='running'
-               AND locked_until>clock_timestamp()",
+             WHERE id=$1 AND lease_epoch=$2 AND status='running'",
         )
         .bind(job_id)
         .bind(epoch)

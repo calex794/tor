@@ -3,8 +3,12 @@
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 
+pub mod structured;
+
 pub const MAX_IMPORT_BYTES: usize = 700_000;
-pub const MAX_IMPORT_CHAPTERS: usize = 500;
+// Physical one-PACK transport policy, never a logical import limit.
+// Larger batches remain eligible for SINGLE object storage.
+pub const MAX_DIRECT_PACK_IMPORT_CHAPTERS: usize = 500;
 pub const MAX_CHAPTER_CHARS: usize = 50_000;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -46,7 +50,6 @@ impl ChapterImportMode {
 pub fn is_append_after(last_number: i32, chapters: &[ImportedChapter]) -> bool {
     last_number >= 0
         && !chapters.is_empty()
-        && chapters.len() <= MAX_IMPORT_CHAPTERS
         && chapters[0].number > last_number
         && chapters
             .iter()
@@ -64,7 +67,6 @@ pub enum ImportError {
     InvalidArchive,
     TooLarge,
     NoChapters,
-    TooManyChapters,
     InvalidNumber,
     MissingTitle,
     EmptyBody,
@@ -155,9 +157,6 @@ fn append(
             title,
             body,
         });
-        if chapters.len() > MAX_IMPORT_CHAPTERS {
-            return Err(ImportError::TooManyChapters);
-        }
     }
     Ok(())
 }

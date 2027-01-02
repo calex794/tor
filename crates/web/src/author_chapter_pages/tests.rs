@@ -508,7 +508,7 @@ fn chapter_import_preserves_owner_shell_preview_and_explicit_confirmation() {
     ));
     assert!(page.contains("id=\"chapter-import-restart\" class=\"ui-button\" href=\"/me/books/42/chapters/import\" hidden"));
     assert!(page.contains("role=\"status\" aria-live=\"polite\""));
-    assert!(page.contains("src=\"/assets/chapter-import.js\""));
+    assert!(page.contains("src=\"/assets/chapter-import.js?part=page-v2\""));
     let file_step = page.find("id=\"author-import-file-heading\"").unwrap();
     let preview_step = page.find("id=\"author-import-preview-heading\"").unwrap();
     let confirm_step = page.find("id=\"author-import-confirm-heading\"").unwrap();

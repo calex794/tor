@@ -1,5 +1,9 @@
 //! G-owned PostgreSQL queue. No chapter writes or S3 I/O occur in this repository.
-use crate::domain::{ChapterImportClaim, ChapterImportStatus, ImportJobsError};
+use crate::domain::{
+    ChapterImportClaim, ChapterImportStatus, ImportJobsError, ImportLease, TerminalImportSource,
+};
+
+mod lease;
 use sqlx::{PgPool, Row};
 
 #[derive(Clone)]
@@ -19,6 +23,15 @@ impl PgImportJobs {
                     status,lease_epoch,locked_until,attempts,run_after,saved_count,
                     last_error_code,created_at,updated_at,finished_at,parent_trace_id
              FROM chapter_import_jobs LIMIT 0",
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(|_| ImportJobsError::Unavailable)?;
+        sqlx::query(
+            "SELECT actor_user_id,book_id,command_key,manifest,fingerprint,
+                    reviewed_digest,reviewed_revision,reviewed_highest,public_book,reader_visible_book,
+                    publish_now,verified_mask,phase,lease_epoch,lease_op,lease_until,expires_at
+             FROM chapter_import_upload_sessions LIMIT 0",
         )
         .execute(&self.pool)
         .await
@@ -176,10 +189,13 @@ impl PgImportJobs {
         published_append: bool,
     ) -> Result<(i64, bool), ImportJobsError> {
         let lower = filename.to_ascii_lowercase();
+        // Structured sources are admitted only through the fenced upload
+        // handoff, which retains the exact reviewed TOC and publication mode.
+        let correct_key = key == format!("staging/chapters/{actor}/{book}/{command_key}");
         if actor <= 0
             || book <= 0
             || !valid_command_key(command_key)
-            || key != format!("staging/chapters/{actor}/{book}/{command_key}")
+            || !correct_key
             || key.contains("..")
             || key.len() < 32
             || key.len() > 512
@@ -193,7 +209,7 @@ impl PgImportJobs {
             || filename.chars().any(char::is_control)
             || !(lower.ends_with(".txt") || lower.ends_with(".md"))
             || !(1..=700_000).contains(&size)
-            || !(1..=500).contains(&count)
+            || count <= 0
         {
             return Err(ImportJobsError::Invalid);
         }
@@ -248,9 +264,15 @@ impl PgImportJobs {
     /// Atomic SKIP LOCKED claim. An expired lease increments the fencing epoch.
     pub async fn claim_next(&self) -> Result<Option<ChapterImportClaim>, ImportJobsError> {
         sqlx::query(
-            "UPDATE chapter_import_jobs SET status='failed',locked_until=NULL,
-                    last_error_code='attempt_limit',updated_at=now(),finished_at=now()
-             WHERE status='running' AND attempts>=8 AND locked_until<=now()",
+            "WITH exhausted AS (
+                 SELECT id FROM chapter_import_jobs
+                 WHERE status='running' AND attempts>=8 AND locked_until<=clock_timestamp()
+                 ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 32
+             )
+             UPDATE chapter_import_jobs j SET status='failed',locked_until=NULL,
+                 last_error_code='attempt_limit',updated_at=clock_timestamp(),
+                 finished_at=clock_timestamp()
+             FROM exhausted WHERE j.id=exhausted.id",
         )
         .execute(&self.pool)
         .await
@@ -260,12 +282,12 @@ impl PgImportJobs {
                SELECT id FROM chapter_import_jobs
                WHERE attempts<8 AND (
                   (status='queued' AND run_after<=now()) OR
-                  (status='running' AND locked_until<=now()))
+                  (status='running' AND locked_until<=clock_timestamp()))
                ORDER BY run_after,id FOR UPDATE SKIP LOCKED LIMIT 1
              )
              UPDATE chapter_import_jobs j SET status='running',
                  attempts=j.attempts+1,lease_epoch=j.lease_epoch+1,
-                 locked_until=now()+INTERVAL '120 seconds',updated_at=now()
+                 locked_until=clock_timestamp()+INTERVAL '120 seconds',updated_at=clock_timestamp()
              FROM candidate WHERE j.id=candidate.id
              RETURNING j.id,j.book_id,j.actor_user_id,j.command_key,j.source_key,
                j.source_filename,j.source_sha256,j.source_bytes,
@@ -377,28 +399,36 @@ impl PgImportJobs {
         row.map(|r| decode_status(&r)).transpose()
     }
 
-    /// Return the internal key only to trusted cleanup code after cancellation.
+    /// Return private source metadata only after the owner wins cancellation.
     pub async fn cancel_source_for_owner(
         &self,
         actor: i64,
         book: i64,
         job: i64,
-    ) -> Result<Option<String>, ImportJobsError> {
-        sqlx::query_scalar(
+    ) -> Result<Option<TerminalImportSource>, ImportJobsError> {
+        let row: Option<(String, String, Vec<u8>, i64)> = sqlx::query_as(
             "UPDATE chapter_import_jobs j SET status='cancelled',locked_until=NULL,
                     lease_epoch=j.lease_epoch+1,updated_at=now(),finished_at=now()
              FROM books b WHERE j.id=$1 AND j.book_id=$2 AND j.actor_user_id=$3
                AND b.id=j.book_id AND b.owner_user_id=$3
                AND NOT b.is_deleted AND NOT b.admin_hold
                AND j.status IN ('queued','running')
-             RETURNING j.source_key",
+             RETURNING j.source_key,j.source_filename,j.source_sha256,j.source_bytes",
         )
         .bind(job)
         .bind(book)
         .bind(actor)
         .fetch_optional(&self.pool)
         .await
-        .map_err(|_| ImportJobsError::Unavailable)
+        .map_err(|_| ImportJobsError::Unavailable)?;
+        Ok(
+            row.map(|(key, filename, sha256, bytes)| TerminalImportSource {
+                key,
+                filename,
+                sha256,
+                bytes,
+            }),
+        )
     }
 
     pub async fn fail_if_current(
@@ -416,11 +446,17 @@ impl PgImportJobs {
         }
         let status = if retry { "queued" } else { "failed" };
         let result = sqlx::query(
-            "UPDATE chapter_import_jobs SET status=$3,locked_until=NULL,
-               run_after=CASE WHEN $3='queued' THEN now()+INTERVAL '30 seconds' ELSE run_after END,
-               last_error_code=$4,updated_at=now(),
-               finished_at=CASE WHEN $3='failed' THEN now() ELSE NULL END
-             WHERE id=$1 AND lease_epoch=$2 AND status='running' AND locked_until>now()",
+            "WITH candidate AS MATERIALIZED (
+                 SELECT id,lease_epoch,status,locked_until
+                 FROM chapter_import_jobs WHERE id=$1 FOR UPDATE
+             )
+             UPDATE chapter_import_jobs j SET status=$3,locked_until=NULL,
+                 run_after=CASE WHEN $3='queued' THEN clock_timestamp()+INTERVAL '30 seconds'
+                                ELSE j.run_after END,
+                 last_error_code=$4,updated_at=clock_timestamp(),
+                 finished_at=CASE WHEN $3='failed' THEN clock_timestamp() ELSE NULL END
+             FROM candidate c WHERE j.id=c.id AND c.lease_epoch=$2
+               AND c.status='running' AND c.locked_until>clock_timestamp()",
         )
         .bind(job)
         .bind(epoch)

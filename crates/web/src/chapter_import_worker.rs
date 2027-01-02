@@ -2,20 +2,22 @@
 use crate::worker_runtime::{self, Outcome, Worker};
 use std::{sync::Arc, time::Duration};
 
+pub(crate) mod activity;
 mod attempt_trace;
+mod structured;
 use attempt_trace::AttemptTrace;
 use tokio::{task::JoinHandle, time::MissedTickBehavior};
 use tor_books::{
     repositories::{postgres::PgAuthoring, PgCatalog},
-    services::{
-        authoring::AuthorError,
-        chapter_file_import::{mode_for_fingerprint, parse_text, MAX_IMPORT_BYTES},
-    },
+    services::{authoring::AuthorError, chapter_file_import::MAX_IMPORT_BYTES},
 };
 use tor_imports::{
-    domain::ChapterImportClaim,
-    repositories::postgres::PgImportJobs,
-    services::{ChapterImportObjectStore, ChapterImportStoreError},
+    domain::{
+        structured_source::{SourceManifest, MAX_MANIFEST_BYTES, SOURCE_FILENAME},
+        ChapterImportClaim, TerminalImportSource,
+    },
+    repositories::{postgres::PgImportJobs, uploads::PgImportUploads},
+    services::{cleanup_terminal_source, ChapterImportObjectStore, ChapterImportStoreError},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +33,7 @@ pub struct ChapterImportWorker {
     free_author: Option<Arc<dyn crate::author_chapter_http::FreeChapterPublisher>>,
     authoring: PgAuthoring,
     jobs: PgImportJobs,
+    uploads: PgImportUploads,
     storage: Arc<dyn ChapterImportObjectStore>,
 }
 
@@ -44,7 +47,8 @@ impl ChapterImportWorker {
         Self {
             free_author: None,
             authoring: PgAuthoring::new(pool.clone()),
-            jobs: PgImportJobs::new(pool),
+            jobs: PgImportJobs::new(pool.clone()),
+            uploads: PgImportUploads::new(pool),
             storage,
         }
     }
@@ -57,16 +61,42 @@ impl ChapterImportWorker {
     }
 
     pub async fn run_one(&self) -> Result<ChapterImportWorkerResult, &'static str> {
-        let Some(claim) = self
-            .jobs
-            .claim_next()
+        // Expired unconfirmed uploads never become import jobs. Reap only
+        // one bounded, fenced namespace per cycle, independent of job state.
+        crate::chapter_import_queue_http::reap_expired_upload(&self.uploads, self.storage.as_ref())
+            .await;
+        let Some(claim) = tokio::time::timeout(Duration::from_secs(10), self.jobs.claim_next())
             .await
+            .map_err(|_| "claim_timeout")?
             .map_err(|_| "claim_unavailable")?
         else {
             return Ok(ChapterImportWorkerResult::Idle);
         };
         let mut trace = AttemptTrace::new(&claim);
-        let result = self.run_claim(&claim, &mut trace).await;
+        let mut manifest = None;
+        let result = activity::run(
+            &self.jobs,
+            &claim,
+            self.run_claim(&claim, &mut trace, &mut manifest),
+        )
+        .await;
+        // Only a terminal state written by the current lease may clean up.
+        // Retried, stale and uncertain outcomes leave the source intact.
+        if matches!(
+            &result,
+            Ok(ChapterImportWorkerResult::Completed | ChapterImportWorkerResult::Failed)
+        ) {
+            trace.enter(4);
+            let _ = tokio::time::timeout(
+                Duration::from_secs(30),
+                cleanup_terminal_source(
+                    self.storage.as_ref(),
+                    &TerminalImportSource::from(&claim),
+                    manifest.as_ref(),
+                ),
+            )
+            .await;
+        }
         trace.finish(&result);
         result
     }
@@ -75,6 +105,7 @@ impl ChapterImportWorker {
         &self,
         claim: &ChapterImportClaim,
         trace: &mut AttemptTrace,
+        manifest: &mut Option<SourceManifest>,
     ) -> Result<ChapterImportWorkerResult, &'static str> {
         trace.enter(1); // S3 and source validation.
         let expected_hash: [u8; 32] = match claim.source_sha256.as_slice().try_into() {
@@ -83,13 +114,19 @@ impl ChapterImportWorker {
                 return self.terminal_failure(claim, "invalid_source_hash").await;
             }
         };
+        let is_structured = claim.source_filename == SOURCE_FILENAME;
+        let max_bytes = if is_structured {
+            MAX_MANIFEST_BYTES
+        } else {
+            MAX_IMPORT_BYTES
+        };
         let bytes = match self
             .storage
             .get_verified(
                 &claim.source_key,
                 claim.source_bytes,
                 &expected_hash,
-                MAX_IMPORT_BYTES,
+                max_bytes,
             )
             .await
         {
@@ -101,37 +138,37 @@ impl ChapterImportWorker {
             }
             Err(_) => return self.terminal_failure(claim, "source_object_invalid").await,
         };
-        // One worker consumes one claimed batch at a time. Keep UTF-8
-        // conversion, structural parsing and SHA-256 fingerprinting off
-        // Tokio: an imported source can be 700 KiB. A cancelled waiter cannot
-        // stop a spawn_blocking task; it has no PostgreSQL or S3 side effects.
-        // The epoch-fenced completion below remains the only place that writes.
-        trace.enter(2); // UTF-8 and structural parsing.
-        let filename = claim.source_filename.clone();
-        let expected_count = claim.expected_chapter_count;
-        let approved_fingerprint = claim.approved_fingerprint.clone();
-        let book_id = claim.book_id;
-        let parsed = tokio::task::spawn_blocking(move || {
-            let text = String::from_utf8(bytes).map_err(|_| "source_encoding_invalid")?;
-            let chapters = parse_text(&filename, &text).map_err(|_| "source_structure_invalid")?;
-            if usize::try_from(expected_count).ok() != Some(chapters.len())
-                || mode_for_fingerprint(book_id, &chapters, &approved_fingerprint).is_none()
-            {
-                return Err("preview_changed");
+        // Keep parsing and fingerprinting off Tokio. Structured jobs decode
+        // only selected records, one bounded part at a time, never headings.
+        activity::progress();
+        trace.enter(2);
+        let parsed = if is_structured {
+            match SourceManifest::decode(&bytes) {
+                Ok(source) => {
+                    *manifest = Some(source);
+                    structured::read_parts(
+                        self.storage.as_ref(),
+                        claim,
+                        manifest.as_ref().expect("verified manifest"),
+                    )
+                    .await
+                }
+                Err(_) => Err(structured::LoadError::Invalid("source_manifest_invalid")),
             }
-            Ok(chapters)
-        })
-        .await;
+        } else {
+            structured::read_legacy(claim, bytes).await
+        };
         let chapters = match parsed {
-            Ok(Ok(chapters)) => chapters,
-            Ok(Err(code)) => return self.terminal_failure(claim, code).await,
-            Err(_) => {
-                return self
-                    .retryable_failure(claim, "source_parse_unavailable")
-                    .await;
+            Ok(chapters) => chapters,
+            Err(structured::LoadError::Invalid(code)) => {
+                return self.terminal_failure(claim, code).await;
+            }
+            Err(structured::LoadError::Unavailable(code)) => {
+                return self.retryable_failure(claim, code).await;
             }
         };
 
+        activity::progress();
         trace.enter(3); // PostgreSQL commit / fenced final state.
         let committed = if let Some(writer) = self.free_author.as_ref() {
             writer.import_job(claim, &chapters).await
@@ -139,17 +176,16 @@ impl ChapterImportWorker {
             Err(AuthorError::Unavailable)
         } else {
             self.authoring
-                .complete_chapter_import_job(claim.job_id, claim.epoch, &chapters)
+                .complete_chapter_import_job_with_progress(
+                    claim.job_id,
+                    claim.epoch,
+                    &chapters,
+                    &activity::progress,
+                )
                 .await
         };
         match committed {
-            Ok(_) => {
-                // The succeeded state and all chapters are already committed.
-                // Cleanup failure leaves only an unreferenced private staging object.
-                trace.enter(4); // Cleanup outside the commit transaction.
-                let _ = self.storage.delete(&claim.source_key).await;
-                Ok(ChapterImportWorkerResult::Completed)
-            }
+            Ok(_) => Ok(ChapterImportWorkerResult::Completed),
             Err(AuthorError::Unavailable) => {
                 self.retryable_failure(claim, "database_unavailable").await
             }
@@ -196,7 +232,6 @@ impl ChapterImportWorker {
             return Ok(ChapterImportWorkerResult::Stale);
         }
         if !retry {
-            let _ = self.storage.delete(&claim.source_key).await;
             Ok(ChapterImportWorkerResult::Failed)
         } else {
             Ok(ChapterImportWorkerResult::Retried)
@@ -306,19 +341,20 @@ fn start_worker(worker: ChapterImportWorker) -> JoinHandle<()> {
         ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             ticker.tick().await;
-            // A timed-out task releases its database lease by expiry. Stop this
-            // local runner rather than immediately claiming more work.
+            // The attempt is bounded by verified progress, not the total
+            // number of chapters or the original 90-second cycle deadline.
             let cycle = worker_runtime::cycle(Worker::Import);
-            let outcome =
-                match tokio::time::timeout(Duration::from_secs(90), worker.run_one()).await {
-                    Ok(Ok(ChapterImportWorkerResult::Idle | ChapterImportWorkerResult::Stale)) => {
-                        Outcome::Idle
-                    }
-                    Ok(Ok(ChapterImportWorkerResult::Completed)) => Outcome::Progress,
-                    Ok(Ok(ChapterImportWorkerResult::Retried)) => Outcome::Retry,
-                    Ok(Ok(ChapterImportWorkerResult::Failed)) | Ok(Err(_)) => Outcome::Failure,
-                    Err(_) => Outcome::Timeout,
-                };
+            let outcome = match worker.run_one().await {
+                Ok(ChapterImportWorkerResult::Idle | ChapterImportWorkerResult::Stale) => {
+                    Outcome::Idle
+                }
+                Ok(ChapterImportWorkerResult::Completed) => Outcome::Progress,
+                Ok(ChapterImportWorkerResult::Retried) => Outcome::Retry,
+                Err("claim_timeout" | "import_progress_timeout" | "lease_renewal_unavailable") => {
+                    Outcome::Timeout
+                }
+                Ok(ChapterImportWorkerResult::Failed) | Err(_) => Outcome::Failure,
+            };
             cycle.finish(outcome);
             if outcome == Outcome::Timeout {
                 // Preserve the existing lease-based recovery delay.

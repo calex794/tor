@@ -157,6 +157,47 @@ async fn s023_queue_claim_fencing_retry_and_owner_privacy() {
     );
     let old = claims.into_iter().flatten().next().unwrap();
     assert_eq!(old.job_id, job);
+    use tor_imports::domain::ImportLease;
+    // Renewal retains attempt and epoch and extends a nearly expired lease.
+    sqlx::query("UPDATE chapter_import_jobs SET locked_until=clock_timestamp()+interval '10 seconds' WHERE id=$1")
+        .bind(job)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        jobs.renew_lease(job, old.epoch).await.unwrap(),
+        ImportLease::Renewed
+    );
+    let extended: (i32, i64, bool) = sqlx::query_as(
+        "SELECT attempts,lease_epoch,locked_until>clock_timestamp()+interval '100 seconds'
+         FROM chapter_import_jobs WHERE id=$1",
+    )
+    .bind(job)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(extended, (old.attempts, old.epoch, true));
+    assert!(jobs.claim_next().await.unwrap().is_none());
+
+    // A final transaction holding the job row must not deadlock its own
+    // heartbeat, even if the previous lease expires while the row is locked.
+    let mut finishing = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM chapter_import_jobs WHERE id=$1 FOR UPDATE")
+        .bind(job)
+        .execute(&mut *finishing)
+        .await
+        .unwrap();
+    assert_eq!(
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            jobs.renew_lease(job, old.epoch),
+        )
+        .await
+        .expect("heartbeat must not wait on locked job")
+        .unwrap(),
+        ImportLease::Busy
+    );
+    finishing.rollback().await.unwrap();
     assert!(!jobs
         .cancel_source_for_owner(stranger, book, job)
         .await
@@ -185,6 +226,11 @@ async fn s023_queue_claim_fencing_retry_and_owner_privacy() {
         .unwrap()
         .is_none());
 
+    assert_eq!(
+        jobs.renew_lease(job, old.epoch).await.unwrap(),
+        ImportLease::Lost
+    );
+
     // Expired lease is recovered with a larger epoch; stale failure cannot
     // overwrite the replacement worker's state.
     let command2 = "f".repeat(43);
@@ -212,9 +258,21 @@ async fn s023_queue_claim_fencing_retry_and_owner_privacy() {
     .execute(&pool)
     .await
     .unwrap();
+    assert_eq!(
+        jobs.renew_lease(job2, stale.epoch).await.unwrap(),
+        ImportLease::Lost
+    );
     let current = jobs.claim_next().await.unwrap().unwrap();
     assert_eq!(current.job_id, job2);
     assert!(current.epoch > stale.epoch);
+    assert_eq!(
+        jobs.renew_lease(job2, stale.epoch).await.unwrap(),
+        ImportLease::Lost
+    );
+    assert_eq!(
+        jobs.renew_lease(job2, current.epoch).await.unwrap(),
+        ImportLease::Renewed
+    );
     assert!(!jobs
         .fail_if_current(job2, stale.epoch, false, "old_worker")
         .await
@@ -230,6 +288,11 @@ async fn s023_queue_claim_fencing_retry_and_owner_privacy() {
             .unwrap()
             .status,
         "queued"
+    );
+
+    assert_eq!(
+        jobs.renew_lease(job2, current.epoch).await.unwrap(),
+        ImportLease::Retried
     );
 
     // Exhausted attempts are moved to failed rather than stranded as running.

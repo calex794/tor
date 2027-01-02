@@ -65,10 +65,20 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
     }
 
     async fn reserve_s3_keys(&self, keys: &[&str]) -> Result<(), AuthorError> {
-        PgFreeKeyQuarantine::new(self.repository.pool().clone())
-            .reserve_publication(&self.bucket, keys)
-            .await
-            .map_err(FreeQuarantineError::into_author)?;
+        // The quarantine fence has a bounded per-call budget. Large imports
+        // reserve every key in portions before any immutable upload begins.
+        // Partial fences are inert and safe to replay; no reader pointer
+        // exists until the existing all-or-nothing publication transaction.
+        let quarantine = PgFreeKeyQuarantine::new(self.repository.pool().clone());
+        if keys.is_empty() {
+            return Err(AuthorError::Invalid);
+        }
+        for portion in keys.chunks(500) {
+            quarantine
+                .reserve_publication(&self.bucket, portion)
+                .await
+                .map_err(FreeQuarantineError::into_author)?;
+        }
         Ok(())
     }
 

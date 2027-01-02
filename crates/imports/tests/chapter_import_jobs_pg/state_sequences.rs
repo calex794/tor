@@ -196,8 +196,9 @@ async fn scenario(pool: PgPool, tag: &str, seed: u64) {
             f.jobs
                 .cancel_source_for_owner(f.owner, f.book, f.job)
                 .await
-                .unwrap(),
-            Some(f.key.clone())
+                .unwrap()
+                .map(|source| (source.key, source.filename, source.sha256, source.bytes)),
+            Some((f.key.clone(), "source.txt".to_owned(), f.hash.to_vec(), 100))
         );
         f.verify("cancelled", attempts, epoch + 1, false).await;
     } else {

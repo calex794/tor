@@ -6,7 +6,9 @@ use tor_books::{
     repositories::free_s3_publish::{
         DirectPackFinalize, DirectPackStageRequest, FreeImportTransport, ImportTransportRequest,
     },
-    services::chapter_file_import::{mode_for_fingerprint, ImportedChapter, MAX_IMPORT_CHAPTERS},
+    services::chapter_file_import::{
+        mode_for_fingerprint, ImportedChapter, MAX_DIRECT_PACK_IMPORT_CHAPTERS,
+    },
 };
 use tor_contracts::drop_pack::PackPlacementReceipt;
 use tor_storage::{
@@ -48,6 +50,7 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         let receipt = self
             .stage_direct_pack_only(claim, chapters, &S3FreePackWriter::new(client.clone()))
             .await?;
+        crate::chapter_import_worker::activity::progress();
         self.finalize_direct_pack_after_reproof(
             claim,
             chapters,
@@ -70,7 +73,7 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
             || claim.actor_id <= 0
             || claim.book_id <= 0
             || chapters.is_empty()
-            || chapters.len() > MAX_IMPORT_CHAPTERS
+            || chapters.len() > MAX_DIRECT_PACK_IMPORT_CHAPTERS
             || usize::try_from(claim.expected_chapter_count).ok() != Some(chapters.len())
             || mode_for_fingerprint(claim.book_id, chapters, &claim.approved_fingerprint).is_none()
         {
@@ -109,6 +112,7 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
             // Never mix a partially uploaded SINGLE import with direct PACK.
             return Err(AuthorError::Conflict);
         }
+        crate::chapter_import_worker::activity::progress();
         let mut sources = Vec::with_capacity(chapters.len());
         for (chapter, prepared) in chapters.iter().zip(pending) {
             let edition = FreeChapterObject::for_markdown(
@@ -137,10 +141,12 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
                 .map_err(map_storage)?;
         self.reserve_s3_keys(&[&packed.target().pack_key, &packed.target().manifest_key])
             .await?;
+        crate::chapter_import_worker::activity::progress();
         let proof = writer
             .upload_and_verify(&packed)
             .await
             .map_err(map_storage)?;
+        crate::chapter_import_worker::activity::progress();
         let receipt = proof.placement_receipt();
         if receipt != *packed.receipt() {
             return Err(AuthorError::Conflict);
@@ -176,7 +182,7 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
             || claim.book_id <= 0
             || chapters.len() != receipt.frames.len()
             || chapters.is_empty()
-            || chapters.len() > MAX_IMPORT_CHAPTERS
+            || chapters.len() > MAX_DIRECT_PACK_IMPORT_CHAPTERS
             || mode_for_fingerprint(claim.book_id, chapters, &claim.approved_fingerprint).is_none()
             || receipt.target.bucket != self.bucket
         {
@@ -213,6 +219,7 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         if proven.placement_receipt() != *receipt {
             return Err(AuthorError::Conflict);
         }
+        crate::chapter_import_worker::activity::progress();
         // All physical bytes are proven again. The only authority to
         // materialize reader metadata is B's fenced PostgreSQL transaction.
         self.repository

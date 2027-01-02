@@ -8,6 +8,9 @@ use tor_books::services::authoring::{OwnedBook, OwnedChapter, PendingChapter};
 use crate::pages::{escape_html, private_account_layout as layout};
 
 mod book_properties;
+mod import_chapters;
+pub(crate) use import_chapters::import_chapters_for_owner;
+pub use import_chapters::{import_chapters, import_chapters_for_book};
 #[cfg(test)]
 mod book_workspace;
 pub(crate) use book_properties::cover_form;
@@ -72,54 +75,6 @@ pub struct OwnerChapterPageOptions {
     pub next: Option<OwnedChapterCursor>,
     pub has_previous_page: bool,
 }
-/// H-09: private owner-only import preview (legacy draft view).
-pub fn import_chapters(book_id: i64, csrf: &str, command_key: &str) -> Html<String> {
-    import_chapters_for_book(book_id, csrf, command_key, false)
-}
-
-pub fn import_chapters_for_book(
-    book_id: i64,
-    csrf: &str,
-    command_key: &str,
-    published: bool,
-) -> Html<String> {
-    let nav_path = format!("/me/books/{book_id}/chapters/import");
-    let navigation = crate::pages::account_navigation(&nav_path, csrf);
-    let hint = if published {
-        "Новые главы будут добавлены в конец книги. Номера должны быть больше всех сохранённых номеров."
-    } else {
-        "Новые главы добавятся в конец черновика после подтверждения."
-    };
-    let publication_option = if published {
-        r#"<label class="author-import-page__field"><span><input id="chapter-import-delayed" type="checkbox"> Отложенная публикация</span><span>Без галочки главы доступны сразу после импорта. С галочкой главы ждут ручного выпуска или расписания книги.</span></label>"#
-    } else {
-        ""
-    };
-    let confirmation_hint = if published {
-        "Проверьте выбранный режим публикации перед подтверждением."
-    } else {
-        "Обычные главы станут доступны после одобрения регистрации книги."
-    };
-    let html = include_str!("../templates/author_import_chapters.html")
-        .replace("<!--ACCOUNT_NAVIGATION-->", &navigation)
-        .replace("<!--BOOK_ID-->", &book_id.to_string())
-        .replace("<!--CSRF_TOKEN-->", &escape_html(csrf))
-        .replace("<!--COMMAND_KEY-->", &escape_html(command_key))
-        .replace(
-            "<!--FILE_PICKER_TRIGGER-->",
-            &include_str!("../templates/file_picker_trigger.html")
-                .replace("<!--FILE_INPUT_ID-->", "chapter-import-file"),
-        )
-        .replace("<!--IMPORT_MODE_HINT-->", hint)
-        .replace("<!--PUBLICATION_OPTION-->", publication_option)
-        .replace("<!--CONFIRMATION_HINT-->", confirmation_hint);
-    layout(
-        "Импорт глав из файла",
-        "Проверка файла и явное подтверждение режима публикации.",
-        &html,
-    )
-}
-
 pub fn new_chapter(
     book_id: i64,
     csrf: &str,

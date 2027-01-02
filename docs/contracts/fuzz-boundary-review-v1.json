@@ -41,7 +41,7 @@
           "anchors": [
             "pub fn parse_text(",
             "MAX_IMPORT_BYTES: usize = 700_000",
-            "MAX_IMPORT_CHAPTERS: usize = 500",
+            "MAX_DIRECT_PACK_IMPORT_CHAPTERS: usize = 500",
             "MAX_CHAPTER_CHARS: usize = 50_000"
           ]
         },
@@ -63,7 +63,7 @@
           ]
         }
       ],
-      "limits": "700000 canonical text bytes; 500 chapters; 50000 chars per chapter; 1250000 bytes per ZIP/DOCX; XML DTD disabled, 200000 nodes.",
+      "limits": "700000 legacy canonical text bytes; no independent logical chapter count cap; 50000 chars per chapter; 500 members only in the conservative direct-PACK transport policy; 1250000 bytes per ZIP/DOCX; XML DTD disabled, 200000 nodes.",
       "remaining": "Direct pure parsers exercised in #1743. JSON/base64 dispatch, ambiguous field combinations, actual request limits, authorization and confirmation are not established by those targets.",
       "next": "Audit existing three targets, add exact boundary controls and isolate preview dispatch without weakening ownership; corroborate with existing HTTP/PG tests.",
       "http_bindings": [
@@ -107,15 +107,35 @@
           "anchors": [
             "async fn run_claim(",
             ".get_verified(",
+            "SourceManifest::decode(&bytes)",
+            "structured::read_parts(",
+            "structured::read_legacy(claim, bytes).await",
+            "complete_chapter_import_job_with_progress("
+          ]
+        },
+        {
+          "path": "crates/web/src/chapter_import_worker/structured.rs",
+          "anchors": [
             "String::from_utf8(bytes)",
-            "mode_for_fingerprint(book_id, &chapters, &approved_fingerprint)",
-            "complete_chapter_import_job(claim.job_id, claim.epoch, &chapters)"
+            "mode_for_fingerprint(book, chapters, fingerprint)",
+            "read_structured(bytes.as_slice())",
+            "encoded_len(&chapters)",
+            "approved(book, count, &fingerprint, &chapters)?"
+          ]
+        },
+        {
+          "path": "crates/imports/src/domain/structured_source.rs",
+          "anchors": [
+            "pub const MAX_PART_BYTES: usize = 8 * 1024 * 1024",
+            "pub const MAX_PARTS: usize = 32",
+            "pub const MAX_PARTS_BYTES: usize = 100_000_012 + (MAX_PARTS - 1) * 12",
+            "pub fn part_key("
           ]
         }
       ],
-      "limits": "700000 source bytes via MAX_IMPORT_BYTES; exact stored length/digest, chapter count and approved book/mode fingerprint.",
-      "remaining": "Parser coverage does not exercise claim epoch, replay/cancellation, remote truncation or atomic publication.",
-      "next": "Factor pure staged-source validation for libFuzzer; maintain disposable PG/S3 integration evidence for claim and commit fences.",
+      "limits": "Legacy 700000 source bytes via MAX_IMPORT_BYTES; selected structured manifests use bounded 8 MiB parts and whole-job byte budget, exact stored length/digest, count, cross-part validation and approved book/mode fingerprint.",
+      "remaining": "Parser coverage does not exercise claim epoch, replay/cancellation, remote truncation or atomic publication. Structured HTTP upload admission and complete reviewed-state seal remain unimplemented; no runtime acceptance claimed.",
+      "next": "Maintain disposable PG/S3 integration evidence for claim and commit fences; separately cover structured codec/manifest boundaries and admission before activation.",
       "http_bindings": [
         {
           "method": "POST",

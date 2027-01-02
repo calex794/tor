@@ -1,0 +1,83 @@
+<div id="import-local-tools" class="import-local-tools">
+  <p id="import-local-resume-notice" class="author-import-page__help" role="status" hidden></p>
+  <button id="import-local-resume-reset" class="ui-button ui-button--ghost" type="button" hidden>Сбросить сохранённую разметку</button>
+  <progress id="import-local-progress" max="1" value="0" aria-label="Обработка файла" hidden></progress>
+  <button id="import-local-scan-cancel" class="ui-button ui-button--ghost" type="button" hidden>Остановить проверку</button>
+  <fieldset id="import-local-editor" class="import-local-editor" hidden>
+    <legend>Оглавление</legend>
+    <p id="import-local-summary" class="author-import-page__help"></p>
+    <p id="import-local-warnings" role="status" hidden></p>
+    <div class="author-import-page__fields">
+      <div class="author-import-page__field">
+        <label for="import-local-view">Показать</label>
+        <select id="import-local-view">
+          <option value="combined">Итоговое оглавление</option>
+          <option value="source">Главы из файла</option>
+        </select>
+      </div>
+      <div class="author-import-page__field">
+        <label for="import-local-filter">Фильтр файла</label>
+        <select id="import-local-filter">
+          <option value="all">Все</option>
+          <option value="selected">Выбранные</option>
+          <option value="conflict">Конфликтные</option>
+          <option value="excluded">Исключённые</option>
+        </select>
+      </div>
+      <div class="author-import-page__field">
+        <label for="import-local-sort">Сортировка файла</label>
+        <select id="import-local-sort">
+          <option value="source">Порядок исходника</option>
+          <option value="number">По номеру</option>
+          <option value="size">По объёму</option>
+        </select>
+      </div>
+    </div>
+    <div class="import-local-actions">
+      <div class="author-import-page__field">
+        <label for="import-local-renumber">Начать нумерацию с</label>
+        <input id="import-local-renumber" type="number" min="1" max="1000000" value="1">
+      </div>
+      <button id="import-local-renumber-apply" type="button" class="ui-button ui-button--ghost">Перенумеровать выбранные</button>
+      <button id="import-local-undo" type="button" class="ui-button ui-button--ghost">Отменить разбиение / объединение</button>
+    </div>
+    <div class="import-local-scroll" tabindex="0" role="region" aria-label="Таблица глав">
+      <table class="import-local-table">
+        <thead><tr><th scope="col">Выбор</th><th scope="col">№</th><th scope="col">Название</th><th scope="col">Символов</th><th scope="col">Состояние</th><th scope="col">Действия</th></tr></thead>
+        <tbody id="import-local-rows"></tbody>
+      </table>
+    </div>
+    <nav class="import-local-actions" aria-label="Страницы оглавления">
+      <button id="import-local-prev" type="button" class="ui-button ui-button--ghost">Назад</button>
+      <span id="import-local-page-label" aria-live="polite"></span>
+      <button id="import-local-next" type="button" class="ui-button ui-button--ghost">Далее</button>
+    </nav>
+    <section id="import-local-chapter" class="import-local-chapter" aria-labelledby="import-local-chapter-title" hidden>
+      <div class="import-local-actions">
+        <h3 id="import-local-chapter-title"></h3>
+        <button id="import-local-close" type="button" class="ui-button ui-button--ghost">Закрыть</button>
+      </div>
+      <p class="author-import-page__help">Выберите строку, с которой должна начинаться новая глава.</p>
+      <ol id="import-local-lines" class="import-local-lines"></ol>
+      <div class="import-local-actions">
+        <button id="import-local-first-line" type="button" class="ui-button ui-button--ghost">К началу</button>
+        <button id="import-local-next-line" type="button" class="ui-button ui-button--ghost">Следующие строки</button>
+      </div>
+      <div id="import-local-split" hidden>
+        <p id="import-local-split-line"></p>
+        <div class="author-import-page__fields">
+          <div class="author-import-page__field">
+            <label for="import-local-split-number">Номер новой главы</label>
+            <input id="import-local-split-number" type="number" min="1" max="1000000">
+          </div>
+          <div class="author-import-page__field">
+            <label for="import-local-split-title">Название новой главы</label>
+            <input id="import-local-split-title" type="text" maxlength="200">
+          </div>
+        </div>
+        <label><input id="import-local-heading-line" type="checkbox"> Использовать выбранную строку как заголовок</label>
+        <button id="import-local-split-apply" type="button" class="ui-button">Разделить</button>
+      </div>
+    </section>
+  </fieldset>
+</div>
