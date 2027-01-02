@@ -92,6 +92,25 @@ pub struct AdminUsersPage {
     pub has_next: bool,
 }
 
+async fn lock_administrator(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    digest: &[u8; 32],
+) -> Result<i64, AdminUsersError> {
+    sqlx::query_scalar(
+        "SELECT u.id FROM sessions s
+         JOIN users u ON u.id=s.user_id
+         JOIN account_roles r ON r.user_id=u.id
+         WHERE s.token_hash=$1 AND s.revoked_at IS NULL
+           AND s.expires_at>now() AND u.account_state='active'
+           AND r.role='administrator' AND r.is_active
+         FOR SHARE OF s,u,r",
+    )
+    .bind(digest.as_slice())
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(AdminUsersError::Denied)
+}
+
 impl PgAccounts {
     /// The session, actor and exact administrator role remain locked until
     /// the bounded registry and its existing mail-metadata audit commit.
@@ -108,19 +127,7 @@ impl PgAccounts {
         sqlx::query("SET LOCAL lock_timeout = '250ms'")
             .execute(&mut *tx)
             .await?;
-        let actor: i64 = sqlx::query_scalar(
-            "SELECT u.id FROM sessions s
-             JOIN users u ON u.id=s.user_id
-             JOIN account_roles r ON r.user_id=u.id
-             WHERE s.token_hash=$1 AND s.revoked_at IS NULL
-               AND s.expires_at>now() AND u.account_state='active'
-               AND r.role='administrator' AND r.is_active
-             FOR SHARE OF s,u,r",
-        )
-        .bind(digest.as_slice())
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(AdminUsersError::Denied)?;
+        let actor = lock_administrator(&mut tx, digest).await?;
         let search = filters.search.map(str::trim).filter(|q| !q.is_empty());
         let search_id = search.and_then(|q| q.parse::<i64>().ok());
         let backwards = filters.cursor.is_some_and(|c| c.backwards);
@@ -255,3 +262,75 @@ ORDER BY
     CASE WHEN NOT $9 THEN p.sort_key END ASC,
     CASE WHEN NOT $9 THEN p.id END ASC
 "#;
+
+#[derive(sqlx::FromRow)]
+pub struct AdminOwnedBook {
+    pub id: i64,
+    pub title: String,
+    pub visibility: String,
+    pub visibility_status: String,
+    pub admin_hold: bool,
+    pub lifecycle_status: String,
+}
+
+pub struct AdminOwnedBooksPage {
+    pub rows: Vec<AdminOwnedBook>,
+    pub has_previous: bool,
+    pub has_next: bool,
+}
+
+impl PgAccounts {
+    /// Owner identity is exact: a colliding book ID must never match.
+    /// No deleted books, chapter bodies, storage keys or author mutations.
+    pub async fn administrator_owned_books(
+        &self,
+        digest: &[u8; 32],
+        owner: i64,
+        before: Option<i64>,
+        after: Option<i64>,
+    ) -> Result<AdminOwnedBooksPage, AdminUsersError> {
+        if owner <= 0
+            || before.is_some_and(|id| id <= 0)
+            || after.is_some_and(|id| id <= 0)
+            || (before.is_some() && after.is_some())
+        {
+            return Err(AdminUsersError::Invalid);
+        }
+        let mut tx = self.pool().begin().await?;
+        sqlx::query("SET LOCAL statement_timeout = '500ms'")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("SET LOCAL lock_timeout = '250ms'")
+            .execute(&mut *tx)
+            .await?;
+        lock_administrator(&mut tx, digest).await?;
+        let backwards = after.is_some();
+        let mut rows: Vec<AdminOwnedBook> = sqlx::query_as(
+            "SELECT id,title,visibility,visibility_status,admin_hold,lifecycle_status
+             FROM books
+             WHERE owner_user_id=$1 AND NOT is_deleted
+               AND lifecycle_status<>'ordinary_deleted'
+               AND ($2::bigint IS NULL OR id<$2)
+               AND ($3::bigint IS NULL OR id>$3)
+             ORDER BY CASE WHEN $3 IS NULL THEN id END DESC,
+                      CASE WHEN $3 IS NOT NULL THEN id END ASC
+             LIMIT 21",
+        )
+        .bind(owner)
+        .bind(before)
+        .bind(after)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        let extra = rows.len() > 20;
+        rows.truncate(20);
+        if backwards {
+            rows.reverse();
+        }
+        Ok(AdminOwnedBooksPage {
+            rows,
+            has_previous: if backwards { extra } else { before.is_some() },
+            has_next: if backwards { after.is_some() } else { extra },
+        })
+    }
+}

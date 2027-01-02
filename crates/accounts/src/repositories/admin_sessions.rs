@@ -31,6 +31,8 @@ pub struct AdminTargetSession {
     pub id: String,
     pub opened_utc: String,
     pub expires_utc: String,
+    pub opened_msk: String,
+    pub expires_msk: String,
     pub browser_family: String,
 }
 
@@ -43,6 +45,8 @@ pub struct AdminSessionOverview {
 type OverviewRow = (
     String,
     String,
+    Option<String>,
+    Option<String>,
     Option<String>,
     Option<String>,
     Option<String>,
@@ -70,11 +74,13 @@ impl PgAccounts {
         let account_state = first.1.clone();
         let sessions = rows
             .into_iter()
-            .filter_map(|(_, _, id, opened, expires, browser)| {
+            .filter_map(|(_, _, id, opened, expires, opened_msk, expires_msk, browser)| {
                 Some(AdminTargetSession {
                     id: id?,
                     opened_utc: opened?,
                     expires_utc: expires?,
+                    opened_msk: opened_msk?,
+                    expires_msk: expires_msk?,
                     browser_family: browser?,
                 })
             })
@@ -103,7 +109,7 @@ impl PgAccounts {
         .await?;
         let rows = sqlx::query_as(
             "SELECT target.display_name,target.account_state,
-                    live.id,live.opened,live.expires,live.browser
+                    live.id,live.opened,live.expires,live.opened_msk,live.expires_msk,live.browser
              FROM users target
              JOIN sessions requester ON requester.token_hash=$1
              JOIN users administrator ON administrator.id=requester.user_id
@@ -112,6 +118,8 @@ impl PgAccounts {
                  SELECT s.session_id::text AS id,
                      to_char(s.created_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI') AS opened,
                      to_char(s.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI') AS expires,
+                     to_char(s.created_at AT TIME ZONE 'Europe/Moscow','YYYY-MM-DD HH24:MI') AS opened_msk,
+                     to_char(s.expires_at AT TIME ZONE 'Europe/Moscow','YYYY-MM-DD HH24:MI') AS expires_msk,
                      COALESCE(e.agent_family,'unknown') AS browser
                  FROM sessions s
                  LEFT JOIN account_login_events e ON e.session_id=s.session_id
@@ -122,7 +130,8 @@ impl PgAccounts {
              WHERE target.id=$2 AND target.id<>administrator.id
                AND requester.revoked_at IS NULL AND requester.expires_at>now()
                AND administrator.account_state='active'
-               AND role.role='administrator' AND role.is_active",
+               AND role.role='administrator' AND role.is_active
+             ORDER BY live.opened DESC,live.id DESC",
         )
         .bind(digest.as_slice())
         .bind(target)
