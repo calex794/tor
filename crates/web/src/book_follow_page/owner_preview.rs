@@ -1,5 +1,5 @@
 //! BOOK-UNIFY: use Book V14 at the canonical URL for a closed Book.
-//! Only a verified owner may enter this projection. No public SEO,
+//! Only a verified owner or active Book collaborator may enter this projection. No public SEO,
 //! recommendations, visits, purchase links, reader grants or S3 keys.
 use super::{owner_toc, FollowBookControl};
 use crate::{
@@ -44,7 +44,7 @@ fn remove_section(html: String, start: &str, end: &str) -> String {
     html
 }
 
-fn notice(book: i64, view: &OwnerBookView, retry: Option<i64>, csrf: &str) -> String {
+fn notice(book: i64, view: &OwnerBookView, retry: Option<i64>, csrf: &str, owner: bool) -> String {
     let (label, explanation) = if view.lifecycle == "ordinary_deleted" {
         ("Книга удалена", "Произведение недоступно читателям.")
     } else if view.lifecycle == "pending_deletion" {
@@ -65,17 +65,21 @@ fn notice(book: i64, view: &OwnerBookView, retry: Option<i64>, csrf: &str) -> St
     } else if view.registration == "rejected" {
         (
             "Регистрация отклонена",
-            "Исправьте замечания и отправьте книгу повторно.",
+            if owner {
+                "Исправьте замечания и отправьте книгу повторно."
+            } else {
+                "Повторную подачу выполняет владелец книги."
+            },
         )
     } else if view.visibility_status == "hidden" {
         ("Книга скрыта", "Произведение недоступно читателям.")
     } else {
-        ("Закрытый просмотр", "Страница доступна только владельцу.")
+        ("Закрытый просмотр", "Страница доступна участникам перевода.")
     };
     let mut html = format!(
         r#"<section id="book-state" class="book-section-card" aria-label="Состояние книги"><h2 class="book-section-card__title">{label}</h2><p>{explanation}</p>"#
     );
-    if view.registration == "rejected"
+    if owner && view.registration == "rejected"
         && let Some(reason) = view.rejection_reason.as_deref()
     {
         write!(
@@ -94,7 +98,7 @@ fn notice(book: i64, view: &OwnerBookView, retry: Option<i64>, csrf: &str) -> St
     if view.held {
         html.push_str("<p>Действует административное удержание.</p>");
     }
-    if view.registration == "rejected" {
+    if owner && view.registration == "rejected" {
         write!(
             html,
             r#"<p>Чтобы уточнить решение, <a href="/support">напишите в поддержку</a> и укажите номер книги {book}.</p>"#
@@ -141,9 +145,13 @@ pub(crate) async fn private_book_response(
     let digest = session_token_digest(&token);
     let pool = control.accounts.pool().clone();
     let authoring = PgAuthoring::new(pool.clone());
-    let view = match authoring.owner_book_view(actor, book, &digest).await {
-        Ok(Some(view)) => view,
-        Ok(None) => return None,
+    let (view, owner) = match authoring.owner_book_view(actor, book, &digest).await {
+        Ok(Some(view)) => (view, true),
+        Ok(None) => match authoring.participant_book_view(actor, book, &digest).await {
+            Ok(Some(view)) => (view, false),
+            Ok(None) => return None,
+            Err(e) => return Some(error(e)),
+        },
         Err(e) => return Some(error(e)),
     };
     // A public, active book can still be denied by the reader's age gate.
@@ -170,26 +178,32 @@ pub(crate) async fn private_book_response(
     }
     let can_manage = view.can_manage();
     let toc = if can_manage {
-        let page = match authoring
-            .private_owner_toc_page(actor, book, &digest, cursor, limit)
-            .await
-        {
+        let result = if owner {
+            authoring.private_owner_toc_page(actor, book, &digest, cursor, limit).await
+        } else {
+            authoring.private_participant_toc_page(actor, book, &digest, cursor, limit).await
+        };
+        let page = match result {
             Ok(page) => page,
             Err(e) => return Some(error(e)),
         };
-        owner_toc::render(
-            id,
-            page,
-            limit,
-            cursor.is_some(),
-            control.paid_author_available,
-            false,
-            &BookReadState::default(),
-        )
+        if owner {
+            owner_toc::render(
+                id,
+                page,
+                limit,
+                cursor.is_some(),
+                control.paid_author_available,
+                false,
+                &BookReadState::default(),
+            )
+        } else {
+            owner_toc::render_participant(id, page, limit, cursor.is_some())
+        }
     } else {
         String::new()
     };
-    let has_cover = if can_manage && control.cover_upload_available {
+    let has_cover = if owner && can_manage && control.cover_upload_available {
         match PgCoverSlots::new(pool)
             .owner_view(actor, book, PublicCoverKind::Main)
             .await
@@ -200,7 +214,7 @@ pub(crate) async fn private_book_response(
     } else {
         false
     };
-    let retry = if can_manage && view.registration == "rejected" {
+    let retry = if owner && can_manage && view.registration == "rejected" {
         match authoring
             .owner_registration_retry_revision(actor, book)
             .await
@@ -211,8 +225,13 @@ pub(crate) async fn private_book_response(
     } else {
         None
     };
-    // Do not render a snapshot after an ownership, hold or visibility change.
-    match authoring.owner_book_view(actor, book, &digest).await {
+    // Do not render a snapshot after an ownership, membership, hold or visibility change.
+    let current = if owner {
+        authoring.owner_book_view(actor, book, &digest).await
+    } else {
+        authoring.participant_book_view(actor, book, &digest).await
+    };
+    match current {
         Ok(Some(current)) if current == view => {}
         Ok(_) => return Some(private_response(StatusCode::NOT_FOUND, &[])),
         Err(e) => return Some(error(e)),
@@ -223,8 +242,14 @@ pub(crate) async fn private_book_response(
         &view,
         &toc,
         has_cover,
-        control.cover_upload_available,
-        retry,
+        if owner {
+            PreviewActions::Owner {
+                uploads_enabled: control.cover_upload_available,
+                retry,
+            }
+        } else {
+            PreviewActions::Participant
+        },
         &csrf,
     );
     let html = pages::private_account_layout(&view.title, "Закрытая страница книги", &content);
@@ -238,15 +263,24 @@ pub(crate) async fn private_book_response(
     Some(response)
 }
 
+enum PreviewActions {
+    Owner { uploads_enabled: bool, retry: Option<i64> },
+    Participant,
+}
+
 fn render(
     book: i64,
     view: &OwnerBookView,
     toc: &str,
     has_cover: bool,
-    uploads_enabled: bool,
-    retry: Option<i64>,
+    actions: PreviewActions,
     csrf: &str,
 ) -> String {
+    let (owner, uploads_enabled, retry) = match actions {
+        PreviewActions::Owner { uploads_enabled, retry } => (true, uploads_enabled, retry),
+        PreviewActions::Participant => (false, false, None),
+    };
+    let has_cover = owner && has_cover;
     let title = escape_html(&view.title);
     let preview = if has_cover {
         format!(
@@ -269,11 +303,24 @@ fn render(
             &view.genres,
         );
         let description = escape_html(&view.description).replace('\n', "<br>");
-        let actions = format!(
-            r#"<nav class="book-owner-actions" aria-label="Управление книгой"><a class="ui-button ui-button--ghost ui-button--small" href="/me/books/{book}/settings">Свойства книги</a><a class="ui-button ui-button--ghost ui-button--small" href="/books/{book}/stats">Статистика</a><a class="ui-button ui-button--ghost ui-button--small" href="/me/books/{book}/issues">Ошибки текста</a></nav>"#
-        );
+        let actions = if owner {
+            format!(
+                r#"<nav class="book-owner-actions" aria-label="Управление книгой"><a class="ui-button ui-button--ghost ui-button--small" href="/me/books/{book}/settings">Свойства книги</a><a class="ui-button ui-button--ghost ui-button--small" href="/books/{book}/stats">Статистика</a><a class="ui-button ui-button--ghost ui-button--small" href="/me/books/{book}/issues">Ошибки текста</a></nav>"#
+            )
+        } else {
+            format!(
+                r#"<nav class="book-owner-actions" aria-label="Рабочие действия"><a class="ui-button ui-button--ghost ui-button--small" href="/books/{book}/stats">Статистика</a></nav>"#
+            )
+        };
+        let chapter_actions = if owner {
+            format!(
+                r#"<nav class="book-chapter-actions" aria-label="Действия с главами"><a class="ui-button ui-button--small" href="/me/books/{book}/chapters/new">Добавить главу</a><a class="ui-button ui-button--ghost ui-button--small" href="/me/books/{book}/chapters/import">Импорт глав из файла</a></nav>"#
+            )
+        } else {
+            String::new()
+        };
         let chapters = format!(
-            r#"<section class="book-section-card chapter-toc" id="chapters" aria-labelledby="toc-title"><h2 class="book-section-card__title" id="toc-title">Главы</h2><nav class="book-chapter-actions" aria-label="Действия с главами"><a class="ui-button ui-button--small" href="/me/books/{book}/chapters/new">Добавить главу</a><a class="ui-button ui-button--ghost ui-button--small" href="/me/books/{book}/chapters/import">Импорт глав из файла</a></nav>{toc}</section>"#
+            r#"<section class="book-section-card chapter-toc" id="chapters" aria-labelledby="toc-title"><h2 class="book-section-card__title" id="toc-title">Главы</h2>{chapter_actions}{toc}</section>"#
         );
         (metadata, description, actions, chapters)
     } else {
@@ -294,7 +341,7 @@ fn render(
         "<!--BOOK_PUBLIC_SIDEBAR_START-->",
         "<!--BOOK_PUBLIC_SIDEBAR_END-->",
     );
-    body.replace("<!--BOOK_STATE_NOTICE-->", &notice(book, view, retry, csrf))
+    body.replace("<!--BOOK_STATE_NOTICE-->", &notice(book, view, retry, csrf, owner))
         .replace("<!--BOOK_TITLE-->", &title)
         .replace("<!--BOOK_COVER-->", &cover)
         .replace("<!--BOOK_AGE_BADGE-->", age)
@@ -416,7 +463,7 @@ mod tests {
     #[test]
     fn canonical_rejection_keeps_csrf_and_revision_without_reader_actions() {
         let view = rejected_book();
-        let html = render(42, &view, "", true, true, Some(7), "<csrf>");
+        let html = render(42, &view, "", true, PreviewActions::Owner { uploads_enabled: true, retry: Some(7) }, "<csrf>");
         assert!(html.contains("id=\"book-state\""));
         assert!(html.contains("Регистрация отклонена"));
         assert!(html.contains("&lt;script&gt;reason&lt;/script&gt;"));
@@ -441,7 +488,7 @@ mod tests {
         view.author_name.clear();
         view.original_title.clear();
         view.genres.clear();
-        let html = render(42, &view, "", false, true, Some(7), "csrf");
+        let html = render(42, &view, "", false, PreviewActions::Owner { uploads_enabled: true, retry: Some(7) }, "csrf");
         assert!(!html.contains("Язык перевода"));
         assert!(!html.contains("Язык: ru"));
         assert!(!html.contains("book-hero-card__credit-label"));
@@ -455,7 +502,7 @@ mod tests {
         let mut view = rejected_book();
         view.visibility_status = "blocked".to_owned();
         view.held = true;
-        let html = render(42, &view, "", false, true, None, "<csrf>");
+        let html = render(42, &view, "", false, PreviewActions::Owner { uploads_enabled: true, retry: None }, "<csrf>");
         assert!(html.contains("Книга заблокирована"));
         assert!(!html.contains("description&lt;/script&gt;"));
         assert!(!html.contains("name=\"csrf_token\""));

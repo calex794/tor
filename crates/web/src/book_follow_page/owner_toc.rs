@@ -110,9 +110,37 @@ pub(super) fn render(
     allow_release: bool,
     read_state: &BookReadState,
 ) -> String {
-    let mut out = format!(
-        "<form class=\"owner-toc-mode owner-toc-toolbar\" id=\"owner-toc-selection\" method=\"get\" action=\"/me/books/{book}/settings/chapter-order\"><button class=\"ui-button ui-button--ghost ui-button--small\" type=\"submit\">Групповые действия</button></form>"
-    );
+    render_scoped(book, page, limit, has_previous, Some((paid_editor, allow_release)), read_state)
+}
+
+/// Closed participant TOC reuses the same row/status renderer without
+/// owner selection, editor, properties, release, or reader capabilities.
+pub(super) fn render_participant(
+    book: u64,
+    page: OwnerTocPage,
+    limit: u16,
+    has_previous: bool,
+) -> String {
+    render_scoped(book, page, limit, has_previous, None, &BookReadState::default())
+}
+
+fn render_scoped(
+    book: u64,
+    page: OwnerTocPage,
+    limit: u16,
+    has_previous: bool,
+    owner_actions: Option<(bool, bool)>,
+    read_state: &BookReadState,
+) -> String {
+    let owner = owner_actions.is_some();
+    let (paid_editor, allow_release) = owner_actions.unwrap_or_default();
+    let mut out = if owner {
+        format!(
+            "<form class=\"owner-toc-mode owner-toc-toolbar\" id=\"owner-toc-selection\" method=\"get\" action=\"/me/books/{book}/settings/chapter-order\"><button class=\"ui-button ui-button--ghost ui-button--small\" type=\"submit\">Групповые действия</button></form>"
+        )
+    } else {
+        String::new()
+    };
     if page.chapters.is_empty() {
         out.push_str("<p class=\"empty-state\">На этой странице нет глав.</p>");
     } else {
@@ -127,8 +155,10 @@ pub(super) fn render(
             } else {
                 "chapter-toc__item"
             };
-            let editable = !paid || ((chapter.published || entry.republishing) && paid_editor);
-            let read_href = if paid {
+            let editable = owner && (!paid || ((chapter.published || entry.republishing) && paid_editor));
+            let read_href = if !owner {
+                None
+            } else if paid {
                 read_state
                     .purchase_id(id)
                     .filter(|_| entry.reader_visible || entry.republishing)
@@ -138,17 +168,27 @@ pub(super) fn render(
             } else {
                 None
             };
-            write!(out, r#"<li class="{row_class} owner-toc-row""#).expect("String");
-            if entry.reader_visible {
+            let row_class = if owner { format!("{row_class} owner-toc-row") } else { row_class.to_owned() };
+            write!(out, r#"<li class="{row_class}""#).expect("String");
+            if owner && entry.reader_visible {
                 write!(out, r#" data-book-detail-chapter="{id}""#).expect("String");
                 if read_state.completed(id) {
                     out.push_str(r#" data-book-detail-completed="true""#);
                 }
             }
+            out.push('>');
+            if owner {
+                write!(
+                    out,
+                    r#"<label class="owner-toc-select"><input form="owner-toc-selection" name="toc_chapter" type="checkbox" value="{}" aria-label="Выбрать главу {}"></label>"#,
+                    chapter.number, chapter.number
+                )
+                .expect("String");
+            }
             write!(
                 out,
-                r#"><label class="owner-toc-select"><input form="owner-toc-selection" name="toc_chapter" type="checkbox" value="{}" aria-label="Выбрать главу {}"></label><span class="book-detail-v14__number">{}</span><div class="owner-toc-title">"#,
-                chapter.number, chapter.number, chapter.number
+                r#"<span class="book-detail-v14__number">{}</span><div class="owner-toc-title">"#,
+                chapter.number
             )
             .expect("String");
             if editable {
@@ -196,7 +236,12 @@ pub(super) fn render(
                 };
                 write!(out, r#"<span class="owner-toc-status">{status}</span>"#).expect("String");
             }
-            out.push_str(r#"</div><div class="owner-toc-actions">"#);
+            out.push_str("</div>");
+            if !owner {
+                out.push_str("</li>");
+                continue;
+            }
+            out.push_str(r#"<div class="owner-toc-actions">"#);
             if editable {
                 // Both entry points use the existing owner-authorized editor;
                 // frozen paid metadata and optimistic revision rules stay intact.

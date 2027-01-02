@@ -127,9 +127,9 @@ fn render_index(
             let info = metrics.facts.get(&book.id);
             let status = admin_status(book.id, &book.state, owner);
             let title = escape_html(&book.title);
-            // The closed canonical preview remains owner-only. Don't offer a
-            // dead link or widen that route just to render a card.
-            let heading = if owner || book.state == "published" {
+            // Closed workspace routes still recheck live membership; blocked
+            // and deleting books do not get a participant preview link.
+            let heading = if owner || matches!(book.state.as_str(), "published" | "moderation" | "unpublished" | "rejected" | "hidden") {
                 format!(r#"<a class="author-book-link" href="/books/{}">{title}</a>"#, book.id)
             } else {
                 format!(r#"<span class="author-book-link">{title}</span>"#)
