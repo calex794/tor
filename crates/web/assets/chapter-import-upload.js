@@ -65,7 +65,8 @@ class ImportUploadClient {
     const begin = await this.begin(manifest);
     if (begin.status !== 'uploading') return { job:importJobId(begin) };
     const mask = begin.verified_mask;
-    if (begin.parts !== manifest.parts.length || !Number.isSafeInteger(mask)
+    if (!Number.isSafeInteger(begin.parts) || begin.parts < 1 || begin.parts > 32
+      || begin.parts !== manifest.parts.length || !Number.isSafeInteger(mask)
       || mask < 0 || mask > 2 ** begin.parts - 1) {
       throw new Error('Сервер вернул некорректные квитанции.');
     }

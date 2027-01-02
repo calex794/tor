@@ -79,12 +79,17 @@ async function inspectLocalPreview(page, base, id, name) {
         assert.equal(overflow, false, name + ': local preview overflow at ' + width + '/' + colorScheme);
       }
     }
+    // The preview has not posted anything yet. Exercise the actual browser
+    // worker and controller against a simulated queue response loss, keeping
+    // this fixture's existing chapters intact for the legacy-path tests.
+    assert(network.every(entry => entry.method === 'GET' && entry.data === null),
+      'preview transferred source data to the server');
+    await require('./chapter_import_confirmation_browser.cjs').inspectConfirmation(page,base,id);
+    await page.goto(root + '?view=local');
     await file.setInputFiles([]);
     assert.equal(await page.locator('#chapter-import-preview').isDisabled(), true);
     assert.equal(await page.locator('#import-local-editor').isHidden(), true);
     assert(network.some(entry => entry.url.includes('view=toc')), 'owner metadata was never requested');
-    assert(network.every(entry => entry.method === 'GET' && entry.data === null),
-      'preview transferred source data to the server');
     assert(network.every(entry => !entry.url.includes('Ложная') && !entry.url.includes('local-preview.txt')),
       'preview leaked source data in a URL');
     console.log('TOR_IMPORT_LOCAL_PREVIEW_OK', name, 'worker + PG metadata + split/merge/undo; no source POST');

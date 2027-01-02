@@ -102,6 +102,7 @@
   function selectFile() {
     if (submission?.locked) return;
     cancelWorker();
+    submission?.setEditing(false);
     selectedFile = null;
     showFileError();
     preview.disabled = true;
@@ -374,7 +375,7 @@
         busy = false;
         submission.setEditing(false);
         progress.hidden = true;
-        preview.disabled = !selectedFile;
+        preview.disabled = submission.locked || !selectedFile;
       }
     }
   }

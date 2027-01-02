@@ -19,6 +19,7 @@ class LocalImportSubmission {
     this.stopping = false;
     this.terminal = false;
     this.manifest = null;
+    this.networkStarted = false;
     this.job = null;
     this.restart.href = window.location.pathname + '?view=local';
     this.confirm.addEventListener('click', () => this.submit());
@@ -66,6 +67,7 @@ class LocalImportSubmission {
       if (!this.stopping) {
         this.message('Передаём только выбранные главы…');
         this.progress.value = 0;
+        this.networkStarted = true;
         const outcome = await this.client.transfer(this.manifest, this.call,
           () => this.stopping || this.abort.signal.aborted,
           (saved,total) => {
@@ -81,8 +83,9 @@ class LocalImportSubmission {
       else if (this.stopping && this.job) await this.cancelQueued();
     } catch (error) {
       if (this.abort.signal.aborted) return;
-      if (!this.manifest) {
+      if (!this.networkStarted) {
         // Preparation never reached the network. Editing remains possible.
+        this.manifest = null;
         await this.call('export-cancel').catch(() => {});
         this.locked = false;
         this.lock(false);
@@ -115,10 +118,14 @@ class LocalImportSubmission {
   }
 
   async discard() {
-    if (!this.manifest) {
+    if (!this.networkStarted) {
+      // The stop button can be pressed while local hashing is in progress.
+      // No begin call was attempted; do not create a session to cancel it.
       await this.call('export-cancel').catch(() => {});
+      this.manifest = null;
       this.locked = false;
       this.lock(false);
+      this.message('Отправка отменена. Разметка осталась на вашем устройстве.');
       return;
     }
     try {
@@ -129,7 +136,15 @@ class LocalImportSubmission {
       // Finish may have committed even if its response was lost. Recover
       // the same command, not the latest unrelated job or a new import.
       const prior = await this.client.begin(this.manifest);
-      if (prior.status === 'uploading') throw error;
+      if (prior.status === 'uploading') {
+        // If begin had never reached the server, replay may have admitted
+        // the same empty session. Close it immediately; never send a part.
+        if (error.status !== 404) throw error;
+        const retry = await this.client.cancelUpload();
+        if (retry.cancelled !== true) throw error;
+        this.finish('Загрузка отменена. Главы не сохранены.');
+        return;
+      }
       this.job = importJobId(prior);
       this.rememberJob();
       await this.cancelQueued();
@@ -168,6 +183,7 @@ class LocalImportSubmission {
     // A completed queue handoff can be recovered after reload without the
     // TXT. Unfinished local edits/part uploads need their own resume feature.
     this.setEditing(true);
+    this.lock(true);
     try {
       const query = new URLSearchParams(window.location.search);
       const requested = query.get('job');
@@ -181,6 +197,7 @@ class LocalImportSubmission {
     } catch (error) {
       if (!this.abort.signal.aborted) this.message('Не удалось восстановить состояние очереди: ' + error.message);
     } finally {
+      if (!this.locked) this.lock(false);
       this.setEditing(false);
     }
   }
