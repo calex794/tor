@@ -48,6 +48,19 @@ fn tab_path(tab: ReviewTab) -> &'static str {
     }
 }
 
+/// Only a fixed, same-origin destination may be selected by the unified form.
+pub(super) fn decision_destination(
+    uri: &axum::http::Uri,
+    legacy: &'static str,
+    appeal: bool,
+) -> &'static str {
+    if uri.query() == Some("inbox=yes") {
+        tab_path(if appeal { ReviewTab::Appeals } else { ReviewTab::Reports })
+    } else {
+        legacy
+    }
+}
+
 fn parse_cursor(value: &str) -> Option<ReviewCursor> {
     if value.len() > 64 {
         return None;
