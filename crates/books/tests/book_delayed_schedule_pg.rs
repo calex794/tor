@@ -155,6 +155,12 @@ async fn s058_book_schedule_owner_collaborator_cadence_acl_and_revision() {
         .unwrap();
     assert_eq!(workspace[0].role, BookRole::Translator);
     assert_eq!(workspace[0].book.id, book_id);
+    assert!(author.workspace_bulk_ids(translator, &[book_id]).await.unwrap().is_empty());
+    assert_eq!(author.workspace_bulk_ids(owner, &[book_id]).await.unwrap(), vec![book_id]);
+    let facts = author.workspace_book_card_facts(translator, &[book_id]).await.unwrap();
+    assert!(facts.contains_key(&book_id));
+    let ranks = author.workspace_queue_order_keys(translator, &[book_id]).await.unwrap();
+    assert!(ranks.contains_key(&book_id));
     assert!(author
         .hydrate_workspace_book_order(stranger, &[book_id], 0, 25, role)
         .await

@@ -86,6 +86,17 @@ async fn owner_card_income_is_recipient_scoped_and_excludes_platform_share() {
         .await
         .unwrap()
         .is_empty());
+    let own = finance.workspace_card_income(f.owner, &[f.book]).await.unwrap();
+    assert_eq!(own, income);
+    assert!(finance.workspace_card_income(f.buyer, &[f.book]).await.unwrap().is_empty());
+    sqlx::query(
+        "INSERT INTO book_members(book_id,user_id,role,is_active,share_percent)
+         VALUES($1,$2,'translator',true,0)"
+    ).bind(f.book).bind(f.buyer).execute(&f.pool).await.unwrap();
+    // Membership alone is not income. The buyer's payment and the owner's
+    // earnings must never turn into the participant's reported income.
+    assert!(finance.workspace_card_income(f.buyer, &[f.book]).await.unwrap().is_empty());
+    assert!(finance.workspace_order_income(f.buyer, &[f.book]).await.unwrap().is_empty());
     assert_eq!(
         finance.owner_card_income(f.owner, &[f.book, f.book]).await,
         Err(CreatorFinanceError::Invalid)

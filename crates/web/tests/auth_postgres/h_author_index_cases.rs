@@ -1,6 +1,8 @@
 //! H/UI-08: owner list, shared navigation and consistent logout CSRF.
 use super::*;
 
+mod workspace_roles;
+
 pub(super) fn editor_navigation(html: &str, target: &str, current: &str) {
     assert!(html.contains("account-sidebar"));
     assert!(html.contains(&format!("href=\"{target}\" aria-current=\"{current}\"")));
@@ -458,6 +460,7 @@ pub(super) async fn owner_index_pagination(app: &Router, session: &str, book_id:
     frozen_owner_list(app, session, &repo, owner, book_id, &ids).await;
     frozen_metric_order(app, session, owner, book_id, &ids).await;
     bulk_schedule_toggle(app, session, &repo, owner, book_id).await;
+    workspace_roles::mixed_workspace(app, session, owner, book_id, other).await;
     println!("H_OWNER_BOOK_INDEX_105_KEYSET_SEARCH_SCOPE_OK");
 }
 

@@ -27,6 +27,8 @@ async function assertOwnerBookCards(page, width) {
     await page.waitForURL(url => url.searchParams.get('snapshot') === token
       && url.searchParams.get('page') === number);
     assert.equal(await list.locator('input[name="q"]').count(), 1);
+    assert.deepEqual(await list.locator('select[name="role"] option').evaluateAll(nodes=>nodes.map(n=>n.value)),
+      ['all','owner','translator','moderator']);
     assert.equal(await page.locator('.ui-page-header .owner-book-total').count(), 1);
     assert.equal(await page.locator('#my-layers-heading').count(), 0);
   }
