@@ -91,32 +91,44 @@ pub(crate) fn metadata(
     actor_role: &str,
 ) -> String {
     let info = info.filter(|value| value.actor_id == actor_id);
-    let actor = match (actor_id, info) {
-        (Some(id), Some(value)) if value.actor_exists => {
-            let name = escape_html(value.actor_label.unwrap_or("Пользователь"));
-            format!(r#"<a href="/odmen/users?q={id}">{name} (#{id})</a>"#)
-        }
-        (Some(id), Some(_)) => format!("Удалённый пользователь (#{id})"),
-        (Some(id), None) => format!("Пользователь (#{id})"),
-        (None, _) => "Не указан".to_owned(),
-    };
+    let actor = identity_link(
+        actor_id,
+        info.map(|value| (value.actor_exists, value.actor_label)),
+    );
     let (age, waiting) = match info {
-        Some(value) => {
-            let age = match value.access_level {
-                Some("basic") => "Без ограничений",
-                Some("adult") => "18+",
-                Some("pro_adult") => "21+",
-                None | Some("legacy") => "Не указан",
-                Some(_) => "Неизвестно",
-            };
-            (age, waiting_text(value.waiting_seconds))
-        }
+        Some(value) => (
+            age_label(value.access_level),
+            waiting_text(value.waiting_seconds),
+        ),
         None => ("Нет данных", "Нет данных".to_owned()),
     };
     let role = escape_html(actor_role);
     format!(
         r#"<p>{role}: {actor}</p><p class="admin-queue-card__metadata">Возраст: {age} · Ожидание: {waiting}</p>"#
     )
+}
+
+/// A verified account projection distinguishes missing rows from unknown data.
+pub(crate) fn identity_link(id: Option<i64>, identity: Option<(bool, Option<&str>)>) -> String {
+    match (id, identity) {
+        (Some(id), Some((true, label))) => {
+            let name = escape_html(label.unwrap_or("Пользователь"));
+            format!(r#"<a href="/odmen/users?q={id}">{name} (#{id})</a>"#)
+        }
+        (Some(id), Some((false, _))) => format!("Удалённый пользователь (#{id})"),
+        (Some(id), None) => format!("Пользователь (#{id})"),
+        (None, _) => "Не указан".to_owned(),
+    }
+}
+
+pub(crate) fn age_label(level: Option<&str>) -> &'static str {
+    match level {
+        Some("basic") => "Без ограничений",
+        Some("adult") => "18+",
+        Some("pro_adult") => "21+",
+        None | Some("legacy") => "Не указан",
+        Some(_) => "Неизвестно",
+    }
 }
 
 fn waiting_text(seconds: i64) -> String {
