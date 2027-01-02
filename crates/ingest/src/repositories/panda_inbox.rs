@@ -2,6 +2,7 @@
 use crate::domain::panda_inbox::{Cursor, InboxError, Scope};
 use sqlx::{PgPool, Postgres, Transaction};
 
+mod admin_link;
 mod consumer;
 mod delivery;
 

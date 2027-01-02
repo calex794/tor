@@ -7,6 +7,7 @@ use serde_json::Value;
 use std::sync::Arc;
 use zeroize::Zeroizing;
 
+mod admin_link;
 mod consumer;
 mod crypto;
 mod delivery;
