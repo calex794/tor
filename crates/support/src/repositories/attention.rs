@@ -17,7 +17,9 @@ pub struct InboxPage {
 // after the latest staff reply. Both audit events are allocated under the
 // existing conversation lock; a new requester message always needs a reply.
 // An expired or closed conversation never contributes to the attention count.
-const ELIGIBLE: &str = r#"
+macro_rules! eligible_sql {
+    () => {
+        r#"
 WITH reopened AS (
     SELECT resource_id,after_revision,max(audit_id) AS audit_id
     FROM admin_action_audit
@@ -43,7 +45,9 @@ WITH reopened AS (
         AND m.sender_kind='admin'
     WHERE c.expires_at IS NULL OR c.expires_at>now()
 )
-"#;
+"#
+    };
+}
 
 async fn authorized(
     tx: &mut Transaction<'_, Postgres>,
@@ -73,8 +77,11 @@ async fn authorized(
 }
 
 async fn awaiting_count(tx: &mut Transaction<'_, Postgres>) -> Result<i64, SupportError> {
-    let sql = format!("{ELIGIBLE} SELECT count(*) FROM eligible WHERE awaiting_reply");
-    sqlx::query_scalar(&sql)
+    const SQL: &str = concat!(
+        eligible_sql!(),
+        " SELECT count(*) FROM eligible WHERE awaiting_reply"
+    );
+    sqlx::query_scalar(SQL)
         .fetch_one(&mut **tx)
         .await
         .map_err(unavailable)
@@ -114,8 +121,9 @@ impl PgSupport {
             .map_err(unavailable)?;
         let actor = authorized(&mut tx, digest).await?;
         let awaiting = awaiting_count(&mut tx).await?;
-        let sql = format!(
-            "{ELIGIBLE}, filtered AS (
+        const SQL: &str = concat!(
+            eligible_sql!(),
+            ", filtered AS (
                 SELECT * FROM eligible
                 WHERE ($1::bigint IS NULL OR requester_user_id=$1)
                   AND ($2='all' OR ($2='waiting' AND awaiting_reply)
@@ -137,7 +145,7 @@ impl PgSupport {
         let rows = sqlx::query_as::<
             _,
             (i64, Option<i64>, String, i64, String, bool, bool, i64, bool),
-        >(&sql)
+        >(SQL)
         .bind(requester)
         .bind(state)
         .bind(before)

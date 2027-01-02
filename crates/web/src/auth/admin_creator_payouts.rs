@@ -21,6 +21,79 @@ use tor_commerce::repositories::creator_payout_admin::{
 #[serde(deny_unknown_fields)]
 struct QueueQuery {
     before: Option<i64>,
+    status: Option<String>,
+    user_id: Option<String>,
+}
+
+struct QueueFilter {
+    status: &'static str,
+    user_id: Option<i64>,
+}
+
+const FILTERS: &[(&str, &str)] = &[
+    ("pending", "Ожидающие решения"),
+    ("posted", "Внутренняя проводка"),
+    ("rejected", "Отклонённые"),
+    ("all", "Все заявки"),
+];
+
+impl QueueFilter {
+    fn parse(query: &QueueQuery) -> Result<Self, StatusCode> {
+        let status = match query.status.as_deref().unwrap_or("pending") {
+            "pending" => "pending",
+            "posted" => "posted",
+            "rejected" => "rejected",
+            "all" => "all",
+            _ => return Err(StatusCode::BAD_REQUEST),
+        };
+        let user_id = match query.user_id.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(raw) => Some(
+                raw.parse::<i64>()
+                    .ok()
+                    .filter(|id| *id > 0 && raw.bytes().all(|b| b.is_ascii_digit()))
+                    .ok_or(StatusCode::BAD_REQUEST)?,
+            ),
+        };
+        Ok(Self { status, user_id })
+    }
+
+    fn state(&self) -> Option<&'static str> {
+        (self.status != "all").then_some(self.status)
+    }
+
+    fn form(&self) -> String {
+        let mut html = String::from(
+            r#"<form method="get" action="/odmen/finance/payouts" class="admin-form ui-form-panel">
+            <label for="payout-status">Статус заявки</label>
+            <select class="ui-input" name="status" id="payout-status">"#,
+        );
+        for &(value, label) in FILTERS {
+            let selected = if self.status == value { " selected" } else { "" };
+            write!(html, r#"<option value="{value}"{selected}>{label}</option>"#)
+                .expect("payout status");
+        }
+        write!(
+            html,
+            r#"</select>
+            <label for="payout-user">Точный ID получателя</label>
+            <input id="payout-user" class="ui-input" name="user_id" inputmode="numeric"
+                   maxlength="19" pattern="[0-9]+" value="{}">
+            <button type="submit" class="ui-button">Применить</button>
+            <a href="/odmen/finance/payouts">Сбросить</a></form>"#,
+            self.user_id.map_or_else(String::new, |id| id.to_string()),
+        )
+        .expect("payout user filter");
+        html
+    }
+
+    fn next_path(&self, before: i64) -> String {
+        let mut path = format!("/odmen/finance/payouts?status={}&before={before}", self.status);
+        if let Some(id) = self.user_id {
+            write!(path, "&user_id={id}").expect("payout user filter");
+        }
+        path
+    }
 }
 
 #[derive(Deserialize)]
@@ -107,14 +180,16 @@ fn render_request(
         "Неизвестное состояние"
     };
     let mut html = format!(
-        r#"<article class="me-now-card">
+        r#"<article class="admin-record" id="payout-{}">
         <h2>Заявка №{} — {}</h2>
-        <p>Получатель №{} · {} PC · UTC {}</p>"#,
+        <p><a href="/odmen/users?user_id={}&amp;tab=finance">Получатель №{}</a> · {} PC · {}</p>"#,
+        row.id,
         row.id,
         label,
         row.user_id,
+        row.user_id,
         crate::pc_amount::amount(row.amount_minor),
-        pages::escape_html(&row.created_utc),
+        pages::escape_html(&super::admin_refund_review::purchase_time_msk(&row.created_utc)),
     );
     if allow_reject && row.state == "pending" {
         write!(
@@ -172,11 +247,15 @@ async fn queue(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
-    let rows = match PgCreatorPayoutAdmin::new(state.accounts.pool().clone())
-        .list(&digest, query.before)
+    let filter = match QueueFilter::parse(&query) {
+        Ok(filter) => filter,
+        Err(code) => return deny(code),
+    };
+    let page = match PgCreatorPayoutAdmin::new(state.accounts.pool().clone())
+        .filtered(&digest, query.before, filter.state(), filter.user_id)
         .await
     {
-        Ok(rows) => rows,
+        Ok(page) => page,
         Err(error) => return deny(status(error)),
     };
     let enabled = rejection_enabled();
@@ -186,33 +265,55 @@ async fn queue(
     } else {
         (String::new(), Vec::new())
     };
-    let mut body = String::new();
+    let mut body = filter.form();
     if !enabled {
         body.push_str("<p>Административное отклонение пока отключено.</p>");
     }
-    if rows.is_empty() {
-        body.push_str("<p>Заявок пока нет.</p>");
+    if !can_post {
+        body.push_str("<p>Внутреннее списание пока отключено.</p>");
     }
-    for row in &rows {
-        body.push_str(&render_request(row, &csrf, enabled, can_post));
+    if page.rows.is_empty() {
+        body.push_str(r#"<p class="admin-report-empty">Заявок по выбранным условиям нет.</p>"#);
+    }
+    for item in &page.rows {
+        let row = &item.request;
+        let mut card = render_request(row, &csrf, enabled, can_post);
+        // Add decision metadata and reserve link inside the same card.
+        let mut metadata = String::new();
+        if let (Some(actor), Some(reason), Some(stamp)) =
+            (item.decision_actor_id, &item.decision_reason, &item.decided_utc)
+        {
+            write!(
+                metadata,
+                "<p>Решение: администратор #{actor} · {} · {}</p>",
+                pages::escape_html(&super::admin_refund_review::purchase_time_msk(stamp)),
+                pages::escape_html(reason),
+            )
+            .expect("payout decision");
+        }
         if quote_enabled() && row.state == "pending" {
             write!(
-                body,
+                metadata,
                 r#"<p><a href="/odmen/finance/payouts/{}/quote">
                 Проверить резерв (без перевода)</a></p>"#,
                 row.id
             )
             .expect("bounded quote link");
         }
+        if card.ends_with("</article>") {
+            card.truncate(card.len() - "</article>".len());
+            card.push_str(&metadata);
+            card.push_str("</article>");
+        }
+        body.push_str(&card);
     }
-    if rows.len() == 30
-        && let Some(last) = rows.last()
+    if page.has_more
+        && let Some(last) = page.rows.last()
     {
         write!(
             body,
-            r#"<p><a href="/odmen/finance/payouts?before={}">
-                Предыдущие заявки</a></p>"#,
-            last.id
+            r#"<p class="admin-report-pagination"><a href="{}">Следующие заявки</a></p>"#,
+            pages::escape_html(&filter.next_path(last.request.id)),
         )
         .expect("bounded payout cursor");
     }

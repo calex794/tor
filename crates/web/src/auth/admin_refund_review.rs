@@ -19,6 +19,7 @@ use tor_accounts::services::security::session_token_digest;
 use tor_commerce::repositories::admin_support_refunds::{
     PgSupportRefunds, RefundPurchase, RefundUserDetail, SupportRefundError,
 };
+use tor_commerce::repositories::refund_admin_review::{PgRefundAdminReview, RefundAdminViewError};
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -146,19 +147,28 @@ pub(super) async fn page(
             Err(error) => return response_error(error),
         }
     } else {
-        match queue::render(&state, &headers, &digest, &query).await {
-            Ok((queue, cookies)) => {
-                body.push_str(&queue);
-                return page_shell(&body, &cookies);
-            }
+        let filter = match queue::Filter::parse(&query) {
+            Ok(filter) => filter,
             Err(status) => return deny(status),
-        }
+        };
+        let page = match PgRefundAdminReview::new(state.accounts.pool().clone())
+            .filtered(&digest, query.before, filter.state(), filter.purchase_id)
+            .await
+        {
+            Ok(page) => page,
+            Err(RefundAdminViewError::NotFound) => return deny(StatusCode::FORBIDDEN),
+            Err(RefundAdminViewError::InvalidCursor) => return deny(StatusCode::BAD_REQUEST),
+            Err(RefundAdminViewError::Unavailable) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        };
+        let (queue, cookies) = queue::render(&state, &headers, filter, page);
+        body.push_str(&queue);
+        return page_shell(&body, &cookies);
     }
     body.push_str(r#"<p><a href="/odmen/finance/refunds">К очереди возвратов</a></p>"#);
     page_shell(&body, &[])
 }
 
-fn purchase_time_msk(acquired_utc: &str) -> String {
+pub(super) fn purchase_time_msk(acquired_utc: &str) -> String {
     let format = time::macros::format_description!("[year]-[month]-[day] [hour]:[minute]");
     time::PrimitiveDateTime::parse(acquired_utc, &format)
         .ok()

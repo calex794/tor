@@ -280,6 +280,14 @@ async fn s039_payout_post_http_role_password_csrf_exact_once_and_replay() {
     let body = html(posted).await;
     assert!(body.contains("Банковский перевод не выполнялся"));
     assert!(!body.contains(ADMIN_PASSWORD));
+    let history_path = format!("/odmen/finance/payouts?status=posted&user_id={owner}");
+    let history = request(&site, "GET", &history_path, &admin_cookie, ORIGIN, "").await;
+    assert_eq!(history.status(), StatusCode::OK);
+    let history = html(history).await;
+    assert!(history.contains(&format!("id=\"payout-{id}\"")));
+    assert!(history.contains("Approve internally"));
+    assert!(history.contains("банковский перевод не подтверждён"));
+    assert!(!history.contains(&format!("action=\"{path}\"")));
     assert_eq!(
         pg(
             &url,

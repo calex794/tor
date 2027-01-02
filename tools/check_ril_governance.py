@@ -1448,7 +1448,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         and admin_key in SUPPORT_ADMIN_HANDLERS
     )
     refund_view_handlers = {
-        ("GET", "/odmen/finance/refunds", "page"): "recent",
+        ("GET", "/odmen/finance/refunds", "page"): "filtered",
         ("GET", "/odmen/finance/refunds/user/{id}", "buyer"): "user_purchases",
     }
     audited_refund = (policy == "admin_refund"
@@ -1468,7 +1468,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
     )
     rejected_refund = rejection_route and policy == "admin_refund_reject"
     payout_admin_ops = {
-        ("GET", "/odmen/finance/payouts", "queue"): "list",
+        ("GET", "/odmen/finance/payouts", "queue"): "filtered",
         ("POST", "/odmen/finance/payouts/{id}/reject", "reject"): "reject_once",
         ("GET", "/odmen/finance/payouts/{id}/quote", "quote"): "approval_readiness",
         ("POST", "/odmen/finance/payouts/{id}/post", "posting::submit"): "posting_intent",
@@ -2395,6 +2395,11 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             and "session_token_digest(&token)" in evidence
             and all(marker in repo for marker in required_repo)
         )
+        if operation == "filtered":
+            guarded = guarded and all(marker in repo for marker in (
+                "INSERT INTO finance_creator_payout_admin_audit",
+                "ORDER BY id DESC LIMIT 31", "tx.commit()",
+            ))
         if operation == "reject_once":
             guarded = guarded and all(marker in evidence for marker in (
                 "!rejection_enabled()",
@@ -2465,8 +2470,24 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         operation = refund_view_handlers.get(admin_key) if audited_refund else None
         guarded = ("session_user(&state, &headers)" in evidence
                    and "session_digest_from(&state, &headers)" in evidence)
-        if operation == "recent":
-            guarded = guarded and "PgRefundAdminReview::new" in evidence
+        if operation == "filtered":
+            repo = _production((root / "crates/commerce/src/repositories/refund_admin_review.rs")
+                               .read_text(encoding="utf-8"))
+            search_repo = _production((root / "crates/commerce/src/repositories/admin_support_refunds.rs")
+                                      .read_text(encoding="utf-8"))
+            guarded = guarded and all(marker in body for marker in (
+                "PgRefundAdminReview::new", ".filtered(&digest, query.before,",
+                "PgSupportRefunds::new", ".search(&digest, term)",
+                "queue::render(&state, &headers, filter, page)",
+            )) and all(marker in repo for marker in (
+                "s.revoked_at IS NULL", "s.expires_at>clock_timestamp()",
+                "u.account_state='active'", "a.role='administrator' AND a.is_active",
+                "FOR SHARE OF s,u,a", ".bind(session_digest.as_slice())",
+                "INSERT INTO finance_direct_refund_admin_access_audit",
+                "tx.commit()", "ORDER BY q.id DESC LIMIT 31",
+            )) and all(marker in search_repo for marker in (
+                "FOR SHARE OF s,u,a", "INSERT INTO finance_direct_refund_admin_access_audit",
+            ))
         elif operation == "user_purchases":
             guarded = guarded and "PgSupportRefunds::new" in evidence
             guarded = guarded and ".user_purchases(&digest, user_id, cursor.before)" in evidence

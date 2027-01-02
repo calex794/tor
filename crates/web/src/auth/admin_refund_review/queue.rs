@@ -4,9 +4,7 @@ use super::{approval, purchase_time_msk, rejection, Cursor};
 use crate::{auth::AuthState, pages};
 use axum::http::{HeaderMap, StatusCode};
 use std::fmt::Write as _;
-use tor_commerce::repositories::refund_admin_review::{
-    AdminRefundRequest, PgRefundAdminReview, RefundAdminViewError,
-};
+use tor_commerce::repositories::refund_admin_review::{AdminRefundPage, AdminRefundRequest};
 
 const PATH: &str = "/odmen/finance/refunds";
 const FILTERS: &[(&str, &str)] = &[
@@ -18,13 +16,13 @@ const FILTERS: &[(&str, &str)] = &[
 ];
 
 #[derive(Debug, PartialEq, Eq)]
-struct Filter {
+pub(super) struct Filter {
     status: &'static str,
-    purchase_id: Option<i64>,
+    pub(super) purchase_id: Option<i64>,
 }
 
 impl Filter {
-    fn parse(query: &Cursor) -> Result<Self, StatusCode> {
+    pub(super) fn parse(query: &Cursor) -> Result<Self, StatusCode> {
         let status = match query.status.as_deref().unwrap_or("pending") {
             "pending" => "pending",
             "processing" => "processing",
@@ -48,7 +46,7 @@ impl Filter {
         })
     }
 
-    fn state(&self) -> Option<&'static str> {
+    pub(super) fn state(&self) -> Option<&'static str> {
         (self.status != "all").then_some(self.status)
     }
 
@@ -158,21 +156,12 @@ fn render_request(
     html
 }
 
-pub(super) async fn render(
+pub(super) fn render(
     state: &AuthState,
     headers: &HeaderMap,
-    digest: &[u8; 32],
-    query: &Cursor,
-) -> Result<(String, Vec<String>), StatusCode> {
-    let filter = Filter::parse(query)?;
-    let page = PgRefundAdminReview::new(state.accounts.pool().clone())
-        .filtered(digest, query.before, filter.state(), filter.purchase_id)
-        .await
-        .map_err(|error| match error {
-            RefundAdminViewError::NotFound => StatusCode::FORBIDDEN,
-            RefundAdminViewError::InvalidCursor => StatusCode::BAD_REQUEST,
-            RefundAdminViewError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
-        })?;
+    filter: Filter,
+    page: AdminRefundPage,
+) -> (String, Vec<String>) {
     let allow_approve = approval::enabled(state);
     let allow_reject = rejection::enabled(state);
     let (csrf, cookies) = if allow_approve || allow_reject {
@@ -197,7 +186,7 @@ pub(super) async fn render(
         )
         .expect("refund cursor");
     }
-    Ok((html, cookies))
+    (html, cookies)
 }
 
 #[cfg(test)]

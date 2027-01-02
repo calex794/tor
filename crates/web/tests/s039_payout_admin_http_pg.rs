@@ -206,6 +206,25 @@ async fn s039_http_admin_role_csrf_idempotent_rejection() {
     assert!(markup.contains(&format!("Заявка №{id}")));
     assert!(markup.contains(&format!("action=\"{PATH}/{id}/reject\"")));
     assert!(!markup.contains("Подтвердить выплату"));
+    let filtered_path = format!("{PATH}?status=pending&user_id={applicant}");
+    let filtered = request(&site, "GET", &filtered_path, &admin_cookie, ORIGIN, "").await;
+    assert_eq!(filtered.status(), StatusCode::OK);
+    let filtered = html(filtered).await;
+    assert!(filtered.contains(&format!("id=\"payout-{id}\"")));
+    assert!(filtered.contains("МСК"));
+    assert!(filtered.contains(&format!("user_id={applicant}&amp;tab=finance")));
+    let rejected_path = format!("{PATH}?status=rejected&user_id={applicant}");
+    let rejected = html(request(&site, "GET", &rejected_path, &admin_cookie, ORIGIN, "").await).await;
+    assert!(!rejected.contains(&format!("id=\"payout-{id}\"")));
+    for path in [
+        "/odmen/finance/payouts?status=invalid",
+        "/odmen/finance/payouts?user_id=0",
+    ] {
+        assert_eq!(
+            request(&site, "GET", path, &admin_cookie, ORIGIN, "").await.status(),
+            StatusCode::BAD_REQUEST
+        );
+    }
     let path = format!("{PATH}/{id}/reject");
     let form = format!("csrf_token={csrf}&reason=Declined+by+administrator");
     assert_eq!(
@@ -249,6 +268,12 @@ async fn s039_http_admin_role_csrf_idempotent_rejection() {
     );
     let accepted = request(&site, "POST", &path, &admin_cookie, ORIGIN, &form).await;
     assert_eq!(accepted.status(), StatusCode::SEE_OTHER);
+    let rejected = request(&site, "GET", &rejected_path, &admin_cookie, ORIGIN, "").await;
+    assert_eq!(rejected.status(), StatusCode::OK);
+    let rejected = html(rejected).await;
+    assert!(rejected.contains(&format!("id=\"payout-{id}\"")));
+    assert!(rejected.contains("Declined by administrator"));
+    assert!(!rejected.contains(&format!("action=\"{PATH}/{id}/reject\"")));
     assert_eq!(
         pg(
             &url,
