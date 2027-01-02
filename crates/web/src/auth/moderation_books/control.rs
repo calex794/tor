@@ -241,6 +241,8 @@ fn visibility_form(row: &ControlBook, token: &str, action_query: &str) -> String
         <label for="control-status-{id}">Новое состояние</label>
         <select class="ui-select" name="new_status" id="control-status-{id}" required>
         <option value="" selected disabled>Выберите состояние</option>{choices}</select>
+        <label for="control-visibility-reason-{id}">Причина (обязательна при ограничении)</label>
+        <textarea class="ui-textarea" id="control-visibility-reason-{id}" name="reason" maxlength="2000" rows="2"></textarea>
         <label class="moderation-control__confirm"><input type="checkbox" name="confirmed" value="yes" required><span>Подтверждаю изменение видимости</span></label>
         <button class="ui-button" type="submit">Сохранить</button></form></details>"#
     )
@@ -256,13 +258,21 @@ fn hold_form(row: &ControlBook, token: &str, action_query: &str) -> String {
     } else {
         "Удержание ограничивает публичный доступ, не изменяя авторскую публикацию."
     };
+    let required = if next { " required" } else { "" };
+    let reason_label = if next {
+        "Причина удержания"
+    } else {
+        "Причина снятия (необязательно)"
+    };
     format!(
         r#"<details class="admin-control-card__decision"><summary class="ui-button ui-button--ghost">{action}</summary>
         <form class="admin-form" method="post" action="/moderation/books/{id}/hold?{action_query}">
         <input type="hidden" name="csrf_token" value="{token}">
         <input type="hidden" name="expected_hold" value="{held}">
         <input type="hidden" name="new_hold" value="{next}">
-        <p>{consequence}</p><button class="ui-button ui-button--ghost" type="submit">Подтвердить</button>
+        <p>{consequence}</p><label for="control-hold-reason-{id}">{reason_label}</label>
+        <textarea class="ui-textarea" id="control-hold-reason-{id}" name="reason" maxlength="2000" rows="2"{required}></textarea>
+        <button class="ui-button ui-button--ghost" type="submit">Подтвердить</button>
         </form></details>"#
     )
 }
