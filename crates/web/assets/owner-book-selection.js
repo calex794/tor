@@ -65,6 +65,7 @@
     const clearButton = root.querySelector("[data-owner-clear]");
     const bulk = root.querySelector("[data-owner-bulk]");
     const team = root.querySelector("[data-owner-team]");
+    const opening = root.querySelector("[data-owner-opening]");
     if (!controls || !page || !bar || !counter || !allButton || !clearButton) return;
 
     function updateCadence() {
@@ -97,7 +98,7 @@
       bar.hidden = count === 0;
       allButton.disabled = count === total;
       const saved = state.save();
-      for (const form of [bulk, team]) {
+      for (const form of [bulk, team, opening]) {
         if (!form) continue;
         form.elements.mode.value = saved.all ? "all_except" : "explicit";
         form.elements.ids.value = saved.ids.join(",");

@@ -75,7 +75,10 @@ pub use paid_opening_pause::PaidOpeningDraftPause;
 mod paid_opening_planner;
 pub use paid_opening_planner::{PaidOpeningPlanEntry, PaidOpeningPlanOutcome, PaidOpeningPlanPage};
 mod paid_opening_settings;
-pub use paid_opening_settings::{PaidOpeningBookForm, PaidOpeningCadence, PaidOpeningWrite};
+pub use paid_opening_settings::{
+    OwnedOpeningBatch, OwnedOpeningRow, PaidOpeningBookForm, PaidOpeningCadence, PaidOpeningWrite,
+    MAX_OWNER_OPENING_BATCH,
+};
 mod paid_opening_slots;
 pub use paid_opening_slots::PaidOpeningSlotClaim;
 mod paid_free_opening;

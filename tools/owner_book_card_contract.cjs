@@ -30,7 +30,7 @@ async function assertOwnerBookCards(page, width) {
     assert(await boxes.first().isVisible(), 'owner selection asset blocked or not initialized');
     await boxes.first().check();
     assert(await bar.isVisible(), 'selected book must reveal bulk controls');
-    const forms=[bar.locator('[data-owner-bulk]'),bar.locator('[data-owner-team]')];
+    const forms=[bar.locator('[data-owner-bulk]'),bar.locator('[data-owner-team]'),bar.locator('[data-owner-opening]')];
     for (const form of forms) {
       assert.equal(await form.locator('input[name="mode"]').inputValue(),'explicit');
       assert.equal(await form.locator('input[name="ids"]').inputValue(),

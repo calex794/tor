@@ -371,11 +371,17 @@ fn selection_list(list: &str, nav: &OwnedBookNavigation<'_>, csrf: &str) -> Stri
 <input type="hidden" name="csrf_token" value="{}"><input type="hidden" name="action" value="choose">
 <input type="hidden" name="snapshot" value="{}"><input type="hidden" name="mode"><input type="hidden" name="ids">
 <button class="ui-button ui-button--ghost" type="submit">Изменить команду</button></form>
+<form method="post" action="/me/books/bulk-opening" data-owner-opening>
+<input type="hidden" name="csrf_token" value="{}"><input type="hidden" name="action" value="choose">
+<input type="hidden" name="snapshot" value="{}"><input type="hidden" name="mode"><input type="hidden" name="ids">
+<button class="ui-button ui-button--ghost" type="submit">Автооткрытие</button></form>
 <button type="button" class="ui-button ui-button--ghost" data-owner-clear>Снять выделение</button>
 </div>
 </div><script src="/assets/owner-book-selection.js" defer></script>"#,
         escape_html(nav.token),
         nav.total,
+        escape_html(csrf),
+        escape_html(nav.token),
         escape_html(csrf),
         escape_html(nav.token),
         escape_html(csrf),

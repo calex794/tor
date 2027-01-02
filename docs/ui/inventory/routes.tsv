@@ -525,3 +525,4 @@ POST	/internal/panda/v1/inbox/commit	crates/web/src/panda_inbox_http.rs	commit	s
 GET	/assets/owner-book-selection.js	crates/web/src/auth.rs	layer_routes::selection_script	asset	
 POST	/me/books/bulk-schedule	crates/web/src/auth/layer_routes/owner_bulk_schedule.rs	submit	action_review	
 POST	/me/books/bulk-team	crates/web/src/auth/layer_routes/owner_bulk_team.rs	submit	action_review	
+POST	/me/books/bulk-opening	crates/web/src/auth/layer_routes/owner_bulk_opening.rs	submit	action_review	

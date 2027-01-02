@@ -2639,6 +2639,10 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and entry["template"] == "/me/books/bulk-team"
                 and entry["handler"] == "submit" and policy == "owner"):
             proof = {"preview_owned_team_batch", "assign_owned"}
+        if (entry["source"] == "crates/web/src/auth/layer_routes/owner_bulk_opening.rs"
+                and entry["template"] == "/me/books/bulk-opening"
+                and entry["handler"] == "submit" and policy == "owner"):
+            proof = {"preview_owned_paid_opening_batch", "apply_reviewed_paid_opening"}
         if entry["source"] == "crates/web/src/auth/author_price_defaults.rs":
             proof = {"update_owned_chapter_price_default"} if (
                 policy == "owner" and entry["method"] == "POST"
@@ -3764,6 +3768,39 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 "actual != change.expected_team_id",
                 "require_team_member(tx, actor, target).await?",
                 "apply_owned_change(&mut tx, actor, book_id, change).await?",
+            ))
+        if (entry["source"] == "crates/web/src/auth/layer_routes/owner_bulk_opening.rs"
+                and entry["template"] == "/me/books/bulk-opening"):
+            preview = _strip_comments(_production(
+                (root / "crates/books/src/repositories/postgres/paid_opening_settings/bulk.rs")
+                .read_text(encoding="utf-8")))
+            writer = _strip_comments(_production(
+                (root / "crates/books/src/repositories/postgres/paid_opening_settings.rs")
+                .read_text(encoding="utf-8")))
+            compact = re.sub(r"\s+", "", body)
+            scoped = scoped and all(_contains_scoped_call(body, {name}) for name in proof)
+            scoped = scoped and all(marker in compact for marker in (
+                "session_user(&state,&headers).await",
+                "state.cookies.same_origin(&headers)",
+                "state.cookies.valid_csrf(&headers,&form.csrf_token)",
+                ".take(actor,&digest,key,now)",
+                ".find(actor,&digest,Some(snapshot),None,now)",
+                "resolve_owned_book_selection(&order.ids,mode,&ids)",
+                "row.ownership_revision,row.revision",
+            )) and all(marker in preview for marker in (
+                "lock_session(&mut tx, digest).await? != actor",
+                "WHERE b.owner_user_id=$1 AND NOT b.admin_hold AND NOT b.is_deleted",
+                "m.is_active AND m.role='owner'",
+                "p.ownership_revision=ownership.epoch",
+            )) and all(marker in writer for marker in (
+                "Some((actor, account_revision))",
+                "if actor != expected_actor",
+                "chapter_price_defaults::lock_book_owner(&mut tx, actor, book).await?",
+                "lock_owned_book(&mut tx, book, actor).await?",
+                "ownership != expected_ownership",
+                "SELECT revision FROM author_paid_opening_defaults WHERE user_id=$1 FOR SHARE",
+                "current != Some(expected_account_revision)",
+                "WHERE book_paid_opening_settings.revision=$4 RETURNING revision",
             ))
         if not scoped:
             errors.append(f"{label}: missing actor-bound {policy} repository call")

@@ -242,6 +242,7 @@ fn router_inner(
         owner_snapshots: layer_routes::owner_snapshots::OwnerSnapshots::default(),
         owner_bulk_plans: layer_routes::owner_bulk_schedule::OwnerBulkPlans::default(),
         owner_team_plans: layer_routes::owner_bulk_team::OwnerTeamPlans::default(),
+        owner_opening_plans: layer_routes::owner_bulk_opening::OwnerOpeningPlans::default(),
         progress,
         sync,
         bookmarks,

@@ -535,6 +535,7 @@ pub fn classify(matched_template: Option<&str>, method: &str) -> RoutePassport {
         (Some("/assets/owner-book-selection.js"), "GET") => Some(520),
         (Some("/me/books/bulk-schedule"), "POST") => Some(521),
         (Some("/me/books/bulk-team"), "POST") => Some(522),
+        (Some("/me/books/bulk-opening"), "POST") => Some(523),
         _ => None,
     };
     index.map_or_else(RoutePassport::unknown, |i| {

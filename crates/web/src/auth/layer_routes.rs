@@ -25,6 +25,7 @@ mod layer_cover_choice;
 mod layer_create;
 mod layer_offer_manage;
 mod layer_paid_sales;
+pub(super) mod owner_bulk_opening;
 mod owner_bulk_plan;
 pub(super) mod owner_bulk_schedule;
 pub(super) mod owner_bulk_team;
@@ -40,6 +41,7 @@ pub(super) fn routes() -> Router<AuthState> {
         .merge(layer_paid_sales::routes())
         .merge(owner_bulk_schedule::routes())
         .merge(owner_bulk_team::routes())
+        .merge(owner_bulk_opening::routes())
 }
 
 pub(super) async fn selection_script() -> Response {

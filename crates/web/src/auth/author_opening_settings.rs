@@ -15,7 +15,7 @@ use tor_books::{
     services::{authoring::AuthorError, book_delayed_schedule::parse_publication_times},
 };
 
-const DEFAULT: PaidOpeningCadence = PaidOpeningCadence {
+pub(super) const DEFAULT: PaidOpeningCadence = PaidOpeningCadence {
     enabled: false,
     chapters_per_slot: 1,
     interval_days: 1,
@@ -74,6 +74,31 @@ impl OpeningForm {
 
 /// Omitted fields from an older client mean Off. A new complete form
 /// uses the same validation as the existing-book settings.
+pub(super) fn reviewed_selection(
+    mode: &str,
+    enabled: Option<&str>,
+    count: i32,
+    days: i32,
+    time: &str,
+    cap: i32,
+) -> Result<PaidOpeningWrite, AuthorError> {
+    let selection = OpeningForm {
+        expected_revision: 0,
+        expected_ownership: None,
+        mode: Some(mode.to_owned()),
+        enabled: enabled.map(str::to_owned),
+        chapters_per_slot: count,
+        interval_days: days,
+        moscow_time: time.to_owned(),
+        configured_cap: cap,
+        csrf_token: None,
+    }
+    .selection()?;
+    selection.validate()?;
+    Ok(selection)
+}
+
+/// Omitted fields from an older client mean Off.
 pub(super) fn creation_selection(form: &NewBookForm) -> Result<PaidOpeningWrite, AuthorError> {
     if form.opening_mode.is_none()
         && form.opening_enabled.is_none()
@@ -135,7 +160,7 @@ fn error(err: AuthorError) -> Response {
     }
 }
 
-fn cadence_fields(prefix: &str, value: PaidOpeningCadence) -> String {
+pub(super) fn cadence_fields(prefix: &str, value: PaidOpeningCadence) -> String {
     let checked = if value.enabled { " checked" } else { "" };
     let time = format!(
         "{:02}:{:02}",

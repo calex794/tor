@@ -3683,6 +3683,13 @@
       "source": "crates/web/src/auth/layer_routes/owner_bulk_team.rs",
       "handler": "submit",
       "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/bulk-opening",
+      "source": "crates/web/src/auth/layer_routes/owner_bulk_opening.rs",
+      "handler": "submit",
+      "policy": "owner"
     }
   ]
 }

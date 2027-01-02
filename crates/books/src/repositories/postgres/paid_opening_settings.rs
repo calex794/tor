@@ -10,7 +10,9 @@ use crate::services::{
     },
 };
 use sqlx::{Postgres, Row, Transaction};
+mod bulk;
 mod form_view;
+pub use bulk::{OwnedOpeningBatch, OwnedOpeningRow, MAX_OWNER_OPENING_BATCH};
 pub use form_view::PaidOpeningBookForm;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -57,7 +59,7 @@ pub enum PaidOpeningWrite {
 }
 
 impl PaidOpeningWrite {
-    pub(super) fn validate(self) -> Result<(), AuthorError> {
+    pub fn validate(self) -> Result<(), AuthorError> {
         if let Self::Override(cadence) = self {
             cadence.configuration()?;
         }
@@ -178,8 +180,47 @@ impl PgAuthoring {
         &self,
         digest: &[u8; 32],
         book: i64,
+        expected: (i64, i64),
+        mode: PaidOpeningWrite,
+    ) -> Result<i64, AuthorError> {
+        self.save_book_opening_checked(digest, book, expected, mode, None)
+            .await
+    }
+
+    /// The batch confirmation additionally binds the actor and, for inheritance,
+    /// the exact author template revision shown in the server-side review.
+    pub async fn apply_reviewed_paid_opening(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        book: i64,
+        expected: (i64, i64),
+        mode: PaidOpeningWrite,
+        account_revision: Option<i64>,
+    ) -> Result<i64, AuthorError> {
+        if actor <= 0
+            || (mode == PaidOpeningWrite::Inherit) != account_revision.is_some()
+            || account_revision.is_some_and(|revision| revision <= 0)
+        {
+            return Err(AuthorError::Invalid);
+        }
+        self.save_book_opening_checked(
+            digest,
+            book,
+            expected,
+            mode,
+            Some((actor, account_revision)),
+        )
+        .await
+    }
+
+    async fn save_book_opening_checked(
+        &self,
+        digest: &[u8; 32],
+        book: i64,
         (expected_ownership, expected_revision): (i64, i64),
         mode: PaidOpeningWrite,
+        reviewed: Option<(i64, Option<i64>)>,
     ) -> Result<i64, AuthorError> {
         if book <= 0 || expected_ownership <= 0 || !(0..i64::MAX).contains(&expected_revision) {
             return Err(AuthorError::Invalid);
@@ -198,9 +239,27 @@ impl PgAuthoring {
             .await
             .map_err(|_| AuthorError::Unavailable)?;
         let actor = lock_session(&mut tx, digest).await?;
+        if let Some((expected_actor, _)) = reviewed {
+            if actor != expected_actor {
+                return Err(AuthorError::Forbidden);
+            }
+            super::chapter_price_defaults::lock_book_owner(&mut tx, actor, book).await?;
+        }
         let ownership = lock_owned_book(&mut tx, book, actor).await?;
         if ownership != expected_ownership {
             return Err(AuthorError::Conflict);
+        }
+        if let Some((_, Some(expected_account_revision))) = reviewed {
+            let current: Option<i64> = sqlx::query_scalar(
+                "SELECT revision FROM author_paid_opening_defaults WHERE user_id=$1 FOR SHARE",
+            )
+            .bind(actor)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+            if current != Some(expected_account_revision) {
+                return Err(AuthorError::Conflict);
+            }
         }
         let revision = sqlx::query_scalar(
             "INSERT INTO book_paid_opening_settings
