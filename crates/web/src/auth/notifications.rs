@@ -72,6 +72,22 @@ fn safe_next_url(raw: Option<&str>) -> &str {
     next
 }
 
+fn notification_tabs(tab: &str) -> String {
+    pages::account::section_tabs::render(
+        "Раздел уведомлений",
+        &[
+            ("notifications", "Все", "/notifications"),
+            ("discussions", "Обсуждения", "/me/inbox"),
+            ("releases", "Релизы", "/notifications?tab=releases"),
+            ("revisions", "Обновились", "/notifications?tab=revisions"),
+            ("digest", "Сводка за вчера", "/notifications?tab=digest"),
+            ("system", "Система", "/notifications?tab=system"),
+        ],
+        tab,
+        pages::account::section_tabs::Current::Page,
+    )
+}
+
 /// Summary of already-visible release facts. Never read or mirror a
 /// notification body, raw chapter text, hidden book or recipient identity.
 fn render_previous_day_digest(
@@ -98,6 +114,7 @@ fn render_previous_day_digest(
     if entries.len() > 50 {
         cards.push_str("<p>Показаны последние 50 выпусков. Остальные доступны в уведомлениях.</p>");
     }
+    let tab_links = notification_tabs("digest");
     let body = format!(
         "<header class=\"ui-page-header\"><h1>Сводка новых глав за вчера (UTC)</h1></header>\
          <p>Сводка составлена по уже доставленным вам уведомлениям за предыдущие\
@@ -106,8 +123,7 @@ fn render_previous_day_digest(
          <p>Это просмотр внутри сайта, не отправка письма или сообщения.\
          <a href=\"/me/notification-settings\">Настройки будущей внешней доставки</a>\
          не меняют доступ к этой странице.</p>\
-         <nav><a href=\"/notifications\">Все уведомления</a>\
-         · <a href=\"/me/inbox\">Обсуждения</a></nav>\
+         {tab_links}\
          <section class=\"me-section\" aria-label=\"Вчерашние выпуски\">{cards}</section>"
     );
     pages::private_account_layout(
@@ -167,19 +183,7 @@ pub(super) async fn page(
     let (csrf_token, cookies) = state.cookies.csrf_for_page(&headers);
     let account_nav = pages::account_navigation("/notifications", &csrf_token);
     let csrf_token = pages::escape_html(&csrf_token);
-    let tab_links = pages::account::section_tabs::render(
-        "Раздел уведомлений",
-        &[
-            ("notifications", "Все", "/notifications"),
-            ("discussions", "Обсуждения", "/me/inbox"),
-            ("releases", "Релизы", "/notifications?tab=releases"),
-            ("revisions", "Обновились", "/notifications?tab=revisions"),
-            ("digest", "Сводка за вчера", "/notifications?tab=digest"),
-            ("system", "Система", "/notifications?tab=system"),
-        ],
-        tab,
-        pages::account::section_tabs::Current::Page,
-    );
+    let tab_links = notification_tabs(tab);
     let mut cards = String::new();
     for row in &rows {
         let status = if row.is_read {
@@ -393,6 +397,7 @@ mod tests {
         let html = render_previous_day_digest(&entries, "csrf").0;
         assert!(html.contains("href=\"/reader/17\""));
         assert!(html.contains("data-digest-notification-id=\"26\""));
+        assert!(html.contains("href=\"/notifications?tab=digest\" aria-current=\"page\""));
         assert!(html.contains("&lt;img src=x onerror=alert(1)&gt;"));
         assert!(!html.contains("<img"));
         assert!(html.contains("внутри сайта"));
