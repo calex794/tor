@@ -219,4 +219,45 @@ mod tests {
         assert!(html.contains(r#"name="decision" value="reject""#));
         assert!(!html.contains("Рассмотреть удаление книги #42"));
     }
+
+    #[test]
+    fn deletion_cover_is_bound_to_both_revisions() {
+        use tor_accounts::repositories::moderation_card_info::ModerationCardInfo;
+
+        let rows = [ModerationDeletionRequest {
+            book_id: 42,
+            title: "Test".into(),
+            owner_user_id: 7,
+            request_revision: 2,
+        }];
+        let infos = ModerationCardInfos::from([(
+            (42, 2),
+            ModerationCardInfo {
+                actor_id: Some(7),
+                actor_exists: true,
+                actor_label: Some("Owner".into()),
+                access_level: Some("adult".into()),
+                waiting_seconds: 61,
+                approved_cover_revision: Some(5),
+            },
+        )]);
+        let html = render_deletion_queue(
+            &rows,
+            "token",
+            1,
+            2,
+            3,
+            DeletionQueueFilters {
+                administrator: true,
+                infos: &infos,
+                preview_available: true,
+                search: None,
+                level: None,
+                wait: None,
+            },
+        );
+        assert!(html.contains("/odmen/moderation/cover-preview/deletion/42/2/5"));
+        assert!(!html.contains("/covers/42/card.webp"));
+        assert!(!html.contains("staging/covers/"));
+    }
 }
