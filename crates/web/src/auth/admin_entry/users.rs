@@ -21,6 +21,8 @@ use tor_accounts::{
 
 #[path = "users/books.rs"]
 mod books;
+#[path = "users/messages.rs"]
+mod messages;
 #[path = "users/registry.rs"]
 pub(super) mod registry;
 
@@ -125,6 +127,12 @@ async fn page(
                 Err(AdminUsersError::Unavailable) => return deny(StatusCode::SERVICE_UNAVAILABLE),
             };
             books::render(&books, &query, target)
+        }
+        "messages" => {
+            match messages::render(&state, &digest, &query, target).await {
+                Ok(content) => content,
+                Err(status) => return deny(status),
+            }
         }
         "sessions" if target == result.actor => {
             r#"<p>Собственные сеансы доступны в <a href="/me/security/sessions">настройках аккаунта</a>.</p>"#.to_owned()

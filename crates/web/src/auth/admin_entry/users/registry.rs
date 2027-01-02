@@ -26,6 +26,9 @@ pub(crate) struct Lookup {
     direction: Option<String>,
     book_before: Option<i64>,
     book_after: Option<i64>,
+    conversation: Option<i64>,
+    mail_before: Option<i64>,
+    message_before: Option<i64>,
 }
 
 fn present(value: &Option<String>) -> Option<&str> {
@@ -58,6 +61,9 @@ impl Lookup {
             || self.direction.is_some()
             || self.book_before.is_some()
             || self.book_after.is_some()
+            || self.conversation.is_some()
+            || self.mail_before.is_some()
+            || self.message_before.is_some()
         {
             return None;
         }
@@ -79,6 +85,7 @@ impl Lookup {
             (Some(_), Some("rights")) => Ok("rights"),
             (Some(_), Some("books")) => Ok("books"),
             (Some(_), Some("sessions")) => Ok("sessions"),
+            (Some(_), Some("messages")) => Ok("messages"),
             _ => Err(StatusCode::BAD_REQUEST),
         }
     }
@@ -88,6 +95,17 @@ impl Lookup {
             return Err(StatusCode::BAD_REQUEST);
         }
         self.book_cursors()?;
+        if self.conversation.is_some() || self.mail_before.is_some() || self.message_before.is_some()
+        {
+            if self.tab()? != "messages"
+                || self.conversation.is_some_and(|id| id <= 0)
+                || self.mail_before.is_some_and(|id| id <= 0)
+                || self.message_before.is_some_and(|id| id <= 0)
+                || (self.message_before.is_some() && self.conversation.is_none())
+            {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+        }
         let cursor = match (&self.cursor_key, self.cursor_id, self.direction.as_deref()) {
             (None, None, None) => None,
             (Some(key), Some(id), Some("next" | "previous")) => Some(UserCursor {
@@ -141,6 +159,30 @@ impl Lookup {
     pub(super) fn book_path(&self, user: i64, cursor: i64, backwards: bool) -> String {
         let field = if backwards { "book_after" } else { "book_before" };
         format!("{}&{field}={cursor}", self.path(Some((user, "books"))))
+    }
+
+    pub(super) fn mail_selection(&self) -> (Option<i64>, Option<i64>, Option<i64>) {
+        (self.conversation, self.mail_before, self.message_before)
+    }
+
+    pub(super) fn mail_path(
+        &self,
+        user: i64,
+        conversation: Option<i64>,
+        mail_before: Option<i64>,
+        message_before: Option<i64>,
+    ) -> String {
+        let mut path = self.path(Some((user, "messages")));
+        for (name, value) in [
+            ("conversation", conversation),
+            ("mail_before", mail_before),
+            ("message_before", message_before),
+        ] {
+            if let Some(value) = value {
+                write!(path, "&{name}={value}").expect("String");
+            }
+        }
+        path
     }
 
     pub(super) fn session_action(&self, user: i64) -> String {
@@ -197,7 +239,7 @@ impl Lookup {
         }
     }
 
-    fn path(&self, target: Option<(i64, &str)>) -> String {
+    pub(super) fn path(&self, target: Option<(i64, &str)>) -> String {
         let mut fields = self.retained(true);
         if let Some((id, tab)) = target {
             fields.push(("user_id", id.to_string()));
@@ -396,7 +438,7 @@ fn pagination(page: &AdminUsersPage, query: &Lookup) -> String {
 
 pub(super) fn render_list(page: &AdminUsersPage, query: &Lookup) -> String {
     let mut body = format!(
-        r#"<section class="admin-users-workspace"><h1>Пользователи</h1>{}"#,
+        r#"<section class="admin-users-workspace"><h1>Пользователи</h1><nav class="admin-users-chat-links" aria-label="Общие чаты"><a class="ui-button ui-button--ghost" href="/odmen/mail/groups">Групповые чаты</a><a class="ui-button ui-button--ghost" href="/odmen/mail/book-rooms">Книжные чаты</a></nav>{}"#,
         filters_markup(query)
     );
     if page.rows.is_empty() {
@@ -465,7 +507,6 @@ pub(super) fn render_account(
         ("finance", "Финансы"),
     ] {
         let path = match key {
-            "messages" => format!("/odmen/mail/users/{id}"),
             "finance" => format!("/odmen/finance/refunds/user/{id}"),
             _ => query.path(Some((id, key))),
         };
@@ -481,7 +522,7 @@ pub(super) fn render_account(
         r#"<section class="admin-user-detail"><a href="{back}">К списку пользователей</a><h1>{name} (#{id})</h1>
         <nav class="admin-shell__tabs admin-user-tabs" aria-label="Карточка пользователя">{links}</nav>"#
     );
-    if matches!(tab, "books" | "sessions") {
+    if matches!(tab, "books" | "sessions" | "messages") {
         body.push_str(tab_content);
     } else if tab == "rights" {
         write!(
@@ -512,68 +553,5 @@ pub(super) fn render_account(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn exact_search_and_legacy_detail_are_distinct() {
-        let legacy = Lookup {
-            q: Some("42".into()),
-            ..Default::default()
-        };
-        assert_eq!(legacy.target(), Some(42));
-        assert_eq!(legacy.tab().unwrap(), "rights");
-        let list = Lookup {
-            q: Some("42".into()),
-            size: Some(20),
-            ..Default::default()
-        };
-        assert_eq!(list.target(), None);
-        assert_eq!(list.filters().unwrap().search, Some("42"));
-    }
-
-    #[test]
-    fn account_links_retain_only_typed_local_return_state() {
-        let query = Lookup {
-            q: Some("A&b/#".into()),
-            cursor_key: Some("name +".into()),
-            cursor_id: Some(8),
-            direction: Some("next".into()),
-            size: Some(50),
-            ..Default::default()
-        };
-        assert_eq!(
-            query.path(Some((42, "main"))),
-            "/odmen/users?q=A%26b%2F%23&size=50&cursor_key=name%20%2B&cursor_id=8&direction=next&user_id=42&tab=main"
-        );
-        let invalid = Lookup {
-            cursor_id: Some(1),
-            ..Default::default()
-        };
-        assert!(invalid.filters().is_err());
-    }
-
-    #[test]
-    fn embedded_session_return_cannot_switch_account() {
-        let query = Lookup {
-            user_id: Some(42),
-            tab: Some("sessions".into()),
-            size: Some(50),
-            ..Default::default()
-        };
-        assert_eq!(
-            query.session_return(42).unwrap().as_deref(),
-            Some("/odmen/users?size=50&user_id=42&tab=sessions")
-        );
-        assert!(query.session_return(43).is_err());
-        assert_eq!(Lookup::default().session_return(42).unwrap(), None);
-        let invalid = Lookup {
-            user_id: Some(42),
-            tab: Some("sessions".into()),
-            book_before: Some(1),
-            ..Default::default()
-        };
-        assert!(invalid.filters().is_err());
-    }
-
-}
+#[path = "registry_tests.rs"]
+mod tests;
