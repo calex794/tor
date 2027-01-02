@@ -90,6 +90,7 @@ pub(super) async fn mixed_workspace(
     ));
     let canonical = format!("/books/{joined}");
     assert_closed_participant(app, session, &canonical, joined).await;
+    assert_participant_issues(app, session, joined).await;
     for (path, cookie) in [
         (canonical.clone(), ""),
         (format!("{canonical}?view=reader"), session),
@@ -137,6 +138,7 @@ pub(super) async fn mixed_workspace(
     assert!(html.contains("value=\"moderator\" selected"));
     let moderator_token = snapshot(&html).to_owned();
     assert_closed_participant(app, session, &canonical, joined).await;
+    assert_participant_issues(app, session, joined).await;
     fixture_sql(&format!(
         "UPDATE book_members SET is_active=false
          WHERE book_id={joined} AND user_id={actor}"
@@ -149,6 +151,13 @@ pub(super) async fn mixed_workspace(
     let response = send(app, request("GET", &canonical, "", session, ORIGIN)).await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     assert!(!body_of(response).await.contains("Participant private chapter"));
+    let issues = format!("/me/books/{joined}/issues");
+    assert_eq!(
+        send(app, request("GET", &issues, "", session, ORIGIN))
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
     println!("H_WORKSPACE_ROLE_FILTER_BULK_SUBSET_REVOCATION_OK");
 }
 
@@ -167,5 +176,19 @@ async fn assert_closed_participant(app: &Router, session: &str, path: &str, book
     ] {
         assert!(!html.contains(forbidden), "{forbidden}");
     }
-    assert!(!html.contains(&format!("/me/books/{book}/")));
+    assert!(html.contains(&format!("href=\"/me/books/{book}/issues\"")));
+    for forbidden in ["settings", "chapters/", "registration-status", "cover/"] {
+        assert!(!html.contains(&format!("/me/books/{book}/{forbidden}")));
+    }
+}
+
+async fn assert_participant_issues(app: &Router, session: &str, book: i64) {
+    let path = format!("/me/books/{book}/issues");
+    let response = send(app, request("GET", &path, "", session, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let html = body_of(response).await;
+    assert!(html.contains("Ошибки текста"));
+    assert!(html.contains(&format!("href=\"/books/{book}\"")));
+    assert!(!html.contains(&format!("/me/books/{book}/chapters/")));
 }

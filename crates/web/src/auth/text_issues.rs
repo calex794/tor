@@ -180,11 +180,7 @@ pub(super) async fn author_page(
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let can_edit_chapter = page.can_edit_chapter;
-    let book_link = if can_edit_chapter {
-        format!("<a href=\"/me/books/{book_id}\">К книге</a>")
-    } else {
-        format!("<a href=\"/books/{book_id}\">К книге</a>")
-    };
+    let book_link = format!("<a href=\"/books/{book_id}\">К книге</a>");
     let mut cards = String::new();
     for issue in page.issues {
         let name = match issue.issue_type.as_str() {
@@ -213,7 +209,7 @@ pub(super) async fn author_page(
         let edit_action = if issue.is_paid {
             format!(
                 "<p>Обращение к купленной редакции. Изменить её может только владелец; \
-                 <a href=\"/me/books/{book_id}\">управление книгой</a>.</p>"
+                 <a href=\"/books/{book_id}\">управление книгой</a>.</p>"
             )
         } else if can_edit_chapter {
             format!(

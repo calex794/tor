@@ -311,7 +311,7 @@ fn render(
             )
         } else {
             format!(
-                r#"<nav class="book-owner-actions" aria-label="Рабочие действия"><a class="ui-button ui-button--ghost ui-button--small" href="/books/{book}/stats">Статистика</a></nav>"#
+                r#"<nav class="book-owner-actions" aria-label="Рабочие действия"><a class="ui-button ui-button--ghost ui-button--small" href="/books/{book}/stats">Статистика</a><a class="ui-button ui-button--ghost ui-button--small" href="/me/books/{book}/issues">Ошибки текста</a></nav>"#
             )
         };
         let chapter_actions = if owner {
@@ -508,7 +508,15 @@ mod tests {
         assert!(html.contains("/books/42/stats"));
         assert!(html.contains("Обложка недоступна"));
         assert!(!html.contains("reason"));
-        assert!(!html.contains("/me/books/42/"));
+        assert!(html.contains("href=\"/me/books/42/issues\""));
+        for forbidden in [
+            "/me/books/42/settings",
+            "/me/books/42/chapters/",
+            "/me/books/42/registration-status",
+            "/me/books/42/cover/",
+        ] {
+            assert!(!html.contains(forbidden), "{forbidden}");
+        }
         assert!(!html.contains("name=\"csrf_token\""));
         assert!(!html.contains("<!--PRIMARY_ACTION-->"));
         assert!(!html.contains("<!--BOOK_DETAIL_RECOMMENDATIONS-->"));
