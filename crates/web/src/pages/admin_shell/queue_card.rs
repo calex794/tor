@@ -132,6 +132,22 @@ fn waiting_text(seconds: i64) -> String {
     }
 }
 
+/// Render a same-origin preview, or an explicit unavailable state.
+pub(crate) fn cover_preview(src: Option<&str>, label: &str) -> String {
+    let label = escape_html(label);
+    match src {
+        Some(src) => {
+            let src = escape_html(src);
+            format!(
+                r#"<details class="admin-queue-card__cover"><summary><img src="{src}" width="80" height="120" loading="lazy" alt="{label}"><span>{label}</span></summary></details>"#
+            )
+        }
+        None => format!(
+            r#"<div class="admin-queue-card__cover admin-queue-card__cover--unavailable"><div class="registration-cover--empty">Недоступна</div><span>{label}</span></div>"#
+        ),
+    }
+}
+
 /// Body is escaped server-rendered HTML supplied by the existing queue renderer.
 /// CSRF is raw; it is escaped exactly once here. No client-supplied role or route.
 pub(crate) fn render(body: &str, decision: Option<QueueDecision>, csrf: &str) -> String {
