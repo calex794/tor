@@ -67,8 +67,7 @@ pub(super) async fn verify(
         "object": encrypted.object.object_id.as_str(),
         "plaintext_sha256": hex::encode(sha256_bytes(expected.as_bytes())),
     });
-    let script =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/pack_direct_browser.cjs");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/pack_direct_browser.cjs");
     let output = tokio::task::spawn_blocking(move || {
         let mut command = Command::new("timeout");
         command
