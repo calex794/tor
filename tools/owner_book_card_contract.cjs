@@ -28,6 +28,7 @@ async function assertOwnerBookCards(page, width) {
       && url.searchParams.get('page') === number);
     assert.equal(await list.locator('input[name="q"]').count(), 1);
     assert.equal(await page.locator('.ui-page-header .owner-book-total').count(), 1);
+    assert.equal(await page.locator('#my-layers-heading').count(), 0);
   }
   const selection=page.locator('[data-owner-selection]');
   if (await selection.count()) {

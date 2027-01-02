@@ -8,7 +8,7 @@ use tor_contracts::guest_reading::GuestReadingPolicy;
 use crate::pages::{escape_html, private_account_layout as layout};
 
 mod owned_book_list;
-pub use owned_book_list::{index, index_with_layers};
+pub use owned_book_list::index;
 pub(crate) use owned_book_list::{index_with_card_facts, OwnedBookNavigation, OwnerCardMetrics};
 
 #[cfg(test)]
@@ -91,7 +91,7 @@ pub fn layers_index_for_owner(
         )
         .replace("<!--LAYER_COUNT-->", &layers.len().to_string())
         .replace("<!--LAYER_LIST-->", &list);
-    layout("Мои пакеты", "Ваши книжные пакеты и их состав.", &content)
+    layout("Мои пакеты книг", "Ваши книжные пакеты и их состав.", &content)
 }
 
 #[cfg(test)]
@@ -455,32 +455,11 @@ mod tests {
     }
 
     #[test]
-    fn d_05_owned_layer_navigation_is_escaped_and_feature_scoped() {
-        let layers = vec![OwnedLayerSummary {
-            layer_id: 91,
-            title: "Layer <script>alert(1)</script>".to_owned(),
-            description: String::new(),
-            status: "active".to_owned(),
-            metadata_revision: 1,
-            published_terms: None,
-        }];
-        let visible = index_with_layers(
-            &OwnedBooksPage::default(),
-            &HashSet::new(),
-            &layers,
-            "csrf",
-            false,
-        )
-        .0;
-        assert!(visible.contains("/me/layers/91/books"));
-        assert!(visible.contains("/me/layers/new"));
-        assert!(visible.contains("href=\"/me/layers\""));
-        assert!(visible.contains("Layer &lt;script&gt;alert(1)&lt;/script&gt;"));
-        assert!(!visible.contains("<script>alert(1)</script>"));
-        assert!(!visible.contains("user_id"));
-        let disabled = index(&OwnedBooksPage::default(), &HashSet::new(), "csrf", false).0;
-        assert!(!disabled.contains("my-layers-heading"));
-        assert!(!disabled.contains("/me/layers/91/books"));
+    fn d_05_owner_books_has_no_duplicate_package_listing() {
+        let html = index(&OwnedBooksPage::default(), &HashSet::new(), "csrf", false).0;
+        assert!(!html.contains("my-layers-heading"));
+        assert!(!html.contains("/me/layers/new"));
+        assert!(!html.contains("/me/layers/91/books"));
     }
 
     #[test]

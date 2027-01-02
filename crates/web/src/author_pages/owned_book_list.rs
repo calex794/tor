@@ -4,7 +4,6 @@ use axum::response::Html;
 use std::{collections::HashSet, fmt::Write};
 use tor_books::repositories::postgres::book_delayed_schedule::OwnerBookCardFacts;
 use tor_books::services::owned_book_list::{OwnedBookListSpec, OwnedBookSort, OwnedBooksPage};
-use tor_commerce::domain::layers::OwnedLayerSummary;
 
 mod card_metrics;
 pub(crate) use card_metrics::OwnerCardMetrics;
@@ -15,17 +14,15 @@ pub fn index(
     csrf: &str,
     uploads_enabled: bool,
 ) -> Html<String> {
-    render_index(page, covers, None, csrf, uploads_enabled, None, &OwnerCardMetrics::default(), None)
-}
-
-pub fn index_with_layers(
-    page: &OwnedBooksPage,
-    covers: &HashSet<u64>,
-    layers: &[OwnedLayerSummary],
-    csrf: &str,
-    uploads_enabled: bool,
-) -> Html<String> {
-    render_index(page, covers, Some(layers), csrf, uploads_enabled, None, &OwnerCardMetrics::default(), None)
+    render_index(
+        page,
+        covers,
+        csrf,
+        uploads_enabled,
+        None,
+        &OwnerCardMetrics::default(),
+        None,
+    )
 }
 
 pub(crate) struct OwnedBookNavigation<'a> {
@@ -39,20 +36,18 @@ pub(crate) struct OwnedBookNavigation<'a> {
 pub(crate) fn index_with_card_facts(
     page: &OwnedBooksPage,
     covers: &HashSet<u64>,
-    layers: Option<&[OwnedLayerSummary]>,
     csrf: &str,
     uploads_enabled: bool,
     navigation: Option<&OwnedBookNavigation<'_>>,
     metrics: &OwnerCardMetrics,
     total_owned: Option<i64>,
 ) -> Html<String> {
-    render_index(page, covers, layers, csrf, uploads_enabled, navigation, metrics, total_owned)
+    render_index(page, covers, csrf, uploads_enabled, navigation, metrics, total_owned)
 }
 
 fn render_index(
     page: &OwnedBooksPage,
     covers: &HashSet<u64>,
-    layers: Option<&[OwnedLayerSummary]>,
     csrf: &str,
     uploads_enabled: bool,
     snapshot: Option<&OwnedBookNavigation<'_>>,
@@ -167,35 +162,6 @@ fn render_index(
     }
     let filters = snapshot.map_or_else(|| owned_book_filters(page), snapshot_filters);
     let navigation = snapshot.map_or_else(|| owned_book_pagination(page), snapshot_pagination);
-    let layer_section = layers.map_or_else(String::new, |owned| {
-        let mut section = String::from(
-            "<section class=\"author-workspace__layers\" aria-labelledby=\"my-layers-heading\">\
-             <h2 id=\"my-layers-heading\">Мои пакеты книг</h2>",
-        );
-        section.push_str(
-            "<p><a class=\"button\" href=\"/me/layers/new\">Создать пакет</a> <a class=\"text-link\" href=\"/me/layers\">Все мои пакеты</a></p>",
-        );
-        if owned.is_empty() {
-            section.push_str("<p class=\"empty-state\">Пакетов пока нет.</p>");
-        } else {
-            section.push_str("<ul class=\"author-book-list\">");
-            for layer in owned {
-                write!(
-                    section,
-                    "<li><a class=\"author-book-link\" href=\"/me/layers/{}/books\">{} — настроить пакет</a></li>",
-                    layer.layer_id,
-                    escape_html(&layer.title)
-                )
-                .expect("write String");
-            }
-            section.push_str("</ul>");
-            if owned.len() == 100 {
-                section.push_str("<p>Показаны последние 100 пакетов.</p>");
-            }
-        }
-        section.push_str("</section>");
-        section
-    });
     let total = total_owned.map_or_else(
         || String::from(r#"<span class="text-muted"> · Число книг недоступно</span>"#),
         |count| format!(r#"<span class="text-muted owner-book-total" aria-label="Всего книг: {count}"> ({count})</span>"#),
@@ -216,8 +182,7 @@ fn render_index(
         .replace("<!--BOOK_TOTAL-->", &total)
         .replace("<!--BOOK_FILTERS-->", &filters)
         .replace("<!--BOOK_LIST-->", &list)
-        .replace("<!--BOOK_PAGINATION-->", &navigation)
-        .replace("<!--LAYER_SECTION-->", &layer_section);
+        .replace("<!--BOOK_PAGINATION-->", &navigation);
     layout(
         "Мои книги",
         "Управление вашими книгами и главами.",

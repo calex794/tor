@@ -17,8 +17,6 @@ use tor_books::{
         owned_book_list::{OwnedBookListSpec, OwnedBooksPage, MAX_OWNER_SNAPSHOT_IDS},
     },
 };
-use tor_commerce::{repositories::layers::PgLayers, services::layers::LayerService};
-use tor_contracts::paid_delivery::PositiveId;
 
 mod layer_books;
 mod layer_cover_choice;
@@ -352,19 +350,6 @@ pub(super) async fn author_index(
     } else {
         HashSet::new()
     };
-    let layers = if layer_books::enabled() {
-        let Ok(actor) = PositiveId::new(actor) else {
-            return deny(StatusCode::SERVICE_UNAVAILABLE);
-        };
-        let service = LayerService::new(PgLayers::new(state.accounts.pool().clone()));
-        match service.owned_layers(actor, 100).await {
-            Ok(layers) if books.is_empty() && layers.is_empty() => None,
-            Ok(layers) => Some(layers),
-            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-        }
-    } else {
-        None
-    };
     let ids: Vec<_> = books.iter().map(|book| book.id).collect();
     let reader = tor_reading::repositories::book_stats::PgBookStats::new(
         state.accounts.pool().clone(),
@@ -386,7 +371,6 @@ pub(super) async fn author_index(
     let html = author_pages::index_with_card_facts(
         page,
         &covers,
-        layers.as_deref(),
         &csrf,
         state.cover_upload_enabled,
         navigation,
