@@ -48,6 +48,7 @@ CREATE TABLE chapter_import_upload_sessions (
         octet_length(manifest) BETWEEN 52 AND 1292
         AND (octet_length(manifest)-12)%40=0),
     fingerprint BYTEA NOT NULL CHECK (octet_length(fingerprint)=32),
+    reviewed_digest BYTEA NOT NULL CHECK (octet_length(reviewed_digest)=32),
     reviewed_revision BIGINT NOT NULL CHECK (reviewed_revision>=0),
     reviewed_highest INTEGER NOT NULL CHECK (reviewed_highest>=0),
     public_book BOOLEAN NOT NULL,
@@ -78,3 +79,76 @@ CREATE INDEX chapter_import_upload_expiry
     WHERE phase IN ('open','discarding');
 COMMENT ON TABLE chapter_import_upload_sessions IS
     'S023: immutable selected-record descriptors, verified receipts and upload/cleanup fences; never chapter plaintext.';
+
+
+-- S023: one metadata projection for paging and the final reviewed-state seal.
+-- No chapter text is returned. The last branch matches private queue readiness
+-- (ready_announcements), without calculating dates or public preview windows.
+CREATE FUNCTION tor_import_toc_rows(
+    p_book bigint, p_actor bigint, p_after bigint, p_limit bigint
+) RETURNS TABLE(number integer,title text,order_key bigint,state text)
+LANGUAGE sql STABLE SECURITY INVOKER AS $$
+    SELECT c.chapter_no,
+           CASE WHEN c.is_deleted OR c.admin_hold OR c.author_draft_archived_at IS NOT NULL
+                THEN NULL ELSE c.title END,
+           COALESCE(c.display_order_key,c.chapter_no::bigint*4294967296),
+           CASE WHEN c.is_deleted OR c.admin_hold OR c.author_draft_archived_at IS NOT NULL
+                  THEN 'reserved'
+                WHEN c.author_republication_pending OR c.reader_released_at>statement_timestamp()
+                  OR EXISTS (SELECT 1 FROM chapter_scheduled_releases s
+                      WHERE s.chapter_id=c.id AND s.book_id=c.book_id
+                        AND s.owner_user_id=p_actor AND s.status IN ('pending','claimed')
+                        AND c.visibility='draft' AND s.expected_revision=c.edit_revision
+                        AND s.version_id=d.version_id) THEN 'delayed'
+                WHEN b.registration_approval_decision_id IS NULL
+                  AND (b.visibility='draft' OR b.visibility_status='pending_moderation')
+                  AND (c.author_registration_release_pending
+                       OR (c.visibility='public' AND p.chapter_id IS NOT NULL))
+                  THEN 'awaiting_approval'
+                WHEN c.visibility='public' AND p.chapter_id IS NOT NULL
+                  THEN CASE WHEN b.visibility='public' AND b.visibility_status='active'
+                            THEN 'published' ELSE 'unavailable' END
+                WHEN c.visibility='draft' AND NOT c.author_registration_release_pending
+                  AND p.version_id IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM chapter_scheduled_releases s
+                                  WHERE s.chapter_id=c.id AND s.status IN ('pending','claimed'))
+                  AND (CASE
+                    WHEN c.access_level='free' AND c.price_amount=0 THEN EXISTS (
+                        SELECT 1 FROM chapter_versions v WHERE v.chapter_id=c.id AND v.id=d.version_id)
+                    WHEN c.access_level='paid' AND c.price_amount>0 THEN EXISTS (
+                        SELECT 1 FROM chapter_versions v
+                        JOIN storage_objects o ON o.id=v.storage_object_id
+                        JOIN chapter_reader_manifests m ON m.chapter_id=c.id
+                            AND m.version_id=v.id AND m.storage_object_id=o.id
+                        WHERE v.chapter_id=c.id AND v.version_no=c.edit_revision
+                          AND o.state='attached' AND o.object_kind='chapter'
+                          AND o.verified_at IS NOT NULL)
+                    ELSE false END)
+                  THEN 'delayed'
+                ELSE 'unavailable' END
+    FROM books b JOIN chapters c ON c.book_id=b.id
+    LEFT JOIN chapter_publications p ON p.chapter_id=c.id
+    LEFT JOIN chapter_working_drafts d ON d.chapter_id=c.id
+    WHERE b.id=p_book AND b.owner_user_id=p_actor
+      AND COALESCE(c.display_order_key,c.chapter_no::bigint*4294967296)>p_after
+    ORDER BY COALESCE(c.display_order_key,c.chapter_no::bigint*4294967296),c.id
+    LIMIT p_limit
+$$;
+
+-- Fixed-width per-row digests bound aggregate memory independently of title
+-- lengths. At most 32 bytes per occupied number, one ordered pass; this is
+-- never evaluated once per chapter or per uploaded part.
+-- Wire: domain UTF-8, book i64, SHA256(row) for each row in displayed order.
+-- Row: number i32, key i64, state length i32 and UTF-8, title length i32
+-- (-1 for reserved NULL), UTF-8 title if present. All integers big-endian.
+CREATE FUNCTION tor_import_toc_digest(p_book bigint,p_actor bigint)
+RETURNS bytea LANGUAGE sql STABLE SECURITY INVOKER AS $$
+    SELECT sha256(convert_to('tor-import-toc-v1','UTF8') || int8send(p_book) ||
+        COALESCE(string_agg(sha256(
+            int4send(r.number) || int8send(r.order_key) ||
+            int4send(octet_length(convert_to(r.state,'UTF8'))) || convert_to(r.state,'UTF8') ||
+            int4send(COALESCE(octet_length(convert_to(r.title,'UTF8')),-1)) ||
+            COALESCE(convert_to(r.title,'UTF8'),''::bytea)
+        ),''::bytea ORDER BY r.order_key),''::bytea))
+    FROM tor_import_toc_rows(p_book,p_actor,0,NULL) r
+$$;

@@ -98,7 +98,7 @@ impl PgFreeS3Publication {
         let mut tx = self.pool.begin().await.map_err(write_error)?;
         let job = sqlx::query(
             "SELECT actor_user_id,book_id,command_key,status,lease_epoch,
-                    approved_fingerprint,expected_chapter_count,
+                    approved_fingerprint,expected_chapter_count,source_filename,
                     locked_until>clock_timestamp() AS lease_valid
              FROM chapter_import_jobs WHERE id=$1 FOR UPDATE",
         )
@@ -216,6 +216,11 @@ impl PgFreeS3Publication {
         if status != "running" || !job.try_get::<bool, _>("lease_valid").map_err(write_error)? {
             return Err(AuthorError::Conflict);
         }
+        let source_filename: String = job.try_get("source_filename").map_err(write_error)?;
+        crate::repositories::postgres::import_toc::verify_reviewed_import(
+            &mut tx, job_id, actor, book, mode, &source_filename,
+        )
+        .await?;
         let visibility = match mode {
             ChapterImportMode::DraftBook => "draft",
             ChapterImportMode::PublishedAppend | ChapterImportMode::ImmediateAppend => "public",

@@ -153,6 +153,27 @@ class ImportContentFingerprint {
   }
 }
 
+// Hash exactly the accumulated server metadata, including occupied numbers
+// with hidden titles. The SQL seal uses the same fixed-width row hashes.
+function reviewedImportTocDigest(book, entries) {
+  const encoder = new TextEncoder();
+  const integer = value => {
+    const bytes = new Uint8Array(4);
+    new DataView(bytes.buffer).setInt32(0, value);
+    return bytes;
+  };
+  const whole = new ImportSha256().update(encoder.encode('tor-import-toc-v1')).update(importU64(book));
+  for (const row of entries) {
+    const state = encoder.encode(row.state);
+    const title = row.title === null ? null : encoder.encode(row.title);
+    const digest = new ImportSha256().update(integer(row.number)).update(importU64(row.orderKey))
+      .update(integer(state.length)).update(state).update(integer(title === null ? -1 : title.length));
+    if (title !== null) digest.update(title);
+    whole.update(digest.digest());
+  }
+  return importHex(whole.digest());
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { ImportSha256, ImportContentFingerprint, importHex };
+  module.exports = { ImportSha256, ImportContentFingerprint, importHex, reviewedImportTocDigest };
 }

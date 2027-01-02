@@ -31,7 +31,7 @@ impl PgFreeS3Publication {
         }
         let mut tx = self.pool.begin().await.map_err(write_error)?;
         let row=sqlx::query("SELECT status,lease_epoch,actor_user_id,book_id,command_key,
-            approved_fingerprint,expected_chapter_count,COALESCE(locked_until>now(),false) AS lease_valid
+            approved_fingerprint,expected_chapter_count,source_filename,COALESCE(locked_until>now(),false) AS lease_valid
             FROM chapter_import_jobs WHERE id=$1 FOR UPDATE")
             .bind(job_id).fetch_optional(&mut *tx).await.map_err(write_error)?.ok_or(AuthorError::Conflict)?;
         let status: String = row.try_get("status").map_err(write_error)?;
@@ -50,6 +50,11 @@ impl PgFreeS3Publication {
         {
             return Err(AuthorError::Conflict);
         }
+        let source_filename: String = row.try_get("source_filename").map_err(write_error)?;
+        crate::repositories::postgres::import_toc::verify_reviewed_import(
+            &mut tx, job_id, actor, book, mode, &source_filename,
+        )
+        .await?;
         let saved = finish_transaction(
             &mut tx,
             ImportBatch {

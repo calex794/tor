@@ -22,6 +22,7 @@ pub struct ReviewedToc {
 pub struct UploadSpec {
     pub manifest: SourceManifest,
     pub fingerprint: [u8; 32],
+    pub reviewed_digest: [u8; 32],
     pub reviewed: ReviewedToc,
     pub publish_now: bool,
 }
@@ -65,6 +66,7 @@ struct StoredUpload {
     book_id: i64,
     manifest: Vec<u8>,
     fingerprint: Vec<u8>,
+    reviewed_digest: Vec<u8>,
     reviewed_revision: i64,
     reviewed_highest: i32,
     public_book: bool,
@@ -85,6 +87,11 @@ impl StoredUpload {
                 .map_err(|_| ImportJobsError::Unavailable)?,
             fingerprint: self
                 .fingerprint
+                .as_slice()
+                .try_into()
+                .map_err(|_| ImportJobsError::Unavailable)?,
+            reviewed_digest: self
+                .reviewed_digest
                 .as_slice()
                 .try_into()
                 .map_err(|_| ImportJobsError::Unavailable)?,
@@ -160,7 +167,7 @@ async fn lock_session(
     command: &str,
 ) -> Result<Option<StoredUpload>, ImportJobsError> {
     sqlx::query_as(
-        "SELECT book_id,manifest,fingerprint,reviewed_revision,reviewed_highest,
+        "SELECT book_id,manifest,fingerprint,reviewed_digest,reviewed_revision,reviewed_highest,
                 public_book,reader_visible_book,publish_now,verified_mask,phase,
                 expires_at>clock_timestamp() AS live,
                 COALESCE(lease_until>clock_timestamp(),false) AS busy,lease_epoch,lease_op
@@ -172,6 +179,24 @@ async fn lock_session(
     .fetch_optional(&mut **tx)
     .await
     .map_err(db_error)
+}
+
+async fn verify_digest(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: i64,
+    book: i64,
+    expected: &[u8; 32],
+) -> Result<(), ImportJobsError> {
+    let current: Vec<u8> = sqlx::query_scalar("SELECT tor_import_toc_digest($1,$2)")
+        .bind(book)
+        .bind(actor)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(db_error)?;
+    if current.as_slice() != expected.as_slice() {
+        return Err(ImportJobsError::Conflict);
+    }
+    Ok(())
 }
 
 async fn acquire(
@@ -242,11 +267,11 @@ impl PgImportUploads {
             if !exact {
                 return Err(ImportJobsError::Conflict);
             }
-            // If a session exists, the reviewed state is part of replay identity.
-            if let Some(row) = lock_session(&mut tx, actor, command).await? {
-                if row.book_id != book || row.spec()? != *spec || row.phase != "queued" {
-                    return Err(ImportJobsError::Conflict);
-                }
+            let row = lock_session(&mut tx, actor, command)
+                .await?
+                .ok_or(ImportJobsError::Conflict)?;
+            if row.book_id != book || row.spec()? != *spec || row.phase != "queued" {
+                return Err(ImportJobsError::Conflict);
             }
             tx.commit().await.map_err(db_error)?;
             return Ok(BeginUpload::Queued(id));
@@ -254,6 +279,7 @@ impl PgImportUploads {
         if current != spec.reviewed {
             return Err(ImportJobsError::Conflict);
         }
+        verify_digest(&mut tx, actor, book, &spec.reviewed_digest).await?;
         if let Some(row) = lock_session(&mut tx, actor, command).await? {
             row.require_open()?;
             if row.book_id != book || row.spec()? != *spec {
@@ -266,8 +292,8 @@ impl PgImportUploads {
         let inserted = sqlx::query(
             "INSERT INTO chapter_import_upload_sessions
                 (actor_user_id,book_id,command_key,manifest,fingerprint,
-                 reviewed_revision,reviewed_highest,public_book,reader_visible_book,publish_now)
-             SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10
+                 reviewed_revision,reviewed_highest,public_book,reader_visible_book,publish_now,reviewed_digest)
+             SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11
              WHERE NOT EXISTS (SELECT 1 FROM chapter_import_jobs
                                WHERE book_id=$2 AND status IN ('queued','running'))
              ON CONFLICT DO NOTHING",
@@ -282,6 +308,7 @@ impl PgImportUploads {
         .bind(spec.reviewed.public_book)
         .bind(spec.reviewed.reader_visible_book)
         .bind(spec.publish_now)
+        .bind(spec.reviewed_digest.as_slice())
         .execute(&mut *tx)
         .await
         .map_err(db_error)?;

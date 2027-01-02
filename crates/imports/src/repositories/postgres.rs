@@ -1,6 +1,5 @@
 //! G-owned PostgreSQL queue. No chapter writes or S3 I/O occur in this repository.
 use crate::domain::{
-    structured_source::{selected_root, MAX_MANIFEST_BYTES, MIN_MANIFEST_BYTES, SOURCE_FILENAME},
     ChapterImportClaim, ChapterImportStatus, ImportJobsError, TerminalImportSource,
 };
 use sqlx::{PgPool, Row};
@@ -28,7 +27,7 @@ impl PgImportJobs {
         .map_err(|_| ImportJobsError::Unavailable)?;
         sqlx::query(
             "SELECT actor_user_id,book_id,command_key,manifest,fingerprint,
-                    reviewed_revision,reviewed_highest,public_book,reader_visible_book,
+                    reviewed_digest,reviewed_revision,reviewed_highest,public_book,reader_visible_book,
                     publish_now,verified_mask,phase,lease_epoch,lease_op,lease_until,expires_at
              FROM chapter_import_upload_sessions LIMIT 0",
         )
@@ -188,11 +187,9 @@ impl PgImportJobs {
         published_append: bool,
     ) -> Result<(i64, bool), ImportJobsError> {
         let lower = filename.to_ascii_lowercase();
-        let correct_key = if filename == SOURCE_FILENAME {
-            selected_root(actor, book, command_key).as_deref() == Some(key)
-        } else {
-            key == format!("staging/chapters/{actor}/{book}/{command_key}")
-        };
+        // Structured sources are admitted only through the fenced upload
+        // handoff, which retains the exact reviewed TOC and publication mode.
+        let correct_key = key == format!("staging/chapters/{actor}/{book}/{command_key}");
         if actor <= 0
             || book <= 0
             || !valid_command_key(command_key)
@@ -208,10 +205,8 @@ impl PgImportJobs {
             || filename.contains('/')
             || filename.contains('\\')
             || filename.chars().any(char::is_control)
-            || !(lower.ends_with(".txt") || lower.ends_with(".md") || filename == SOURCE_FILENAME)
+            || !(lower.ends_with(".txt") || lower.ends_with(".md"))
             || !(1..=700_000).contains(&size)
-            || (filename == SOURCE_FILENAME
-                && !(MIN_MANIFEST_BYTES as i64..=MAX_MANIFEST_BYTES as i64).contains(&size))
             || count <= 0
         {
             return Err(ImportJobsError::Invalid);

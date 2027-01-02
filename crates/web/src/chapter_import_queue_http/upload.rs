@@ -39,6 +39,7 @@ pub(super) struct UploadQuery {
 #[derive(Deserialize)]
 struct BeginInput {
     fingerprint: String,
+    reviewed_digest: String,
     reviewed_revision: String,
     reviewed_highest: i32,
     public_book: bool,
@@ -204,6 +205,7 @@ fn spec(input: BeginInput) -> Option<UploadSpec> {
     Some(UploadSpec {
         manifest: SourceManifest::new(parts).ok()?,
         fingerprint: parse_hex_hash(&input.fingerprint)?,
+        reviewed_digest: parse_hex_hash(&input.reviewed_digest)?,
         reviewed: ReviewedToc {
             revision: input.reviewed_revision.parse().ok()?,
             highest: input.reviewed_highest,

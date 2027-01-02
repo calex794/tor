@@ -41,6 +41,7 @@ class PreparedImport {
     }
     this.manifest = {
       fingerprint: fingerprint.digest(),
+      reviewed_digest: this.header.digest,
       reviewed_revision: String(this.header.revision),
       reviewed_highest: this.header.highest,
       public_book: this.header.publicBook,

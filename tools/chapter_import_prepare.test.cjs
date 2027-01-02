@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
-const { ImportSha256, ImportContentFingerprint, importHex } = require('../crates/web/assets/chapter-import-fingerprint.js');
+const { ImportSha256, ImportContentFingerprint, importHex, reviewedImportTocDigest } = require('../crates/web/assets/chapter-import-fingerprint.js');
 const { PreparedImport } = require('../crates/web/assets/chapter-import-prepare.js');
 
 const nativeHash = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -57,10 +57,12 @@ test('two-pass manifest matches native canonical fingerprints for all three publ
   ]) {
     const {rows, calls, source, summary} = fixture();
     const book = '9007199254740993';
-    const prepared = new PreparedImport(source,summary,{revision:123n,highest:1000,publicBook,readerVisibleBook:publicBook},book,publishNow,4096);
+    const digest = reviewedImportTocDigest(book, []);
+    const prepared = new PreparedImport(source,summary,{revision:123n,highest:1000,publicBook,readerVisibleBook:publicBook,digest},book,publishNow,4096);
     const manifest = await prepared.prepare();
     assert.equal(manifest.fingerprint,canonical(book,rows.slice(1000),domain));
     assert.equal(manifest.reviewed_revision,'123');
+    assert.equal(manifest.reviewed_digest,digest);
     assert.equal(manifest.parts.reduce((n,p)=>n+p.chapters,0),501);
     assert(manifest.parts.length>1);
     let part;
@@ -90,4 +92,29 @@ test('manifest rejects regenerated changed bytes even with the same record lengt
   await prepared.prepare();
   rows[1000].body=rows[1000].body.replace('Конец','Финал');
   await assert.rejects(()=>prepared.next(), /изменился/);
+});
+
+test('reviewed TOC digest binds exact titles, order, state and reserved numbers',()=>{
+  const book='9007199254740993';
+  const entries=[
+    {number:2,orderKey:4294967296n,state:'published',title:'Глава 😀'},
+    {number:1,orderKey:8589934592n,state:'reserved',title:null},
+    {number:3,orderKey:12884901888n,state:'delayed',title:'Ещё'},
+  ];
+  const native=createHash('sha256').update('tor-import-toc-v1').update(u64(book));
+  for(const row of entries){
+    const state=Buffer.from(row.state),title=row.title===null?null:Buffer.from(row.title);
+    const h=createHash('sha256').update(i32(row.number)).update(u64(row.orderKey))
+      .update(i32(state.length)).update(state).update(i32(title===null?-1:title.length));
+    if(title)h.update(title);
+    native.update(h.digest());
+  }
+  const exact=reviewedImportTocDigest(book,entries);
+  assert.equal(exact,native.digest('hex'));
+  for(const changed of [
+    [{...entries[0],title:'Другое'},...entries.slice(1)],
+    [entries[0],{...entries[1],state:'delayed',title:'Восстановлена'},entries[2]],
+    [entries[1],entries[0],entries[2]],entries.slice(0,2),
+  ])assert.notEqual(reviewedImportTocDigest(book,changed),exact);
+  assert.notEqual(reviewedImportTocDigest('42',entries),exact);
 });

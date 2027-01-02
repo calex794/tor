@@ -32,7 +32,8 @@ self.onmessage = ({ data }) => {
     if (action === 'prepare-confirmation') {
       if (!combined) combined = new FinalImportToc(existing, index);
       if (preparedImport || selectedStream) throw new Error('Выбор уже зафиксирован.');
-      preparedImport = new PreparedImport(index, combined.summary, existing.header, data.book, data.publishNow);
+      const header = { ...existing.header, digest: reviewedImportTocDigest(data.book, existing.entries) };
+      preparedImport = new PreparedImport(index, combined.summary, header, data.book, data.publishNow);
       try {
         return await preparedImport.prepare((written, total) => {
           self.postMessage({ id, progress: { written, total } });

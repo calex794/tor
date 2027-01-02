@@ -311,7 +311,7 @@ impl PgAuthoring {
             .map_err(|_| AuthorError::Unavailable)?;
         let row = sqlx::query(
             "SELECT status,lease_epoch,actor_user_id,book_id,command_key,
-                    approved_fingerprint,expected_chapter_count,
+                    approved_fingerprint,expected_chapter_count,source_filename,
                     COALESCE(locked_until > now(), FALSE) AS lease_valid
              FROM chapter_import_jobs WHERE id=$1 FOR UPDATE",
         )
@@ -354,6 +354,13 @@ impl PgAuthoring {
             return Err(AuthorError::Conflict);
         }
 
+        let source_filename: String = row
+            .try_get("source_filename")
+            .map_err(|_| AuthorError::Unavailable)?;
+        super::import_toc::verify_reviewed_import(
+            &mut tx, job_id, actor, book, mode, &source_filename,
+        )
+        .await?;
         let saved =
             import_batch_in_transaction(&mut tx, actor, book, &command_key, chapters, mode).await?;
         let updated = sqlx::query(

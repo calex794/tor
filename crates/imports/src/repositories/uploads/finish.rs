@@ -69,6 +69,7 @@ impl PgImportUploads {
         if row.busy || row.verified_mask != full || spec.reviewed != current {
             return Err(ImportJobsError::Conflict);
         }
+        verify_digest(&mut tx, actor, book, &spec.reviewed_digest).await?;
         let epoch = acquire(&mut tx, actor, command, FINISH).await?;
         tx.commit().await.map_err(db_error)?;
         Ok(FinishLease {
@@ -106,6 +107,7 @@ impl PgImportUploads {
         {
             return Err(ImportJobsError::Conflict);
         }
+        verify_digest(&mut tx, lease.actor, lease.book, &spec.reviewed_digest).await?;
         let bytes = spec.manifest.encode();
         let hash: [u8; 32] = Sha256::digest(&bytes).into();
         let job: i64 = sqlx::query_scalar(
