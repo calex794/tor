@@ -11,6 +11,7 @@ use tor_accounts::repositories::{
 pub(super) struct DeletionQueueFilters<'a> {
     pub administrator: bool,
     pub infos: &'a ModerationCardInfos,
+    pub preview_available: bool,
     pub search: Option<&'a str>,
     pub level: Option<&'a str>,
     pub wait: Option<&'a str>,
@@ -61,9 +62,24 @@ pub(super) fn render_deletion_queue(
                 Some(item.owner_user_id),
                 "Владелец",
             );
+            let src = filters
+                .infos
+                .get(&(item.book_id, item.request_revision))
+                .filter(|info| {
+                    filters.preview_available && info.actor_id == Some(item.owner_user_id)
+                })
+                .and_then(|info| info.approved_cover_revision)
+                .map(|slot| {
+                    format!(
+                        "/odmen/moderation/cover-preview/deletion/{}/{}/{slot}",
+                        item.book_id, item.request_revision
+                    )
+                });
+            let cover = queue_card::cover_preview(src.as_deref(), "Обложка книги");
             let body = format!(
-                r#"<h2>{title}</h2><p>Книга #{book} · Заявка #{revision}</p>{meta}
-                <p><a href="/moderation/books/{book}/history">История решений</a></p>"#,
+                r#"<div class="admin-queue-card__media">{cover}<div><h2>{title}</h2>
+                <p>Книга #{book} · Заявка #{revision}</p>{meta}
+                <p><a href="/moderation/books/{book}/history">История решений</a></p></div></div>"#,
                 book = item.book_id,
                 revision = item.request_revision,
             );
@@ -180,6 +196,7 @@ mod tests {
             DeletionQueueFilters {
                 administrator: true,
                 infos: &ModerationCardInfos::new(),
+                preview_available: false,
                 search: None,
                 level: None,
                 wait: None,
