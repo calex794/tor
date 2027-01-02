@@ -266,8 +266,11 @@ pub(super) fn index(
         ("closed", "Закрытые"),
     ] {
         let selected = if filter == value { " selected" } else { "" };
-        write!(options, r#"<option value="{value}"{selected}>{label}</option>"#)
-            .expect("support filter");
+        write!(
+            options,
+            r#"<option value="{value}"{selected}>{label}</option>"#
+        )
+        .expect("support filter");
     }
     let body = format!(
         r#"<section class="me-page"><div class="container"><header class="ui-page-header"><h1 class="ui-page-header__title">Обращения в поддержку</h1></header><form class="support-queue-filter" method="get" action="/odmen/support"><label for="support-state">Состояние</label><select class="ui-select" id="support-state" name="state">{options}</select><button class="ui-button" type="submit">Показать</button></form><div class="mail-workspace support-workspace">{}<section class="mail-thread mail-index-hint"><h2>Выберите обращение</h2><p>Откройте переписку из списка, чтобы прочитать её и ответить.</p></section></div></div></section><script src="/assets/odmen-support.js" defer></script>"#,

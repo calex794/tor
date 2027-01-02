@@ -138,14 +138,19 @@ async fn e_08_admin_mail_html_requires_live_role_and_audits() {
 
     let account = format!("/odmen/users?user_id={}&tab=messages", users[1]);
     let conversation = format!("{account}&conversation={id}");
-    let other = format!("/odmen/users?user_id={}&tab=messages&conversation={id}", users[0]);
+    let other = format!(
+        "/odmen/users?user_id={}&tab=messages&conversation={id}",
+        users[0]
+    );
     for route in [&account, &conversation] {
         assert_eq!(
             call(&app, "GET", route, "", "", &[]).await.status(),
             StatusCode::UNAUTHORIZED
         );
         assert_eq!(
-            call(&app, "GET", route, &cookies[1], "", &[]).await.status(),
+            call(&app, "GET", route, &cookies[1], "", &[])
+                .await
+                .status(),
             StatusCode::FORBIDDEN
         );
     }
@@ -171,13 +176,17 @@ async fn e_08_admin_mail_html_requires_live_role_and_audits() {
     );
     let before_denied = pg(&url, &direct_audit).await;
     assert_eq!(
-        call(&app, "GET", &other, &cookies[0], "", &[]).await.status(),
+        call(&app, "GET", &other, &cookies[0], "", &[])
+            .await
+            .status(),
         StatusCode::NOT_FOUND
     );
     assert_eq!(pg(&url, &direct_audit).await, before_denied);
     let invalid = format!("{account}&message_before=1");
     assert_eq!(
-        call(&app, "GET", &invalid, &cookies[0], "", &[]).await.status(),
+        call(&app, "GET", &invalid, &cookies[0], "", &[])
+            .await
+            .status(),
         StatusCode::BAD_REQUEST
     );
 
@@ -194,7 +203,9 @@ async fn e_08_admin_mail_html_requires_live_role_and_audits() {
     )
     .await;
     assert_eq!(
-        call(&app, "GET", &conversation, &cookies[0], "", &[]).await.status(),
+        call(&app, "GET", &conversation, &cookies[0], "", &[])
+            .await
+            .status(),
         StatusCode::FORBIDDEN
     );
     assert_eq!(

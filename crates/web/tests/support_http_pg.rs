@@ -61,7 +61,15 @@ async fn text(r: Response) -> String {
     String::from_utf8(to_bytes(r.into_body(), 128 * 1024).await.unwrap().to_vec()).unwrap()
 }
 async fn attention(app: &Router, cookies: &str) -> i64 {
-    let response = call(app, "GET", "/odmen/support?attention=true", cookies, "", ORIGIN).await;
+    let response = call(
+        app,
+        "GET",
+        "/odmen/support?attention=true",
+        cookies,
+        "",
+        ORIGIN,
+    )
+    .await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     let payload: serde_json::Value = serde_json::from_str(&text(response).await).unwrap();
@@ -70,12 +78,18 @@ async fn attention(app: &Router, cookies: &str) -> i64 {
 
 async fn queue_has(app: &Router, cookies: &str, state: &str, chat: i64) -> bool {
     let response = call(
-        app, "GET", &format!("/odmen/support?state={state}"),
-        cookies, "", ORIGIN,
+        app,
+        "GET",
+        &format!("/odmen/support?state={state}"),
+        cookies,
+        "",
+        ORIGIN,
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
-    text(response).await.contains(&format!(r#"href="/odmen/support/{chat}""#))
+    text(response)
+        .await
+        .contains(&format!(r#"href="/odmen/support/{chat}""#))
 }
 
 fn issued(r: &Response) -> String {
@@ -262,20 +276,41 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
     let last_message = pg(
         &url,
         format!("SELECT max(id) FROM support_messages WHERE conversation_id={chat}"),
-    ).await;
+    )
+    .await;
     let read = format!("csrf_token={}&message_id={last_message}", tokens[2]);
     assert_eq!(
-        call(&app, "POST", &format!("{path}/read"), &sessions[2], &read, ORIGIN)
-            .await.status(),
+        call(
+            &app,
+            "POST",
+            &format!("{path}/read"),
+            &sessions[2],
+            &read,
+            ORIGIN
+        )
+        .await
+        .status(),
         StatusCode::SEE_OTHER
     );
     assert!(queue_has(&app, &sessions[2], "waiting", chat).await);
     assert_eq!(attention(&app, &sessions[2]).await, pending);
     for cookie in ["", sessions[0].as_str()] {
-        let response = call(&app, "GET", "/odmen/support?attention=true", cookie, "", ORIGIN).await;
+        let response = call(
+            &app,
+            "GET",
+            "/odmen/support?attention=true",
+            cookie,
+            "",
+            ORIGIN,
+        )
+        .await;
         assert_eq!(
             response.status(),
-            if cookie.is_empty() { StatusCode::UNAUTHORIZED } else { StatusCode::FORBIDDEN }
+            if cookie.is_empty() {
+                StatusCode::UNAUTHORIZED
+            } else {
+                StatusCode::FORBIDDEN
+            }
         );
     }
     let close_path = format!("{path}/close");
@@ -450,16 +485,29 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
     for (endpoint, revision) in [(&close_path, 2), (&reopen_path, 3)] {
         let form = format!("csrf_token={}&expected_revision={revision}", tokens[2]);
         assert_eq!(
-            call(&app, "POST", endpoint, &sessions[2], &form, ORIGIN).await.status(),
+            call(&app, "POST", endpoint, &sessions[2], &form, ORIGIN)
+                .await
+                .status(),
             StatusCode::SEE_OTHER
         );
     }
     assert!(queue_has(&app, &sessions[2], "waiting", chat).await);
     assert_eq!(attention(&app, &sessions[2]).await, pending);
-    let followup = format!("csrf_token={}&body=ADMIN%20FOLLOWUP&client_message_id=two", tokens[2]);
+    let followup = format!(
+        "csrf_token={}&body=ADMIN%20FOLLOWUP&client_message_id=two",
+        tokens[2]
+    );
     assert_eq!(
-        call(&app, "POST", &format!("{path}/messages"), &sessions[2], &followup, ORIGIN)
-            .await.status(),
+        call(
+            &app,
+            "POST",
+            &format!("{path}/messages"),
+            &sessions[2],
+            &followup,
+            ORIGIN
+        )
+        .await
+        .status(),
         StatusCode::SEE_OTHER
     );
     assert_eq!(attention(&app, &sessions[2]).await, pending - 1);
@@ -477,9 +525,16 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
         "csrf_token={csrf}&body=FOLLOWUP%20A%20new%20detailed%20request%20after%20the%20staff%20reply%20for%20support%20testing&client_message_id=new-question"
     );
     assert_eq!(
-        call(&app, "POST", "/support/messages", &guest, &additional, ORIGIN)
-            .await
-            .status(),
+        call(
+            &app,
+            "POST",
+            "/support/messages",
+            &guest,
+            &additional,
+            ORIGIN
+        )
+        .await
+        .status(),
         StatusCode::SEE_OTHER
     );
     assert!(queue_has(&app, &sessions[2], "waiting", chat).await);
@@ -520,8 +575,12 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
     assert!(claimed.contains("ADMIN ANSWER"));
     let claimed_chat = pg(
         &url,
-        format!("SELECT id FROM support_conversations WHERE requester_user_id={}", users[0]),
-    ).await;
+        format!(
+            "SELECT id FROM support_conversations WHERE requester_user_id={}",
+            users[0]
+        ),
+    )
+    .await;
     let account_path = format!("/odmen/users?user_id={}&tab=support", users[0]);
     let response = call(&app, "GET", &account_path, &sessions[2], "", ORIGIN).await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -535,7 +594,9 @@ async fn e_11_http_guest_claim_and_live_admin_boundaries() {
     assert!(!other.contains("data-support-conversation="));
     assert!(!other.contains("PRIVATE"));
     assert_eq!(
-        call(&app, "GET", &account_path, &sessions[1], "", ORIGIN).await.status(),
+        call(&app, "GET", &account_path, &sessions[1], "", ORIGIN)
+            .await
+            .status(),
         StatusCode::FORBIDDEN
     );
     assert_eq!(

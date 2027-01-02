@@ -217,7 +217,8 @@ fn support_attention_is_shared_and_zero_or_unavailable_stays_hidden() {
     for count in [None, Some(0)] {
         let html = render_support_workspace("/odmen/support", "", count);
         assert_eq!(
-            html.matches(r#"data-support-count aria-label="Обращения ожидают ответа" hidden"#).count(),
+            html.matches(r#"data-support-count aria-label="Обращения ожидают ответа" hidden"#)
+                .count(),
             2
         );
     }

@@ -26,22 +26,20 @@ pub(super) async fn verify(
         )
         .await
         .unwrap();
-    assert!(
-        lookup
-            .insert_verified_session(
-                target,
-                &hash,
-                &second_digest,
-                NonZeroU32::new(3600).unwrap(),
-                LoginAuditContext {
-                    verified_ip: None,
-                    agent_family: UserAgentFamily::Firefox,
-                    event_kind: LoginEventKind::PasswordLogin,
-                },
-            )
-            .await
-            .unwrap()
-    );
+    assert!(lookup
+        .insert_verified_session(
+            target,
+            &hash,
+            &second_digest,
+            NonZeroU32::new(3600).unwrap(),
+            LoginAuditContext {
+                verified_ip: None,
+                agent_family: UserAgentFamily::Firefox,
+                event_kind: LoginEventKind::PasswordLogin,
+            },
+        )
+        .await
+        .unwrap());
     let sql = |statement: &str| book_creation_fixture::sql(url, statement);
     sql(&format!(
         "INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
@@ -71,7 +69,13 @@ pub(super) async fn verify(
     let next = format!("{book_path}&book_before={last}");
     let response = send(app, request("GET", &next, "", admin_cookies, ORIGIN)).await;
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(body_of(response).await.matches("data-owned-book-id=").count(), 1);
+    assert_eq!(
+        body_of(response)
+            .await
+            .matches("data-owned-book-id=")
+            .count(),
+        1
+    );
     let next = lookup
         .administrator_owned_books(admin_digest, target, Some(last), None)
         .await
@@ -120,20 +124,37 @@ pub(super) async fn verify(
     let wrong = action.replace(&format!("user_id={target}"), &format!("user_id={admin}"));
     let response = send(app, request("POST", &wrong, &form, admin_cookies, ORIGIN)).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(lookup.active_session_user(&second_digest).await.unwrap(), Some(target));
+    assert_eq!(
+        lookup.active_session_user(&second_digest).await.unwrap(),
+        Some(target)
+    );
 
     let response = send(app, request("POST", &action, &form, admin_cookies, ORIGIN)).await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    assert_eq!(response.headers()[header::LOCATION].to_str().unwrap(), sessions_path);
-    assert!(lookup.active_session_user(&second_digest).await.unwrap().is_none());
-    assert_eq!(lookup.active_session_user(&first_digest).await.unwrap(), Some(target));
+    assert_eq!(
+        response.headers()[header::LOCATION].to_str().unwrap(),
+        sessions_path
+    );
+    assert!(lookup
+        .active_session_user(&second_digest)
+        .await
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        lookup.active_session_user(&first_digest).await.unwrap(),
+        Some(target)
+    );
 
     let form = format!(
         "user_id={target}&session_id=all&current_password=CreationPermissionFixture2026&csrf_token={csrf}"
     );
     let response = send(app, request("POST", &action, &form, admin_cookies, ORIGIN)).await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    assert!(lookup.active_session_user(&first_digest).await.unwrap().is_none());
+    assert!(lookup
+        .active_session_user(&first_digest)
+        .await
+        .unwrap()
+        .is_none());
     let response = send(
         app,
         request("GET", &sessions_path, "", admin_cookies, ORIGIN),
