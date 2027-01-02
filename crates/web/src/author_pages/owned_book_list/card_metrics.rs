@@ -88,12 +88,19 @@ pub(super) fn reading_metrics(reading: Option<&OwnerCardReading>) -> String {
 pub(super) fn bottom_metrics(
     reading: Option<&OwnerCardReading>,
     income: Option<&OwnerCardIncome>,
+    show_income: bool,
 ) -> String {
     let views = reading.map_or_else(|| "—".into(), |v| v.opens_today.to_string());
     let today = income.map_or_else(|| "—".into(), |v| crate::pc_amount::amount(v.today_minor));
     let month = income.map_or_else(|| "—".into(), |v| crate::pc_amount::amount(v.month_minor));
-    format!(
-        r#"<span class="owner-book-daily-views" title="За текущие сутки UTC: зафиксированные открытия глав, не уникальные читатели">Просм./день: {views}</span><span class="owner-book-income" title="Ваши начисления за продажи глав за календарные сутки и месяц UTC, за вычетом возвратов и обменов по этим продажам; не остаток кошелька и не доступно к выплате">Доход: {today} PC/день · {month} PC/мес.</span>"#
+    let views_html = format!(
+        r#"<span class="owner-book-daily-views" title="За текущие сутки UTC: зафиксированные открытия глав, не уникальные читатели">Просм./день: {views}</span>"#
+    );
+    if !show_income {
+        return views_html;
+    }
+    views_html + &format!(
+        r#"<span class="owner-book-income" title="Ваши начисления за продажи глав за календарные сутки и месяц UTC, за вычетом возвратов и обменов по этим продажам; не остаток кошелька и не доступно к выплате">Доход: {today} PC/день · {month} PC/мес.</span>"#
     )
 }
 
@@ -144,10 +151,10 @@ mod tests {
             today_minor: 0,
             month_minor: 19_700,
         };
-        let bottom = bottom_metrics(Some(&v), Some(&income));
+        let bottom = bottom_metrics(Some(&v), Some(&income), true);
         assert!(bottom.contains("Просм./день: 4"));
         assert!(bottom.contains("0 PC/день · 197 PC/мес."));
-        assert!(bottom_metrics(None, None).contains("— PC/день"));
+        assert!(bottom_metrics(None, None, true).contains("— PC/день"));
     }
 
     #[test]

@@ -3534,17 +3534,28 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             render = functions.get("render_order", "")
             scoped = (
                 _contains_scoped_call(body, {"list_owned_books_page"})
-                and _contains_scoped_call(body, {"list_owned_book_order"})
+                and _contains_scoped_call(body, {"list_workspace_book_order"})
+                and "list_workspace_book_order(actor, &candidate_spec, spec.role)" in body
+                and _contains_scoped_call(body, {"workspace_bulk_ids"})
                 and "session_user(&state, &headers).await" in body
                 and "render_order(&state, actor, &headers, order," in body
                 and ".find(actor, &digest, Some(token), None," in body
                 and ".find(actor, &digest, None, Some(&spec)," in body
-                and _contains_scoped_call(render, {"hydrate_owned_book_order"})
+                and _contains_scoped_call(render, {"hydrate_workspace_book_order"})
+                and "hydrate_workspace_book_order(actor, &order.ids, offset, size, order.spec.role)" in render
+                and _contains_scoped_call(render, {"workspace_bulk_ids"})
+                and "ids.as_slice() == order.bulk_ids.as_ref()" in render
                 and "Ok(None) => return expired()" in render
                 and "author_index(state, actor, &list, headers," in render
                 and all(marker in repo for marker in (
                     "macro_rules! owner_scope",
                     '"b.owner_user_id=$1 AND NOT b.is_deleted AND NOT b.admin_hold"',
+                    "macro_rules! workspace_scope",
+                    "macro_rules! workspace_role",
+                    "WHEN b.owner_user_id=$1 THEN 'owner'",
+                    "m.book_id=b.id AND m.user_id=$1 AND m.is_active",
+                    "m.role IN ('translator','moderator')",
+                    "NOT b.is_deleted AND NOT b.admin_hold AND (",
                     'WHERE ",\n            owner_scope!(),',
                     ".bind(user_id)", ".bind(search)", ".bind(filter)", ".bind(before)",
                     "ORDER BY id DESC LIMIT $5",
@@ -3555,6 +3566,10 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                     "SELECT count(*) FROM books b WHERE ",
                     '" AND b.id=ANY($2::BIGINT[])"',
                     "if count != ids.len() as i64",
+                    'workspace_scope!("$9")',
+                    'workspace_scope!("$3")',
+                    "query.bind(role.sql_roles())",
+                    "m.user_id=$1 AND m.is_active AND m.role='owner'",
                     "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
                     "JOIN books b ON b.id=wanted.id",
                     "WHERE ",
@@ -3566,6 +3581,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and all(marker in cache for marker in (
                     "entry.actor == actor", "&entry.session_digest == digest",
                     "entry.session_digest == digest", "entry.order.token == token",
+                    "entry.order.spec == spec", "bulk_ids",
                     "now.saturating_duration_since(entry.created) < TTL",
                 ))
             )

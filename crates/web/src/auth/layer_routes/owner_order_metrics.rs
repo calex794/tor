@@ -19,7 +19,7 @@ pub(super) async fn apply(
     }
     let threshold = spec.reserve_threshold();
     if threshold.is_some() || spec.sort == OwnedBookSort::Reserve {
-        let values = state.authoring.owner_queue_order_keys(actor, ids).await?;
+        let values = state.authoring.workspace_queue_order_keys(actor, ids).await?;
         if !rank_owned_book_metrics(
             ids,
             &values,
@@ -35,19 +35,22 @@ pub(super) async fn apply(
     }
     let values = match spec.sort {
         OwnedBookSort::DailyViews => PgBookStats::new(state.accounts.pool().clone())
-            .owner_order_opens(actor, ids)
+            .workspace_order_opens(actor, ids)
             .await
             .map_err(|_| AuthorError::Unavailable)?,
         OwnedBookSort::MonthIncome => PgCreatorFinance::new(state.accounts.pool().clone())
-            .owner_order_income(actor, ids)
+            .workspace_order_income(actor, ids)
             .await
             .map_err(|_| AuthorError::Unavailable)?,
         _ => return Ok(()),
     };
-    let values = values
-        .into_iter()
-        .map(|(id, value)| (id, Some(value)))
-        .collect();
+    // An active collaborator without a share or their own current earnings
+    // has no income key. Unknown sorts last, never as fabricated zero.
+    let values = if spec.sort == OwnedBookSort::MonthIncome {
+        ids.iter().map(|id| (*id, values.get(id).copied())).collect()
+    } else {
+        values.into_iter().map(|(id, value)| (id, Some(value))).collect()
+    };
     if !rank_owned_book_metrics(ids, &values, spec.descending, None, true) {
         return Err(AuthorError::Unavailable);
     }

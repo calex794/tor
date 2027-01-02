@@ -8,13 +8,13 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
-use std::{collections::HashSet, time::Instant};
+use std::{collections::{HashMap, HashSet}, time::Instant};
 use tor_accounts::services::security::session_token_digest;
 use tor_books::{
     repositories::cover_slots::PgCoverSlots,
     services::{
         authoring::AuthorError,
-        owned_book_list::{OwnedBookListSpec, OwnedBooksPage, MAX_OWNER_SNAPSHOT_IDS},
+        owned_book_list::{OwnedBookListSpec, OwnedBooksPage, WorkspaceRoleFilter, MAX_OWNER_SNAPSHOT_IDS},
     },
 };
 
@@ -64,6 +64,7 @@ pub(super) struct OwnerBooksQuery {
     schedule: Option<String>,
     team: Option<String>,
     reserve: Option<String>,
+    role: Option<String>,
     before: Option<i64>,
     sort: Option<String>,
     direction: Option<String>,
@@ -83,6 +84,7 @@ impl OwnerBooksQuery {
             || self.schedule.is_some()
             || self.team.is_some()
             || self.reserve.is_some()
+            || self.role.is_some()
     }
 
     fn spec(&self) -> Option<OwnedBookListSpec> {
@@ -99,7 +101,8 @@ impl OwnerBooksQuery {
             self.schedule.as_deref(),
         )?
         .with_team_filter(self.team.as_deref())?
-        .with_reserve_filter(self.reserve.as_deref())
+        .with_reserve_filter(self.reserve.as_deref())?
+        .with_role_filter(self.role.as_deref())
     }
 }
 
@@ -249,7 +252,7 @@ pub(super) async fn author_books(
                 }
                 let mut ids = match state
                     .authoring
-                    .list_owned_book_order(actor, &candidate_spec)
+                    .list_workspace_book_order(actor, &candidate_spec, spec.role)
                     .await
                 {
                     Ok(ids) => ids,
@@ -312,23 +315,34 @@ async fn render_order(
     let offset = (page - 1) * size;
     let books = match state
         .authoring
-        .hydrate_owned_book_order(actor, &order.ids, offset, size)
+        .hydrate_workspace_book_order(actor, &order.ids, offset, size, order.spec.role)
         .await
     {
         Ok(Some(books)) => books,
         Ok(None) => return expired(),
         Err(err) => return error(err),
     };
+    // A changed owner subset invalidates the selection token even if the
+    // actor still has another role in the same project.
+    match state.authoring.workspace_bulk_ids(actor, &order.ids).await {
+        Ok(ids) if ids.as_slice() == order.bulk_ids.as_ref() => {}
+        Ok(_) => return expired(),
+        Err(err) => return error(err),
+    }
+    let roles: HashMap<_, _> = books.iter().map(|row| (row.book.id, row.role)).collect();
+    let bulk_ids: HashSet<_> = order.bulk_ids.iter().copied().collect();
     let list = OwnedBooksPage {
-        books,
+        books: books.into_iter().map(|row| row.book).collect(),
         search: order.spec.search.clone(),
         filter: order.spec.filter.clone(),
         before: None,
         next: None,
     };
-    let teams = state.authoring.owned_book_filter_teams(actor).await;
+    let teams = state.authoring.workspace_book_filter_teams(actor).await;
     let navigation = author_pages::OwnedBookNavigation {
         teams: teams.as_deref().ok(),
+        roles: &roles,
+        bulk_ids: &bulk_ids,
         token: &order.token,
         spec: &order.spec,
         page,
@@ -346,30 +360,50 @@ pub(super) async fn author_index(
 ) -> Response {
     let books = &page.books;
     let (csrf, cookies) = state.cookies.csrf_for_page(headers);
-    let covers = if state.cover_upload_enabled && !books.is_empty() {
-        let ids: Vec<_> = books
-            .iter()
-            .filter_map(|book| u64::try_from(book.id).ok())
-            .collect();
-        PgCoverSlots::new(state.accounts.pool().clone())
-            .owner_cover_ids(actor, &ids)
-            .await
-            .unwrap_or_default()
-    } else {
-        HashSet::new()
-    };
+    let cover_repo = PgCoverSlots::new(state.accounts.pool().clone());
+    let owner_ids: Vec<_> = books
+        .iter()
+        .filter(|book| navigation.is_none_or(|nav| nav.is_owner(book.id)))
+        .filter_map(|book| u64::try_from(book.id).ok())
+        .collect();
+    let participant_ids: Vec<_> = books
+        .iter()
+        .filter(|book| navigation.is_some_and(|nav| !nav.is_owner(book.id)))
+        .filter_map(|book| u64::try_from(book.id).ok())
+        .collect();
+    let (own_covers, public_covers) = tokio::join!(
+        async {
+            if state.cover_upload_enabled && !owner_ids.is_empty() {
+                cover_repo.owner_cover_ids(actor, &owner_ids).await.unwrap_or_default()
+            } else {
+                HashSet::new()
+            }
+        },
+        cover_repo.public_card_ids(&participant_ids),
+    );
+    let mut covers = own_covers;
+    covers.extend(public_covers.unwrap_or_default());
     let ids: Vec<_> = books.iter().map(|book| book.id).collect();
     let reader =
         tor_reading::repositories::book_stats::PgBookStats::new(state.accounts.pool().clone());
     let finance = tor_commerce::repositories::creator_finance::PgCreatorFinance::new(
         state.accounts.pool().clone(),
     );
-    let (facts, reading, income, total_owned) = tokio::join!(
-        state.authoring.owned_book_card_facts(actor, &ids),
-        reader.owner_card_summaries(actor, &ids),
-        finance.owner_card_income(actor, &ids),
-        state.authoring.count_owned_books(actor),
-    );
+    let (facts, reading, income, total_owned) = if navigation.is_some() {
+        tokio::join!(
+            state.authoring.workspace_book_card_facts(actor, &ids),
+            reader.workspace_card_summaries(actor, &ids),
+            finance.workspace_card_income(actor, &ids),
+            state.authoring.count_workspace_books(actor, WorkspaceRoleFilter::All),
+        )
+    } else {
+        tokio::join!(
+            state.authoring.owned_book_card_facts(actor, &ids),
+            reader.owner_card_summaries(actor, &ids),
+            finance.owner_card_income(actor, &ids),
+            state.authoring.count_owned_books(actor),
+        )
+    };
     let metrics = author_pages::OwnerCardMetrics {
         facts: facts.unwrap_or_default(),
         reading: reading.unwrap_or_default(),

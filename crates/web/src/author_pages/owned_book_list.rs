@@ -1,11 +1,14 @@
 //! H-04: the owner list is an operational list, not a second catalog.
 use crate::pages::{escape_html, private_account_layout as layout};
 use axum::response::Html;
-use std::{collections::HashSet, fmt::Write};
+use std::{collections::{HashMap, HashSet}, fmt::Write};
 use tor_books::repositories::postgres::book_delayed_schedule::OwnerBookCardFacts;
-use tor_books::services::owned_book_list::{OwnedBookListSpec, OwnedBookSort, OwnedBooksPage};
+use tor_books::services::owned_book_list::{OwnedBookListSpec, OwnedBookSort, OwnedBooksPage, WorkspaceRoleFilter};
+use tor_contracts::access::BookRole;
 
 mod card_metrics;
+mod navigation;
+use navigation::{owned_book_filters, owned_book_pagination, selection_list, snapshot_filters, snapshot_pagination};
 pub(crate) use card_metrics::OwnerCardMetrics;
 
 pub fn index(
@@ -27,10 +30,18 @@ pub fn index(
 
 pub(crate) struct OwnedBookNavigation<'a> {
     pub(crate) teams: Option<&'a [(i64, String)]>,
+    pub(crate) roles: &'a HashMap<i64, BookRole>,
+    pub(crate) bulk_ids: &'a HashSet<i64>,
     pub(crate) token: &'a str,
     pub(crate) spec: &'a OwnedBookListSpec,
     pub(crate) page: usize,
     pub(crate) total: usize,
+}
+
+impl OwnedBookNavigation<'_> {
+    pub(crate) fn is_owner(&self, id: i64) -> bool {
+        self.roles.get(&id) == Some(&BookRole::Owner)
+    }
 }
 
 pub(crate) fn index_with_card_facts(
@@ -77,12 +88,24 @@ fn render_index(
     } else {
         list.push_str(r#"<ul class="author-workspace__books">"#);
         for book in &page.books {
+            let role = snapshot.map_or(Some(BookRole::Owner), |nav| nav.roles.get(&book.id).copied());
+            let owner = role == Some(BookRole::Owner);
+            let role_label = match role {
+                Some(BookRole::Owner) => "Создатель",
+                Some(BookRole::Translator) => "Переводчик",
+                Some(BookRole::Moderator) => "Модератор",
+                None => "Роль недоступна",
+            };
             let has_cover = u64::try_from(book.id).is_ok_and(|id| covers.contains(&id));
-            let cover = if has_cover {
+            let cover = if has_cover && owner {
                 format!(
                     r#"<div class="book-mini-card__cover book-shimmer"><img src="/me/books/{}/cover/card.webp" alt="" loading="lazy" decoding="async" draggable="false"></div>"#,
                     book.id
                 )
+            } else if has_cover {
+                crate::pages::book_card_parts::mini_cover(book.id, true)
+            } else if !owner {
+                r#"<div class="book-mini-card__cover owner-book-cover--empty" role="img" aria-label="Обложка недоступна">Обложка</div>"#.to_owned()
             } else {
                 concat!(
                     r#"<div class="book-mini-card__cover owner-book-cover--empty" "#,
@@ -98,19 +121,26 @@ fn render_index(
                 book.id,
                 &book.title,
                 has_cover,
-                uploads_enabled,
+                uploads_enabled && owner,
                 cover,
             );
             let info = metrics.facts.get(&book.id);
-            let status = admin_status(book.id, &book.state);
-            let workspace = format!("/books/{}", book.id);
+            let status = admin_status(book.id, &book.state, owner);
+            let title = escape_html(&book.title);
+            // The closed canonical preview remains owner-only. Don't offer a
+            // dead link or widen that route just to render a card.
+            let heading = if owner || book.state == "published" {
+                format!(r#"<a class="author-book-link" href="/books/{}">{title}</a>"#, book.id)
+            } else {
+                format!(r#"<span class="author-book-link">{title}</span>"#)
+            };
             let date = card_metrics::relative_update(book.last_release_date.as_deref());
             let reading = metrics.reading.get(&book.id);
             let income = metrics.income.get(&book.id);
             let counts = card_metrics::chapter_counts(book.chapter_count, book.paid_count);
             let rating_and_thanks = card_metrics::reading_metrics(reading);
-            let finance = card_metrics::bottom_metrics(reading, income);
-            let selection = snapshot.map_or_else(String::new, |_| {
+            let finance = card_metrics::bottom_metrics(reading, income, owner || income.is_some());
+            let selection = snapshot.filter(|nav| owner && nav.bulk_ids.contains(&book.id)).map_or_else(String::new, |_| {
                 format!(
                     r#"<input type="checkbox" class="owner-book-select" data-owner-select-id="{}" aria-label="Выбрать книгу: {}" hidden>"#,
                     book.id, escape_html(&book.title)
@@ -155,8 +185,8 @@ fn render_index(
                     escape_html(&v.registered_date)
                 )
             });
-            let queue = queue_badge(book.id, info);
-            let add_actions = if matches!(book.state.as_str(), "deletion" | "blocked" | "unknown") {
+            let queue = queue_badge(book.id, info, owner);
+            let add_actions = if !owner || matches!(book.state.as_str(), "deletion" | "blocked" | "unknown") {
                 String::new()
             } else {
                 format!(
@@ -165,25 +195,30 @@ fn render_index(
                     id = book.id
                 )
             };
+            let gear = if owner {
+                format!(r#"<a class="owner-book-gear text-link" href="/me/books/{id}/settings" aria-label="Свойства книги" title="Свойства книги"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="7"/></svg></a>"#, id = book.id)
+            } else {
+                String::new()
+            };
+            let stats_path = if owner { "stats/reading?days=7" } else { "stats" };
             write!(
                 &mut list,
                 r#"<li class="author-workspace__book"><div class="author-workspace__book-summary">{cover}<div class="owner-book-copy">
-<div class="owner-book-heading"><div class="owner-book-titles"><h3><a class="author-book-link" href="{workspace}">{title}</a></h3>{secondary}</div>
-<div class="owner-book-badges"><div class="owner-book-badge-line">{category}<span class="owner-book-chip">Создатель</span>{selection}</div>{status}</div></div>
+<div class="owner-book-heading"><div class="owner-book-titles"><h3>{heading}</h3>{secondary}</div>
+<div class="owner-book-badges"><div class="owner-book-badge-line">{category}<span class="owner-book-chip">{role_label}</span>{selection}</div>{status}</div></div>
 {taxonomy}
 <div class="owner-book-meta">{counts}{queue}{rating_and_thanks}</div>
 <div class="owner-book-quick-actions author-workspace__actions">{project}{date}<span class="owner-book-action-spacer"></span>{add_actions}
-<a class="owner-book-gear text-link" href="/me/books/{id}/settings" aria-label="Свойства книги" title="Свойства книги"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="7"/></svg></a></div>
-<div class="owner-book-bottom">{registration}{finance}<a class="text-link owner-book-statistics" href="/books/{id}/stats/reading?days=7">Статистика</a></div>
+{gear}</div>
+<div class="owner-book-bottom">{registration}{finance}<a class="text-link owner-book-statistics" href="/books/{id}/{stats_path}">Статистика</a></div>
 </div></div></li>"#,
                 id = book.id,
-                title = escape_html(&book.title),
             )
             .expect("write String");
         }
         list.push_str("</ul>");
     }
-    if let Some(nav) = snapshot.filter(|nav| nav.total > 0) {
+    if let Some(nav) = snapshot.filter(|nav| !nav.bulk_ids.is_empty()) {
         list = selection_list(&list, nav, csrf);
     }
     if snapshot.is_some() {
@@ -231,7 +266,7 @@ fn category_label(value: &str) -> Option<&'static str> {
     })
 }
 
-fn admin_status(id: i64, state: &str) -> String {
+fn admin_status(id: i64, state: &str, can_link: bool) -> String {
     let (label, tone, link) = match state {
         "published" => return String::new(),
         "moderation" => ("На модерации", "is-warn", true),
@@ -242,7 +277,7 @@ fn admin_status(id: i64, state: &str) -> String {
         "hidden" => ("Скрыта", "is-neutral", false),
         _ => ("Статус неизвестен", "is-neutral", false),
     };
-    if link {
+    if link && can_link {
         format!(r#"<a class="author-book-state {tone}" href="/books/{id}#book-state">{label}</a>"#)
     } else {
         format!(r#"<span class="author-book-state {tone}">{label}</span>"#)
@@ -261,7 +296,7 @@ fn translation_status(value: &str) -> String {
     format!(r#"<span class="owner-translation-state {tone}">{label}</span>"#)
 }
 
-fn queue_badge(id: i64, facts: Option<&OwnerBookCardFacts>) -> String {
+fn queue_badge(id: i64, facts: Option<&OwnerBookCardFacts>, can_link: bool) -> String {
     let (text, tone, hint) = match facts {
         None => ("—".to_owned(), "is-neutral", "Данные очереди недоступны".to_owned()),
         Some(v) if !v.enabled => (v.waiting.to_string(), "is-neutral", "Расписание выключено; показано число ожидающих глав".to_owned()),
@@ -277,274 +312,10 @@ fn queue_badge(id: i64, facts: Option<&OwnerBookCardFacts>) -> String {
         }
     };
     let hint = escape_html(&hint);
+    let tag = if can_link { "a" } else { "span" };
+    let href = if can_link { format!(r#" href="/me/books/{id}/settings/delayed-publication""#) } else { String::new() };
     format!(
-        r#"<a class="owner-book-queue {tone}" href="/me/books/{id}/settings/delayed-publication" title="{hint}" aria-label="Очередь: {text}. {hint}"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>{text}</a>"#
-    )
-}
-
-fn owned_book_filters(page: &OwnedBooksPage) -> String {
-    let mut options = String::new();
-    for (value, label) in [
-        ("all", "Все"),
-        ("moderation", "На модерации"),
-        ("unpublished", "Не опубликованы"),
-    ] {
-        let selected = if page.filter == value {
-            " selected"
-        } else {
-            ""
-        };
-        write!(
-            options,
-            r#"<option value="{value}"{selected}>{label}</option>"#
-        )
-        .expect("String");
-    }
-    format!(
-        r#"<form class="owner-book-filters" method="get" action="/me/books" aria-label="Поиск и фильтры">
-<input type="search" name="q" value="{}" maxlength="160" placeholder="Название или ID" aria-label="Название или ID">
-<select name="status" aria-label="Состояние книги">{options}</select>
-<button class="ui-button ui-button--ghost" type="submit">Найти</button></form>"#,
-        escape_html(&page.search)
-    )
-}
-
-fn owned_book_pagination(page: &OwnedBooksPage) -> String {
-    if page.before.is_none() && page.next.is_none() {
-        return String::new();
-    }
-    let mut actions = String::new();
-    if page.before.is_some() {
-        actions.push_str(
-            r#"<button class="ui-button ui-button--ghost" type="submit">К началу</button>"#,
-        );
-    }
-    if let Some(next) = page.next {
-        write!(
-            actions,
-            r#"<button class="ui-button ui-button--ghost" type="submit" name="before" value="{next}">Далее</button>"#
-        )
-        .expect("String");
-    }
-    format!(
-        r#"<form class="owner-book-pagination" method="get" action="/me/books" aria-label="Страницы книг">
-<input type="hidden" name="q" value="{}"><input type="hidden" name="status" value="{}">{actions}</form>"#,
-        escape_html(&page.search),
-        escape_html(&page.filter)
-    )
-}
-
-fn option(value: &str, label: &str, selected: bool) -> String {
-    let selected = if selected { " selected" } else { "" };
-    format!(r#"<option value="{value}"{selected}>{label}</option>"#)
-}
-
-fn snapshot_filters(nav: &OwnedBookNavigation<'_>) -> String {
-    let spec = nav.spec;
-    let filters = [
-        ("all", "Все состояния"),
-        ("published", "Опубликованные"),
-        ("moderation", "На модерации"),
-        ("unpublished", "Не опубликованы"),
-        ("rejected", "Отказано"),
-        ("hidden", "Скрытые"),
-        ("blocked", "Заблокированные"),
-        ("deletion", "Ожидают удаления"),
-    ]
-    .into_iter()
-    .map(|(value, label)| option(value, label, spec.filter == value))
-    .collect::<String>();
-    let translation = [
-        ("all", "Все статусы перевода"),
-        ("ongoing", "В процессе"),
-        ("completed", "Завершён"),
-        ("paused", "Приостановлен"),
-        ("abandoned", "Заброшен"),
-    ]
-    .into_iter()
-    .map(|(value, label)| option(value, label, spec.translation == value))
-    .collect::<String>();
-    let category = [
-        ("all", "Все категории"),
-        ("novels/chinese", "Китайские"),
-        ("novels/korean", "Корейские"),
-        ("novels/japanese", "Японские"),
-        ("novels/original", "Авторские"),
-        ("fanfic/translated", "Фанфики"),
-    ]
-    .into_iter()
-    .map(|(value, label)| option(value, label, spec.category == value))
-    .collect::<String>();
-    let schedule = [
-        ("all", "Любое расписание"),
-        ("enabled", "Расписание включено"),
-        ("disabled", "Расписание выключено"),
-    ]
-    .into_iter()
-    .map(|(value, label)| option(value, label, spec.schedule == value))
-    .collect::<String>();
-    let mut team = option("all", "Все команды", spec.team.is_none())
-        + &option("none", "Без команды", spec.team == Some(0));
-    if let Some(teams) = nav.teams {
-        for (id, name) in teams {
-            team.push_str(&option(
-                &id.to_string(),
-                &escape_html(name),
-                spec.team == Some(*id),
-            ));
-        }
-    }
-    // A previously selected team can disappear after a transfer. Preserve
-    // the selection without disclosing any name outside the current scope.
-    if let Some(id) = spec.team.filter(|id| *id > 0) {
-        if !nav
-            .teams
-            .is_some_and(|teams| teams.iter().any(|(team, _)| *team == id))
-        {
-            team.push_str(&option(&id.to_string(), "Ранее выбранная команда", true));
-        }
-    }
-    let teams_note = if nav.teams.is_none() {
-        r#"<span class="text-muted">Список команд временно недоступен</span>"#
-    } else {
-        ""
-    };
-    let reserve = [
-        ("all", "Любой запас"),
-        ("lt3", "Запас менее 3 дней"),
-        ("lt7", "Запас менее 7 дней"),
-    ]
-    .into_iter()
-    .map(|(value, label)| option(value, label, spec.reserve == value))
-    .collect::<String>();
-    let reset = if spec.is_filtered() {
-        format!(
-            r#"<a class="text-link" href="/me/books?sort={}&amp;direction={}&amp;page_size={}&amp;refresh=1">Сбросить фильтры</a>"#,
-            spec.sort.as_str(),
-            if spec.descending { "desc" } else { "asc" },
-            spec.page_size
-        )
-    } else {
-        String::new()
-    };
-    let sorts = [
-        (OwnedBookSort::Registered, "По регистрации"),
-        (OwnedBookSort::Title, "По названию"),
-        (OwnedBookSort::Chapters, "По числу глав"),
-        (OwnedBookSort::Release, "По последнему выпуску"),
-        (OwnedBookSort::DailyViews, "По просмотрам за день"),
-        (OwnedBookSort::MonthIncome, "По доходу за месяц"),
-        (OwnedBookSort::Reserve, "По запасу публикаций"),
-    ]
-    .into_iter()
-    .map(|(sort, label)| option(sort.as_str(), label, spec.sort == sort))
-    .collect::<String>();
-    let directions = option("desc", "По убыванию", spec.descending)
-        + &option("asc", "По возрастанию", !spec.descending);
-    let sizes = [25, 50, 100]
-        .into_iter()
-        .map(|size| option(&size.to_string(), &size.to_string(), spec.page_size == size))
-        .collect::<String>();
-    format!(
-        r#"<form class="owner-book-filters" method="get" action="/me/books" aria-label="Поиск и фильтры" data-owner-list data-snapshot="{token}" data-page="{page}">
-<input type="hidden" name="refresh" value="1">
-<input type="search" name="q" value="{}" maxlength="160" placeholder="Название или ID" aria-label="Название или ID">
-<select name="status" aria-label="Административное состояние книги">{filters}</select>
-<select name="translation" aria-label="Статус перевода">{translation}</select>
-<select name="category" aria-label="Категория книги">{category}</select>
-<select name="schedule" aria-label="Расписание книги">{schedule}</select>
-<select name="team" aria-label="Команда книги">{team}</select>{teams_note}
-<select name="reserve" aria-label="Запас публикаций">{reserve}</select>
-<select name="sort" aria-label="Сортировка книг">{sorts}</select>
-<select name="direction" aria-label="Направление сортировки">{directions}</select>
-<select name="page_size" aria-label="Книг на странице">{sizes}</select>
-<button class="ui-button ui-button--ghost" type="submit">Обновить список</button>{reset}</form>
-<p class="owner-book-count">Найдено: {}</p>"#,
-        escape_html(&spec.search),
-        nav.total,
-        token = escape_html(nav.token),
-        page = nav.page,
-    )
-}
-
-fn snapshot_pagination(nav: &OwnedBookNavigation<'_>) -> String {
-    let pages = nav.total.div_ceil(usize::from(nav.spec.page_size)).max(1);
-    if pages == 1 {
-        return String::new();
-    }
-    let mut html = format!(
-        r#"<nav class="owner-book-pagination" aria-label="Страницы книг"><form method="get" action="/me/books"><input type="hidden" name="snapshot" value="{}">"#,
-        escape_html(nav.token)
-    );
-    let mut previous = 0;
-    for page in [1, pages]
-        .into_iter()
-        .chain(nav.page.saturating_sub(2).max(1)..=nav.page.saturating_add(2).min(pages))
-        .collect::<std::collections::BTreeSet<_>>()
-    {
-        if page > previous + 1 {
-            html.push_str("<span aria-hidden=\"true\">…</span>");
-        }
-        if page == nav.page {
-            write!(
-                html,
-                r#"<span class="ui-button" aria-current="page">{page}</span>"#
-            )
-            .expect("String");
-        } else {
-            write!(
-                html,
-                r#"<button class="ui-button ui-button--ghost" type="submit" name="page" value="{page}" aria-label="Страница {page}">{page}</button>"#
-            )
-            .expect("String");
-        }
-        previous = page;
-    }
-    html.push_str("</form></nav>");
-    html
-}
-
-/// Only a frozen list has meaningful "all results" selection semantics.
-/// Without JS all ordinary links and forms stay available.
-fn selection_list(list: &str, nav: &OwnedBookNavigation<'_>, csrf: &str) -> String {
-    format!(
-        r#"<div data-owner-selection data-snapshot="{}" data-total="{}">
-<div class="owner-selection-controls" data-owner-selection-controls hidden>
-<label><input type="checkbox" data-owner-select-page> Выбрать страницу</label>
-<button type="button" class="ui-button ui-button--ghost" data-owner-select-all>Выбрать все найденные книги</button>
-</div>
-{list}
-<div class="owner-selection-bar" data-owner-selection-bar hidden>
-<span data-owner-selected-count role="status" aria-live="polite"></span>
-<form class="owner-schedule-bulk" method="post" action="/me/books/bulk-schedule" data-owner-bulk>
-<input type="hidden" name="csrf_token" value="{}"><input type="hidden" name="action" value="preview">
-<input type="hidden" name="snapshot" value="{}"><input type="hidden" name="mode"><input type="hidden" name="ids">
-<label>Расписание <select name="enabled"><option value="1">Включить</option><option value="0">Выключить</option><option value="cadence">Изменить параметры</option></select></label>
-<div data-owner-cadence hidden>
-<label>Каждые (дней) <input class="ui-input" type="number" name="interval_days" min="1" max="3650" step="1" disabled required></label>
-<label>Время (МСК) <input class="ui-input" type="text" name="publication_times" placeholder="06:00, 18:00" maxlength="700" disabled required></label>
-<span class="text-muted">От 1 до 100 времён по возрастанию; повторы допустимы.</span>
-</div>
-<button class="ui-button" type="submit">Предпросмотр</button></form>
-<form method="post" action="/me/books/bulk-team" data-owner-team>
-<input type="hidden" name="csrf_token" value="{}"><input type="hidden" name="action" value="choose">
-<input type="hidden" name="snapshot" value="{}"><input type="hidden" name="mode"><input type="hidden" name="ids">
-<button class="ui-button ui-button--ghost" type="submit">Изменить команду</button></form>
-<form method="post" action="/me/books/bulk-opening" data-owner-opening>
-<input type="hidden" name="csrf_token" value="{}"><input type="hidden" name="action" value="choose">
-<input type="hidden" name="snapshot" value="{}"><input type="hidden" name="mode"><input type="hidden" name="ids">
-<button class="ui-button ui-button--ghost" type="submit">Автооткрытие</button></form>
-<button type="button" class="ui-button ui-button--ghost" data-owner-clear>Снять выделение</button>
-</div>
-</div>"#,
-        escape_html(nav.token),
-        nav.total,
-        escape_html(csrf),
-        escape_html(nav.token),
-        escape_html(csrf),
-        escape_html(nav.token),
-        escape_html(csrf),
-        escape_html(nav.token),
+        r#"<{tag} class="owner-book-queue {tone}"{href} title="{hint}" aria-label="Очередь: {text}. {hint}"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>{text}</{tag}>"#
     )
 }
 
