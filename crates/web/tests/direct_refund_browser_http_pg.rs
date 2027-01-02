@@ -350,6 +350,41 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
         &[("/odmen/finance/refunds/user/{id}", &detail_path)],
     )
     .await;
+    let embedded_path = format!("/odmen/users?user_id={buyer}&tab=finance");
+    for (cookie, expected) in [
+        ("", StatusCode::UNAUTHORIZED),
+        (buyer_cookie.as_str(), StatusCode::FORBIDDEN),
+    ] {
+        let response = request(&site, "GET", &embedded_path, cookie, ORIGIN, "").await;
+        assert_eq!(response.status(), expected);
+    }
+    let audit_sql = format!(
+        "SELECT count(*) FROM finance_direct_refund_admin_access_audit
+         WHERE admin_user_id={outsider} AND action='view_purchases' AND before_id={buyer}"
+    );
+    let before_audit: i64 = pg(&url, &audit_sql).parse().unwrap();
+    let embedded = request(&site, "GET", &embedded_path, &admin_cookie, ORIGIN, "").await;
+    assert_eq!(embedded.status(), StatusCode::OK);
+    assert_eq!(embedded.headers()[header::CACHE_CONTROL], "no-store");
+    let embedded = html(embedded).await;
+    assert!(embedded.contains("admin-user-tabs"));
+    assert!(embedded.contains("admin-user-finance"));
+    assert!(embedded.contains(&format!("Покупка №{purchase}")));
+    assert!(embedded.contains("&lt;script&gt;"));
+    assert!(!embedded.contains("<script>x</script>"));
+    assert!(embedded.contains(&format!(r#"name="buyer_id" value="{buyer}""#)));
+    assert!(embedded.contains(&format!(r#"name="purchase_id" value="{purchase}""#)));
+    assert!(embedded.contains(&format!("/odmen/support/{chat}")));
+    assert_eq!(pg(&url, &audit_sql), (before_audit + 1).to_string());
+    let other_path = format!("/odmen/users?user_id={outsider}&tab=finance");
+    let other = request(&site, "GET", &other_path, &admin_cookie, ORIGIN, "").await;
+    assert_eq!(other.status(), StatusCode::OK);
+    assert!(!html(other).await.contains(&format!("Покупка №{purchase}")));
+    let invalid = format!("{embedded_path}&purchase_before=0");
+    assert_eq!(
+        request(&site, "GET", &invalid, &admin_cookie, ORIGIN, "").await.status(),
+        StatusCode::BAD_REQUEST
+    );
     let command_key = hidden(&markup, "command_key");
     let body = format!(
         "buyer_id={buyer}&purchase_id={purchase}&conversation_id={chat}&command_key={command_key}&csrf_token={csrf}&reason=Support+goodwill"
@@ -458,6 +493,9 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
         ),
     );
     let ready = html(request(&site, "GET", &detail_path, &admin_cookie, ORIGIN, "").await).await;
+    let embedded = html(request(&site, "GET", &embedded_path, &admin_cookie, ORIGIN, "").await).await;
+    assert!(embedded.contains("action=\"/odmen/finance/refunds/approve\""));
+    assert!(embedded.contains("name=\"current_password\""));
     assert!(ready.contains("action=\"/odmen/finance/refunds/approve\""));
     let rejection_enabled =
         std::env::var("TOR_REFUND_REJECTION_HTTP_ENABLED").as_deref() == Ok("1");
@@ -696,6 +734,12 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
     pg(&url,&format!("UPDATE account_roles SET is_active=false WHERE user_id={outsider} AND role='administrator'"));
     assert_eq!(
         request(&site, "GET", &detail_path, &admin_cookie, ORIGIN, "")
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        request(&site, "GET", &embedded_path, &admin_cookie, ORIGIN, "")
             .await
             .status(),
         StatusCode::FORBIDDEN

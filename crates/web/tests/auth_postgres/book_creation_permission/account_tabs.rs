@@ -169,4 +169,41 @@ pub(super) async fn verify(
         )),
         "2"
     );
+    let history_path = format!("/odmen/users?user_id={target}&tab=history");
+    let response = send(app, request("GET", &history_path, "", admin_cookies, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let history = body_of(response).await;
+    assert!(history.contains("Завершён сеанс"));
+    assert!(history.contains("Завершены сеансы"));
+    assert!(!history.contains(&selected.id));
+    assert!(!history.contains(&first_token));
+    assert!(!history.contains(&second_token));
+
+    // Synthetic role events are isolated to the disposable test account;
+    // exercise deterministic keyset ordering and equal timestamps.
+    sql(&format!(
+        "INSERT INTO account_role_events(user_id,role,value,changed_by)
+         SELECT {target},'author','granted',{admin} FROM generate_series(1,31)"
+    ));
+    let first = lookup
+        .administrator_account_history(admin_digest, target, None)
+        .await
+        .unwrap();
+    assert_eq!(first.rows.len(), 30);
+    let cursor = first.next.unwrap();
+    let next = lookup
+        .administrator_account_history(admin_digest, target, Some(cursor))
+        .await
+        .unwrap();
+    assert_eq!(next.rows.len(), 3);
+    assert!(next.next.is_none());
+    assert!(first.rows.iter().all(|row| !next.rows.iter().any(|other|
+        (row.kind, row.id) == (other.kind, other.id))));
+    let next_path = format!(
+        "{history_path}&history_before={}.{}.{}", cursor.micros, cursor.kind, cursor.id
+    );
+    let response = send(app, request("GET", &next_path, "", admin_cookies, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(body_of(response).await.matches("data-account-event=").count(), 3);
+
 }

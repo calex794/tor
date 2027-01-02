@@ -245,6 +245,23 @@ pub(super) async fn grant_and_verify(
         &format!("SELECT string_agg(enabled::text, ',' ORDER BY id) FROM account_book_creation_events WHERE user_id={target} AND changed_by={admin}"),
     );
     assert_eq!(audit, "true,false,true");
+    let history_path = format!("/odmen/users?user_id={target}&tab=history");
+    let response = send(app, request("GET", &history_path, "", &admin_cookies, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let history = body_of(response).await;
+    assert!(history.contains("admin-user-history"));
+    assert!(history.contains("Создание книг разрешено"));
+    assert!(history.contains("Создание книг запрещено"));
+    assert!(history.contains("Время (МСК)"));
+    assert_eq!(
+        send(app, request("GET", &history_path, "", session, ORIGIN)).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    let invalid = format!("{history_path}&history_before=1.9.1");
+    assert_eq!(
+        send(app, request("GET", &invalid, "", &admin_cookies, ORIGIN)).await.status(),
+        StatusCode::BAD_REQUEST
+    );
     account_tabs::verify(
         app,
         lookup,
@@ -263,6 +280,12 @@ pub(super) async fn grant_and_verify(
     let denied = send(
         app,
         request("GET", "/odmen/users", "", &admin_session, ORIGIN),
+    )
+    .await;
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    let denied = send(
+        app,
+        request("GET", &history_path, "", &admin_session, ORIGIN),
     )
     .await;
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
