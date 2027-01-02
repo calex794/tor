@@ -23,7 +23,9 @@ class MigrationHistoryError(ValueError):
     """A retained database could no longer replay the published migrations."""
 
 
-def migration_tree(repo: Path, ref: str) -> dict[str, str]:
+def migration_tree(
+    repo: Path, ref: str, *, allow_provisional_collisions: bool = False
+) -> dict[str, str]:
     result = subprocess.run(
         ["git", "-C", str(repo), "ls-tree", "-r", "-z", ref, "--", "migrations"],
         stdout=subprocess.PIPE,
@@ -58,7 +60,7 @@ def migration_tree(repo: Path, ref: str) -> dict[str, str]:
         if match is None or mode != "100644" or not re.fullmatch(r"[0-9a-f]{40,64}", sha):
             raise MigrationHistoryError(f"Unsafe SQLx migration in {ref}: {path}")
         version = match.group("version")
-        if version in seen_versions:
+        if version in seen_versions and not allow_provisional_collisions:
             raise MigrationHistoryError(
                 f"Duplicate SQLx version {version}: {seen_versions[version]} and {path}"
             )
