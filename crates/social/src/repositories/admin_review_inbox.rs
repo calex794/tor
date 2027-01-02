@@ -113,24 +113,19 @@ const COUNTS: &str = concat!(
     " SELECT count(*) FILTER (WHERE kind<=5),count(*) FILTER (WHERE kind>=6) FROM pending"
 );
 
-macro_rules! query {
-    ($prefix:expr) => {
-        concat!(
-            $prefix,
-            include_str!("admin_review_inbox/page.sql"),
-        )
-    };
-}
-
-const PENDING: &str = query!(concat!(
+const PENDING: &str = concat!(
     include_str!("admin_review_inbox/pending.sql"),
     ", cases AS (
         SELECT p.*,p.case_id AS sort_id,NULL::bigint AS reviewer_id,
                NULL::text AS decision,NULL::text AS decision_note,NULL::text AS action
         FROM pending p
-    )"
-));
-const HISTORY: &str = query!(include_str!("admin_review_inbox/history.sql"));
+    )",
+    include_str!("admin_review_inbox/page.sql"),
+);
+const HISTORY: &str = concat!(
+    include_str!("admin_review_inbox/history.sql"),
+    include_str!("admin_review_inbox/page.sql"),
+);
 
 pub struct PgAdminReviewInbox {
     pool: PgPool,
