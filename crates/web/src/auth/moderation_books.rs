@@ -22,6 +22,7 @@ pub(super) use history::format_decision_time;
 #[path = "moderation_overdue_inbox.rs"]
 mod overdue_inbox;
 use deletion_queue_render::{render_deletion_queue, DeletionQueueFilters};
+use tor_accounts::repositories::moderation_card_info::{ModerationCardInfos, ModerationCardKind};
 #[path = "moderation_registration.rs"]
 mod registration;
 use tor_accounts::{
@@ -392,6 +393,22 @@ pub(super) async fn deletion_queue(
         Ok(rows) => rows,
         Err(error) => return deny(error_code(error)),
     };
+    let infos = if administrator {
+        let keys: Vec<_> = rows
+            .iter()
+            .map(|row| (row.book_id, row.request_revision))
+            .collect();
+        match state
+            .accounts
+            .admin_moderation_card_infos(&digest, ModerationCardKind::Deletion, &keys)
+            .await
+        {
+            Ok(infos) => infos,
+            Err(error) => return deny(error_code(error)),
+        }
+    } else {
+        ModerationCardInfos::new()
+    };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let content = render_deletion_queue(
         &rows,
@@ -401,6 +418,7 @@ pub(super) async fn deletion_queue(
         deletion_count,
         DeletionQueueFilters {
             administrator,
+            infos: &infos,
             search: query.q.as_deref(),
             level: query.level.as_deref(),
             wait: query.wait.as_deref(),
@@ -526,6 +544,7 @@ mod deletion_queue_tests {
             3,
             DeletionQueueFilters {
                 administrator: false,
+                infos: &ModerationCardInfos::new(),
                 search: None,
                 level: None,
                 wait: None,
