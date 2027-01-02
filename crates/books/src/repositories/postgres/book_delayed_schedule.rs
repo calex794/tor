@@ -55,13 +55,17 @@ macro_rules! retained_ready {
 }
 
 mod announcement;
+mod owner_bulk;
+pub use owner_bulk::{OwnerScheduleRow, MAX_OWNER_SCHEDULE_BATCH};
 mod frontier;
 mod gap;
 mod legacy;
 mod manual;
 pub use manual::QueueHead;
 mod occurrences;
+mod owner_cards;
 mod preview;
+pub use owner_cards::OwnerBookCardFacts;
 mod release;
 mod republication;
 use super::{author_delayed_template, book_guest_reading::lock_session, PgAuthoring};

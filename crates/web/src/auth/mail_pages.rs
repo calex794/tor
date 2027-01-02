@@ -5,10 +5,11 @@ use tor_social::domain::{Conversation, MessagePage};
 use tor_social::repositories::friendships::FriendState;
 
 fn shell(active: &str, csrf: &str, body: &str) -> Html<String> {
+    let body = crate::pages::account::section_tabs::mail_content(active, body);
     layout(
         "Личная почта",
         "Личные диалоги и сообщения.",
-        &crate::pages::account_workspace(active, csrf, "mail-page", body),
+        &crate::pages::account_workspace(active, csrf, "mail-page", &body),
     )
 }
 

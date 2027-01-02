@@ -18,16 +18,16 @@ fn age_badge(level: &str) -> &'static str {
     }
 }
 
-fn origin_label(language: &str) -> &str {
-    match language {
+fn origin_label(language: &str) -> Option<&'static str> {
+    Some(match language {
         "zh" => "Китай",
         "ko" => "Корея",
         "ja" => "Япония",
         "en" => "Английский",
         "ru" => "Русский",
         "vi" => "Вьетнам",
-        other => other,
-    }
+        _ => return None,
+    })
 }
 
 fn taxonomy(out: &mut String, label: &str, kind: CatalogTopicKind, values: &[String]) {
@@ -53,6 +53,51 @@ fn taxonomy(out: &mut String, label: &str, kind: CatalogTopicKind, values: &[Str
         }
     }
     out.push_str("</div>");
+}
+
+fn title_line(out: &mut String, title: &str, label: &str) {
+    if title.trim().is_empty() {
+        return;
+    }
+    write!(
+        out,
+        r#"<p class="book-detail-v14__original" title="{}">{}</p>"#,
+        escape_html(label),
+        escape_html(title)
+    )
+    .expect("String");
+}
+
+/// Shared fallback/authorized-owner metadata. Render only fields that the
+/// caller's existing projection contains; never infer original language from
+/// the target language, and never perform a public lookup for a closed book.
+pub(crate) fn basic_credits(
+    original_title: Option<&str>,
+    author_name: Option<&str>,
+    genres: &[String],
+) -> String {
+    let mut out = String::new();
+    if let Some(title) = original_title {
+        title_line(&mut out, title, "Оригинальное название");
+    }
+    if let Some(author) = author_name.filter(|value| !value.trim().is_empty()) {
+        write!(
+            out,
+            r#"<div class="book-hero-card__credits"><span class="book-hero-card__credit"><span class="book-hero-card__credit-label">Автор</span>{}</span></div>"#,
+            escape_html(author)
+        )
+        .expect("String");
+    }
+    let mut terms = String::new();
+    taxonomy(&mut terms, "Жанры", CatalogTopicKind::Genre, genres);
+    if !terms.is_empty() {
+        write!(
+            out,
+            r#"<div class="book-detail-v14__taxonomy">{terms}</div>"#
+        )
+        .expect("String");
+    }
+    out
 }
 
 pub(super) fn public_handle(handle: &str) -> bool {
@@ -81,8 +126,8 @@ fn render(
     } else if metadata.catalog_section == "novels/original" {
         facts.push("Авторское произведение".to_owned());
     }
-    if !metadata.original_language.trim().is_empty() {
-        facts.push(escape_html(origin_label(&metadata.original_language)));
+    if let Some(label) = origin_label(&metadata.original_language) {
+        facts.push(label.to_owned());
     }
     if let Some(year) = metadata.release_year {
         facts.push(year.to_string());
@@ -104,14 +149,7 @@ fn render(
                 .map(|title| (title, "Альтернативное название")),
         )
     {
-        if !title.trim().is_empty() {
-            write!(
-                out,
-                r#"<p class="book-detail-v14__original" title="{label}">{}</p>"#,
-                escape_html(title)
-            )
-            .expect("String");
-        }
+        title_line(&mut out, title, label);
     }
     if let Some((name, handle)) = creator {
         let handle = handle.as_deref().filter(|value| public_handle(value));
@@ -219,6 +257,19 @@ pub(crate) async fn attach(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn basic_metadata_hides_missing_fields_and_preserves_known_values() {
+        assert!(basic_credits(Some(" "), Some(" "), &[" ".into()]).is_empty());
+        let html = basic_credits(Some("<original>"), Some("A & B"), &["Фэнтези".into()]);
+        assert!(html.contains("&lt;original&gt;"));
+        assert!(html.contains("A &amp; B"));
+        assert!(html.contains("href=\"/catalog?genre="));
+        assert!(!html.contains("<original>"));
+        assert!(!html.contains("Язык перевода"));
+        assert_eq!(origin_label("ru"), Some("Русский"));
+        assert_eq!(origin_label("unrecognized-code"), None);
+    }
 
     #[test]
     fn public_metadata_uses_real_fields_and_escapes_all_text() {

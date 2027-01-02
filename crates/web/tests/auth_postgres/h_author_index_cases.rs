@@ -1,6 +1,9 @@
 //! H/UI-08: owner list, shared navigation and consistent logout CSRF.
 use super::*;
 
+#[path = "h_author_index_cases/workspace_roles.rs"]
+mod workspace_roles;
+
 pub(super) fn editor_navigation(html: &str, target: &str, current: &str) {
     assert!(html.contains("account-sidebar"));
     assert!(html.contains(&format!("href=\"{target}\" aria-current=\"{current}\"")));
@@ -369,6 +372,16 @@ pub(super) async fn owner_index_pagination(app: &Router, session: &str, book_id:
     .collect();
     ids.sort_unstable();
     assert_eq!(ids.len(), 105);
+    let owned_total = repo.count_owned_books(owner).await.unwrap();
+    assert!(owned_total >= 105);
+    assert_eq!(repo.count_owned_books(i64::MAX).await.unwrap(), 0);
+    let layer_service = tor_commerce::services::layers::LayerService::new(
+        tor_commerce::repositories::layers::PgLayers::new(catalog.pool().clone()),
+    );
+    let actor = tor_contracts::paid_delivery::PositiveId::new(owner).unwrap();
+    let absent = tor_contracts::paid_delivery::PositiveId::new(i64::MAX).unwrap();
+    assert!(layer_service.can_manage_layers(actor).await.unwrap());
+    assert!(!layer_service.can_manage_layers(absent).await.unwrap());
     let oldest = ids[0];
     let mut before = None;
     let mut seen = HashSet::new();
@@ -405,9 +418,23 @@ pub(super) async fn owner_index_pagination(app: &Router, session: &str, book_id:
     assert!(html.contains("На модерации"));
     assert!(!html.contains("Черновик"));
     assert_eq!(html.matches(r#"class="author-workspace__book""#).count(), 1);
+    let workspace_total = repo
+        .count_workspace_books(
+            owner,
+            tor_books::services::owned_book_list::WorkspaceRoleFilter::All,
+        )
+        .await
+        .unwrap();
+    assert!(workspace_total >= owned_total);
+    assert!(html.contains(&format!("Всего книг: {workspace_total}")));
+    assert!(html.contains("Найдено: 1"));
+    assert!(!html.contains("my-layers-heading"));
     let other: i64 = fixture_sql(&format!(
-        "SELECT id FROM books WHERE owner_user_id IS DISTINCT FROM {owner} AND NOT is_deleted
-         ORDER BY id LIMIT 1"
+        "SELECT b.id FROM books b
+         WHERE b.owner_user_id IS DISTINCT FROM {owner} AND NOT b.is_deleted
+           AND NOT EXISTS (SELECT 1 FROM book_members m WHERE m.book_id=b.id
+                           AND m.user_id={owner} AND m.is_active)
+         ORDER BY b.id LIMIT 1"
     ))
     .parse()
     .unwrap();
@@ -438,10 +465,446 @@ pub(super) async fn owner_index_pagination(app: &Router, session: &str, book_id:
     .await;
     assert_eq!(
         first.matches(r#"class="author-workspace__book""#).count(),
-        30
+        25
     );
-    assert!(first.contains(r#"name="before""#));
+    assert!(first.contains(r#"name="snapshot""#));
+    assert!(first.contains(r#"name="page" value="2""#));
+    frozen_owner_list(app, session, &repo, owner, book_id, &ids).await;
+    frozen_metric_order(app, session, owner, book_id, &ids).await;
+    bulk_schedule_toggle(app, session, &repo, owner, book_id).await;
+    workspace_roles::mixed_workspace(app, session, owner, book_id).await;
     println!("H_OWNER_BOOK_INDEX_105_KEYSET_SEARCH_SCOPE_OK");
+}
+
+async fn frozen_owner_list(
+    app: &Router,
+    session: &str,
+    repo: &tor_books::repositories::postgres::PgAuthoring,
+    owner: i64,
+    book_id: i64,
+    fixture_ids: &[i64],
+) {
+    use super::b06_cases::fixture_sql;
+    use tor_books::services::owned_book_list::OwnedBookListSpec;
+
+    fn displayed_ids(html: &str) -> Vec<i64> {
+        html.split("class=\"author-book-link\" href=\"/books/")
+            .skip(1)
+            .filter_map(|tail| tail.split('"').next()?.parse().ok())
+            .collect()
+    }
+
+    let search = format!("Owner list fixture {book_id}:");
+    let spec = OwnedBookListSpec::new(
+        Some(&search),
+        Some("moderation"),
+        Some("title"),
+        Some("asc"),
+        Some(25),
+    )
+    .unwrap();
+    let expected = repo.list_owned_book_order(owner, &spec).await.unwrap();
+    assert_eq!(expected.len(), fixture_ids.len());
+    let path = format!(
+        "/me/books?q=Owner+list+fixture+{book_id}%3A&status=moderation&sort=title&direction=asc&page_size=25"
+    );
+    let response = send(app, request("GET", &path, "", session, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let first = body_of(response).await;
+    assert_eq!(displayed_ids(&first), expected[..25]);
+    let token = first
+        .split("name=\"snapshot\" value=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap()
+        .to_owned();
+    assert_eq!(token.len(), 43);
+    let moved = expected[25];
+    fixture_sql(&format!(
+        "UPDATE books SET title='ZZZ moved fixture {book_id}' WHERE id={moved}"
+    ));
+    let inserted: i64 = fixture_sql(&format!(
+        "INSERT INTO books
+          (source_identity,target_language,title,visibility,visibility_status,
+           registration_requires_review,owner_user_id,access_level)
+         VALUES ('ci:owner-list:{book_id}:new','ru','Owner list fixture {book_id}:000',
+                 'draft','pending_moderation',true,{owner},'basic') RETURNING id"
+    ))
+    .parse()
+    .unwrap();
+    let second_path = format!("/me/books?snapshot={token}&page=2");
+    let second = send(app, request("GET", &second_path, "", session, ORIGIN)).await;
+    assert_eq!(second.status(), StatusCode::OK);
+    let second = body_of(second).await;
+    assert_eq!(displayed_ids(&second), expected[25..50]);
+    assert!(second.contains(&format!("ZZZ moved fixture {book_id}")));
+    assert!(!displayed_ids(&second).contains(&inserted));
+    let returned = send(app, request("GET", "/me/books", "", session, ORIGIN)).await;
+    assert_eq!(returned.status(), StatusCode::OK);
+    let returned = body_of(returned).await;
+    assert_eq!(displayed_ids(&returned), expected[25..50]);
+    assert!(returned.contains(&format!(r#"data-snapshot="{token}" data-page="2""#)));
+    let back = format!("/me/books?snapshot={token}&page=1");
+    assert_eq!(
+        displayed_ids(&body_of(send(app, request("GET", &back, "", session, ORIGIN)).await).await),
+        expected[..25]
+    );
+    let refresh = send(
+        app,
+        request("GET", &format!("{path}&refresh=1"), "", session, ORIGIN),
+    )
+    .await;
+    assert_eq!(refresh.status(), StatusCode::SEE_OTHER);
+    let new_path = refresh.headers()[header::LOCATION].to_str().unwrap();
+    assert!(!new_path.contains(&token));
+    let refreshed = send(app, request("GET", new_path, "", session, ORIGIN)).await;
+    assert_eq!(refreshed.status(), StatusCode::OK);
+    let refreshed = body_of(refreshed).await;
+    assert_eq!(displayed_ids(&refreshed).first(), Some(&inserted));
+    assert!(repo
+        .hydrate_owned_book_order(i64::MAX, &expected, 0, 25)
+        .await
+        .unwrap()
+        .is_none());
+    // Access revoked on a different page still invalidates the whole order.
+    let last = *expected.last().unwrap();
+    fixture_sql(&format!("UPDATE books SET admin_hold=true WHERE id={last}"));
+    let invalidated = send(app, request("GET", &back, "", session, ORIGIN)).await;
+    assert_eq!(invalidated.status(), StatusCode::CONFLICT);
+    let invalidated = body_of(invalidated).await;
+    assert!(displayed_ids(&invalidated).is_empty());
+    assert!(!invalidated.contains("Найдено:"));
+    fixture_sql(&format!(
+        "UPDATE books SET admin_hold=false WHERE id={last}"
+    ));
+    // Change metadata on two current, owner-scoped rows. The already-issued
+    // order is stable, while an explicit new query intersects all filters.
+    let candidate = expected[0];
+    fixture_sql(&format!(
+        "UPDATE books SET project_status='paused',catalog_section='novels/chinese' WHERE id={candidate}"
+    ));
+    let filter_path = format!(
+        "/me/books?q={candidate}&status=moderation&translation=paused&category=novels%2Fchinese&schedule=disabled&refresh=1"
+    );
+    let response = send(app, request("GET", &filter_path, "", session, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    let filtered_path = response.headers()[header::LOCATION].to_str().unwrap();
+    let filtered =
+        body_of(send(app, request("GET", filtered_path, "", session, ORIGIN)).await).await;
+    assert_eq!(displayed_ids(&filtered), vec![candidate]);
+    assert!(filtered.contains("Сбросить фильтры"));
+    assert!(filtered.contains("value=\"paused\" selected"));
+    assert!(filtered.contains("value=\"novels/chinese\" selected"));
+    let no_match = filter_path.replace("schedule=disabled", "schedule=enabled");
+    let response = send(app, request("GET", &no_match, "", session, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    let filtered_path = response.headers()[header::LOCATION].to_str().unwrap();
+    let filtered =
+        body_of(send(app, request("GET", filtered_path, "", session, ORIGIN)).await).await;
+    assert!(displayed_ids(&filtered).is_empty());
+    assert!(filtered.contains("Нет подходящих книг"));
+    for invalid in [
+        "/me/books?translation=planned",
+        "/me/books?category=bad",
+        "/me/books?schedule=bad",
+        "/me/books?before=1&translation=paused",
+    ] {
+        assert_eq!(
+            send(app, request("GET", invalid, "", session, ORIGIN))
+                .await
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+    }
+    println!("H_OWNER_BOOK_FROZEN_ORDER_LIVE_SCOPE_OK");
+}
+
+async fn frozen_metric_order(
+    app: &Router,
+    session: &str,
+    owner: i64,
+    book_id: i64,
+    fixture_ids: &[i64],
+) {
+    use super::b06_cases::fixture_sql;
+    let prefix = format!("ci:owner-list:{book_id}:");
+    // All directly inserted fixture books have the same live owner role.
+    fixture_sql(&format!(
+        "INSERT INTO book_members(book_id,user_id,role,is_active)
+         SELECT id,{owner},'owner',true FROM books
+         WHERE owner_user_id={owner} AND source_identity LIKE '{prefix}%'
+         ON CONFLICT DO NOTHING"
+    ));
+    let high = fixture_ids[0];
+    let rising = fixture_ids[1];
+    // Populate daily counter fixtures, not a synthetic sort key in the UI.
+    let chapter = |id| {
+        fixture_sql(&format!(
+            "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
+             VALUES({id},1,'Metric fixture','draft','free',0) RETURNING id"
+        ))
+        .parse::<i64>()
+        .unwrap()
+    };
+    let high_chapter = chapter(high);
+    let rising_chapter = chapter(rising);
+    fixture_sql(&format!(
+        "INSERT INTO book_chapter_open_daily(day,chapter_id,book_id,opens,anonymous_opens)
+         VALUES((now() AT TIME ZONE 'UTC')::date,{high_chapter},{high},10,10),
+               ((now() AT TIME ZONE 'UTC')::date,{rising_chapter},{rising},1,1)"
+    ));
+    fn ids(html: &str) -> Vec<i64> {
+        html.split("class=\"author-book-link\" href=\"/books/")
+            .skip(1)
+            .filter_map(|s| s.split('"').next()?.parse().ok())
+            .collect()
+    }
+    let path = format!("/me/books?q=Owner+list+fixture+{book_id}%3A&sort=views&direction=desc");
+    let response = send(app, request("GET", &path, "", session, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_of(response).await;
+    let first = ids(&html);
+    assert_eq!(first.len(), 25);
+    assert_eq!(first[0], high);
+    assert_eq!(first[1], rising);
+    let token = html
+        .split("name=\"snapshot\" value=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    fixture_sql(&format!(
+        "UPDATE book_chapter_open_daily SET opens=100,anonymous_opens=100
+         WHERE chapter_id={rising_chapter}"
+    ));
+    let old = format!("/me/books?snapshot={token}&page=1");
+    assert_eq!(
+        ids(&body_of(send(app, request("GET", &old, "", session, ORIGIN)).await).await),
+        first
+    );
+    let refresh = send(
+        app,
+        request("GET", &format!("{path}&refresh=1"), "", session, ORIGIN),
+    )
+    .await;
+    assert_eq!(refresh.status(), StatusCode::SEE_OTHER);
+    let new_path = refresh.headers()[header::LOCATION].to_str().unwrap();
+    let response = send(app, request("GET", new_path, "", session, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(ids(&body_of(response).await)[0], rising);
+
+    // Every selected fixture is pending moderation, so no comparable queue
+    // reserve exists; both thresholds must exclude it even if no chapters exist.
+    for reserve in ["lt3", "lt7"] {
+        let path = format!("/me/books?q={high}&reserve={reserve}&sort=reserve");
+        let response = send(app, request("GET", &path, "", session, ORIGIN)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(ids(&body_of(response).await).is_empty());
+    }
+    for sort in ["income", "reserve"] {
+        let path = format!("/me/books?q={high}&sort={sort}");
+        let response = send(app, request("GET", &path, "", session, ORIGIN)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(ids(&body_of(response).await), vec![high]);
+    }
+    let bad = send(
+        app,
+        request("GET", "/me/books?reserve=bad", "", session, ORIGIN),
+    )
+    .await;
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    println!("H_OWNER_METRIC_ORDER_FROZEN_REFRESH_OK");
+}
+
+async fn bulk_schedule_toggle(
+    app: &Router,
+    session: &str,
+    repo: &tor_books::repositories::postgres::PgAuthoring,
+    owner: i64,
+    book: i64,
+) {
+    use super::b06_cases::fixture_sql;
+    let times = vec!["04:30".to_owned(), "12:00".to_owned()];
+    let initial = repo
+        .replace_book_delayed_schedule(owner, book, false, 3, &times)
+        .await
+        .unwrap();
+    let refresh = send(
+        app,
+        request(
+            "GET",
+            &format!("/me/books?q={book}&refresh=1"),
+            "",
+            session,
+            ORIGIN,
+        ),
+    )
+    .await;
+    assert_eq!(refresh.status(), StatusCode::SEE_OTHER);
+    let path = refresh.headers()[header::LOCATION].to_str().unwrap();
+    let page = send(app, request("GET", path, "", session, ORIGIN)).await;
+    assert_eq!(page.status(), StatusCode::OK);
+    assert!(page.headers()["content-security-policy"]
+        .to_str()
+        .unwrap()
+        .contains("script-src 'self'"));
+    let csrf_cookie = cookie(&page, "tor-dev-csrf=");
+    let html = body_of(page).await;
+    let csrf = csrf_token(&html);
+    let cookies = format!("{session}; {csrf_cookie}");
+    let snapshot = html
+        .split("name=\"snapshot\" value=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    let target = "/me/books/bulk-schedule";
+    let form = |enabled| {
+        format!(
+        "action=preview&snapshot={snapshot}&mode=explicit&ids={book}&enabled={enabled}&csrf_token={csrf}"
+    )
+    };
+    for (invalid, origin, status) in [
+        (form(1), "https://evil.example", StatusCode::FORBIDDEN),
+        (
+            form(1).replace(csrf, "invalid"),
+            ORIGIN,
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            form(1).replace(&format!("ids={book}"), "ids=9223372036854775807"),
+            ORIGIN,
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let response = send(app, request("POST", target, &invalid, &cookies, origin)).await;
+        assert_eq!(response.status(), status);
+    }
+    let preview = send(app, request("POST", target, &form(1), &cookies, ORIGIN)).await;
+    assert_eq!(preview.status(), StatusCode::OK);
+    let preview = body_of(preview).await;
+    assert!(preview.contains("Будет изменено: 1"));
+    assert_eq!(
+        repo.get_book_delayed_schedule(owner, book).await.unwrap(),
+        initial
+    );
+    fn plan(html: &str) -> &str {
+        html.split("name=\"plan\" value=\"")
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap()
+    }
+    let apply = format!("action=apply&plan={}&csrf_token={csrf}", plan(&preview));
+    let response = send(app, request("POST", target, &apply, &cookies, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(body_of(response)
+        .await
+        .contains("Успешно: 1. Пропущено: 0. Ошибок: 0."));
+    let enabled = repo.get_book_delayed_schedule(owner, book).await.unwrap();
+    assert!(enabled.enabled);
+    assert_eq!(enabled.interval_days, 3);
+    assert_eq!(enabled.publication_times, times);
+    assert_eq!(enabled.schedule_revision, initial.schedule_revision + 1);
+    let replay = send(app, request("POST", target, &apply, &cookies, ORIGIN)).await;
+    assert_eq!(replay.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        repo.get_book_delayed_schedule(owner, book).await.unwrap(),
+        enabled
+    );
+
+    let preview =
+        body_of(send(app, request("POST", target, &form(0), &cookies, ORIGIN)).await).await;
+    let stale = format!("action=apply&plan={}&csrf_token={csrf}", plan(&preview));
+    let changed = repo
+        .replace_book_delayed_schedule_checked(
+            owner,
+            book,
+            true,
+            4,
+            &times,
+            enabled.schedule_revision,
+        )
+        .await
+        .unwrap();
+    let response = send(app, request("POST", target, &stale, &cookies, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(body_of(response)
+        .await
+        .contains("Успешно: 0. Пропущено: 1. Ошибок: 0."));
+    assert_eq!(
+        repo.get_book_delayed_schedule(owner, book).await.unwrap(),
+        changed
+    );
+
+    let preview =
+        body_of(send(app, request("POST", target, &form(0), &cookies, ORIGIN)).await).await;
+    let revoked = format!("action=apply&plan={}&csrf_token={csrf}", plan(&preview));
+    fixture_sql(&format!("UPDATE books SET admin_hold=true WHERE id={book}"));
+    let response = send(app, request("POST", target, &revoked, &cookies, ORIGIN)).await;
+    fixture_sql(&format!(
+        "UPDATE books SET admin_hold=false WHERE id={book}"
+    ));
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(body_of(response)
+        .await
+        .contains("Успешно: 0. Пропущено: 1. Ошибок: 0."));
+    assert_eq!(
+        repo.get_book_delayed_schedule(owner, book).await.unwrap(),
+        changed
+    );
+
+    let preview =
+        body_of(send(app, request("POST", target, &form(0), &cookies, ORIGIN)).await).await;
+    let apply = format!("action=apply&plan={}&csrf_token={csrf}", plan(&preview));
+    let response = send(app, request("POST", target, &apply, &cookies, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(body_of(response)
+        .await
+        .contains("Успешно: 1. Пропущено: 0. Ошибок: 0."));
+    let final_schedule = repo.get_book_delayed_schedule(owner, book).await.unwrap();
+    assert!(!final_schedule.enabled);
+    assert_eq!(final_schedule.interval_days, 4);
+    assert_eq!(final_schedule.publication_times, times);
+    let cadence = format!(
+        "action=preview&snapshot={snapshot}&mode=explicit&ids={book}&enabled=cadence&interval_days=5&publication_times=08%3A30%2C08%3A30&csrf_token={csrf}"
+    );
+    let invalid = cadence.replace("08%3A30%2C08%3A30", "12%3A00%2C08%3A30");
+    assert_eq!(
+        send(app, request("POST", target, &invalid, &cookies, ORIGIN))
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let preview =
+        body_of(send(app, request("POST", target, &cadence, &cookies, ORIGIN)).await).await;
+    assert!(preview.contains("Будет изменено: 1"));
+    assert!(preview.contains("08:30, 08:30"));
+    assert_eq!(
+        repo.get_book_delayed_schedule(owner, book).await.unwrap(),
+        final_schedule
+    );
+    let apply = format!("action=apply&plan={}&csrf_token={csrf}", plan(&preview));
+    let response = send(app, request("POST", target, &apply, &cookies, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let revised = repo.get_book_delayed_schedule(owner, book).await.unwrap();
+    assert!(!revised.enabled);
+    assert_eq!(revised.interval_days, 5);
+    assert_eq!(revised.publication_times, vec!["08:30", "08:30"]);
+    assert_eq!(
+        revised.schedule_revision,
+        final_schedule.schedule_revision + 1
+    );
+    let unchanged =
+        body_of(send(app, request("POST", target, &cadence, &cookies, ORIGIN)).await).await;
+    assert!(unchanged.contains("Будет изменено: 0"));
+    assert!(!unchanged.contains("name=\"plan\""));
+    println!("H_OWNER_SCHEDULE_BULK_PREVIEW_REPLAY_STALE_ACL_OK");
 }
 
 pub(super) async fn approved_book_view(app: &Router, book_id: i64, session: &str) {

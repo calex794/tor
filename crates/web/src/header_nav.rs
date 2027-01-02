@@ -21,6 +21,7 @@ struct Visitor {
     authenticated: bool,
     administrator: bool,
     can_create_books: bool,
+    can_manage_layers: bool,
     display_name: Option<String>,
     search_scope: Option<String>,
     search_enabled: bool,
@@ -73,6 +74,28 @@ fn html_route(method: &Method, path: &str) -> bool {
             "/site.webmanifest",
         ]
         .contains(&path)
+}
+
+// Only account document routes use the additional author navigation projection.
+fn account_navigation_route(path: &str, headers: &HeaderMap) -> bool {
+    [
+        "/me",
+        "/mail",
+        "/notifications",
+        "/collections",
+        "/personal-books",
+    ]
+    .iter()
+    .any(|prefix| {
+        path == *prefix
+            || path
+                .strip_prefix(*prefix)
+                .is_some_and(|tail| tail.starts_with('/'))
+    }) && !path.contains("/cover/")
+        && !path.contains("/assets/")
+        && headers
+            .get("sec-fetch-dest")
+            .is_none_or(|value| value == "document" || value == "iframe")
 }
 
 // Only a user-activated same-origin document navigation counts here, not
@@ -191,6 +214,19 @@ async fn with_visitor(
     let authenticated = profile.is_some();
     let administrator = profile.as_ref().is_some_and(|(_, _, role, _)| *role);
     let can_create_books = profile.as_ref().is_some_and(|(_, _, _, allowed)| *allowed);
+    let can_manage_layers = if crate::auth::layer_management_enabled()
+        && account_navigation_route(request.uri().path(), request.headers())
+        && let Some(actor) = profile
+            .as_ref()
+            .and_then(|(id, _, _, _)| tor_contracts::paid_delivery::PositiveId::new(*id).ok())
+    {
+        let service = tor_commerce::services::layers::LayerService::new(
+            tor_commerce::repositories::layers::PgLayers::new(state.accounts.pool().clone()),
+        );
+        service.can_manage_layers(actor).await.unwrap_or(false)
+    } else {
+        false
+    };
     // Only a verified session may receive a working logout form.
     let (csrf, csrf_cookies) = if authenticated {
         if may_issue_header_csrf(request.uri().path()) {
@@ -226,6 +262,7 @@ async fn with_visitor(
         authenticated,
         administrator,
         can_create_books,
+        can_manage_layers,
         display_name: header_profile.map(|(_, name, _, _)| name),
         search_scope,
         search_enabled,
@@ -316,6 +353,13 @@ pub(crate) fn can_create_books() -> bool {
         .try_with(|visitor| {
             visitor.authenticated && (visitor.administrator || visitor.can_create_books)
         })
+        .unwrap_or(false)
+}
+
+/// Navigation visibility is not an entitlement to a Layer route.
+pub(crate) fn can_manage_layers() -> bool {
+    VISITOR
+        .try_with(|visitor| visitor.authenticated && visitor.can_manage_layers)
         .unwrap_or(false)
 }
 

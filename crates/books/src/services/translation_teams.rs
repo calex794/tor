@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 pub use crate::repositories::translation_team_books::ManagedTeamMember;
 pub use crate::repositories::translation_team_books::{
-    OwnedBookTeamOptions, TeamAssignmentChange, TeamBookChoice, TeamBookEdit,
+    OwnedBookTeamOptions, OwnedTeamBatchPreview, TeamAssignmentChange, TeamBookChoice, TeamBookEdit,
 };
 pub use crate::repositories::translation_team_invites::{TeamApplication, TeamRecruitment};
 pub use crate::repositories::translation_teams::{TeamError, TranslationTeam};
@@ -221,6 +221,18 @@ impl TeamAssignmentService {
         check_actor(actor)?;
         self.repository
             .owned_team_options(actor, session_digest, book)
+            .await
+    }
+
+    pub async fn preview_owned_team_batch(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        ids: &[i64],
+    ) -> Result<OwnedTeamBatchPreview, TeamError> {
+        check_actor(actor)?;
+        self.repository
+            .preview_owned_team_batch(actor, digest, ids)
             .await
     }
 

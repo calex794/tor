@@ -9,6 +9,12 @@ use crate::services::{
 };
 use sqlx::Row;
 
+enum TocScope {
+    PublicOwner,
+    PrivateOwner,
+    PrivateParticipant,
+}
+
 impl PgAuthoring {
     /// Display-only owner shortcut, never an entitlement or a write grant.
     /// The chapter editor independently rechecks all current owner rights.
@@ -245,8 +251,15 @@ impl PgAuthoring {
         after: Option<(OwnedChapterCursor, i64)>,
         page_size: u16,
     ) -> Result<OwnerTocPage, AuthorError> {
-        self.owner_toc_page(actor, book, session_digest, after, page_size, false)
-            .await
+        self.owner_toc_page(
+            actor,
+            book,
+            session_digest,
+            after,
+            page_size,
+            TocScope::PublicOwner,
+        )
+        .await
     }
 
     /// The closed-book author view uses the same bounded order and schedule
@@ -259,8 +272,36 @@ impl PgAuthoring {
         after: Option<(OwnedChapterCursor, i64)>,
         page_size: u16,
     ) -> Result<OwnerTocPage, AuthorError> {
-        self.owner_toc_page(actor, book, session_digest, after, page_size, true)
-            .await
+        self.owner_toc_page(
+            actor,
+            book,
+            session_digest,
+            after,
+            page_size,
+            TocScope::PrivateOwner,
+        )
+        .await
+    }
+
+    /// Same bounded TOC read model, but collaborator authority is verified
+    /// separately. No chapter bodies or edit/read grants are returned.
+    pub async fn private_participant_toc_page(
+        &self,
+        actor: i64,
+        book: i64,
+        session_digest: &[u8; 32],
+        after: Option<(OwnedChapterCursor, i64)>,
+        page_size: u16,
+    ) -> Result<OwnerTocPage, AuthorError> {
+        self.owner_toc_page(
+            actor,
+            book,
+            session_digest,
+            after,
+            page_size,
+            TocScope::PrivateParticipant,
+        )
+        .await
     }
 
     async fn owner_toc_page(
@@ -270,8 +311,10 @@ impl PgAuthoring {
         session_digest: &[u8; 32],
         after: Option<(OwnedChapterCursor, i64)>,
         page_size: u16,
-        private_preview: bool,
+        scope: TocScope,
     ) -> Result<OwnerTocPage, AuthorError> {
+        let private_preview = !matches!(scope, TocScope::PublicOwner);
+        let participant = matches!(scope, TocScope::PrivateParticipant);
         if actor <= 0 || book <= 0 || !(1..=100).contains(&page_size) {
             return Err(AuthorError::Invalid);
         }
@@ -300,17 +343,23 @@ impl PgAuthoring {
                        CASE WHEN c.reader_released_at>now() THEN c.reader_released_at END)
                        AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI') AS scheduled_utc,
                     COALESCE(s.status='claimed',false) AS schedule_claimed
-             FROM books b JOIN users u ON u.id=b.owner_user_id
+             FROM books b JOIN users u ON u.id=$2
              JOIN sessions sess ON sess.user_id=u.id AND sess.token_hash=$3
                AND sess.revoked_at IS NULL AND sess.expires_at>now()
              JOIN chapters c ON c.book_id=b.id
              LEFT JOIN chapter_publications p ON p.chapter_id=c.id
              LEFT JOIN chapter_working_drafts d ON d.chapter_id=c.id
              LEFT JOIN chapter_scheduled_releases s ON s.chapter_id=c.id AND s.book_id=b.id
-               AND s.owner_user_id=$2 AND s.status IN ('pending','claimed')
+               AND s.owner_user_id=b.owner_user_id AND s.status IN ('pending','claimed')
                AND c.visibility='draft' AND s.expected_revision=c.edit_revision
                AND s.version_id=d.version_id
-             WHERE b.id=$1 AND b.owner_user_id=$2 AND u.account_state='active'
+             WHERE b.id=$1 AND u.account_state='active'
+               AND ((NOT $9::boolean AND b.owner_user_id=$2)
+                 OR ($9::boolean AND $8::boolean AND b.owner_user_id IS DISTINCT FROM $2
+                     AND (b.visibility<>'public' OR b.visibility_status<>'active')
+                     AND EXISTS (SELECT 1 FROM book_members m
+                       WHERE m.book_id=b.id AND m.user_id=$2 AND m.is_active
+                         AND m.role IN ('translator','moderator'))))
                AND NOT b.is_deleted AND NOT b.admin_hold
                AND b.visibility_status<>'blocked'
                AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
@@ -338,6 +387,7 @@ impl PgAuthoring {
         .bind(i64::from(page_size) + 1)
         .bind(revision)
         .bind(private_preview)
+        .bind(participant)
         .fetch_all(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;

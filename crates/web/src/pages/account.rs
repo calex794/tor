@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use tor_discussions::repositories::public_book_comments::ReceivedReply;
 use tor_recommendations::repositories::ReaderAchievements;
 mod account_resume;
+pub(crate) mod section_tabs;
 mod workspace;
 pub use account_resume::account_resume_cards;
 pub use workspace::{account_navigation, account_workspace};

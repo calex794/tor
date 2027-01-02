@@ -90,6 +90,11 @@ pub(crate) mod honeypot;
 mod inbox;
 mod layer_checkout_api;
 mod layer_routes;
+
+/// Shared operator flag for Layer navigation and the existing owner endpoints.
+pub(crate) fn layer_management_enabled() -> bool {
+    std::env::var("TOR_LAYER_MANAGEMENT_ENABLED").as_deref() != Ok("0")
+}
 mod layer_storefront;
 mod library_actions;
 mod library_page;
@@ -239,6 +244,10 @@ fn router_inner(
         paid_reader_available,
         paid_author_available,
         authoring,
+        owner_snapshots: layer_routes::owner_snapshots::OwnerSnapshots::default(),
+        owner_bulk_plans: layer_routes::owner_bulk_schedule::OwnerBulkPlans::default(),
+        owner_team_plans: layer_routes::owner_bulk_team::OwnerTeamPlans::default(),
+        owner_opening_plans: layer_routes::owner_bulk_opening::OwnerOpeningPlans::default(),
         progress,
         sync,
         bookmarks,
@@ -311,6 +320,10 @@ fn router_inner(
             get(password_change::page).post(password_change::submit),
         )
         .route("/assets/mentions.js", get(book_comments::mention_script))
+        .route(
+            "/assets/owner-book-selection.js",
+            get(layer_routes::selection_script),
+        )
         .route(
             "/api/v1/social/mentions/discover",
             get(book_comments::discover_mentions),

@@ -42,6 +42,27 @@ impl PgAuthoring {
         book_id: i64,
         digest: &[u8; 32],
     ) -> Result<Option<OwnerBookView>, AuthorError> {
+        self.book_view(actor, book_id, digest, false).await
+    }
+
+    /// Closed workspace metadata for an active Book collaborator. No owner
+    /// moderation reason, held/deleted book, age-gate bypass or reader grant.
+    pub async fn participant_book_view(
+        &self,
+        actor: i64,
+        book_id: i64,
+        digest: &[u8; 32],
+    ) -> Result<Option<OwnerBookView>, AuthorError> {
+        self.book_view(actor, book_id, digest, true).await
+    }
+
+    async fn book_view(
+        &self,
+        actor: i64,
+        book_id: i64,
+        digest: &[u8; 32],
+        participant: bool,
+    ) -> Result<Option<OwnerBookView>, AuthorError> {
         if actor <= 0 || book_id <= 0 {
             return Ok(None);
         }
@@ -58,21 +79,30 @@ impl PgAuthoring {
                          WHEN d.outcome='rejected' THEN 'rejected'
                          WHEN b.registration_requires_review THEN 'pending'
                          ELSE 'not_required' END AS registration,
-                    CASE WHEN b.registration_approval_decision_id IS NULL
+                    CASE WHEN NOT $4::boolean AND b.registration_approval_decision_id IS NULL
                          AND d.outcome='rejected' THEN d.reason ELSE NULL END AS reason
              FROM books b
-             JOIN users u ON u.id=b.owner_user_id AND u.account_state='active'
+             JOIN users u ON u.id=$2 AND u.account_state='active'
              JOIN sessions sess ON sess.user_id=u.id AND sess.token_hash=$3
                 AND sess.revoked_at IS NULL AND sess.expires_at>now()
              LEFT JOIN LATERAL (
                  SELECT outcome,reason FROM book_registration_decisions
                  WHERE book_id=b.id ORDER BY id DESC LIMIT 1
              ) d ON true
-             WHERE b.id=$1 AND b.owner_user_id=$2 AND NOT b.is_deleted",
+             WHERE b.id=$1 AND NOT b.is_deleted
+               AND ((NOT $4::boolean AND b.owner_user_id=$2)
+                 OR ($4::boolean AND b.owner_user_id IS DISTINCT FROM $2
+                     AND NOT b.admin_hold AND b.visibility_status<>'blocked'
+                     AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+                     AND (b.visibility<>'public' OR b.visibility_status<>'active')
+                     AND EXISTS (SELECT 1 FROM book_members m
+                       WHERE m.book_id=b.id AND m.user_id=$2 AND m.is_active
+                         AND m.role IN ('translator','moderator'))))",
         )
         .bind(book_id)
         .bind(actor)
         .bind(digest.as_slice())
+        .bind(participant)
         .fetch_optional(&self.pool)
         .await
         .map_err(|_| AuthorError::Unavailable)?;

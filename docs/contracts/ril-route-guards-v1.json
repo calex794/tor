@@ -3662,6 +3662,34 @@
       "source": "crates/web/src/panda_inbox_http.rs",
       "handler": "commit",
       "policy": "panda_inbox"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/owner-book-selection.js",
+      "source": "crates/web/src/auth.rs",
+      "handler": "layer_routes::selection_script",
+      "policy": "public"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/bulk-schedule",
+      "source": "crates/web/src/auth/layer_routes/owner_bulk_schedule.rs",
+      "handler": "submit",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/bulk-team",
+      "source": "crates/web/src/auth/layer_routes/owner_bulk_team.rs",
+      "handler": "submit",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/bulk-opening",
+      "source": "crates/web/src/auth/layer_routes/owner_bulk_opening.rs",
+      "handler": "submit",
+      "policy": "owner"
     }
   ]
 }

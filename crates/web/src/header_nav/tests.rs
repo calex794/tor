@@ -62,6 +62,7 @@ fn admin_reports_remain_cookie_free_without_a_preexisting_csrf_token() {
         &Visitor {
             authenticated: true,
             can_create_books: true,
+            can_manage_layers: false,
             administrator: false,
             display_name: None,
             search_scope: None,
@@ -226,6 +227,7 @@ fn guest_and_verified_headers_are_mutually_exclusive() {
         &Visitor {
             authenticated: true,
             can_create_books: true,
+            can_manage_layers: false,
             administrator: false,
             display_name: None,
             search_scope: None,
@@ -360,4 +362,28 @@ fn create_links_require_an_explicit_grant_or_administrator_role() {
         );
         assert!(granted.contains(r#"href="/me/books/new""#));
     }
+}
+
+#[test]
+fn layer_capability_projection_skips_public_pages_and_binary_requests() {
+    let mut headers = HeaderMap::new();
+    for path in [
+        "/me",
+        "/me/books",
+        "/mail/groups",
+        "/collections/1",
+        "/personal-books",
+    ] {
+        assert!(account_navigation_route(path, &headers));
+    }
+    for path in [
+        "/catalog",
+        "/meerkat",
+        "/me/books/2/cover/card.webp",
+        "/assets/appearance.js",
+    ] {
+        assert!(!account_navigation_route(path, &headers));
+    }
+    headers.insert("sec-fetch-dest", HeaderValue::from_static("image"));
+    assert!(!account_navigation_route("/me/books", &headers));
 }

@@ -24,12 +24,30 @@ async fn b_stats_pg_book_uniqueness_repeat_visibility_and_purchases() {
     .fetch_one(&pool)
     .await
     .unwrap();
+    let owner: i64 = sqlx::query_scalar(
+        "INSERT INTO users(email_normalized,display_name,password_hash)
+         VALUES($1,'Book stats owner','$argon2id$fixture') RETURNING id",
+    )
+    .bind(format!("book-stats-owner-{nonce}@example.invalid"))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     let book: i64 = sqlx::query_scalar(
-        "INSERT INTO books(source_identity,target_language,title,visibility,access_level)
-         VALUES($1,'ru','История <stats>','public','basic') RETURNING id",
+        "INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
+         VALUES($1,'ru','История <stats>','public','basic',$2) RETURNING id",
     )
     .bind(format!("ci:bookstats:{nonce}"))
+    .bind(owner)
     .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO book_members(book_id,user_id,role,is_active)
+         VALUES($1,$2,'owner',true) ON CONFLICT DO NOTHING",
+    )
+    .bind(book)
+    .bind(owner)
+    .execute(&pool)
     .await
     .unwrap();
     let mut chapter_ids = Vec::new();
@@ -147,6 +165,64 @@ async fn b_stats_pg_book_uniqueness_repeat_visibility_and_purchases() {
     assert_eq!(report.work_rating.average().as_deref(), Some("3.50"));
     assert_eq!(report.translation_rating, RatingStat { sum: 4, votes: 1 });
     assert_eq!(report.translation_rating.average().as_deref(), Some("4.00"));
+    // Same facts on the current owner's list, without exposing reader data.
+    let card = repo.owner_card_summaries(owner, &[book]).await.unwrap();
+    let card = card.get(&book).unwrap();
+    assert_eq!(card.opens_today, 12);
+    assert_eq!(card.thanks, report.thanks);
+    assert_eq!(card.work, report.work_rating);
+    assert_eq!(card.translation, report.translation_rating);
+    assert!(repo
+        .owner_card_summaries(second_user, &[book])
+        .await
+        .unwrap()
+        .is_empty());
+    let ranked = repo.owner_order_opens(owner, &[book]).await.unwrap();
+    assert_eq!(ranked.get(&book), Some(&card.opens_today));
+    assert!(repo
+        .owner_order_opens(second_user, &[book])
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(repo
+        .workspace_card_summaries(second_user, &[book])
+        .await
+        .unwrap()
+        .is_empty());
+    sqlx::query(
+        "INSERT INTO book_members(book_id,user_id,role,is_active) VALUES($1,$2,'translator',true)",
+    )
+    .bind(book)
+    .bind(second_user)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let participant = repo
+        .workspace_card_summaries(second_user, &[book])
+        .await
+        .unwrap();
+    assert_eq!(participant.get(&book), Some(card));
+    let rank = repo
+        .workspace_order_opens(second_user, &[book])
+        .await
+        .unwrap();
+    assert_eq!(rank.get(&book), Some(&card.opens_today));
+    assert!(repo
+        .owner_card_summaries(second_user, &[book])
+        .await
+        .unwrap()
+        .is_empty());
+    sqlx::query("UPDATE book_members SET is_active=false WHERE book_id=$1 AND user_id=$2")
+        .bind(book)
+        .bind(second_user)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(repo
+        .workspace_card_summaries(second_user, &[book])
+        .await
+        .unwrap()
+        .is_empty());
     assert_eq!(report.chapters[0].thanks, 2);
     assert_eq!(report.chapters[1].thanks, 1);
     assert_eq!(report.top_by_thanks.first().map(|row| row.count), Some(2));
@@ -181,6 +257,11 @@ async fn b_stats_pg_book_uniqueness_repeat_visibility_and_purchases() {
         .unwrap();
     repo.record_open(chapter_ids[0], Some(user)).await.unwrap();
     assert!(repo.report(book, None).await.unwrap().is_none());
+    assert!(repo
+        .owner_card_summaries(owner, &[book])
+        .await
+        .unwrap()
+        .is_empty());
     // CASCADE deletes the per-reader identity when user is removed.
     sqlx::query("DELETE FROM users WHERE id=$1")
         .bind(user)

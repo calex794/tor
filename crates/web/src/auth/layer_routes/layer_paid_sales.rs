@@ -142,7 +142,7 @@ fn show_page(
         "Управление продажами книг пакета",
         "Настройка раннего и эксклюзивного доступа к платным главам",
         &pages::account_workspace(
-            "/me/layers",
+            "/me/layers/sales",
             csrf,
             "author-workspace author-editor",
             &content,

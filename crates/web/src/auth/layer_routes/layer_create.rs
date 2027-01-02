@@ -123,7 +123,7 @@ fn new_layer_html(csrf: &str, key: &str) -> axum::response::Html<String> {
     let content = include_str!("../../../templates/author_layer_new.html")
         .replace(
             "<!--ACCOUNT_NAVIGATION-->",
-            &pages::account_navigation("/me/layers", csrf),
+            &pages::account_navigation("/me/layers/new", csrf),
         )
         .replace("<!--CSRF_TOKEN-->", &pages::escape_html(csrf))
         .replace("<!--COMMAND_KEY-->", &pages::escape_html(key));

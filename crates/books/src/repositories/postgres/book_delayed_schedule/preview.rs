@@ -6,6 +6,48 @@ use crate::services::{
 };
 use sqlx::{Postgres, Transaction};
 
+// The single-book preview and list projection deliberately share this
+// frontier predicate. Only the list may count waiting drafts of an inactive book.
+macro_rules! queue_facts_sql {
+    ($visibility:literal) => {
+        concat!(
+            "WITH candidates AS (
+                SELECT c.visibility,c.admin_hold,c.id,c.author_delayed_gap_slots AS gap,
+                       COALESCE(c.display_order_key,c.chapter_no::bigint*4294967296) AS order_key,
+                       COALESCE(c.reader_released_at>statement_timestamp(),false) AS future_gate,
+                       EXISTS(SELECT 1 FROM chapter_scheduled_releases s
+                              WHERE s.chapter_id=c.id AND s.status IN ('pending','claimed')) AS legacy
+                FROM chapters c
+                LEFT JOIN chapter_publications p ON p.chapter_id=c.id
+                WHERE c.book_id=b.id",
+            $visibility,
+            "
+                  AND NOT c.is_deleted AND c.author_draft_archived_at IS NULL
+                  AND NOT c.author_registration_release_pending
+                  AND NOT (c.visibility='public' AND p.version_id IS NOT NULL
+                           AND NOT c.admin_hold
+                           AND (c.reader_released_at IS NULL
+                                OR c.reader_released_at<=statement_timestamp()))
+             )
+             SELECT count(*) FILTER (WHERE visibility='draft') AS waiting,
+                    (SELECT count(*) FROM chapter_scheduled_releases
+                     WHERE book_id=b.id AND status IN ('pending','claimed')) AS legacy,
+                    COALESCE(bool_or(visibility<>'draft' OR admin_hold OR future_gate OR legacy),false)
+                    OR EXISTS (
+                        SELECT 1 FROM book_delayed_publication_settings s
+                        JOIN book_delayed_publication_occurrences o ON o.book_id=s.book_id
+                          AND o.schedule_revision=s.schedule_revision
+                          AND o.target_at=s.next_slot_at AND o.slot_index=s.next_slot_index
+                        WHERE s.book_id=b.id AND s.enabled AND o.status='blocked'
+                    ) AS blocked,
+                    COALESCE((SELECT gap FROM candidates ORDER BY order_key,id LIMIT 1),0) AS first_gap,
+                    COALESCE(sum(gap),0) AS total_gap
+             FROM candidates"
+        )
+    };
+}
+pub(super) use queue_facts_sql;
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct QueuePreview {
     pub schedule: BookDelayedSchedule,
@@ -135,43 +177,19 @@ impl PgAuthoring {
         require_manager(&mut tx, actor, book, false).await?;
         let (schedule, _) = load_schedule(&mut tx, book).await?;
         let (waiting, legacy, blocked, first_gap, total_gap): (i64, i64, bool, i32, i64) =
-            sqlx::query_as(
-            "WITH candidates AS (
-                SELECT c.visibility,c.admin_hold,c.id,c.author_delayed_gap_slots AS gap,
-                       COALESCE(c.display_order_key,c.chapter_no::bigint*4294967296) AS order_key,
-                       COALESCE(c.reader_released_at>statement_timestamp(),false) AS future_gate,
-                       EXISTS(SELECT 1 FROM chapter_scheduled_releases s
-                              WHERE s.chapter_id=c.id AND s.status IN ('pending','claimed')) AS legacy
-                FROM books b JOIN chapters c ON c.book_id=b.id
-                LEFT JOIN chapter_publications p ON p.chapter_id=c.id
-                WHERE b.id=$1 AND b.visibility='public' AND b.visibility_status='active'
-                  AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-                  AND NOT c.is_deleted AND c.author_draft_archived_at IS NULL
-                  AND NOT c.author_registration_release_pending
-                  AND NOT (c.visibility='public' AND p.version_id IS NOT NULL
-                           AND NOT c.admin_hold
-                           AND (c.reader_released_at IS NULL
-                                OR c.reader_released_at<=statement_timestamp()))
-             )
-             SELECT count(*) FILTER (WHERE visibility='draft'),
-                    (SELECT count(*) FROM chapter_scheduled_releases
-                     WHERE book_id=$1 AND status IN ('pending','claimed')),
-                    COALESCE(bool_or(visibility<>'draft' OR admin_hold OR future_gate OR legacy),false)
-                    OR EXISTS (
-                        SELECT 1 FROM book_delayed_publication_settings s
-                        JOIN book_delayed_publication_occurrences o ON o.book_id=s.book_id
-                          AND o.schedule_revision=s.schedule_revision
-                          AND o.target_at=s.next_slot_at AND o.slot_index=s.next_slot_index
-                        WHERE s.book_id=$1 AND s.enabled AND o.status='blocked'
-                    ),
-                    COALESCE((SELECT gap FROM candidates ORDER BY order_key,id LIMIT 1),0),
-                    COALESCE(sum(gap),0)
-             FROM candidates",
-        )
-        .bind(book)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
+            sqlx::query_as(concat!(
+                "SELECT facts.waiting,facts.legacy,facts.blocked,facts.first_gap,facts.total_gap
+                 FROM books b CROSS JOIN LATERAL (",
+                queue_facts_sql!(
+                    " AND b.visibility='public' AND b.visibility_status='active'
+                  AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')"
+                ),
+                ") facts WHERE b.id=$1"
+            ))
+            .bind(book)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
         let mut preview = QueuePreview {
             schedule,
             waiting,

@@ -2,12 +2,36 @@
 use sqlx::PgPool;
 use tor_books::{
     repositories::{book_members::PgBookMembers, postgres::PgAuthoring},
-    services::authoring::{new_book, AuthorError},
+    services::{
+        authoring::{new_book, AuthorError},
+        owned_book_list::{OwnedBookListSpec, WorkspaceRoleFilter},
+    },
 };
 use tor_contracts::access::BookRole;
 
 fn times(items: &[&str]) -> Vec<String> {
     items.iter().map(|x| (*x).to_owned()).collect()
+}
+
+async fn assert_owner_card_matches_queue(author: &PgAuthoring, owner: i64, book: i64) {
+    let queue = author.book_queue_preview(owner, book).await.unwrap();
+    let cards = author.owned_book_card_facts(owner, &[book]).await.unwrap();
+    let card = cards.get(&book).expect("live owner card");
+    assert_eq!(card.waiting, queue.waiting);
+    assert_eq!(card.enabled, queue.schedule.enabled);
+    assert_eq!(card.blocked, queue.blocked);
+    assert_eq!(card.reserve_days, queue.reserve_days);
+    assert_eq!(card.next_moscow, queue.next_moscow);
+    assert_eq!(card.last_moscow, queue.last_moscow);
+    let ranked = author.owner_queue_order_keys(owner, &[book]).await.unwrap();
+    let expected =
+        if card.enabled && !card.blocked && card.waiting == 0 && card.project_status != "completed"
+        {
+            Some(0)
+        } else {
+            card.reserve_days
+        };
+    assert_eq!(ranked.get(&book), Some(&expected));
 }
 
 #[tokio::test]
@@ -97,6 +121,64 @@ async fn s058_book_schedule_owner_collaborator_cadence_acl_and_revision() {
         .add_collaborator(owner, book_id, translator, BookRole::Translator)
         .await
         .unwrap();
+    // A real translator belongs to the workspace order without gaining
+    // ownership; role filters are validated and do not mean Team membership.
+    let search = book_id.to_string();
+    let spec = OwnedBookListSpec::new(Some(&search), None, None, None, None).unwrap();
+    let role = WorkspaceRoleFilter::Translator;
+    assert_eq!(
+        author
+            .list_workspace_book_order(translator, &spec, role)
+            .await
+            .unwrap(),
+        vec![book_id]
+    );
+    assert!(author
+        .list_workspace_book_order(translator, &spec, WorkspaceRoleFilter::Owner)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(author
+        .list_owned_book_order(translator, &spec)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(author
+        .list_workspace_book_order(stranger, &spec, WorkspaceRoleFilter::All)
+        .await
+        .unwrap()
+        .is_empty());
+    let workspace = author
+        .hydrate_workspace_book_order(translator, &[book_id], 0, 25, role)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(workspace[0].role, BookRole::Translator);
+    assert_eq!(workspace[0].book.id, book_id);
+    assert!(author
+        .workspace_bulk_ids(translator, &[book_id])
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        author.workspace_bulk_ids(owner, &[book_id]).await.unwrap(),
+        vec![book_id]
+    );
+    let facts = author
+        .workspace_book_card_facts(translator, &[book_id])
+        .await
+        .unwrap();
+    assert!(facts.contains_key(&book_id));
+    let ranks = author
+        .workspace_queue_order_keys(translator, &[book_id])
+        .await
+        .unwrap();
+    assert!(ranks.contains_key(&book_id));
+    assert!(author
+        .hydrate_workspace_book_order(stranger, &[book_id], 0, 25, role)
+        .await
+        .unwrap()
+        .is_none());
     assert_eq!(
         author
             .get_book_delayed_schedule(translator, book_id)
@@ -125,6 +207,16 @@ async fn s058_book_schedule_owner_collaborator_cadence_acl_and_revision() {
         .execute(&pool)
         .await
         .unwrap();
+    assert!(author
+        .hydrate_workspace_book_order(translator, &[book_id], 0, 25, role)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(author
+        .list_workspace_book_order(translator, &spec, role)
+        .await
+        .unwrap()
+        .is_empty());
     assert_eq!(
         author.get_book_delayed_schedule(translator, book_id).await,
         Err(AuthorError::Missing)
@@ -588,6 +680,12 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
     assert_eq!(forecast.waiting, 3);
     assert!(!forecast.blocked);
     assert_eq!(forecast.reserve_days, Some(3));
+    assert_owner_card_matches_queue(&author, owner, book).await;
+    assert!(author
+        .owned_book_card_facts(reviewer, &[book])
+        .await
+        .unwrap()
+        .is_empty());
     let expected: (String, String) = sqlx::query_as(
         "SELECT to_char(next_slot_at AT TIME ZONE 'Europe/Moscow','DD.MM.YYYY HH24:MI'),
                 to_char(anchor_date+2+TIME '09:00','DD.MM.YYYY HH24:MI')
@@ -723,6 +821,7 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
         before.schedule_revision + 1
     );
     assert_eq!(moved_schedule.next_slot_utc, before.next_slot_utc);
+    assert_owner_card_matches_queue(&author, owner, book).await;
     assert_eq!(
         author
             .move_delayed_queue_chapter(owner, &digest, book, 3, before.schedule_revision, &target)
@@ -761,6 +860,7 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
         .unwrap();
     let blocked = author.book_queue_preview(owner, book).await.unwrap();
     assert!(blocked.blocked && blocked.next_moscow.is_none());
+    assert_owner_card_matches_queue(&author, owner, book).await;
     let upcoming = author
         .public_delayed_preview(book, None, 0)
         .await
@@ -795,6 +895,7 @@ async fn s058_queue_preview_tracks_duplicate_slots_and_private_reserve() {
     let paused = author.book_queue_preview(owner, book).await.unwrap();
     assert_eq!(paused.waiting, 3);
     assert!(paused.next_moscow.is_none() && paused.last_moscow.is_none());
+    assert_owner_card_matches_queue(&author, owner, book).await;
     // Existing individual deadlines remain valid until explicit adoption.
     sqlx::query("UPDATE chapters SET admin_hold=FALSE WHERE book_id=$1 AND chapter_no=2")
         .bind(book)

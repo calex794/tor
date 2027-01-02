@@ -211,9 +211,16 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
           assert.equal(await sidebar.count(),1,route);
           assert.equal(await sidebar.locator('form[action="/logout"], .account-sidebar__logout').count(),0,route+': no logout in section navigation');
           assert.equal(await alice.page.locator('.account-main').count(),1,route);
-          const target=route.startsWith('/mail/group-')?'/mail/groups':
+          const target=route.startsWith('/mail/')?'/mail':
             /^\/me\/(free|paid)-comment-appeals$/.test(route)?'/me/comment-appeals':route;
           assert.equal(await sidebar.locator('a[aria-current]').getAttribute('href'),target,route);
+          if (route === '/mail' || route.startsWith('/mail/')) {
+            assert.equal(await sidebar.locator('a[href="/mail/groups"]').count(),0,route);
+            const tabs=alice.page.locator('.account-main nav[aria-label="Разделы почты"]');
+            assert.equal(await tabs.count(),1,route);
+            assert.equal(await tabs.locator('a').count(),2,route);
+            assert.equal(await tabs.locator('a[aria-current]').getAttribute('href'),route.startsWith('/mail/group')?'/mail/groups':'/mail',route);
+          }
           assert.equal(await sidebar.locator('a[href^="/odmen"]').count(),0,route);
           assert.equal(await alice.page.locator('.account-main nav.dashboard-nav').count(),0,route);
         }

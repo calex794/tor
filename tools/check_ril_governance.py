@@ -2631,6 +2631,18 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             "book_rooms::leave": {"leave"},
         }
         proof = mail_calls.get(entry["handler"], proof)
+        if (entry["source"] == "crates/web/src/auth/layer_routes/owner_bulk_schedule.rs"
+                and entry["template"] == "/me/books/bulk-schedule"
+                and entry["handler"] == "submit" and policy == "owner"):
+            proof = {"preview_owner_schedule_change", "apply_owner_schedule_change"}
+        if (entry["source"] == "crates/web/src/auth/layer_routes/owner_bulk_team.rs"
+                and entry["template"] == "/me/books/bulk-team"
+                and entry["handler"] == "submit" and policy == "owner"):
+            proof = {"preview_owned_team_batch", "assign_owned"}
+        if (entry["source"] == "crates/web/src/auth/layer_routes/owner_bulk_opening.rs"
+                and entry["template"] == "/me/books/bulk-opening"
+                and entry["handler"] == "submit" and policy == "owner"):
+            proof = {"preview_owned_paid_opening_batch", "apply_reviewed_paid_opening"}
         if entry["source"] == "crates/web/src/auth/author_price_defaults.rs":
             proof = {"update_owned_chapter_price_default"} if (
                 policy == "owner" and entry["method"] == "POST"
@@ -3507,16 +3519,70 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         elif (entry["source"] == "crates/web/src/auth.rs"
               and (entry["method"], entry["template"], entry["handler"], policy)
               == ("GET", "/me/books", "layer_routes::author_books", "owner")):
-            # Search and pagination must never change the authenticated owner boundary.
-            repo = _production((root / "crates/books/src/repositories/postgres/owned_book_pages.rs")
-                               .read_text(encoding="utf-8"))
+            # Both legacy cursors and frozen ID orders use the same live owner
+            # predicate. Check the actual delegate and hydration path, not just
+            # the retained legacy branch.
+            repo = _strip_comments(_production(
+                (root / "crates/books/src/repositories/postgres/owned_book_pages.rs")
+                .read_text(encoding="utf-8")))
+            frozen = _strip_comments(_production(
+                (root / "crates/books/src/repositories/postgres/owned_book_snapshot.rs")
+                .read_text(encoding="utf-8")))
+            cache = _strip_comments(_production(
+                (root / "crates/web/src/auth/layer_routes/owner_snapshots.rs")
+                .read_text(encoding="utf-8")))
+            render = functions.get("render_order", "")
             scoped = (
                 _contains_scoped_call(body, {"list_owned_books_page"})
+                and _contains_scoped_call(body, {"list_workspace_book_order"})
+                and "list_workspace_book_order(actor, &candidate_spec, spec.role)" in body
+                and _contains_scoped_call(body, {"workspace_bulk_ids"})
                 and "session_user(&state, &headers).await" in body
+                and "render_order(&state, actor, &headers, order," in body
+                and ".find(actor, &digest, Some(token), None," in body
+                and ".find(actor, &digest, None, Some(&spec)," in body
+                and _contains_scoped_call(render, {"hydrate_workspace_book_order"})
+                and "hydrate_workspace_book_order(actor, &order.ids, offset, size, order.spec.role)" in render
+                and _contains_scoped_call(render, {"workspace_bulk_ids"})
+                and "ids.as_slice() == order.bulk_ids.as_ref()" in render
+                and "Ok(None) => return expired()" in render
+                and "author_index(state, actor, &list, headers," in render
                 and all(marker in repo for marker in (
-                    "WHERE b.owner_user_id=$1 AND NOT b.is_deleted AND NOT b.admin_hold",
+                    "macro_rules! owner_scope",
+                    '"b.owner_user_id=$1 AND NOT b.is_deleted AND NOT b.admin_hold"',
+                    "macro_rules! workspace_scope",
+                    "macro_rules! workspace_role",
+                    "WHEN b.owner_user_id=$1 THEN 'owner'",
+                    "m.book_id=b.id AND m.user_id=$1 AND m.is_active",
+                    "m.role IN ('translator','moderator')",
+                    "NOT b.is_deleted AND NOT b.admin_hold AND (",
+                    'WHERE ",\n            owner_scope!(),',
                     ".bind(user_id)", ".bind(search)", ".bind(filter)", ".bind(before)",
                     "ORDER BY id DESC LIMIT $5",
+                ))
+                and all(marker in frozen for marker in (
+                    " AS state FROM books b WHERE ",
+                    '" AND ($2::text=\'\' OR',
+                    "SELECT count(*) FROM books b WHERE ",
+                    '" AND b.id=ANY($2::BIGINT[])"',
+                    "if count != ids.len() as i64",
+                    'workspace_scope!("$9")',
+                    'workspace_scope!("$3")',
+                    "query.bind(role.sql_roles())",
+                    "m.user_id=$1 AND m.is_active AND m.role='owner'",
+                    "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+                    "JOIN books b ON b.id=wanted.id",
+                    "WHERE ",
+                    "ORDER BY wanted.ord",
+                    "owner_scope!(),",
+                    ".bind(actor)", ".bind(ids)", ".bind(selected)",
+                    "if rows.len() != selected.len()",
+                ))
+                and all(marker in cache for marker in (
+                    "entry.actor == actor", "&entry.session_digest == digest",
+                    "entry.session_digest == digest", "entry.order.token == token",
+                    "entry.order.spec == spec", "bulk_ids",
+                    "now.saturating_duration_since(entry.created) < TTL",
                 ))
             )
         elif (entry["source"] == "crates/web/src/auth.rs"
@@ -3664,6 +3730,94 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             scoped = retired_ok
         else:
             scoped = _contains_scoped_call(evidence, proof)
+        if (entry["source"] == "crates/web/src/auth/layer_routes/owner_bulk_schedule.rs"
+                and entry["template"] == "/me/books/bulk-schedule"):
+            repo = _strip_comments(_production(
+                (root / "crates/books/src/repositories/postgres/book_delayed_schedule/owner_bulk.rs")
+                .read_text(encoding="utf-8")))
+            scoped = scoped and all(_contains_scoped_call(body, {name}) for name in proof)
+            compact = re.sub(r"\s+", "", body)
+            scoped = scoped and all(marker in compact for marker in (
+                "session_user(&state,&headers).await",
+                "state.cookies.same_origin(&headers)",
+                "state.cookies.valid_csrf(&headers,&form.csrf_token)",
+                ".take(actor,&digest,key,now)",
+                ".find(actor,&digest,Some(snapshot),None,now)",
+                "resolve_owned_book_selection(&order.bulk_ids,mode,&ids)",
+            )) and all(marker in repo for marker in (
+                "WHERE b.owner_user_id=$1 AND NOT b.admin_hold AND NOT b.is_deleted",
+                "WHERE id=$1 AND owner_user_id=$2",
+                "lock_session(&mut tx, digest).await? != actor",
+                "require_manager(&mut tx, actor, book, true).await?",
+                "current.schedule_revision != expected_revision",
+                "change.validate()?",
+                "replace_with_expected_revision(",
+            ))
+        if (entry["source"] == "crates/web/src/auth/layer_routes/owner_bulk_team.rs"
+                and entry["template"] == "/me/books/bulk-team"):
+            preview = _strip_comments(_production(
+                (root / "crates/books/src/repositories/translation_team_books/bulk.rs")
+                .read_text(encoding="utf-8")))
+            assignment = _strip_comments(_production(
+                (root / "crates/books/src/repositories/translation_team_books/assignment.rs")
+                .read_text(encoding="utf-8")))
+            compact = re.sub(r"\s+", "", body)
+            scoped = scoped and all(_contains_scoped_call(body, {name}) for name in proof)
+            scoped = scoped and all(marker in compact for marker in (
+                "session_user(&state,&headers).await",
+                "state.cookies.same_origin(&headers)",
+                "state.cookies.valid_csrf(&headers,&form.csrf_token)",
+                ".take(actor,&digest,key,now)",
+                ".find(actor,&digest,Some(snapshot),None,now)",
+                "resolve_owned_book_selection(&order.bulk_ids,mode,&ids)",
+                "target_team_id:plan.change",
+                "confirm_transfer:true",
+            )) and all(marker in preview for marker in (
+                "require_live(&mut tx, actor, digest).await?",
+                "WHERE b.owner_user_id=$1 AND NOT b.is_deleted AND NOT b.admin_hold",
+                "m.is_active AND m.role='owner'",
+                "owner.account_state='active'",
+            )) and all(marker in assignment for marker in (
+                "require_live(&mut tx, actor, session_digest).await?",
+                "lock_teams(&mut tx, &team_ids).await?",
+                "lock_owned_book(&mut tx, actor, book_id).await?",
+                "actual != change.expected_team_id",
+                "require_team_member(tx, actor, target).await?",
+                "apply_owned_change(&mut tx, actor, book_id, change).await?",
+            ))
+        if (entry["source"] == "crates/web/src/auth/layer_routes/owner_bulk_opening.rs"
+                and entry["template"] == "/me/books/bulk-opening"):
+            preview = _strip_comments(_production(
+                (root / "crates/books/src/repositories/postgres/paid_opening_settings/bulk.rs")
+                .read_text(encoding="utf-8")))
+            writer = _strip_comments(_production(
+                (root / "crates/books/src/repositories/postgres/paid_opening_settings.rs")
+                .read_text(encoding="utf-8")))
+            compact = re.sub(r"\s+", "", body)
+            scoped = scoped and all(_contains_scoped_call(body, {name}) for name in proof)
+            scoped = scoped and all(marker in compact for marker in (
+                "session_user(&state,&headers).await",
+                "state.cookies.same_origin(&headers)",
+                "state.cookies.valid_csrf(&headers,&form.csrf_token)",
+                ".take(actor,&digest,key,now)",
+                ".find(actor,&digest,Some(snapshot),None,now)",
+                "resolve_owned_book_selection(&order.bulk_ids,mode,&ids)",
+                "row.ownership_revision,row.revision",
+            )) and all(marker in preview for marker in (
+                "lock_session(&mut tx, digest).await? != actor",
+                "WHERE b.owner_user_id=$1 AND NOT b.admin_hold AND NOT b.is_deleted",
+                "m.is_active AND m.role='owner'",
+                "p.ownership_revision=ownership.epoch",
+            )) and all(marker in writer for marker in (
+                "Some((actor, account_revision))",
+                "if actor != expected_actor",
+                "chapter_price_defaults::lock_book_owner(&mut tx, actor, book).await?",
+                "lock_owned_book(&mut tx, book, actor).await?",
+                "ownership != expected_ownership",
+                "SELECT revision FROM author_paid_opening_defaults WHERE user_id=$1 FOR SHARE",
+                "current != Some(expected_account_revision)",
+                "WHERE book_paid_opening_settings.revision=$4 RETURNING revision",
+            ))
         if not scoped:
             errors.append(f"{label}: missing actor-bound {policy} repository call")
     if (entry["source"] == "crates/web/src/auth/author_price_defaults.rs"

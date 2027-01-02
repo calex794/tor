@@ -52,7 +52,7 @@ fn validated_edits(edits: &[TeamBookEdit]) -> Result<Vec<TeamBookEdit>, TeamErro
     Ok(sorted)
 }
 
-async fn bounded(tx: &mut Transaction<'_, Postgres>) -> Result<(), TeamError> {
+pub(super) async fn bounded(tx: &mut Transaction<'_, Postgres>) -> Result<(), TeamError> {
     sqlx::query("SET LOCAL statement_timeout = '2s'")
         .execute(&mut **tx)
         .await

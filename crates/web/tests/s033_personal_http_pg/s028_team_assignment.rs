@@ -1,4 +1,6 @@
 //! TEAM-01/S028: one active Team, explicit owner moves and database race fence.
+#[path = "s028_team_assignment/bulk_opening.rs"]
+mod bulk_opening;
 use super::book_creation_fixture;
 use super::{body, cookie, csrf_from_page, send, signup, ORIGIN};
 use axum::http::StatusCode;
@@ -443,4 +445,146 @@ async fn s028_team_assignment_cas_concurrency_and_credit_reset() {
         Some(BookRole::Owner)
     );
     assert_eq!(members.active_role(other_id, book).await.unwrap(), None);
+
+    // UI-CONSISTENCY-01: an owner-reviewed batch may have independent
+    // outcomes when another assignment changes between review and apply.
+    let index = send(&app, "GET", "/me/books", &owner_cookies, "").await;
+    assert_eq!(index.status(), StatusCode::OK);
+    let html = body(index).await;
+    let snapshot = html
+        .split("name=\"snapshot\" value=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    let route = "/me/books/bulk-team";
+    let selection =
+        format!("snapshot={snapshot}&mode=explicit&ids={book}%2C{raced}&csrf_token={csrf}");
+    let choose = format!("action=choose&{selection}");
+    let result = send(&app, "POST", route, &owner_cookies, &choose).await;
+    assert_eq!(result.status(), StatusCode::OK);
+    let options = body(result).await;
+    for id in [0, a, b] {
+        assert!(options.contains(&format!("<option value=\"{id}\">")));
+    }
+    assert!(!options.contains(&format!("<option value=\"{c}\">")));
+    let forbidden = format!("action=preview&{selection}&target_team_id={c}");
+    assert_eq!(
+        send(&app, "POST", route, &owner_cookies, &forbidden)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(&app, "POST", route, &owner, &choose).await.status(),
+        StatusCode::FORBIDDEN
+    );
+
+    let previous = current(raced).await.unwrap().current_team_id.unwrap();
+    let target = if previous == a { b } else { a };
+    let review = format!("action=preview&{selection}&target_team_id={target}");
+    let result = send(&app, "POST", route, &owner_cookies, &review).await;
+    assert_eq!(result.status(), StatusCode::OK);
+    let reviewed = body(result).await;
+    assert!(reviewed.contains("Будет изменено: 2"));
+    assert!(reviewed.contains("Переносов в другую команду: 1"));
+    assert_eq!(current(book).await.unwrap().current_team_id, None);
+    assert_eq!(
+        current(raced).await.unwrap().current_team_id,
+        Some(previous)
+    );
+
+    fn plan_token(html: &str) -> &str {
+        html.split("name=\"plan\" value=\"")
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap()
+    }
+    let key = plan_token(&reviewed);
+    let foreign = format!("action=apply&plan={key}&csrf_token={other_csrf}");
+    assert_eq!(
+        send(&app, "POST", route, &other_cookies, &foreign)
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
+    service
+        .assign_owned(
+            owner_id,
+            &session,
+            raced,
+            tor_books::services::translation_teams::TeamAssignmentChange {
+                expected_team_id: Some(previous),
+                target_team_id: None,
+                confirm_transfer: false,
+            },
+        )
+        .await
+        .unwrap();
+
+    let apply = format!("action=apply&plan={key}&csrf_token={csrf}");
+    let result = send(&app, "POST", route, &owner_cookies, &apply).await;
+    assert_eq!(result.status(), StatusCode::OK);
+    assert!(body(result)
+        .await
+        .contains("Успешно: 1. Пропущено: 1. Ошибок: 0."));
+    assert_eq!(current(book).await.unwrap().current_team_id, Some(target));
+    assert_eq!(current(raced).await.unwrap().current_team_id, None);
+    assert_eq!(
+        send(&app, "POST", route, &owner_cookies, &apply)
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
+
+    // Filter the actual active association before snapshot and pagination.
+    for (id, expected) in [(target, true), (0, false), (c, false)] {
+        let team = if id == 0 { "none".into() } else { id.to_string() };
+        let path = format!("/me/books?q={book}&team={team}");
+        let result = send(&app, "GET", &path, &owner_cookies, "").await;
+        assert_eq!(result.status(), StatusCode::OK);
+        let html = body(result).await;
+        assert_eq!(
+            html.contains(&format!("class=\"author-book-link\" href=\"/books/{book}\"")),
+            expected
+        );
+    }
+    let path = format!("/me/books?q={raced}&team=none");
+    let result = send(&app, "GET", &path, &owner_cookies, "").await;
+    assert_eq!(result.status(), StatusCode::OK);
+    let html = body(result).await;
+    assert!(html.contains(&format!("class=\"author-book-link\" href=\"/books/{raced}\"")));
+    assert!(html.contains(&format!("<option value=\"{target}\">")));
+    assert_eq!(
+        send(&app, "GET", "/me/books?team=-1", &owner_cookies, "").await.status(),
+        StatusCode::BAD_REQUEST
+    );
+
+    // A new plan can assign the remaining book, then remove both links.
+    for (target_id, changed) in [(target, 1), (0, 2)] {
+        let review = format!("action=preview&{selection}&target_team_id={target_id}");
+        let result = send(&app, "POST", route, &owner_cookies, &review).await;
+        assert_eq!(result.status(), StatusCode::OK);
+        let html = body(result).await;
+        assert!(html.contains(&format!("Будет изменено: {changed}")));
+        let apply = format!("action=apply&plan={}&csrf_token={csrf}", plan_token(&html));
+        let result = send(&app, "POST", route, &owner_cookies, &apply).await;
+        assert_eq!(result.status(), StatusCode::OK);
+        assert!(body(result).await.contains(&format!("Успешно: {changed}.")));
+        for id in [book, raced] {
+            assert_eq!(
+                current(id).await.unwrap().current_team_id,
+                (target_id != 0).then_some(target_id)
+            );
+        }
+    }
+    assert_eq!(
+        members.active_role(owner_id, book).await.unwrap(),
+        Some(BookRole::Owner)
+    );
+    assert_eq!(members.active_role(other_id, book).await.unwrap(), None);
+    bulk_opening::run(&app, &authoring, owner_id, &owner, &owner_cookies, &csrf, [book, raced]).await;
 }

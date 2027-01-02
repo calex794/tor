@@ -52,3 +52,74 @@ async fn s038_concurrent_checkout_and_payout_reservation_have_one_winner() {
     );
     f.pool.close().await;
 }
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL"]
+async fn owner_card_income_is_recipient_scoped_and_excludes_platform_share() {
+    let f = fixture("owner_card_income").await;
+    publish_terms(&f, "ci-owner-card-v1", 2000).await;
+    let finance = PgCreatorFinance::new(f.pool.clone());
+    let zero = finance.owner_card_income(f.owner, &[f.book]).await.unwrap();
+    assert_eq!(zero[&f.book].today_minor, 0);
+    assert_eq!(zero[&f.book].month_minor, 0);
+    PgCheckout::new(f.pool.clone())
+        .with_creator_posting(true)
+        .checkout_once(&buy_one(&f, f.offers[0], 'T'))
+        .await
+        .unwrap();
+    let income = finance.owner_card_income(f.owner, &[f.book]).await.unwrap();
+    // The buyer paid 250 minor units, but only 200 were posted to the owner.
+    assert_eq!(income[&f.book].today_minor, 200);
+    assert_eq!(income[&f.book].month_minor, 200);
+    let ranked = finance
+        .owner_order_income(f.owner, &[f.book])
+        .await
+        .unwrap();
+    assert_eq!(ranked.get(&f.book), Some(&income[&f.book].month_minor));
+    assert!(finance
+        .owner_order_income(f.buyer, &[f.book])
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(finance
+        .owner_card_income(f.buyer, &[f.book])
+        .await
+        .unwrap()
+        .is_empty());
+    let own = finance
+        .workspace_card_income(f.owner, &[f.book])
+        .await
+        .unwrap();
+    assert_eq!(own, income);
+    assert!(finance
+        .workspace_card_income(f.buyer, &[f.book])
+        .await
+        .unwrap()
+        .is_empty());
+    sqlx::query(
+        "INSERT INTO book_members(book_id,user_id,role,is_active,share_percent)
+         VALUES($1,$2,'translator',true,0)",
+    )
+    .bind(f.book)
+    .bind(f.buyer)
+    .execute(&f.pool)
+    .await
+    .unwrap();
+    // Membership alone is not income. The buyer's payment and the owner's
+    // earnings must never turn into the participant's reported income.
+    assert!(finance
+        .workspace_card_income(f.buyer, &[f.book])
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(finance
+        .workspace_order_income(f.buyer, &[f.book])
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        finance.owner_card_income(f.owner, &[f.book, f.book]).await,
+        Err(CreatorFinanceError::Invalid)
+    );
+    f.pool.close().await;
+}

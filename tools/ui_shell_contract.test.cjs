@@ -60,3 +60,61 @@ test('workspace vertical contract detects legacy ranking and author offsets',()=
   }
   assert.deepEqual(validateWorkspaceGeometry('reader-standalone',null,390),[]);
 });
+
+const ownerSelection = require('../crates/web/assets/owner-book-selection.js');
+test('owner selection survives pagination and keeps bigint IDs exact', () => {
+  const token = 'first';
+  let selected = ownerSelection.selection(105);
+  selected.set('9007199254740993', true);
+  selected.set('9007199254740994', true);
+  const saved = {token, total:105, selection:selected.save()};
+  selected = ownerSelection.restore(105, token, saved);
+  assert.equal(selected.count(), 2);
+  assert(selected.has('9007199254740993'));
+  assert(selected.has('9007199254740994'));
+  selected.set('9007199254740993', false);
+  assert.equal(selected.count(), 1);
+  assert.equal(ownerSelection.restore(105, 'new-order', saved).count(), 0);
+});
+test('all frozen results use exclusions, not a loaded-page count', () => {
+  const selected = ownerSelection.selection(105);
+  selected.selectAll();
+  selected.set('1', false);
+  selected.set('27', false);
+  assert.equal(selected.count(), 103);
+  const restored = ownerSelection.selection(105, selected.save());
+  assert(!restored.has('1'));
+  assert(!restored.has('27'));
+  assert(restored.has('90'));
+  restored.set('1', true);
+  assert.equal(restored.count(), 104);
+  restored.clear();
+  assert.equal(restored.count(), 0);
+});
+test('shift range follows actual page order and rejects unknown anchors', () => {
+  const ids = ['99', '7', '80', '1'];
+  assert.deepEqual(ownerSelection.range(ids,'80','99'), ['99','7','80']);
+  assert.deepEqual(ownerSelection.range(ids,'elsewhere','1'), ['1']);
+  assert.deepEqual(ownerSelection.range(ids,'7','elsewhere'), []);
+});
+test('malformed or over-budget stored selection resets safely', () => {
+  for (const ids of [['0'], ['1','1'], ['9223372036854775808'], [1]]) {
+    assert.equal(ownerSelection.selection(2, {all:true,ids}).count(), 0);
+  }
+  assert.throws(() => ownerSelection.selection(16385), RangeError);
+  const state = ownerSelection.selection(1);
+  state.set('1', true);
+  state.set('2', true);
+  assert.equal(state.count(), 1);
+});
+
+test('canonical owner-list history validates tokens and exact pages', () => {
+  const token = 'a'.repeat(43);
+  assert.equal(ownerSelection.listPath(token, 2), '/me/books?snapshot='+token+'&page=2');
+  for (const page of [0, -1, 1.5, Infinity, NaN]) assert.equal(ownerSelection.listPath(token,page),null);
+  assert.equal(ownerSelection.listPath('bad&refresh=1',1),null);
+  assert.equal(ownerSelection.savedScroll({token,page:2,y:123},token,2),123);
+  assert.equal(ownerSelection.savedScroll({token,page:2,y:123},token,1),null);
+  assert.equal(ownerSelection.savedScroll({token,page:2,y:123},'b'.repeat(43),2),null);
+  for (const y of [-1, NaN, Infinity, '3']) assert.equal(ownerSelection.savedScroll({token,page:2,y},token,2),null);
+});

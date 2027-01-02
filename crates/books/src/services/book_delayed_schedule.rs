@@ -27,6 +27,47 @@ impl Default for BookDelayedSchedule {
     }
 }
 
+/// A bulk change changes exactly the selected part of the book cadence.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OwnerScheduleChange {
+    Toggle(bool),
+    Cadence {
+        interval_days: i32,
+        publication_times: Vec<String>,
+    },
+}
+
+impl OwnerScheduleChange {
+    pub fn validate(&self) -> Result<(), AuthorError> {
+        if let Self::Cadence {
+            interval_days,
+            publication_times,
+        } = self
+        {
+            if !(1..=3650).contains(interval_days) {
+                return Err(AuthorError::Invalid);
+            }
+            parse_publication_times(publication_times)?;
+        }
+        Ok(())
+    }
+
+    pub fn target<'a>(
+        &'a self,
+        enabled: bool,
+        interval_days: i32,
+        publication_times: &'a [String],
+    ) -> (bool, i32, &'a [String]) {
+        match self {
+            Self::Toggle(value) => (*value, interval_days, publication_times),
+            Self::Cadence {
+                interval_days,
+                publication_times,
+            } => (enabled, *interval_days, publication_times),
+        }
+    }
+}
+
 /// NEwBOO: 1-100 sorted minute-precision Moscow slots, duplicates allowed.
 pub fn parse_publication_times(values: &[String]) -> Result<Vec<i32>, AuthorError> {
     if !(1..=100).contains(&values.len()) {
@@ -86,6 +127,37 @@ mod tests {
 
     fn slots(input: &[&str]) -> Vec<String> {
         input.iter().map(|value| (*value).to_owned()).collect()
+    }
+
+    #[test]
+    fn owner_bulk_change_preserves_unselected_settings() {
+        let original = slots(&["06:00", "12:00"]);
+        let change = OwnerScheduleChange::Cadence {
+            interval_days: 4,
+            publication_times: slots(&["08:30", "08:30"]),
+        };
+        assert_eq!(change.validate(), Ok(()));
+        assert_eq!(change.target(false, 2, &original).0, false);
+        assert_eq!(change.target(true, 2, &original).0, true);
+        let target = change.target(false, 2, &original);
+        assert_eq!(target.1, 4);
+        assert_eq!(target.2, slots(&["08:30", "08:30"]));
+        assert_eq!(
+            OwnerScheduleChange::Toggle(false).target(true, 2, &original),
+            (false, 2, original.as_slice())
+        );
+        for interval_days in [0, 3651] {
+            let invalid = OwnerScheduleChange::Cadence {
+                interval_days,
+                publication_times: original.clone(),
+            };
+            assert_eq!(invalid.validate(), Err(AuthorError::Invalid));
+        }
+        let invalid = OwnerScheduleChange::Cadence {
+            interval_days: 2,
+            publication_times: slots(&["12:00", "06:00"]),
+        };
+        assert_eq!(invalid.validate(), Err(AuthorError::Invalid));
     }
 
     #[test]

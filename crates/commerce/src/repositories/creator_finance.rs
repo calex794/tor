@@ -6,6 +6,9 @@ use crate::domain::money::IdempotencyKey;
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Transaction};
 
+mod owner_cards;
+pub use owner_cards::OwnerCardIncome;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CreatorFinanceError {
     Invalid,
